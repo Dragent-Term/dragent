@@ -49,6 +49,7 @@ pub(super) struct RestoredLocals {
     pub(super) workspace_recovery_notice: Option<String>,
     pub(super) work_surface_ids: WorkSurfaceIds,
     pub(super) parked_workspace_work: HashMap<WorkItemId, ParkedWorkspaceWork>,
+    pub(super) dictation_pill: ViewHandle<crate::voice::pill::DictationPill>,
     pub(super) settings_view: ViewHandle<SettingsView>,
     pub(super) automations_view: ViewHandle<crate::automations::AutomationsView>,
     pub(super) pull_requests_view: ViewHandle<crate::pull_requests::PullRequestsView>,
@@ -250,9 +251,12 @@ pub(super) fn build_restored(
     } else {
         // A fresh/projectless window owns no terminal. The project-start
         // surface is the real empty state; a shell is created only after
-        // an explicit project or terminal action. The sidebar stays open
-        // so login lands on the main view, not a bare canvas.
-        restored_chrome.right_panel_open = false;
+        // an explicit project or terminal action. The right sidebar isn't
+        // drawn there, so it keeps what the person left it at for the first
+        // workspace that opens.
+        if cfg!(target_family = "wasm") {
+            restored_chrome.right_panel_open = false;
+        }
     }
     // Nothing to come back to: the start screen always has its sidebar,
     // whatever an earlier window saved.
@@ -469,11 +473,11 @@ pub(super) fn build_restored(
     }
     let workspace_recovery_notice = (!workspace_recovery_warnings.is_empty()).then(|| {
             let count = workspace_recovery_warnings.len();
-            format!(
-                "{count} interrupted execution{} could not continue safely. {} checkpoint and Attention state were preserved.",
-                if count == 1 { "" } else { "s" },
-                if count == 1 { "Its" } else { "Their" },
-            )
+            if count == 1 {
+                crate::i18n::translate_fmt("workspace.view_build.interrupted-one", "{count} interrupted execution could not continue safely. Its checkpoint and Attention state were preserved.", &[("count", &count.to_string())])
+            } else {
+                crate::i18n::translate_fmt("workspace.view_build.interrupted-other", "{count} interrupted executions could not continue safely. Their checkpoint and Attention state were preserved.", &[("count", &count.to_string())])
+            }
         });
     let mut register_work_surface = |kind| {
         let descriptor = SurfaceDescriptor::work_item_singleton(
@@ -643,6 +647,7 @@ pub(super) fn build_restored(
     let teams_view = ctx.add_typed_action_view(|page_ctx| {
         crate::teams::TeamsView::new(page_ctx, ui_font, mono_font, theme)
     });
+    let dictation_pill = ctx.add_typed_action_view(crate::voice::pill::DictationPill::new);
     #[cfg(not(target_family = "wasm"))]
     let tasks_view = ctx.add_typed_action_view(|page_ctx| {
         crate::tasks_page::TasksView::new(page_ctx, ui_font, mono_font, theme)
@@ -650,7 +655,7 @@ pub(super) fn build_restored(
 
     let share_email_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Emails",
+            &crate::i18n::translate("workspace.view_build.emails", "Emails"),
             ui_font,
             crate::theme::text_size(UI_FONT_SIZE),
             theme.main_text(),
@@ -665,7 +670,7 @@ pub(super) fn build_restored(
     });
     let ports_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Port (e.g. 3000)",
+            &crate::i18n::translate("workspace.view_build.port-e-g-3000", "Port (e.g. 3000)"),
             ui_font,
             crate::theme::text_size(UI_FONT_SIZE),
             theme.main_text(),
@@ -680,7 +685,7 @@ pub(super) fn build_restored(
     });
     let attention_response_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Type your answer…",
+            &crate::i18n::translate("workspace.view_build.type-your-answer", "Type your answer…"),
             ui_font,
             crate::theme::text_size(UI_FONT_SIZE),
             theme.main_text(),
@@ -696,7 +701,7 @@ pub(super) fn build_restored(
     });
     let explorer_prompt_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Name",
+            &crate::i18n::translate("workspace.view_build.name-placeholder", "Name"),
             ui_font,
             crate::theme::text_size(UI_FONT_SIZE),
             theme.main_text(),
@@ -711,7 +716,7 @@ pub(super) fn build_restored(
     });
     let project_start_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Repository URL or SSH destination",
+            &crate::i18n::translate("workspace.view_build.repository-url-or-ssh-destination", "Repository URL or SSH destination"),
             ui_font,
             crate::theme::text_size(UI_FONT_SIZE),
             theme.main_text(),
@@ -726,7 +731,7 @@ pub(super) fn build_restored(
     });
     let clone_url_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Repository URL…",
+            &crate::i18n::translate("workspace.view_build.repository-url", "Repository URL…"),
             ui_font,
             crate::theme::type_scale::body(),
             theme.main_text(),
@@ -741,7 +746,7 @@ pub(super) fn build_restored(
     });
     let clone_location_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Project directory…",
+            &crate::i18n::translate("workspace.view_build.project-directory", "Project directory…"),
             ui_font,
             crate::theme::type_scale::body(),
             theme.main_text(),
@@ -771,7 +776,7 @@ pub(super) fn build_restored(
     });
     let project_group_name_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Group name…",
+            &crate::i18n::translate("workspace.view_build.group-name", "Group name…"),
             ui_font,
             crate::theme::text_size(UI_FONT_SIZE),
             theme.main_text(),
@@ -786,7 +791,7 @@ pub(super) fn build_restored(
     });
     let project_rename_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Project name…",
+            &crate::i18n::translate("workspace.view_build.project-name-placeholder", "Project name…"),
             ui_font,
             crate::theme::text_size(UI_FONT_SIZE),
             theme.main_text(),
@@ -801,7 +806,7 @@ pub(super) fn build_restored(
     });
     let project_dev_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "e.g. npm run dev",
+            &crate::i18n::translate("workspace.view_build.dev-command-example", "e.g. npm run dev"),
             ui_font,
             crate::theme::text_size(UI_FONT_SIZE),
             theme.main_text(),
@@ -816,7 +821,7 @@ pub(super) fn build_restored(
     });
     let setup_cleanup_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "e.g. docker compose down -v",
+            &crate::i18n::translate("workspace.view_build.cleanup-command-example", "e.g. docker compose down -v"),
             ui_font,
             crate::theme::text_size(UI_FONT_SIZE),
             theme.main_text(),
@@ -831,7 +836,7 @@ pub(super) fn build_restored(
     });
     let create_project_location_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Location…",
+            &crate::i18n::translate("workspace.view_build.location", "Location…"),
             ui_font,
             crate::theme::type_scale::body(),
             theme.main_text(),
@@ -861,7 +866,7 @@ pub(super) fn build_restored(
     });
     let prompt_editor = ctx.add_typed_action_view(|ed_ctx| {
         let mut editor = InputEditor::new(
-            "Ask Dragent…",
+            &crate::i18n::translate("chat.composer.ask-anything", "Ask anything…"),
             mono_font,
             crate::theme::text_size(crate::theme::INPUT_FONT_SIZE),
             theme.main_text(),
@@ -882,7 +887,7 @@ pub(super) fn build_restored(
     #[cfg(not(target_family = "wasm"))]
     let review_instructions_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Review instructions…",
+            &crate::i18n::translate("workspace.view_build.review-instructions", "Review instructions…"),
             mono_font,
             crate::theme::type_scale::body(),
             theme.main_text(),
@@ -899,7 +904,7 @@ pub(super) fn build_restored(
     });
     let prompt_link_search_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Search issues or pull requests…",
+            &crate::i18n::translate("workspace.view_build.search-issues-or-pull-requests", "Search issues or pull requests…"),
             ui_font,
             crate::theme::type_scale::body(),
             theme.main_text(),
@@ -914,7 +919,7 @@ pub(super) fn build_restored(
     });
     let workspace_tab_rename_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Rename tab…",
+            &crate::i18n::translate("workspace.view_build.rename-tab", "Rename tab…"),
             ui_font,
             crate::theme::type_scale::body(),
             theme.main_text(),
@@ -933,7 +938,7 @@ pub(super) fn build_restored(
     }
     let prompt_branch_search_editor = ctx.add_typed_action_view(|ed_ctx| {
         let mut editor = InputEditor::new(
-            "Search branches…",
+            &crate::i18n::translate("automations.branch.search-placeholder", &crate::i18n::translate("workspace.view_build.search-branches", "Search branches…")),
             ui_font,
             crate::theme::type_scale::body(),
             theme.main_text(),
@@ -984,7 +989,7 @@ pub(super) fn build_restored(
     });
     let creation_commit_editor = ctx.add_typed_action_view(|ed_ctx| {
         let mut editor = InputEditor::new(
-            "Commit message…",
+            &crate::i18n::translate("workspace.view_build.commit-message-placeholder", "Commit message…"),
             ui_font,
             crate::theme::type_scale::body(),
             theme.main_text(),
@@ -1001,7 +1006,7 @@ pub(super) fn build_restored(
     });
     let prompt_agent_search_editor = ctx.add_typed_action_view(|ed_ctx| {
         let mut editor = InputEditor::new(
-            "Search agents…",
+            &crate::i18n::translate("automations.agent.search-placeholder", "Search agents…"),
             ui_font,
             crate::theme::type_scale::body(),
             theme.main_text(),
@@ -1018,7 +1023,7 @@ pub(super) fn build_restored(
     });
     let search_palette_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            crate::workspace::search_palette_view::PLACEHOLDER,
+            &crate::i18n::translate("workspace.search_palette.placeholder", "Search workspaces or run a command"),
             ui_font,
             crate::theme::type_scale::large(),
             theme.main_text(),
@@ -1033,7 +1038,7 @@ pub(super) fn build_restored(
     });
     let past_sessions_search_editor = ctx.add_typed_action_view(|ed_ctx| {
         let mut editor = InputEditor::new(
-            "Search past sessions…",
+            &crate::i18n::translate("workspace.view_build.search-past-sessions", "Search past sessions…"),
             ui_font,
             crate::theme::type_scale::body(),
             theme.main_text(),
@@ -1053,7 +1058,7 @@ pub(super) fn build_restored(
         // with TerminalCommand mode so cursor/placeholder placement,
         // growing (up to 336), copy/paste and canvas all match.
         let mut editor = InputEditor::new(
-            "Add context, constraints, or examples…",
+            &crate::i18n::translate("workspace.view_build.add-context-constraints-or-examples", "Add context, constraints, or examples…"),
             mono_font,
             crate::theme::text_size(crate::theme::INPUT_FONT_SIZE),
             theme.main_text(),
@@ -1069,7 +1074,7 @@ pub(super) fn build_restored(
     });
     let shape_record_editor = ctx.add_typed_action_view(|ed_ctx| {
         InputEditor::new(
-            "Describe this item…",
+            &crate::i18n::translate("workspace.view_build.describe-this-item", "Describe this item…"),
             ui_font,
             crate::theme::type_scale::small(),
             theme.main_text(),
@@ -1187,6 +1192,7 @@ pub(super) fn build_restored(
         workspace_recovery_notice,
         work_surface_ids,
         parked_workspace_work,
+        dictation_pill,
         settings_view,
         automations_view,
         pull_requests_view,

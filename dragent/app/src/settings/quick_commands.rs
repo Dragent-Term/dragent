@@ -16,8 +16,8 @@ pub enum QuickCommandAction {
 impl QuickCommandAction {
     pub fn label(self) -> &'static str {
         match self {
-            Self::TerminalCommand => "Terminal command",
-            Self::AgentPrompt => "Agent prompt",
+            Self::TerminalCommand => crate::i18n::intern_label(crate::i18n::translate("settings.quick_commands.terminal-command", "Terminal command")),
+            Self::AgentPrompt => crate::i18n::intern_label(crate::i18n::translate("settings.quick_commands.agent-prompt", "Agent prompt")),
         }
     }
 }
@@ -114,7 +114,7 @@ mod tests {
     fn sample() -> TerminalQuickCommand {
         TerminalQuickCommand {
             id: "abc-123".into(),
-            label: "Git status".into(),
+            label: crate::i18n::translate("settings.quick_commands.git-status", "Git status").into(),
             command: "git status".into(),
             action: QuickCommandAction::TerminalCommand,
             scope: QuickCommandScope::Global,

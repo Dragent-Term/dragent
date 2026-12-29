@@ -1,13 +1,18 @@
 //! Release gates for the Agentic Workspace.
 
+/// Whether work items are a feature a person can switch on. Off: no setting
+/// shows them, and a switch left on from before no longer counts. Work items
+/// that are already open go on working.
+pub const WORK_ITEMS_OFFERED: bool = false;
+
 /// Whether experimental Shape, Coordinate, and Review layouts may be used.
 ///
-/// The persisted preference is the product-facing flag. The Cargo feature and
-/// environment override are intentionally available for development and
-/// automated testing without rewriting a user's settings file.
+/// The persisted preference counts only while work items are offered. The
+/// Cargo feature and environment override are intentionally available for
+/// development and automated testing without rewriting a user's settings file.
 pub fn agentic_workspace_enabled(persisted_opt_in: bool) -> bool {
     cfg!(feature = "agentic-workspace")
-        || persisted_opt_in
+        || (WORK_ITEMS_OFFERED && persisted_opt_in)
         || std::env::var("DRAGENT_AGENTIC_WORKSPACE")
             .ok()
             .is_some_and(|value| matches!(value.as_str(), "1" | "true" | "TRUE" | "yes" | "YES"))
@@ -33,12 +38,18 @@ pub fn effective_workspace_layout(
 
 #[cfg(test)]
 mod tests {
-    use super::{agentic_workspace_enabled, effective_workspace_layout};
+    use super::{agentic_workspace_enabled, effective_workspace_layout, WORK_ITEMS_OFFERED};
     use dragent_workspace_model::{BuiltInLayout, WorkStatus};
 
     #[test]
-    fn persisted_opt_in_enables_workspace() {
-        assert!(agentic_workspace_enabled(true));
+    fn a_switch_left_on_counts_only_while_work_items_are_offered() {
+        if cfg!(feature = "agentic-workspace")
+            || std::env::var_os("DRAGENT_AGENTIC_WORKSPACE").is_some()
+        {
+            return;
+        }
+        assert_eq!(agentic_workspace_enabled(true), WORK_ITEMS_OFFERED);
+        assert!(!agentic_workspace_enabled(false));
     }
 
     #[test]

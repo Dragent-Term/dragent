@@ -27,10 +27,10 @@ use crate::workspace::editor_render::{
     self, EDITOR_BREAKPOINT_ZONE_WIDTH, EDITOR_CONTENT_PADDING_LEFT, EDITOR_FOLD_ZONE_WIDTH,
 };
 use dragent_document::{
-    capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow,
+    capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow, TextStore,
 };
 use dragent_editor::{
-    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldParser, FoldRegion,
+    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldRegion,
     FoldState, Language, LineChangeKind, ResolvedDiagnostic,
 };
 use std::cell::RefCell;
@@ -131,15 +131,18 @@ impl InputEditor {
         cursor: usize,
         ctx: &mut ViewContext<Self>,
     ) {
-        if self.buffer == text {
+        if self.kept_as_it_is() {
+            return;
+        }
+        if self.buffer == *text {
             self.set_cursor_char_index(cursor, ctx);
             return;
         }
         self.snapshot_undo();
-        self.buffer = text.to_string();
-        self.document_capabilities = capabilities_for_text(&self.buffer);
-        self.invalidate_buffer_content_fully();
-        self.cursor = cursor.min(self.buffer.chars().count());
+        self.buffer = text.into();
+        self.document_capabilities = self.buffer.capabilities();
+        self.invalidate_buffer_content();
+        self.cursor = cursor.min(self.buffer.len_chars());
         self.clear_selection();
         self.chip_spans.clear();
         self.definition_hover = None;
@@ -148,6 +151,11 @@ impl InputEditor {
     }
 
     pub fn get_text(&self) -> &str {
+        &self.buffer
+    }
+
+    /// The same text without joining its pieces; a clone of it is free.
+    pub fn text(&self) -> &TextStore {
         &self.buffer
     }
 
@@ -196,34 +204,21 @@ impl InputEditor {
             return None;
         }
         let font_cache = ctx.font_cache();
-        let anchor_char = state.anchor_char.min(self.buffer.chars().count());
-        let end_char = state.end_char.min(self.buffer.chars().count());
+        let anchor_char = state.anchor_char.min(self.buffer.len_chars());
+        let end_char = state.end_char.min(self.buffer.len_chars());
 
         // Shape the line that contains the symbol and find its visible row so
         // both the pixel extent and the y position account for folds/scroll.
-        let (line, display_row) = if self.document_capabilities.large_file {
-            let index = self.large_source_index();
-            let row = index.line_for_char(anchor_char);
-            (
-                self.large_source_visual_line(&index, row, font_cache, true)?,
-                row,
-            )
-        } else {
-            let lines = self.visual_line_map(self.layout_width.get(), font_cache);
-            let line_index = lines.iter().position(|line| {
-                let start = line.abs_char_offset;
-                anchor_char >= start && anchor_char <= start + line.text.chars().count()
-            })?;
-            let fold_index = self.fold_index();
-            let visible = self.visible_visual_indices(&lines, &fold_index, self.layout_width.get());
-            let display_row = visible.iter().position(|index| *index == line_index)?;
-            (lines.get(line_index)?.clone(), display_row)
-        };
+        let line = self.buffer.line_of_char(anchor_char);
+        let display_row = self.hidden_rows().shown(line)?;
+        let line_start = self.buffer.line_start(line);
+        let text = self.source_line_text(line);
+        let layout = self.source_line_layout(&text, font_cache);
 
-        let col_start = anchor_char.saturating_sub(line.abs_char_offset);
-        let col_end = end_char.saturating_sub(line.abs_char_offset).max(col_start);
-        let start_caret_x = caret_x_in_layout(&line.text, &line.layout, col_start);
-        let end_caret_x = caret_x_in_layout(&line.text, &line.layout, col_end);
+        let col_start = anchor_char.saturating_sub(line_start);
+        let col_end = end_char.saturating_sub(line_start).max(col_start);
+        let start_caret_x = caret_x_in_layout(&text, &layout, col_start);
+        let end_caret_x = caret_x_in_layout(&text, &layout, col_end);
         let scroll_y = self.scroll_state.scroll_start().as_f32().max(0.0);
         let horizontal_scroll = self.rendered_horizontal_scroll_offset();
         let (offset, symbol_width) = inline_rename_anchor(
@@ -255,16 +250,16 @@ impl InputEditor {
         // VS Code-style card: opaque (background-image themes render
         // `background` translucent), the input on top and a small keybinding
         // hint underneath.
-        const HINT: &str = "⏎ to Rename, Esc to Cancel";
+        let hint = crate::i18n::translate("workspace.input_editor.rename-hint", "⏎ to Rename, Esc to Cancel");
         let hint_font_size = crate::theme::type_scale::caption();
         let hint_layout = unwrapped_line_layout(
-            HINT,
+            hint.as_str(),
             self.ui_font,
             hint_font_size,
             Properties::default(),
             font_cache,
         );
-        let hint_width = caret_x_in_layout(HINT, &hint_layout, HINT.chars().count());
+        let hint_width = caret_x_in_layout(hint.as_str(), &hint_layout, hint.chars().count());
         const CARD_PADDING_H: f32 = 8.0;
         let card_width = input_width.max(hint_width + CARD_PADDING_H * 2.0 + 4.0);
         let input_height = line_height_with_spacing(rename_font_size) + 14.0;
@@ -285,7 +280,7 @@ impl InputEditor {
                 .with_spacing(5.0)
                 .with_child(input)
                 .with_child(
-                    Text::new(HINT, self.ui_font, hint_font_size)
+                    Text::new(hint, self.ui_font, hint_font_size)
                         .with_color(self.theme.sub_text())
                         .finish(),
                 )
@@ -313,9 +308,18 @@ impl InputEditor {
         Some((card, offset, vec2f(card_width, card_height)))
     }
 
+    /// The hint in the language on screen now.
+    pub(crate) fn placeholder_text(&self) -> String {
+        match &self.placeholder_origin {
+            Some(origin) => origin.text(),
+            None => self.placeholder.clone(),
+        }
+    }
+
     pub fn set_placeholder(&mut self, placeholder: &str, ctx: &mut ViewContext<Self>) {
-        if self.placeholder != placeholder {
+        if self.placeholder != placeholder || self.placeholder_text() != placeholder {
             self.placeholder = placeholder.to_string();
+            self.placeholder_origin = dragent_i18n::origin_of(placeholder);
             ctx.notify();
         }
     }
@@ -325,16 +329,9 @@ impl InputEditor {
         self.mention_sources = on;
     }
 
-    /// Open the `@` menu at the caret, as typing `@` would (the input's +
-    /// button): a space first when the caret follows a word.
-    pub fn open_mention_menu(&mut self, ctx: &mut ViewContext<Self>) {
-        let chars = self.char_vec();
-        let at = self.cursor.min(chars.len());
-        if at > 0 && !chars[at - 1].is_whitespace() {
-            self.insert_char(' ', ctx);
-        }
-        self.insert_char('@', ctx);
-        ctx.focus_self();
+    /// Let `$` and `#` open the picker too.
+    pub fn set_more_triggers(&mut self, on: bool) {
+        self.more_triggers = on;
     }
 
     /// Let `/` open the chat's command menu in this input.
@@ -366,9 +363,9 @@ impl InputEditor {
     /// Text used for display and layout. Real buffer is always kept for edit ops.
     pub(crate) fn display_text(&self) -> String {
         if self.secure {
-            "•".repeat(self.buffer.chars().count())
+            "•".repeat(self.buffer.len_chars())
         } else {
-            self.buffer.clone()
+            self.buffer.to_string()
         }
     }
 
@@ -387,32 +384,27 @@ impl InputEditor {
     }
 
     pub fn insert_text_at_cursor(&mut self, text: &str, ctx: &mut ViewContext<Self>) {
+        if self.kept_as_it_is() {
+            return;
+        }
         self.snapshot_undo();
         if let Some((start, end)) = self.active_selection_range() {
             let (start, end) = self.expand_range_to_chips(start, end);
-            let mut chars = self.char_vec();
-            let start = start.min(chars.len());
-            let end = end.min(chars.len());
-            if start < end {
-                chars.drain(start..end);
-            }
-            self.buffer = chars.into_iter().collect();
+            let end = end.min(self.buffer.len_chars());
+            let start = start.min(end);
+            self.buffer.replace_chars(start..end, "");
             self.cursor = start;
             self.drop_and_rebase_chips(start, end);
         }
-        self.cursor = self.cursor.min(self.buffer.chars().count());
+        self.cursor = self.cursor.min(self.buffer.len_chars());
         self.cursor = self.clamp_off_chip(self.cursor, true);
         let edit_at = self.cursor;
-        let mut chars: Vec<char> = self.buffer.chars().collect();
-        let mut inserted_len = 0isize;
-        for c in text.chars().filter(|c| *c != '\r') {
-            chars.insert(self.cursor, c);
-            self.cursor += 1;
-            inserted_len += 1;
-        }
-        self.buffer = chars.into_iter().collect();
-        self.invalidate_buffer_content_fully();
-        self.rebase_chips(edit_at, inserted_len);
+        let text = text.replace('\r', "");
+        let inserted = text.chars().count();
+        self.buffer.insert(edit_at, &text);
+        self.cursor += inserted;
+        self.invalidate_buffer_content();
+        self.rebase_chips(edit_at, inserted as isize);
         self.clear_selection();
         // Paste must follow the same parent-update path as typed characters.
         // Settings inputs are `InputMode::Settings`, so they do not emit the
@@ -428,9 +420,8 @@ impl InputEditor {
                 // content height, just like the terminal viewport's tail mode.
                 self.scroll_state.scroll_to(f32::MAX.into_pixels());
             }
-            let vls = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
             if !self.follow_bottom.get() {
-                self.scroll_cursor_into_view_for_layout(&vls, ctx);
+                self.scroll_cursor_row_into_view(ctx);
             }
         } else {
             self.scroll_horizontal_cursor_into_view(ctx);
@@ -463,7 +454,7 @@ impl InputEditor {
 
     pub fn selected_text(&self) -> Option<String> {
         let (start, end) = self.active_selection_range()?;
-        let text: String = self.buffer.chars().skip(start).take(end - start).collect();
+        let text = self.buffer.slice(start..end).into_owned();
         if text.is_empty() {
             None
         } else {
@@ -519,7 +510,6 @@ impl InputEditor {
             });
         // Syntax folding and Git context collapsing are independent display
         // transforms. The focused diff owns row visibility while active.
-        self.fold_visibility_cache.get_mut().take();
         if was_active != self.git_diff_projection.is_some() {
             self.scroll_state.scroll_to(0.0.into_pixels());
         }
@@ -585,10 +575,9 @@ impl InputEditor {
             return;
         };
         self.active_diagnostic = Some(index);
-        self.cursor = diagnostic.range.start.min(self.buffer.chars().count());
+        self.cursor = diagnostic.range.start.min(self.buffer.len_chars());
         self.selection_anchor = None;
-        let visual_lines = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
-        self.scroll_cursor_into_view_for_layout(&visual_lines, ctx);
+        self.scroll_cursor_row_into_view(ctx);
         self.scroll_source_cursor_horizontally_into_view(ctx);
         ctx.notify();
     }
@@ -598,14 +587,13 @@ impl InputEditor {
         range: std::ops::Range<usize>,
         ctx: &mut ViewContext<Self>,
     ) {
-        let len = self.buffer.chars().count();
+        let len = self.buffer.len_chars();
         let start = range.start.min(len);
         let end = range.end.min(len).max(start);
         self.selection_anchor = Some(start);
         self.drag_anchor = None;
         self.cursor = end;
-        let visual_lines = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
-        self.scroll_cursor_into_view_for_layout(&visual_lines, ctx);
+        self.scroll_cursor_row_into_view(ctx);
         self.scroll_source_cursor_horizontally_into_view(ctx);
         ctx.notify();
     }
@@ -619,39 +607,19 @@ impl InputEditor {
         range: std::ops::Range<usize>,
         ctx: &mut ViewContext<Self>,
     ) {
-        let len = self.buffer.chars().count();
+        let len = self.buffer.len_chars();
         let start = range.start.min(len);
         let end = range.end.min(len).max(start);
         if self.document_capabilities.folding {
-            let target_line = source_line_number(&self.char_vec(), start);
+            let target_line = self.source_line_of(start);
             let fold_index = self.fold_index();
-            if self.fold_state.unfold_line(target_line, &fold_index) {
-                self.fold_visibility_cache.get_mut().take();
-            }
+            self.fold_state.unfold_line(target_line, &fold_index);
         }
         self.selection_anchor = (end > start).then_some(start);
         self.drag_anchor = None;
         self.cursor = end;
         self.cursor_visible.set(true);
-        if self.document_capabilities.large_file && self.git_diff_projection.is_none() {
-            // Never build or shape every line merely to jump to a distant search
-            // result. The compact source index maps the cursor directly to a
-            // physical row; rendering will materialize that viewport afterward.
-            let index = self.large_source_index();
-            let bounds_h = ctx
-                .element_position_by_id(&self.viewport_position_id())
-                .or_else(|| ctx.element_position_by_id(&self.position_id()))
-                .map(|bounds| bounds.height());
-            let viewport_h = self.vertical_viewport_height(bounds_h);
-            self.scroll_cursor_into_view(
-                index.line_for_char(self.cursor),
-                index.line_count(),
-                viewport_h,
-            );
-        } else {
-            let visual_lines = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
-            self.scroll_cursor_into_view_for_layout(&visual_lines, ctx);
-        }
+        self.scroll_cursor_row_into_view(ctx);
         self.scroll_source_cursor_horizontally_into_view(ctx);
         self.schedule_cursor_blink(ctx);
         ctx.notify();
@@ -666,29 +634,23 @@ impl InputEditor {
         replacement: &str,
         ctx: &mut ViewContext<Self>,
     ) {
-        if ranges.is_empty() {
+        if ranges.is_empty() || self.kept_as_it_is() {
             return;
         }
         self.snapshot_undo();
-        let mut chars = self.char_vec();
         let mut ranges = ranges.to_vec();
         ranges.sort_by_key(|range| (range.start, range.end));
-        let replacement_chars = replacement.chars().collect::<Vec<_>>();
         for range in ranges.iter().rev() {
-            let start = range.start.min(chars.len());
-            let end = range.end.min(chars.len()).max(start);
-            chars.splice(start..end, replacement_chars.iter().copied());
+            self.buffer.replace_chars(range.clone(), replacement);
         }
-        self.buffer = chars.into_iter().collect();
-        self.invalidate_buffer_content_fully();
+        self.invalidate_buffer_content();
         let first = &ranges[0];
-        self.cursor = (first.start + replacement_chars.len()).min(self.buffer.chars().count());
+        self.cursor = (first.start + replacement.chars().count()).min(self.buffer.len_chars());
         self.clear_selection();
         self.search_matches.clear();
         self.active_search_match = None;
         self.publish_buffer_change(true, ctx);
-        let visual_lines = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
-        self.scroll_cursor_into_view_for_layout(&visual_lines, ctx);
+        self.scroll_cursor_row_into_view(ctx);
         self.scroll_source_cursor_horizontally_into_view(ctx);
         ctx.notify();
     }

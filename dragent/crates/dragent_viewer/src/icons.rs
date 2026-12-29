@@ -29,7 +29,6 @@ pub enum AppIcon {
     ArrowLeft,
     ArrowRight,
     Terminal,
-    TerminalPanel,
     Share,
     Copy,
     Save,
@@ -59,6 +58,7 @@ pub enum AppIcon {
     Crown,
     Microphone,
     MessageSquare,
+    Quote,
     /// Agent mode. Distinct from [`AppIcon::MessageSquare`] on purpose: a speech
     /// bubble means "a message", which is what every chat app in the dock looks
     /// like — it does not say that something acts on your behalf.
@@ -140,6 +140,9 @@ pub enum AppIcon {
     MemoryStick,
     HardDrive,
     TriangleAlert,
+    OctagonAlert,
+    MessageWarning,
+    Lightbulb,
     /// Browser panes.
     Globe,
     /// Stay awake: held awake.
@@ -169,7 +172,6 @@ impl AppIcon {
             AppIcon::ArrowLeft => "icons/arrow-left.svg",
             AppIcon::ArrowRight => "icons/arrow-right.svg",
             AppIcon::Terminal => "icons/terminal.svg",
-            AppIcon::TerminalPanel => "icons/terminal-panel.svg",
             AppIcon::Share => "icons/share.svg",
             AppIcon::Copy => "icons/copy.svg",
             AppIcon::Save => "icons/save.svg",
@@ -193,6 +195,7 @@ impl AppIcon {
             AppIcon::Sparkle => "icons/sparkle.svg",
             AppIcon::Microphone => "icons/microphone.svg",
             AppIcon::MessageSquare => "icons/message-square.svg",
+            AppIcon::Quote => "icons/quote.svg",
             AppIcon::Agent => "icons/ai-assistant.svg",
             AppIcon::ChatgptLogo => "icons/chatgpt-logo.svg",
             AppIcon::OllamaLogo => "icons/ollama-logo.svg",
@@ -229,6 +232,9 @@ impl AppIcon {
             AppIcon::MemoryStick => "icons/memory-stick.svg",
             AppIcon::HardDrive => "icons/hard-drive.svg",
             AppIcon::TriangleAlert => "icons/triangle-alert.svg",
+            AppIcon::OctagonAlert => "icons/octagon-alert.svg",
+            AppIcon::MessageWarning => "icons/message-square-warning.svg",
+            AppIcon::Lightbulb => "icons/lightbulb.svg",
             AppIcon::Globe => "icons/globe.svg",
             AppIcon::AwakeSun => "icons/awake-sun.svg",
             AppIcon::SleepMoon => "icons/sleep-moon.svg",

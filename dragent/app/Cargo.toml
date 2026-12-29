@@ -1,6 +1,6 @@
 [package]
 name = "dragent"
-version = "0.2.9-rc.27"
+version = "0.2.9-rc.29"
 edition = "2021"
 description = "Dragent — self-healing terminal application"
 license.workspace = true
@@ -9,6 +9,10 @@ publish = false
 
 [features]
 default = ["local-index", "e2ee"]
+# Dictation with a speech model on this computer. Building it needs CMake; the
+# dev and packaging scripts turn it on. Without it dictation uses the system's
+# own speech recognition.
+local-speech = ["dragent_speech/engine"]
 local-index = ["dragent_index/service-client", "dep:dragent_index_service"]
 performance-harness = []
 # Internal builds may expose the Agentic Workspace without a persisted opt-in.
@@ -48,6 +52,7 @@ dragent_assets = { workspace = true }
 dragent_parser = { workspace = true }
 dragent_session_protocol = { workspace = true }
 dragent_viewer = { workspace = true }
+dragent_i18n = { workspace = true }
 dragent_aurora = { workspace = true }
 dragent_resource_policy = { workspace = true }
 dragent_agent = { workspace = true }
@@ -156,6 +161,7 @@ dragent_host = { workspace = true }
 mimalloc = { version = "0.1", optional = true }
 dragent_acp = { workspace = true }
 dragent_computer = { workspace = true }
+dragent_speech = { workspace = true }
 dragent_e2ee = { workspace = true, optional = true }
 dragent_index_service = { workspace = true, optional = true }
 rmcp = { workspace = true }
@@ -173,15 +179,24 @@ tungstenite = { workspace = true }
 [build-dependencies]
 cc = "1.2"
 
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+# The language chosen in the computer's settings.
+sys-locale = "0.3"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { workspace = true }
 objc2-foundation = { workspace = true, features = ["NSString", "NSArray", "NSURL", "NSError", "NSProcessInfo", "NSLocale"] }
-objc2-app-kit = { workspace = true, features = ["NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder", "NSView", "NSApplication", "block2"] }
+objc2-app-kit = { workspace = true, features = ["NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder", "NSView", "NSApplication", "NSSpeechSynthesizer", "block2"] }
 objc2-speech = { workspace = true }
 objc2-avf-audio = { workspace = true }
 # AVCaptureDevice: microphone TCC status/prompt (separate permission from speech).
 objc2-av-foundation = { workspace = true, features = ["AVCaptureDevice", "AVMediaFormat", "block2"] }
 block2 = { workspace = true }
+# The pages of a PDF, drawn for the preview of an attached file.
+objc2-core-foundation = { workspace = true }
+objc2-core-graphics = { workspace = true }
+# Sign-in popups of the browser pane (the version wry uses).
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-app-kit", "WKWebView", "WKWebViewConfiguration", "WKUIDelegate"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # WebKitGTK browser panes need GTK initialised and its loop advanced.
@@ -206,6 +221,7 @@ ico = "0.4"
 image = { workspace = true, default-features = false, features = ["png"] }
 
 [dev-dependencies]
+dragent_i18n = { workspace = true, features = ["test-isolation"] }
 tempfile = { workspace = true }
 # The ui_preview example writes its screenshots as PNGs.
 image = { workspace = true, default-features = false, features = ["png"] }

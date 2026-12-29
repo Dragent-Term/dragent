@@ -61,16 +61,27 @@ pub(crate) fn proposed_team(
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_child(
-                    Container::new(label("Proposed team", theme.main_text(), WI_SUBHEAD, font))
-                        .with_padding_left(14.0)
-                        .with_padding_top(10.0)
-                        .with_padding_bottom(10.0)
-                        .with_border(Border::bottom(1.0).with_border_color(theme.border()))
-                        .finish(),
+                    Container::new(label(
+                        &crate::i18n::translate(
+                            "workspace.shape_view_roles.proposed-team",
+                            "Proposed team",
+                        ),
+                        theme.main_text(),
+                        WI_SUBHEAD,
+                        font,
+                    ))
+                    .with_padding_left(14.0)
+                    .with_padding_top(10.0)
+                    .with_padding_bottom(10.0)
+                    .with_border(Border::bottom(1.0).with_border_color(theme.border()))
+                    .finish(),
                 )
                 .with_child(
                     Container::new(label(
-                        "Draft role contracts will appear after the Principal proposes a team.",
+                        &crate::i18n::translate(
+                            "workspace.shape_view_roles.team-empty",
+                            "Draft role contracts will appear after the Principal proposes a team.",
+                        ),
                         theme.sub_text(),
                         WI_BODY,
                         font,
@@ -89,10 +100,19 @@ pub(crate) fn proposed_team(
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(8.0)
         .with_child(role_card(
-            "Principal Agent",
-            "Shapes the work and coordinates decisions.",
-            "Current shaping actor",
-            "Shaping",
+            &crate::i18n::translate(
+                "workspace.shape_view_roles.principal-name",
+                &crate::i18n::translate("workspace.render_editor.principal-agent", &crate::i18n::translate("workspace.shape_view_roles.principal-name", "Principal Agent")),
+            ),
+            &crate::i18n::translate(
+                "workspace.shape_view_roles.principal-mission",
+                "Shapes the work and coordinates decisions.",
+            ),
+            &crate::i18n::translate(
+                "workspace.shape_view_roles.principal-detail",
+                "Current shaping actor",
+            ),
+            &crate::i18n::translate("workspace.shape_view_roles.principal-state", "Shaping"),
             theme.accent,
             true,
             theme,
@@ -100,24 +120,44 @@ pub(crate) fn proposed_team(
         ));
     for role in proposed_roles {
         let location = match role.execution_location {
-            ExecutionLocation::Local => "Local",
-            ExecutionLocation::Cloud => "Cloud",
-            ExecutionLocation::Hybrid => "Hybrid",
+            ExecutionLocation::Local => {
+                crate::i18n::translate("workspace.shape_view_roles.location-local", "Local")
+            }
+            ExecutionLocation::Cloud => {
+                crate::i18n::translate("workspace.shape_view_roles.location-cloud", "Cloud")
+            }
+            ExecutionLocation::Hybrid => {
+                crate::i18n::translate("workspace.shape_view_roles.location-hybrid", "Hybrid")
+            }
         };
         let scope = if role.write_scope.is_empty() {
-            "Read-only".to_string()
+            crate::i18n::translate("workspace.shape_view_roles.read-only", "Read-only")
         } else {
             role.write_scope.join(", ")
         };
         let approval = if role.approval_required {
-            "approval required"
+            crate::i18n::translate(
+                "workspace.shape_view_roles.approval-required",
+                "approval required",
+            )
         } else {
-            "no approval gate"
+            crate::i18n::translate(
+                "workspace.shape_view_roles.no-approval-gate",
+                "no approval gate",
+            )
         };
-        let detail = format!(
-            "{} capabilities • {} tools • {location} • {approval} • {scope}",
-            role.capabilities.len(),
-            role.tools.len(),
+        let caps = role.capabilities.len().to_string();
+        let tools = role.tools.len().to_string();
+        let detail = crate::i18n::translate_fmt(
+            "workspace.shape_view_roles.role-detail",
+            "{caps} capabilities • {tools} tools • {location} • {approval} • {scope}",
+            &[
+                ("caps", caps.as_str()),
+                ("tools", tools.as_str()),
+                ("location", location.as_str()),
+                ("approval", approval.as_str()),
+                ("scope", scope.as_str()),
+            ],
         );
         let selected = selected_role == Some(role.work_contract_id);
         roles = roles.with_child(selectable_role_card(
@@ -148,11 +188,20 @@ pub(crate) fn proposed_team(
             ));
         }
     }
-    let summary = format!(
-        "{} proposed role{}  •  No runtime agents created",
-        proposed_roles.len(),
-        if proposed_roles.len() == 1 { "" } else { "s" },
-    );
+    let count = proposed_roles.len().to_string();
+    let summary = if proposed_roles.len() == 1 {
+        crate::i18n::translate_fmt(
+            "workspace.shape_view_roles.summary-one",
+            "{count} proposed role  •  No runtime agents created",
+            &[("count", count.as_str())],
+        )
+    } else {
+        crate::i18n::translate_fmt(
+            "workspace.shape_view_roles.summary-other",
+            "{count} proposed roles  •  No runtime agents created",
+            &[("count", count.as_str())],
+        )
+    };
     Container::new(
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -161,7 +210,15 @@ pub(crate) fn proposed_team(
                 Container::new(
                     Flex::row()
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_child(label("Proposed team", theme.main_text(), WI_SUBHEAD, font))
+                        .with_child(label(
+                            &crate::i18n::translate(
+                                "workspace.shape_view_roles.proposed-team",
+                                "Proposed team",
+                            ),
+                            theme.main_text(),
+                            WI_SUBHEAD,
+                            font,
+                        ))
                         .with_child(
                             Container::new(render_icon(AppIcon::Info, theme.disabled_text(), 12.0))
                                 .with_padding_left(7.0)
@@ -208,7 +265,10 @@ pub(crate) fn proposed_team(
             )
             .with_child(
                 Container::new(action_outline_button(
-                    "Describe a role",
+                    &crate::i18n::translate(
+                        "workspace.shape_view_roles.describe-role",
+                        "Describe a role",
+                    ),
                     AppIcon::Plus,
                     theme,
                     font,
@@ -299,13 +359,25 @@ pub(crate) fn selectable_role_card(
     let theme = *theme;
     let name = role.name.clone();
     let mission = role.mission.clone();
-    let status = format!(
-        "{} · {:?}",
-        match role.kind {
-            dragent_workspace_model::AgentRoleKind::Worker => "Worker",
-            dragent_workspace_model::AgentRoleKind::Reviewer => "Reviewer",
-        },
-        role.status
+    let status = crate::i18n::translate_fmt(
+        "workspace.shape_view_roles.kind-status",
+        "{kind} · {status}",
+        &[
+            (
+                "kind",
+                match role.kind {
+                    dragent_workspace_model::AgentRoleKind::Worker => {
+                        crate::i18n::translate("workspace.shape_view_roles.kind-worker", "Worker")
+                    }
+                    dragent_workspace_model::AgentRoleKind::Reviewer => crate::i18n::translate(
+                        "workspace.shape_view_roles.kind-reviewer",
+                        "Reviewer",
+                    ),
+                }
+                .as_str(),
+            ),
+            ("status", format!("{:?}", role.status).as_str()),
+        ],
     );
     let work_contract_id = role.work_contract_id;
     Hoverable::new(
@@ -371,62 +443,110 @@ pub(crate) fn role_detail_panel(
     let ui = &ui;
     let contract_id = role.work_contract_id;
     let capabilities = if role.capabilities.is_empty() {
-        "No capabilities requested".to_string()
+        crate::i18n::translate(
+            "workspace.shape_view_roles.no-capabilities-requested",
+            "No capabilities requested",
+        )
     } else {
         role.capabilities.join(", ")
     };
     let tools = if role.tools.is_empty() {
-        "No tools requested".to_string()
+        crate::i18n::translate(
+            "workspace.shape_view_roles.no-tools-requested",
+            "No tools requested",
+        )
     } else {
         role.tools.join(", ")
     };
     let write_scope = if role.write_scope.is_empty() {
-        "Read-only".to_string()
+        crate::i18n::translate("workspace.shape_view_roles.read-only", "Read-only")
     } else {
         role.write_scope.join(", ")
     };
     let expected_outputs = if role.expected_outputs.is_empty() {
-        "No expected outputs specified".to_string()
+        crate::i18n::translate(
+            "workspace.shape_view_roles.no-expected-outputs-specified",
+            "No expected outputs specified",
+        )
     } else {
         role.expected_outputs.join(", ")
     };
     let success_criteria = if role.success_criteria.is_empty() {
-        "No acceptance criteria assigned".to_string()
+        crate::i18n::translate(
+            "workspace.shape_view_roles.no-acceptance-criteria-assigned",
+            "No acceptance criteria assigned",
+        )
     } else {
         role.success_criteria.join("; ")
     };
     let input_artifacts = if role.input_artifacts.is_empty() {
-        "No repository artifacts assigned".to_string()
+        crate::i18n::translate(
+            "workspace.shape_view_roles.no-repository-artifacts-assigned",
+            "No repository artifacts assigned",
+        )
     } else {
         role.input_artifacts.join(", ")
     };
     let escalation_rules = if role.escalation_rules.is_empty() {
-        "No escalation rules specified".to_string()
+        crate::i18n::translate(
+            "workspace.shape_view_roles.no-escalation-rules-specified",
+            "No escalation rules specified",
+        )
     } else {
         role.escalation_rules.join(", ")
     };
     let location = match role.execution_location {
-        ExecutionLocation::Local => "Local",
-        ExecutionLocation::Cloud => "Cloud",
-        ExecutionLocation::Hybrid => "Hybrid",
+        ExecutionLocation::Local => {
+            crate::i18n::translate("workspace.shape_view_roles.location-local", "Local")
+        }
+        ExecutionLocation::Cloud => {
+            crate::i18n::translate("workspace.shape_view_roles.location-cloud", "Cloud")
+        }
+        ExecutionLocation::Hybrid => {
+            crate::i18n::translate("workspace.shape_view_roles.location-hybrid", "Hybrid")
+        }
     };
-    let budget = format!(
-        "Input {} • Output {} • Cost µ{} • Duration {}ms • Tools {}",
-        role.maximum_input_tokens
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "unset".into()),
-        role.maximum_output_tokens
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "unset".into()),
-        role.maximum_cost_micros
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "unset".into()),
-        role.maximum_duration_ms
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "unset".into()),
-        role.maximum_tool_calls
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "unset".into()),
+    let unset = crate::i18n::translate("workspace.shape_view_roles.unset", "unset");
+    let budget = crate::i18n::translate_fmt(
+        "workspace.shape_view_roles.budget",
+        "Input {input} • Output {output} • Cost µ{cost} • Duration {duration}ms • Tools {tools}",
+        &[
+            (
+                "input",
+                role.maximum_input_tokens
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| unset.clone())
+                    .as_str(),
+            ),
+            (
+                "output",
+                role.maximum_output_tokens
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| unset.clone())
+                    .as_str(),
+            ),
+            (
+                "cost",
+                role.maximum_cost_micros
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| unset.clone())
+                    .as_str(),
+            ),
+            (
+                "duration",
+                role.maximum_duration_ms
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| unset.clone())
+                    .as_str(),
+            ),
+            (
+                "tools",
+                role.maximum_tool_calls
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| unset.clone())
+                    .as_str(),
+            ),
+        ],
     );
     let mut panel = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -435,21 +555,31 @@ pub(crate) fn role_detail_panel(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_child(label(
-                    "Draft work contract",
+                    &crate::i18n::translate(
+                        "workspace.shape_view_roles.draft-work-contract",
+                        "Draft work contract",
+                    ),
                     theme.main_text(),
                     WI_SUBHEAD,
                     font,
                 ))
                 .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                 .with_child(status_badge(
-                    &format!("{:?} · v{}", role.status, role.version),
+                    &crate::i18n::translate_fmt(
+                        "workspace.shape_view_roles.status-version",
+                        "{status} · v{version}",
+                        &[
+                            ("status", format!("{:?}", role.status).as_str()),
+                            ("version", role.version.to_string().as_str()),
+                        ],
+                    ),
                     theme.ui_yellow(),
                     theme,
                     font,
                 ))
                 .with_child(
                     Container::new(action_outline_button(
-                        "Close",
+                        &crate::i18n::translate("workspace.common.close", "Close"),
                         AppIcon::XClose,
                         theme,
                         font,
@@ -463,7 +593,7 @@ pub(crate) fn role_detail_panel(
                 .finish(),
         )
         .with_child(role_contract_field(
-            "Mission",
+            &crate::i18n::translate("workspace.shape_view_roles.field-mission", "Mission"),
             &role.mission,
             super::ShapeRecordEditTarget::RoleMission(contract_id),
             workspace_view_id,
@@ -472,7 +602,10 @@ pub(crate) fn role_detail_panel(
             font,
         ))
         .with_child(role_contract_field(
-            "Capabilities",
+            &crate::i18n::translate(
+                "workspace.shape_view_roles.field-capabilities",
+                "Capabilities",
+            ),
             &capabilities,
             super::ShapeRecordEditTarget::RoleCapabilities(contract_id),
             workspace_view_id,
@@ -481,7 +614,7 @@ pub(crate) fn role_detail_panel(
             font,
         ))
         .with_child(role_contract_field(
-            "Tools",
+            &crate::i18n::translate("workspace.shape_view_roles.field-tools", "Tools"),
             &tools,
             super::ShapeRecordEditTarget::RoleTools(contract_id),
             workspace_view_id,
@@ -490,7 +623,10 @@ pub(crate) fn role_detail_panel(
             font,
         ))
         .with_child(role_contract_field(
-            "Write scope",
+            &crate::i18n::translate(
+                "workspace.shape_view_roles.field-write-scope",
+                "Write scope",
+            ),
             &write_scope,
             super::ShapeRecordEditTarget::RoleWriteScope(contract_id),
             workspace_view_id,
@@ -499,7 +635,10 @@ pub(crate) fn role_detail_panel(
             font,
         ))
         .with_child(role_contract_field(
-            "Expected outputs",
+            &crate::i18n::translate(
+                "workspace.shape_view_roles.field-expected-outputs",
+                "Expected outputs",
+            ),
             &expected_outputs,
             super::ShapeRecordEditTarget::RoleExpectedOutputs(contract_id),
             workspace_view_id,
@@ -508,7 +647,10 @@ pub(crate) fn role_detail_panel(
             font,
         ))
         .with_child(role_contract_field(
-            "Input artifacts",
+            &crate::i18n::translate(
+                "workspace.shape_view_roles.field-input-artifacts",
+                "Input artifacts",
+            ),
             &input_artifacts,
             super::ShapeRecordEditTarget::RoleInputArtifacts(contract_id),
             workspace_view_id,
@@ -517,7 +659,10 @@ pub(crate) fn role_detail_panel(
             font,
         ))
         .with_child(role_contract_field(
-            "Success criteria",
+            &crate::i18n::translate(
+                "workspace.shape_view_roles.field-success-criteria",
+                "Success criteria",
+            ),
             &success_criteria,
             super::ShapeRecordEditTarget::RoleSuccessCriteria(contract_id),
             workspace_view_id,
@@ -526,7 +671,10 @@ pub(crate) fn role_detail_panel(
             font,
         ))
         .with_child(role_contract_field(
-            "Escalation rules",
+            &crate::i18n::translate(
+                "workspace.shape_view_roles.field-escalation-rules",
+                "Escalation rules",
+            ),
             &escalation_rules,
             super::ShapeRecordEditTarget::RoleEscalationRules(contract_id),
             workspace_view_id,
@@ -535,7 +683,7 @@ pub(crate) fn role_detail_panel(
             font,
         ))
         .with_child(role_contract_field(
-            "Permission",
+            &crate::i18n::translate("workspace.shape_view_roles.field-permission", "Permission"),
             &role
                 .permissions
                 .iter()
@@ -569,8 +717,8 @@ pub(crate) fn role_detail_panel(
             font,
         ))
         .with_child(role_contract_field(
-            "Execution",
-            location,
+            &crate::i18n::translate("workspace.shape_view_roles.field-execution", "Execution"),
+            location.as_str(),
             super::ShapeRecordEditTarget::RoleExecutionLocation(contract_id),
             workspace_view_id,
             ui,
@@ -578,7 +726,7 @@ pub(crate) fn role_detail_panel(
             font,
         ))
         .with_child(role_contract_field(
-            "Budget",
+            &crate::i18n::translate("workspace.shape_view_roles.field-budget", "Budget"),
             &budget,
             super::ShapeRecordEditTarget::RoleBudget(contract_id),
             workspace_view_id,
@@ -599,21 +747,30 @@ pub(crate) fn role_detail_panel(
             | dragent_workspace_model::WorkContractStatus::Proposed
     );
     let status_line = if role_action_pending {
-        "Approving…"
+        crate::i18n::translate("workspace.shape_view_roles.approving", "Approving…")
     } else if role.status == dragent_workspace_model::WorkContractStatus::Approved {
-        "Approved for coordination; still not running"
+        crate::i18n::translate(
+            "workspace.shape_view_roles.approved-not-running",
+            "Approved for coordination; still not running",
+        )
     } else if approvable {
-        "Approval does not launch an agent"
+        crate::i18n::translate(
+            "workspace.shape_view_roles.approval-no-agent",
+            "Approval does not launch an agent",
+        )
     } else {
-        "This contract is no longer awaiting approval"
+        crate::i18n::translate(
+            "workspace.shape_view_roles.no-longer-awaiting",
+            "This contract is no longer awaiting approval",
+        )
     };
     let mut action_row = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_child(label(status_line, theme.disabled_text(), WI_SMALL, font))
+        .with_child(label(&status_line, theme.disabled_text(), WI_SMALL, font))
         .with_child(Expanded::new(1.0, Empty::new().finish()).finish());
     if approvable {
         action_row = action_row.with_child(record_edit_button(
-            "Approve role",
+            &crate::i18n::translate("workspace.shape_view_roles.approve-role", "Approve role"),
             WorkspaceAction::ApproveProposedRole {
                 work_contract_id: contract_id,
             },
@@ -764,6 +921,7 @@ pub(crate) fn role_model_picker_field(
         selected_route
     };
     let openable = !locked || !model_routes.is_empty();
+    let auto_label = crate::i18n::translate("workspace.shape_view_roles.auto", "Auto");
     let selected_label = selected_route
         .and_then(|route| {
             model_routes
@@ -772,7 +930,7 @@ pub(crate) fn role_model_picker_field(
                 .map(|model| model.label.as_str())
         })
         .or(selected_route)
-        .unwrap_or("Auto")
+        .unwrap_or(auto_label.as_str())
         .to_string();
     let theme_copy = *theme;
     let trigger = Hoverable::new(
@@ -785,7 +943,10 @@ pub(crate) fn role_model_picker_field(
                     .with_child(
                         Flex::row()
                             .with_child(label(
-                                "Model",
+                                &crate::i18n::translate(
+                                    "workspace.shape_view_roles.field-model",
+                                    "Model",
+                                ),
                                 theme_copy.disabled_text(),
                                 WI_CAPTION,
                                 font,
@@ -835,20 +996,25 @@ pub(crate) fn role_model_picker_field(
         .with_spacing(3.0)
         .with_child(trigger);
     if locked && !open {
-        field = field.with_child(label(
-            if model_routes.is_empty() {
-                "Auto — the server resolves the route for your account tier"
-            } else {
-                "Auto — the server resolves the model for your tier, or pick an agent CLI"
-            },
-            theme.disabled_text(),
-            WI_CAPTION,
-            font,
-        ));
+        let locked_hint = if model_routes.is_empty() {
+            crate::i18n::translate(
+                "workspace.shape_view_roles.auto-route-tier",
+                "Auto — the server resolves the route for your account tier",
+            )
+        } else {
+            crate::i18n::translate(
+                "workspace.shape_view_roles.auto-model-tier",
+                "Auto — the server resolves the model for your tier, or pick an agent CLI",
+            )
+        };
+        field = field.with_child(label(&locked_hint, theme.disabled_text(), WI_CAPTION, font));
     } else if open && openable {
         field = field.with_child(model_route_row(
-            "Auto",
-            "Choose by capability, account policy, and availability",
+            &auto_label,
+            &crate::i18n::translate(
+                "workspace.shape_view_roles.auto-choose-hint",
+                "Choose by capability, account policy, and availability",
+            ),
             selected_route.is_none(),
             None,
             work_contract_id,

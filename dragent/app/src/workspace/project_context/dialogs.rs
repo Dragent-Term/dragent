@@ -104,7 +104,7 @@ impl WorkspaceView {
             .with_child(self.project_dialog_button(
                 theme,
                 ui,
-                "Cancel",
+                &crate::i18n::translate("tasks.form.cancel", "Cancel"),
                 cancel,
                 false,
                 cancel_enabled,
@@ -150,17 +150,17 @@ impl WorkspaceView {
         let body = self
             .project_group_error
             .as_deref()
-            .unwrap_or("Name the group for this project.");
+            .unwrap_or_else(|| crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.name-the-group", "Name the group for this project.")));
         self.project_dialog(
             theme,
             ui,
-            "New group",
+            &crate::i18n::translate("workspace.project_context.new-group", "New group"),
             body,
             Some(editor),
             WorkspaceAction::CancelProjectGroup,
             true,
             Some((
-                "Create group".into(),
+                crate::i18n::translate("workspace.project_context.create-group", "Create group"),
                 WorkspaceAction::SubmitProjectGroup,
                 false,
                 true,
@@ -185,17 +185,17 @@ impl WorkspaceView {
             .as_ref()
             .and_then(|root| root.file_name())
             .and_then(|name| name.to_str())
-            .unwrap_or("project");
+            .map(|n| n.to_string()).unwrap_or_else(|| crate::i18n::translate("workspace.project_context.project-fallback", "project"));
         self.project_dialog(
             theme,
             ui,
-            "Edit project",
-            &format!("Project name (empty uses the folder name: {placeholder})"),
+            &crate::i18n::translate("workspace.project_context.edit-project", "Edit project"),
+            &crate::i18n::translate_fmt("workspace.project_context.project-name-hint", "Project name (empty uses the folder name: {placeholder})", &[("placeholder", placeholder.as_str())]),
             Some(editor),
             WorkspaceAction::CancelProjectRename,
             true,
             Some((
-                "Save".into(),
+                crate::i18n::translate("workspace.common.save", "Save"),
                 WorkspaceAction::SubmitProjectRename,
                 false,
                 true,
@@ -220,19 +220,19 @@ impl WorkspaceView {
             .as_ref()
             .and_then(|root| root.file_name())
             .and_then(|name| name.to_str())
-            .unwrap_or("this project");
+            .map(|n| n.to_string()).unwrap_or_else(|| crate::i18n::translate("workspace.project_context.this-project", "this project"));
         let body = self.project_dev_error.clone().unwrap_or_else(|| {
-            format!("Command to run at {name}. It runs in a terminal you can watch and stop.")
+            crate::i18n::translate_fmt("workspace.project_context.command-to-run-at", "Command to run at {name}. It runs in a terminal you can watch and stop.", &[("name", name.as_str())])
         });
         self.project_dialog(
             theme,
             ui,
-            "Start dev",
+            &crate::i18n::translate("workspace.project_context.start-dev", "Start dev"),
             &body,
             Some(editor),
             WorkspaceAction::CancelProjectDev,
             true,
-            Some(("Run".into(), WorkspaceAction::SubmitProjectDev, false, true)),
+            Some((crate::i18n::translate("workspace.left_panel.run", "Run"), WorkspaceAction::SubmitProjectDev, false, true)),
         )
     }
 
@@ -261,7 +261,7 @@ impl WorkspaceView {
         let project = root
             .file_name()
             .and_then(|name| name.to_str())
-            .unwrap_or("This project");
+            .map(|n| n.to_string()).unwrap_or_else(|| crate::i18n::translate("workspace.project_context.this-project-cap", "This project"));
         let text = |body: String, size: f32, color: ColorU| {
             Text::new(body, ui, crate::theme::text_size(size))
                 .with_color(color)
@@ -274,34 +274,34 @@ impl WorkspaceView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(8.0)
             .with_child(
-                Text::new("Setup script".to_string(), ui, crate::theme::type_scale::large())
+                Text::new(crate::i18n::translate("workspace.left_panel.setup-script", "Setup script"), ui, crate::theme::type_scale::large())
                     .with_color(theme.main_text())
                     .with_style(Properties::default().weight(Weight::Semibold))
                     .finish(),
             )
             .with_child(text(
-                format!("{project} defines this in .dragent/workspace.json. Nothing runs until you choose."),
+                crate::i18n::translate_fmt("workspace.project_context.defines-this", "{project} defines this in .dragent/workspace.json. Nothing runs until you choose.", &[("project", project.as_str())]),
                 11.5,
                 theme.sub_text(),
             ));
         if !config.init.is_empty() {
-            col = col.with_child(caption("SETUP STEPS"));
+            col = col.with_child(caption(&crate::i18n::translate("workspace.project_context.setup-steps", "SETUP STEPS")));
             for step in config.init.iter().take(12) {
                 let mut meta: Vec<String> = Vec::new();
                 if let Some(cwd) = &step.cwd {
-                    meta.push(format!("in {cwd}"));
+                    meta.push(crate::i18n::translate_fmt("workspace.project_context.in-folder", "in {folder}", &[("folder", cwd.as_str())]));
                 }
                 if let Some(platforms) = &step.platforms {
                     meta.push(platforms.join(", "));
                 }
-                meta.push(format!("{}s timeout", step.timeout_secs_or_default()));
+                meta.push(crate::i18n::translate_fmt("workspace.project_context.timeout-secs", "{seconds}s timeout", &[("seconds", &step.timeout_secs_or_default().to_string())]));
                 col = col
                     .with_child(text(step.describe(), 12.0, theme.main_text()))
                     .with_child(text(meta.join(" · "), 10.5, theme.sub_text()));
             }
             if config.init.len() > 12 {
                 col = col.with_child(text(
-                    format!("…and {} more", config.init.len() - 12),
+                    crate::i18n::translate_fmt("workspace.project_context.and-more", "…and {count} more", &[("count", &(config.init.len() - 12).to_string())]),
                     11.5,
                     theme.sub_text(),
                 ));
@@ -310,20 +310,17 @@ impl WorkspaceView {
         let missing = super::super::workspace_setup::missing_setup_env(config);
         if !missing.is_empty() {
             col = col.with_child(text(
-                format!(
-                    "Needs environment: {} — names only; values stay in your environment.",
-                    missing.join(", ")
-                ),
+                crate::i18n::translate_fmt("workspace.project_context.needs-environment", "Needs environment: {names} — names only; values stay in your environment.", &[("names", &missing.join(", "))]),
                 11.5,
                 theme.ui_red(),
             ));
         }
         if !config.copy.is_empty() {
-            col = col.with_child(caption("FILES BROUGHT IN"));
+            col = col.with_child(caption(&crate::i18n::translate("workspace.project_context.files-brought-in", "FILES BROUGHT IN")));
             for entry in &config.copy {
                 let line = match (&entry.from, &entry.from_example) {
-                    (Some(from), _) => format!("Copy {from} to {}", entry.to),
-                    (_, Some(example)) => format!("Create {} from {example}", entry.to),
+                    (Some(from), _) => crate::i18n::translate_fmt("workspace.project_context.copy-from-to", "Copy {from} to {to}", &[("from", from.as_str()), ("to", entry.to.as_str())]),
+                    (_, Some(example)) => crate::i18n::translate_fmt("workspace.project_context.create-from-example", "Create {to} from {example}", &[("to", entry.to.as_str()), ("example", example.as_str())]),
                     (None, None) => continue,
                 };
                 col = col.with_child(text(line, 12.0, theme.main_text()));
@@ -331,11 +328,11 @@ impl WorkspaceView {
         }
         if !config.cleanup.is_empty() {
             col = col.with_child(text(
-                format!(
-                    "{} cleanup step{} run before this workspace is deleted.",
-                    config.cleanup.len(),
-                    if config.cleanup.len() == 1 { "" } else { "s" }
-                ),
+                if config.cleanup.len() == 1 {
+                    crate::i18n::translate_fmt("workspace.project_context.cleanup-steps-one", "{count} cleanup step runs before this workspace is deleted.", &[("count", &config.cleanup.len().to_string())])
+                } else {
+                    crate::i18n::translate_fmt("workspace.project_context.cleanup-steps-other", "{count} cleanup steps run before this workspace is deleted.", &[("count", &config.cleanup.len().to_string())])
+                },
                 11.5,
                 theme.sub_text(),
             ));
@@ -344,7 +341,7 @@ impl WorkspaceView {
             let mut names: Vec<String> = config.launch.keys().cloned().collect();
             names.sort();
             col = col.with_child(text(
-                format!("Launch profiles: {}", names.join(", ")),
+                crate::i18n::translate_fmt("workspace.project_context.launch-profiles", "Launch profiles: {names}", &[("names", &names.join(", "))]),
                 11.5,
                 theme.sub_text(),
             ));
@@ -379,25 +376,25 @@ impl WorkspaceView {
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
             .with_child(button(
                 "setup-review-later",
-                "Later",
+                &crate::i18n::translate("workspace.project_context.later", "Later"),
                 crate::machine_ui::Variant::Secondary,
                 WorkspaceAction::CloseSetupReview,
             ))
             .with_child(button(
                 "setup-review-dismiss",
-                "Dismiss",
+                &crate::i18n::translate("workspace.left_panel.dismiss", "Dismiss"),
                 crate::machine_ui::Variant::Secondary,
                 WorkspaceAction::DismissSetupCard { root: root.clone() },
             ))
             .with_child(button(
                 "setup-review-once",
-                "Run once",
+                &crate::i18n::translate("workspace.project_context.run-once", "Run once"),
                 crate::machine_ui::Variant::Secondary,
                 WorkspaceAction::RunSetupOnce,
             ))
             .with_child(button(
                 "setup-review-trust",
-                "Trust and run",
+                &crate::i18n::translate("workspace.project_context.trust-and-run", "Trust and run"),
                 crate::machine_ui::Variant::Primary,
                 WorkspaceAction::TrustAndRunSetup,
             ))
@@ -441,26 +438,23 @@ impl WorkspaceView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(8.0)
             .with_child(
-                Text::new("Setup script".to_string(), ui, crate::theme::type_scale::large())
+                Text::new(crate::i18n::translate("workspace.left_panel.setup-script", "Setup script"), ui, crate::theme::type_scale::large())
                     .with_color(theme.main_text())
                     .with_style(Properties::default().weight(Weight::Semibold))
                     .finish(),
             )
             .with_child(text(
                 if candidate.source_label == "manual entry" {
-                    "Write a setup command for this project. Saving stores it in .dragent/workspace.local.json; new workspaces offer it for trust before anything runs.".to_string()
+                    crate::i18n::translate("workspace.project_context.manual-entry-body", "Write a setup command for this project. Saving stores it in .dragent/workspace.local.json; new workspaces offer it for trust before anything runs.")
                 } else {
-                    format!(
-                        "Detected from {}. Save it as this project's setup in .dragent/workspace.local.json — new workspaces will offer it for trust, instead of running anything yet.",
-                        candidate.source_label
-                    )
+                    crate::i18n::translate_fmt("workspace.project_context.detected-save-body", "Detected from {source}. Save it as this project's setup in .dragent/workspace.local.json — new workspaces will offer it for trust, instead of running anything yet.", &[("source", candidate.source_label.as_str())])
                 },
                 11.5,
                 theme.sub_text(),
             ));
         if candidate.editable {
             col = col.with_child(text(
-                "SETUP COMMAND (EDITABLE)".to_string(),
+                crate::i18n::translate("workspace.project_context.setup-command-editable", "SETUP COMMAND (EDITABLE)"),
                 10.5,
                 theme.sub_text(),
             ));
@@ -484,7 +478,7 @@ impl WorkspaceView {
             );
         } else {
             col = col
-                .with_child(text("SETUP COMMAND".to_string(), 10.5, theme.sub_text()))
+                .with_child(text(crate::i18n::translate("workspace.project_context.setup-command", "SETUP COMMAND"), 10.5, theme.sub_text()))
                 .with_child(
                     Text::new(
                         candidate.setup.clone(),
@@ -498,7 +492,7 @@ impl WorkspaceView {
         // Cleanup command: editable for every candidate (an imported
         // teardown prefills it; blank leaves any existing cleanup be).
         col = col.with_child(text(
-            "CLEANUP COMMAND (OPTIONAL)".to_string(),
+            crate::i18n::translate("workspace.project_context.cleanup-command-optional", "CLEANUP COMMAND (OPTIONAL)"),
             10.5,
             theme.sub_text(),
         ));
@@ -521,12 +515,12 @@ impl WorkspaceView {
                 .finish(),
         );
         col = col.with_child(text(
-            "Runs when this workspace is deleted.".to_string(),
+            crate::i18n::translate("workspace.project_context.runs-when-deleted", "Runs when this workspace is deleted."),
             11.0,
             theme.sub_text(),
         ));
         // When to run: the setup policy saved with the script.
-        col = col.with_child(text("WHEN TO RUN".to_string(), 10.5, theme.sub_text()));
+        col = col.with_child(text(crate::i18n::translate("workspace.project_context.when-to-run", "WHEN TO RUN"), 10.5, theme.sub_text()));
         let hover_policy = |key: &str| {
             self.new_tab_picker_mouse_states
                 .borrow_mut()
@@ -560,19 +554,19 @@ impl WorkspaceView {
             .with_spacing(6.0)
             .with_child(policy_button(
                 "setup-policy-ask",
-                "Ask every time",
+                &crate::i18n::translate("workspace.project_context.ask-every-time", "Ask every time"),
                 None,
                 policy,
             ))
             .with_child(policy_button(
                 "setup-policy-run",
-                "Run by default",
+                &crate::i18n::translate("workspace.project_context.run-by-default", "Run by default"),
                 Some("run-by-default"),
                 policy,
             ))
             .with_child(policy_button(
                 "setup-policy-skip",
-                "Skip by default",
+                &crate::i18n::translate("workspace.project_context.skip-by-default", "Skip by default"),
                 Some("skip-by-default"),
                 policy,
             ))
@@ -608,13 +602,13 @@ impl WorkspaceView {
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
             .with_child(button(
                 "setup-candidate-later",
-                "Later",
+                &crate::i18n::translate("workspace.project_context.later", "Later"),
                 crate::machine_ui::Variant::Secondary,
                 WorkspaceAction::CloseSetupReview,
             ))
             .with_child(button(
                 "setup-candidate-dismiss",
-                "Dismiss",
+                &crate::i18n::translate("workspace.left_panel.dismiss", "Dismiss"),
                 crate::machine_ui::Variant::Secondary,
                 WorkspaceAction::DismissSetupCard {
                     root: root.to_path_buf(),
@@ -622,7 +616,7 @@ impl WorkspaceView {
             ))
             .with_child(button(
                 "setup-candidate-save",
-                "Save setup",
+                &crate::i18n::translate("workspace.project_context.save-setup", "Save setup"),
                 crate::machine_ui::Variant::Primary,
                 WorkspaceAction::SaveDetectedSetup,
             ))
@@ -653,28 +647,29 @@ impl WorkspaceView {
             .as_ref()
             .expect("import dialog state");
         let mut body = if worktrees.is_empty() {
-            "No untracked worktrees found.".to_string()
+            crate::i18n::translate("workspace.project_context.no-untracked-worktrees", "No untracked worktrees found.")
         } else {
-            format!("Import {} worktree(s) as workspaces:\n", worktrees.len())
+            crate::i18n::translate_fmt("workspace.project_context.import-worktrees-as-workspaces", "Import {count} worktree(s) as workspaces:\n", &[("count", &worktrees.len().to_string())])
         };
         for (path, branch) in worktrees.iter().take(8) {
             body.push_str(&format!("\n{branch} · {}", path.display()));
         }
         if worktrees.len() > 8 {
-            body.push_str(&format!("\n…and {} more", worktrees.len() - 8));
+            body.push('\n');
+            body.push_str(&crate::i18n::translate_fmt("workspace.project_context.and-more", "…and {count} more", &[("count", &(worktrees.len() - 8).to_string())]));
         }
 
         self.project_dialog(
             theme,
             ui,
-            "Import untracked worktrees",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.import-untracked-worktrees", "Import untracked worktrees")),
             &body,
             None,
             WorkspaceAction::CancelImportProjectWorktrees,
             true,
             (!worktrees.is_empty()).then(|| {
                 (
-                    "Import worktrees".into(),
+                    crate::i18n::translate("workspace.project_context.import-worktrees", "Import worktrees"),
                     WorkspaceAction::ConfirmImportProjectWorktrees,
                     false,
                     true,
@@ -706,31 +701,35 @@ impl WorkspaceView {
         let project_name = root
             .file_name()
             .and_then(|name| name.to_str())
-            .unwrap_or("this project");
+            .map(|n| n.to_string()).unwrap_or_else(|| crate::i18n::translate("workspace.project_context.this-project", "this project"));
         let body = if let Some(group) = group {
-            format!("Delete {group} and all {count} workspace{} inside it. Running terminals and agents will be stopped.", if count == 1 { "" } else { "s" })
+            if count == 1 {
+                crate::i18n::translate_fmt("workspace.project_context.delete-group-body-one", "Delete {group} and all {count} workspace inside it. Running terminals and agents will be stopped.", &[("group", group), ("count", &count.to_string())])
+            } else {
+                crate::i18n::translate_fmt("workspace.project_context.delete-group-body-other", "Delete {group} and all {count} workspaces inside it. Running terminals and agents will be stopped.", &[("group", group), ("count", &count.to_string())])
+            }
         } else if *delete {
-            format!(
-                "Remove {project_name} and close {count} workspace{} in Dragent. Running terminals and agents will be stopped.",
-                if count == 1 { "" } else { "s" }
-            )
+            if count == 1 {
+                crate::i18n::translate_fmt("workspace.project_context.remove-project-body-one", "Remove {project} and close {count} workspace in Dragent. Running terminals and agents will be stopped.", &[("project", project_name.as_str()), ("count", &count.to_string())])
+            } else {
+                crate::i18n::translate_fmt("workspace.project_context.remove-project-body-other", "Remove {project} and close {count} workspaces in Dragent. Running terminals and agents will be stopped.", &[("project", project_name.as_str()), ("count", &count.to_string())])
+            }
+        } else if count == 1 {
+            crate::i18n::translate_fmt("workspace.project_context.archive-body-one", "Archive {count} workspace for {project}.", &[("count", &count.to_string()), ("project", project_name.as_str())])
         } else {
-            format!(
-                "Archive {count} workspace{} for {project_name}.",
-                if count == 1 { "" } else { "s" }
-            )
+            crate::i18n::translate_fmt("workspace.project_context.archive-body-other", "Archive {count} workspaces for {project}.", &[("count", &count.to_string()), ("project", project_name.as_str())])
         };
         let red = theme.ui_red();
         let warning = Container::new(
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(8.0)
-                .with_child(Text::new("Linked worktrees may be deleted".to_string(), ui, crate::theme::type_scale::body())
+                .with_child(Text::new(crate::i18n::translate("workspace.project_context.linked-worktrees-deleted", "Linked worktrees may be deleted").to_string(), ui, crate::theme::type_scale::body())
                     .with_color(red)
                     .with_style(Properties::default().weight(Weight::Semibold)).finish())
-                .with_child(Text::new("Any linked worktrees opened as workspaces will be removed, including their uncommitted changes. This cannot be undone.".to_string(), ui, crate::theme::type_scale::body())
+                .with_child(Text::new(crate::i18n::translate("workspace.project_context.linked-worktrees-removed", "Any linked worktrees opened as workspaces will be removed, including their uncommitted changes. This cannot be undone.").to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme.main_text()).finish())
-                .with_child(Text::new("The project folder shown below stays on disk.".to_string(), ui, crate::theme::type_scale::body())
+                .with_child(Text::new(crate::i18n::translate("workspace.project_context.folder-stays-on-disk", "The project folder shown below stays on disk.").to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme.sub_text()).finish())
                 .finish(),
         )
@@ -760,11 +759,11 @@ impl WorkspaceView {
             theme,
             ui,
             if group.is_some() {
-                "Delete group and its workspaces?"
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.delete-group-title", "Delete group and its workspaces?"))
             } else if *delete {
-                "Delete Project from Dragent?"
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.delete-project-title", "Delete Project from Dragent?"))
             } else {
-                "Archive all workspaces?"
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.archive-all-title", "Archive all workspaces?"))
             },
             &body,
             Some(details.finish()),
@@ -772,15 +771,14 @@ impl WorkspaceView {
             !self.project_removal_busy,
             Some((
                 if self.project_removal_busy {
-                    "Working…"
+                    crate::i18n::translate("workspace.project_start.working", "Working…")
                 } else if group.is_some() {
-                    "Delete group"
+                    crate::i18n::translate("workspace.project_context.delete-group", "Delete group")
                 } else if *delete {
-                    "Delete Project"
+                    crate::i18n::translate("workspace.project_context.delete-project-button", "Delete Project")
                 } else {
-                    "Archive all"
-                }
-                .into(),
+                    crate::i18n::translate("workspace.project_context.archive-all", "Archive all")
+                },
                 WorkspaceAction::ConfirmProjectRemoval,
                 true,
                 !self.project_removal_busy,

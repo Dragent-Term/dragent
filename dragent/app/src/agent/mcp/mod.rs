@@ -668,7 +668,11 @@ pub fn on_demand_prompt_line(defs: &[(String, String, String)]) -> Option<String
         .map(|server| {
             let count = match server.tool_count {
                 1 => "1 tool".to_string(),
-                n => format!("{n} tools"),
+                n => crate::i18n::translate_fmt(
+                crate::terminal::ids::BLOCK_COUNT_TOOLS_OTHER,
+                "{n} tools",
+                &[("n", &n.to_string())],
+            ),
             };
             if server.sample_tools.is_empty() {
                 format!("{} ({count})", server.name)

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { signInCode } from "@/lib/signInCode";
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import { appDeepLink } from "@/lib/desktopHandoff";
+import { useI18n } from "@/i18n/client";
 
 interface SessionControlProps {
   session: {
@@ -22,6 +23,7 @@ export default function SessionControl({ session, scheme, state }: SessionContro
   const [code, setCode] = useState("");
   const [approval, setApproval] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [approvalError, setApprovalError] = useState("");
+  const { t } = useI18n();
   useEffect(() => {
     if (state) signInCode(state).then(setCode).catch(() => setCode(""));
   }, [state]);
@@ -73,8 +75,8 @@ export default function SessionControl({ session, scheme, state }: SessionContro
       <div className="flex items-center gap-4 p-4 rounded-xl bg-brand-emerald/10 border border-brand-emerald/20">
         <CheckCircle2 className="w-8 h-8 text-brand-emerald shrink-0 animate-bounce" />
         <div>
-          <h2 className="text-md font-bold text-white">Sign In Successful!</h2>
-          <p className="text-xs text-gray-400">Your session is authenticated and ready to link.</p>
+          <h2 className="text-md font-bold text-white">{t("auth.signin.success", "Sign In Successful!")}</h2>
+          <p className="text-xs text-gray-400">{t("auth.signin.ready", "Your session is authenticated and ready to link.")}</p>
         </div>
       </div>
 

@@ -52,7 +52,7 @@ pub(crate) fn compact_composer(
     mouse_state: impl Fn(&'static str) -> MouseStateHandle + Copy,
 ) -> Box<dyn Element> {
     // Terminal agent parity: same InputEditor reuse, same bottom controls
-    // ([+] attach, model picker, mic, salmon send/stop). Branch UI is
+    // ([+] attach, model picker, mic, solid send/stop). Branch UI is
     // deliberately omitted — there is no branch chip or branch div here.
     let busy = props.composer_busy;
     let has_text = props.composer_has_text || !props.composer_attachments.is_empty();
@@ -363,10 +363,10 @@ pub(crate) fn compact_composer(
     if crate::voice::supported() {
         let (icon_color, border_color) = match props.voice_state {
             crate::voice::VoiceUiState::Idle => (theme.sub_text(), None),
-            crate::voice::VoiceUiState::Connecting => (theme.accent, Some(theme.accent)),
+            crate::voice::VoiceUiState::Connecting | crate::voice::VoiceUiState::Finishing => (theme.accent, Some(theme.accent)),
             crate::voice::VoiceUiState::Recording => (theme.ui_red(), Some(theme.ui_red())),
         };
-        let glyph = if props.voice_state == crate::voice::VoiceUiState::Connecting {
+        let glyph = if props.voice_state.waits() {
             crate::icons::render_spinner(props.voice_spin, icon_color, 14.0)
         } else {
             render_icon(AppIcon::Microphone, icon_color, 14.0)
@@ -381,7 +381,7 @@ pub(crate) fn compact_composer(
             mic = mic.with_border(Border::all(1.0).with_border_color(bc));
         }
         controls = controls.with_child(
-            EventHandler::new(mic.finish())
+            EventHandler::new(crate::voice::mic(mic.finish()))
                 .on_left_mouse_down(move |ctx, _, _| {
                     ctx.dispatch_typed_action_for(
                         workspace_view_id,
@@ -393,9 +393,9 @@ pub(crate) fn compact_composer(
         );
     }
 
-    // ── Send / Stop (terminal salmon pattern) ──
-    let salmon = theme.accent;
-    let glyph_dark = theme.background;
+    // ── Send / Stop (terminal solid pattern) ──
+    let solid = theme.solid_button_background();
+    let glyph_dark = theme.solid_button_text();
     let (inner, action): (Box<dyn Element>, WorkspaceAction) = if busy {
         let square = Container::new(Empty::new().finish())
             .with_background_color(glyph_dark)
@@ -415,12 +415,12 @@ pub(crate) fn compact_composer(
         )
     };
     let bg = if busy || has_text {
-        salmon
+        solid
     } else {
         ColorU {
-            r: salmon.r,
-            g: salmon.g,
-            b: salmon.b,
+            r: solid.r,
+            g: solid.g,
+            b: solid.b,
             a: 110,
         }
     };
@@ -473,6 +473,7 @@ pub(crate) fn compact_composer(
         .with_margin_right(0.0)
         .with_background_color(theme.pane_surface())
         .finish();
+    let content = crate::voice::place(workspace_view_id, content);
     super::composer_input::file_drop_target(content, workspace_view_id, |paths| {
         WorkspaceAction::AttachShapeFiles { paths }
     })

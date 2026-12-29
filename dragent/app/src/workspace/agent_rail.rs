@@ -6,8 +6,8 @@
 //! tooltips, scrolling sideways when there are more than fit; clicking one
 //! opens it on a brand-new workspace tab. A + pinned at the row's right end
 //! opens the install menu, which lists only the agents not installed yet, each with
-//! its install action. Installation reuses the existing project-prompt
-//! modal/flow (`OpenPromptAgentInstall`) and its completion already
+//! its install action. Installation runs in the background
+//! (`installs`) and its completion
 //! refreshes `prompt_installed_agents`, so the strip follows with no
 //! restart. Launching reuses the workspace-tab system plus the same command
 //! resolution as the project prompt — no parallel agent session logic.
@@ -85,7 +85,7 @@ fn rail_tooltip(
         .finish()
 }
 
-/// Both rail layouts install through the embedded-terminal install modal.
+/// Both rail layouts install in the background.
 fn install_action(definition: &AgentDefinition) -> WorkspaceAction {
     match definition.builtin {
         Some(agent) => WorkspaceAction::OpenPromptAgentInstall { agent },
@@ -203,6 +203,10 @@ impl WorkspaceView {
         let machine = self.machine_agents(self.active_project_root().as_deref(), app);
         super::agent_definition::all_definitions(&self.cached_custom_agents, theme.is_dark)
             .into_iter()
+            .filter(|definition| {
+                definition.builtin != Some(super::action::PromptAgent::Dragent)
+                    || dragent_agent::autonomy::DRAGENT_OFFERED
+            })
             .map(|definition| {
                 let installed = match (&machine, definition.builtin) {
                     (_, Some(super::action::PromptAgent::Dragent)) => true,
@@ -302,7 +306,7 @@ impl WorkspaceView {
             rail_tooltip(
                 agent_icon_cell(plus),
                 plus_hovered && !menu_open,
-                "Add agents".to_string(),
+                crate::i18n::translate("workspace.agent_rail.add-agents", "Add agents"),
                 theme,
                 ui_font,
             ),
@@ -333,11 +337,11 @@ impl WorkspaceView {
             .map(|(definition, _)| definition)
             .collect();
         let title = if self.prompt_agent_checking {
-            "Checking installed agents…"
+            crate::i18n::translate("workspace.agent_rail.checking-installed-agents", "Checking installed agents…")
         } else if missing.is_empty() {
-            "Every agent is installed"
+            crate::i18n::translate("workspace.agent_rail.every-agent-is-installed", "Every agent is installed")
         } else {
-            "Install an agent"
+            crate::i18n::translate("workspace.agent_rail.install-an-agent", "Install an agent")
         };
         list = list.with_child(
             Container::new(
@@ -354,9 +358,12 @@ impl WorkspaceView {
             .with_padding_bottom(4.0)
             .finish(),
         );
+        let root = self.active_project_root();
+        let machine = root.as_deref().and_then(crate::remote_fs::resolve).map(|there| there.machine_id);
         for definition in &missing {
+            let installing = self.installs.installing(&definition.id, machine.as_deref());
             list = list.with_child(
-                self.render_agent_row_expanded(definition, false, theme, ui_font, view_id),
+                self.render_agent_row_expanded(definition, false, installing, theme, ui_font, view_id),
             );
         }
         let clear = warpui::color::ColorU::new(0, 0, 0, 0);
@@ -406,7 +413,7 @@ impl WorkspaceView {
     }
 
     /// Collapsed icon button with a name tooltip. Installed launches
-    /// immediately; uninstalled opens the install modal.
+    /// immediately; uninstalled installs.
     fn render_agent_icon_collapsed(
         &self,
         definition: &AgentDefinition,
@@ -478,7 +485,7 @@ impl WorkspaceView {
             // state we have not resolved yet.
             format!("{name} (checking…)")
         } else {
-            format!("Install {name}")
+            crate::i18n::translate_fmt("workspace.agent_launch_picker.install-name", "Install {name}", &[("name", name.as_str())])
         };
         // Tooltip needs the live hover state, like the toggle above.
         let hovered = self
@@ -498,6 +505,7 @@ impl WorkspaceView {
         &self,
         definition: &AgentDefinition,
         installed: bool,
+        installing: bool,
         theme: &Theme,
         ui_font: FamilyId,
         view_id: EntityId,
@@ -505,7 +513,7 @@ impl WorkspaceView {
         let agent_id = definition.id.clone();
         let install_action = install_action(definition);
         let row_install_action = install_action.clone();
-        let installable = !installed && !self.prompt_agent_checking;
+        let installable = !installed && !installing && !self.prompt_agent_checking;
         let mouse = self
             .header_mouse_states
             .borrow_mut()
@@ -519,7 +527,14 @@ impl WorkspaceView {
         // While detection is running, unresolved rows show no install action:
         // offering to install something that may already be present is the
         // same false state as the collapsed "(not installed)" tooltip.
-        let install: Box<dyn Element> = if !installable {
+        let install: Box<dyn Element> = if installing {
+            ConstrainedBox::new(
+                Align::new(crate::icons::render_spinner(super::installs::spin(), theme.accent, 13.0)).finish(),
+            )
+            .with_width(28.0)
+            .with_height(28.0)
+            .finish()
+        } else if !installable {
             Empty::new().finish()
         } else {
             let button = EventHandler::new(
@@ -543,7 +558,7 @@ impl WorkspaceView {
                 .lock()
                 .ok()
                 .is_some_and(|state| state.is_hovered());
-            rail_tooltip(button, hovered, "Install".to_string(), theme, ui_font)
+            rail_tooltip(button, hovered, crate::i18n::translate("workspace.agent_rail.install", "Install").to_string(), theme, ui_font)
         };
         let row = Hoverable::new(mouse, move |state| {
             let hovered = state.is_hovered();

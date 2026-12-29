@@ -100,6 +100,8 @@ export interface RelayTab {
   readonly agent_step: string | null;
   /** Recent pipeline entries, oldest-first. Null when there is nothing to show. */
   readonly agent_activity: readonly RelayAgentActivity[] | null;
+  /** The agent of an agent chat, which otherwise reads as a Dragent tab. Absent for all other tabs. */
+  readonly chat_agent?: string | null;
 }
 
 export interface RelayMachine {
@@ -406,6 +408,7 @@ function parseTab(entry: unknown): RelayTab | null {
     agent_work: agentWork,
     agent_step: agentStep,
     agent_activity: agentActivity,
+    chat_agent: isAgent ? optionalBoundedText(entry.chat_agent, RELAY_CATALOG_LIMITS.agentKind) : null,
   });
 }
 
@@ -422,13 +425,18 @@ export function isDragentTab(tab: RelayTab): boolean {
   );
 }
 
+/** The agent whose name and mark the tab shows. */
+export function shownAgent(tab: RelayTab): string | null {
+  return tab.chat_agent ?? tab.agent_kind;
+}
+
 /**
  * Phone rendering of the desktop header chip: `Dragent · <work> · <step>`,
  * omitting missing segments. Null for non-Dragent tabs. Missing context
  * reads as bare `Dragent` (older desktops send no context at all).
  */
 export function dragentStatusLine(tab: RelayTab): string | null {
-  if (!isDragentTab(tab)) return null;
+  if (!isDragentTab(tab) || tab.chat_agent) return null;
   const segments = ["Dragent"];
   if (tab.agent_work) segments.push(tab.agent_work);
   if (tab.agent_step) segments.push(tab.agent_step);

@@ -105,7 +105,7 @@ fn render_button_inner(
         .filter(|service| service.state == ServiceState::Ready)
         .count();
     let total = services.len();
-    let tooltip = format!("Language Servers · {ready}/{total} ready");
+    let tooltip = crate::i18n::translate_fmt("workspace.language_services_tray.tooltip-ready", "Language Servers · {ready}/{total} ready", &[("ready", &format!("{ready}")), ("total", &format!("{total}"))]);
     let health = overall_state(services).color(theme);
     Box::new(
         Hoverable::new(state, move |state| {
@@ -125,7 +125,7 @@ fn render_button_inner(
             if editor_placement {
                 content = content.with_child(
                     Text::new(
-                        format!("LSP {ready}/{total}"),
+                        crate::i18n::translate_fmt("workspace.language_services_tray.lsp-count", "LSP {ready}/{total}", &[("ready", &format!("{ready}")), ("total", &format!("{total}"))]),
                         ui,
                         crate::theme::type_scale::tiny(),
                     )
@@ -174,13 +174,13 @@ pub fn render_tray(
         .with_spacing(8.0)
         .with_child(render_icon(AppIcon::Bolt, theme.sub_text(), 14.0))
         .with_child(
-            Text::new("Language Servers", ui, crate::theme::type_scale::small())
+            Text::new(crate::i18n::translate("workspace.language_services_tray.language-servers", "Language Servers"), ui, crate::theme::type_scale::small())
                 .with_color(theme.main_text())
                 .finish(),
         )
         .with_child(
             Text::new(
-                format!("{ready}/{} running", services.len()),
+                crate::i18n::translate_fmt("workspace.language_services_tray.running-count", "{ready}/{total} running", &[("ready", &ready.to_string()), ("total", &services.len().to_string())]),
                 ui,
                 crate::theme::type_scale::tiny(),
             )
@@ -191,7 +191,7 @@ pub fn render_tray(
         .with_child(icon_action(
             "language_services_close",
             AppIcon::XClose,
-            "Close Language Servers",
+            &crate::i18n::translate("workspace.language_services_tray.close", "Close Language Servers"),
             WorkspaceAction::ToggleLanguageServicesPanel,
             theme,
             ui,
@@ -216,7 +216,7 @@ pub fn render_tray(
                 .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                 .with_child(text_action(
                     "language_services_restart_all",
-                    "Restart all",
+                    &crate::i18n::translate("workspace.language_services_tray.restart-all", "Restart all"),
                     WorkspaceAction::RestartLanguageServices,
                     theme,
                     ui,
@@ -225,7 +225,7 @@ pub fn render_tray(
                 ))
                 .with_child(text_action(
                     "language_services_stop_all",
-                    "Stop all",
+                    &crate::i18n::translate("workspace.language_services_tray.stop-all", "Stop all"),
                     WorkspaceAction::StopLanguageServices,
                     theme,
                     ui,
@@ -259,44 +259,44 @@ fn service_row(
     let health = service.state.color(theme);
     let action = match service.state {
         ServiceState::Available => Some((
-            "Enable",
+            crate::i18n::translate("settings.skills.enable-server", "Enable"),
             WorkspaceAction::RestartLanguageServer {
                 server_id: service.server_id.clone(),
             },
         )),
         ServiceState::Unavailable if service.installable => Some((
-            "Install",
+            crate::i18n::translate("workspace.agent_rail.install", "Install"),
             WorkspaceAction::InstallLanguageServer {
                 server_id: service.server_id.clone(),
             },
         )),
         ServiceState::Unavailable => None,
         ServiceState::Installed => Some((
-            "Start",
+            crate::i18n::translate("workspace.task_detail.start", "Start"),
             WorkspaceAction::RestartLanguageServer {
                 server_id: service.server_id.clone(),
             },
         )),
         ServiceState::Stopped => Some((
-            "Start",
+            crate::i18n::translate("workspace.task_detail.start", "Start"),
             WorkspaceAction::RestartLanguageServer {
                 server_id: service.server_id.clone(),
             },
         )),
         ServiceState::Downloading => Some((
-            "Downloading…",
+            crate::i18n::translate("workspace.language_services_tray.downloading", "Downloading…").to_string(),
             WorkspaceAction::RestartLanguageServer {
                 server_id: service.server_id.clone(),
             },
         )),
         ServiceState::Starting => Some((
-            "Starting…",
+            crate::i18n::translate("workspace.language_services_tray.starting", "Starting…"),
             WorkspaceAction::RestartLanguageServer {
                 server_id: service.server_id.clone(),
             },
         )),
         ServiceState::Ready => Some((
-            "Restart",
+            crate::i18n::translate("machines.detail.restart", "Restart"),
             WorkspaceAction::RestartLanguageServer {
                 server_id: service.server_id.clone(),
             },
@@ -354,7 +354,7 @@ fn service_row(
     if let Some((action_label, action)) = action {
         row = row.with_child(text_action(
             &format!("language_server_restart_{server_id}"),
-            action_label,
+            &action_label,
             action,
             theme,
             ui,
@@ -365,7 +365,7 @@ fn service_row(
     row = row.with_child(icon_action(
         &format!("language_server_stop_{server_id}"),
         AppIcon::XClose,
-        "Stop server",
+        &crate::i18n::translate("workspace.language_services_tray.stop-server", "Stop server"),
         WorkspaceAction::StopLanguageServer { server_id },
         theme,
         ui,

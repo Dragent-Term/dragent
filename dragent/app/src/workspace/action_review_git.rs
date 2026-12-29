@@ -126,6 +126,7 @@ use persistence::{PersistedSession, WindowChrome, WriterHandles};
 use uuid::Uuid;
 
 use super::language_nav::{parse_text_edits_for_path, DefinitionHoverResolution};
+use super::review_tabs::ReviewKind;
 use super::view::WorkspaceView;
 use super::view::{
     AddProjectMenu, ExplorerClipboardEntry, ExplorerClipboardMode, FolderGitBulkOp,
@@ -149,7 +150,7 @@ impl WorkspaceView {
             WorkspaceAction::CreatePullRequest => {
                 let Some(root) = self.review_ship.project_root.clone() else {
                     self.review_action_error =
-                        Some("No git checkout selected for this workspace.".to_string());
+                        Some(crate::i18n::translate("workspace.action_review_git.no-git-checkout-selected-for-this-workspace", "No git checkout selected for this workspace.").to_string());
                     ctx.notify();
                     return;
                 };
@@ -164,7 +165,7 @@ impl WorkspaceView {
             WorkspaceAction::PushBranch => {
                 let Some(root) = self.review_ship.project_root.clone() else {
                     self.review_action_error =
-                        Some("No git checkout selected for this workspace.".to_string());
+                        Some(crate::i18n::translate("workspace.action_review_git.no-git-checkout-selected", "No git checkout selected for this workspace."));
                     ctx.notify();
                     return;
                 };
@@ -199,15 +200,15 @@ impl WorkspaceView {
                                     String::from_utf8_lossy(&output.stderr).into_owned(),
                                 )
                             })
-                            .unwrap_or((false, "Could not start git.".to_string()))
+                            .unwrap_or((false, crate::i18n::translate("workspace.action_review_git.could-not-start-git", "Could not start git.").to_string()))
                     },
                     move |view, (success, stderr), ctx| {
                         view.review_action_busy = None;
                         if success {
                             view.review_action_notice = Some(if branch.is_empty() {
-                                "Pushed.".to_string()
+                                crate::i18n::translate("workspace.action_review_git.pushed", "Pushed.").to_string()
                             } else {
-                                format!("Pushed {branch}.")
+                                crate::i18n::translate_fmt("workspace.action_review_git.pushed-branch", "Pushed {branch}.", &[("branch", branch.as_str())])
                             });
                         } else {
                             view.review_action_error = Some(push_error_hint(&stderr));
@@ -266,50 +267,29 @@ impl WorkspaceView {
                     });
                 });
             }
-            WorkspaceAction::OpenGitDiff { rel_path, staged } => {
-                // Same root resolution as open_document_path: the document
-                // center's project, else the active terminal tab's cwd.
-                let owner_root = (self.document_center_open
-                    && self.document_tab_id == Some(self.active_tab_id))
-                .then(|| self.document_owner_root.clone())
-                .flatten();
-                let active_root = self
-                    .tabs
-                    .iter()
-                    .find(|tab| tab.id == self.active_tab_id)
-                    .filter(|tab| !tab.pane.is_settings())
-                    .and_then(|tab| tab.project_root.clone())
-                    .filter(|root| root.is_dir());
-                let Some(root) = owner_root.or(active_root) else {
+            WorkspaceAction::OpenGitDiff {
+                repo,
+                rel_path,
+                staged,
+            } => {
+                let Some(review) = self.show_review_tab(
+                    repo.as_deref(),
+                    ReviewKind::File {
+                        rel_path: rel_path.clone(),
+                        staged: *staged,
+                    },
+                    ctx,
+                ) else {
                     ctx.update_model(&self.project_sidebar_model, |model, model_ctx| {
                         model.set_document_notice(
                             false,
-                            "Unable to open diff location".to_string(),
+                            crate::i18n::translate("workspace.action_review_git.unable-to-open-diff-location", "Unable to open diff location").to_string(),
                             model_ctx,
                         );
                     });
                     return;
                 };
-                let root = super::project_sidebar::find_git_root(&root).unwrap_or(root);
-                // A diff click is an explicit request to see the editor, like
-                // a file click from the explorer: uncover the work item
-                // surface (which otherwise keeps covering the editor so the
-                // click appears to do nothing) and restore a maximized dock.
-                self.work_item_tab_active = false;
-                self.document_terminal_maximized = false;
-                self.show_document_center(ctx);
-                self.document_tab_id = Some(self.active_tab_id);
-                self.document_owner_root = Some(root.clone());
-                self.document_index_root = root.clone();
-                let review_path =
-                    Self::git_file_diff_tab_path(std::path::Path::new(rel_path), *staged);
-                let same_review = self.document_requested_path.as_ref() == Some(&review_path);
-                if !self.document_open_paths.contains(&review_path) {
-                    self.document_open_paths.push(review_path.clone());
-                }
-                self.document_requested_path = Some(review_path.clone());
-                self.document_preview_path = None;
-                self.reveal_document_tab(&review_path);
+                let (root, review_path) = (review.root, review.path);
                 let target = if *staged {
                     crate::git_status::diff_head::GitDiffTarget::Staged
                 } else {
@@ -318,11 +298,6 @@ impl WorkspaceView {
                 let cached = self.project_sidebar_model.read(ctx, |model, _| {
                     model.cached_git_file_diff(std::path::Path::new(rel_path), target)
                 });
-                if !same_review {
-                    ctx.update_view(&self.project_sidebar_view, |view, view_ctx| {
-                        view.prepare_git_diff(view_ctx);
-                    });
-                }
                 if let Some(diff) = cached {
                     ctx.update_model(&self.project_sidebar_model, |model, model_ctx| {
                         model.set_git_file_diff(diff, model_ctx);
@@ -333,7 +308,6 @@ impl WorkspaceView {
                 let rel_for_task = rel.clone();
                 let staged = *staged;
                 ctx.update_model(&self.project_sidebar_model, |model, model_ctx| {
-                    model.set_workspace_root(root.clone());
                     model.begin_git_diff(review_path.clone(), model_ctx);
                 });
                 ctx.spawn(
@@ -352,14 +326,14 @@ impl WorkspaceView {
                             let _ = tx.send(result);
                         });
                         rx.await
-                            .map_err(|_| "Git diff worker stopped unexpectedly".to_string())?
+                            .map_err(|_| crate::i18n::translate("workspace.action_review_git.git-diff-worker-stopped-unexpectedly", "Git diff worker stopped unexpectedly").to_string())?
                     },
                     move |view, result, ctx| {
                         if view.document_requested_path.as_ref() != Some(&review_path) {
                             log::debug!(
                                 "[git-diff] ignored stale result relative={} target={}",
                                 rel,
-                                if staged { "staged" } else { "working" }
+                                if staged { "staged" } else { crate::i18n::intern_label(crate::i18n::translate("automations.run-state.working", &crate::i18n::translate("teams.lead-state.working", "working"))) }
                             );
                             return;
                         }
@@ -373,9 +347,7 @@ impl WorkspaceView {
                                             relative_path: std::path::PathBuf::from(&rel),
                                             text: String::new(),
                                             visual_path: None,
-                                            error: Some(format!(
-                                                "Failed to load diff for {rel}:\n{error}"
-                                            )),
+                                            error: Some(crate::i18n::translate_fmt("workspace.action_review_git.failed-to-load-diff", "Failed to load diff for {path}:\n{error}", &[("path", rel.as_str()), ("error", &error.to_string())])),
                                             fingerprint: None,
                                         },
                                         model_ctx,
@@ -386,43 +358,15 @@ impl WorkspaceView {
                     },
                 );
             }
-            WorkspaceAction::OpenGitWorktreeDiff => {
-                let owner_root = (self.document_center_open
-                    && self.document_tab_id == Some(self.active_tab_id))
-                .then(|| self.document_owner_root.clone())
-                .flatten();
-                let active_root = self
-                    .tabs
-                    .iter()
-                    .find(|tab| tab.id == self.active_tab_id)
-                    .filter(|tab| !tab.pane.is_settings())
-                    .and_then(|tab| tab.project_root.clone())
-                    .filter(|root| root.is_dir());
-                let Some(root) = owner_root.or(active_root) else {
+            WorkspaceAction::OpenGitWorktreeDiff { repo } => {
+                let Some(review) =
+                    self.show_review_tab(repo.as_deref(), ReviewKind::AllChanges, ctx)
+                else {
                     return;
                 };
-                let root = super::project_sidebar::find_git_root(&root).unwrap_or(root);
-                // Same uncovering as OpenGitDiff: a diff click must hide the
-                // work item surface or the editor stays covered.
-                self.work_item_tab_active = false;
-                self.document_terminal_maximized = false;
-                self.show_document_center(ctx);
-                self.document_tab_id = Some(self.active_tab_id);
-                self.document_owner_root = Some(root.clone());
-                self.document_index_root = root.clone();
-                let review_path = std::path::PathBuf::from(".git-diff/Uncommitted Changes");
-                if !self.document_open_paths.contains(&review_path) {
-                    self.document_open_paths.push(review_path.clone());
-                }
-                self.document_requested_path = Some(review_path.clone());
-                self.document_preview_path = None;
-                self.reveal_document_tab(&review_path);
-                ctx.update_view(&self.project_sidebar_view, |view, view_ctx| {
-                    view.prepare_git_diff(view_ctx);
-                });
+                let (root, review_path) = (review.root, review.path);
                 let expected_review = review_path.clone();
                 ctx.update_model(&self.project_sidebar_model, |model, model_ctx| {
-                    model.set_workspace_root(root.clone());
                     model.begin_git_multi_diff(review_path, model_ctx);
                 });
                 ctx.spawn(
@@ -436,7 +380,7 @@ impl WorkspaceView {
                             );
                         });
                         rx.await
-                            .map_err(|_| "Git status worker stopped unexpectedly".to_string())?
+                            .map_err(|_| crate::i18n::translate("workspace.action_review_git.git-status-worker-stopped-unexpectedly", "Git status worker stopped unexpectedly").to_string())?
                     },
                     move |view, result, ctx| {
                         if view.document_requested_path.as_ref() != Some(&expected_review) {
@@ -452,9 +396,7 @@ impl WorkspaceView {
                                         ),
                                         text: String::new(),
                                         visual_path: None,
-                                        error: Some(format!(
-                                            "Failed to load working tree changes:\n{error}"
-                                        )),
+                                        error: Some(crate::i18n::translate_fmt("workspace.action_review_git.failed-to-load-changes", "Failed to load working tree changes:\n{error}", &[("error", &error.to_string())])),
                                         fingerprint: None,
                                     },
                                     model_ctx,
@@ -468,16 +410,14 @@ impl WorkspaceView {
                 let Some(attempt) = self.workspace_state.execution_attempt(*attempt_id).cloned()
                 else {
                     self.shape_coordination_error = Some(
-                        "This agent attempt is no longer available in the workspace history."
-                            .to_string(),
+                        crate::i18n::translate("workspace.action_review_git.attempt-no-longer-available", "This agent attempt is no longer available in the workspace history."),
                     );
                     ctx.notify();
                     return;
                 };
                 let Some(summary) = attempt.change_summary.clone() else {
                     self.shape_coordination_error = Some(
-                        "This agent attempt has not produced a structured change set yet."
-                            .to_string(),
+                        crate::i18n::translate("workspace.action_review_git.attempt-no-change-set-yet", "This agent attempt has not produced a structured change set yet."),
                     );
                     ctx.notify();
                     return;
@@ -489,8 +429,7 @@ impl WorkspaceView {
                     .filter(|root| root.is_dir())
                 else {
                     self.shape_coordination_error = Some(
-                        "The isolated checkout for this change set is no longer available. Its durable file summary remains in Changes, but source review ends when the candidate checkout is retired."
-                            .to_string(),
+                        crate::i18n::translate("workspace.action_review_git.isolated-checkout-gone", "The isolated checkout for this change set is no longer available. Its durable file summary remains in Changes, but source review ends when the candidate checkout is retired."),
                     );
                     ctx.notify();
                     return;
@@ -501,14 +440,11 @@ impl WorkspaceView {
                     .latest_structured_plan()
                     .and_then(|plan| plan.tasks.iter().find(|task| task.id == attempt.task_id))
                     .map(|task| task.title.clone())
-                    .unwrap_or_else(|| "Agent execution".to_string());
+                    .unwrap_or_else(|| crate::i18n::translate("workspace.action_review_git.agent-execution", "Agent execution").to_string());
                 let review_path = Self::workspace_attempt_diff_tab_path(*attempt_id);
                 let short_base = summary.base_revision.chars().take(8).collect::<String>();
-                let title = format!("Changes · {task_title}");
-                let subtitle = format!(
-                    "Agent attempt {} · base {} · read-only candidate",
-                    attempt.attempt_number, short_base
-                );
+                let title = crate::i18n::translate_fmt("workspace.action_review_git.changes-task-title", "Changes · {task}", &[("task", task_title.as_str())]);
+                let subtitle = crate::i18n::translate_fmt("workspace.action_review_git.agent-attempt-subtitle", "Agent attempt {number} · base {base} · read-only candidate", &[("number", &attempt.attempt_number.to_string()), ("base", short_base.as_str())]);
                 self.show_document_center(ctx);
                 self.work_item_tab_active = false;
                 self.document_tab_id = Some(self.active_tab_id);
@@ -549,7 +485,7 @@ impl WorkspaceView {
                             let _ = tx.send(result);
                         });
                         rx.await.map_err(|_| {
-                            "Agent change review worker stopped unexpectedly".to_string()
+                            crate::i18n::translate("workspace.action_review_git.agent-change-review-worker-stopped-unexpectedly", "Agent change review worker stopped unexpectedly").to_string()
                         })?
                     },
                     move |view, result, ctx| {
@@ -564,9 +500,7 @@ impl WorkspaceView {
                                         relative_path: expected_review.clone(),
                                         text: String::new(),
                                         visual_path: None,
-                                        error: Some(format!(
-                                            "Failed to load agent changes:\n{error}"
-                                        )),
+                                        error: Some(crate::i18n::translate_fmt("workspace.action_review_git.failed-to-load-agent-changes", "Failed to load agent changes:\n{error}", &[("error", &error.to_string())])),
                                         fingerprint: None,
                                     },
                                     model_ctx,
@@ -578,46 +512,26 @@ impl WorkspaceView {
                 self.save_session(ctx);
                 ctx.notify();
             }
-            WorkspaceAction::OpenGitCommitDiff { sha, short_sha } => {
-                let owner_root = (self.document_center_open
-                    && self.document_tab_id == Some(self.active_tab_id))
-                .then(|| self.document_owner_root.clone())
-                .flatten();
-                let active_root = self
-                    .tabs
-                    .iter()
-                    .find(|tab| tab.id == self.active_tab_id)
-                    .filter(|tab| !tab.pane.is_settings())
-                    .and_then(|tab| tab.project_root.clone())
-                    .filter(|root| root.is_dir());
-                let Some(root) = owner_root.or(active_root) else {
+            WorkspaceAction::OpenGitCommitDiff {
+                repo,
+                sha,
+                short_sha,
+            } => {
+                let Some(review) = self.show_review_tab(
+                    repo.as_deref(),
+                    ReviewKind::Commit {
+                        sha: short_sha.clone(),
+                    },
+                    ctx,
+                ) else {
                     return;
                 };
-                let root = super::project_sidebar::find_git_root(&root).unwrap_or(root);
-                // Same uncovering as OpenGitDiff: a diff click must hide the
-                // work item surface or the editor stays covered.
-                self.work_item_tab_active = false;
-                self.document_terminal_maximized = false;
-                self.show_document_center(ctx);
-                self.document_tab_id = Some(self.active_tab_id);
-                self.document_owner_root = Some(root.clone());
-                self.document_index_root = root.clone();
-                ctx.update_view(&self.project_sidebar_view, |view, view_ctx| {
-                    view.prepare_git_diff(view_ctx);
-                });
+                let (root, review_path) = (review.root, review.path);
                 let sha = sha.clone();
                 let sha_for_task = sha.clone();
                 let short_sha = short_sha.clone();
-                let review_path = std::path::PathBuf::from(format!(".git-history/{short_sha}"));
-                if !self.document_open_paths.contains(&review_path) {
-                    self.document_open_paths.push(review_path.clone());
-                }
-                self.document_requested_path = Some(review_path.clone());
-                self.document_preview_path = None;
-                self.reveal_document_tab(&review_path);
                 let expected_review = review_path.clone();
                 ctx.update_model(&self.project_sidebar_model, |model, model_ctx| {
-                    model.set_workspace_root(root.clone());
                     model.begin_git_diff(review_path, model_ctx);
                 });
                 ctx.spawn(
@@ -630,7 +544,7 @@ impl WorkspaceView {
                             ));
                         });
                         rx.await
-                            .map_err(|_| "Git commit worker stopped unexpectedly".to_string())?
+                            .map_err(|_| crate::i18n::translate("workspace.action_review_git.git-commit-worker-stopped-unexpectedly", "Git commit worker stopped unexpectedly").to_string())?
                     },
                     move |view, result, ctx| {
                         if view.document_requested_path.as_ref() != Some(&expected_review) {
@@ -646,9 +560,7 @@ impl WorkspaceView {
                                         )),
                                         text: String::new(),
                                         visual_path: None,
-                                        error: Some(format!(
-                                            "Failed to load commit {short_sha}:\n{error}"
-                                        )),
+                                        error: Some(crate::i18n::translate_fmt("workspace.action_review_git.failed-to-load-commit", "Failed to load commit {sha}:\n{error}", &[("sha", short_sha.as_str()), ("error", &error.to_string())])),
                                         fingerprint: None,
                                     },
                                     model_ctx,
@@ -678,8 +590,7 @@ impl WorkspaceView {
                 }
                 if self.terminal_owns_repository() {
                     self.show_ports_notice(
-                        "Finish creating the workspace first, then commit from Source Control."
-                            .to_string(),
+                        crate::i18n::translate("workspace.action_review_git.finish-creating-workspace-first", "Finish creating the workspace first, then commit from Source Control."),
                         ctx,
                     );
                     return;
@@ -728,10 +639,15 @@ impl WorkspaceView {
                     return;
                 }
 
-                let Some(cwd) = self.git_panel_state.borrow().cwd.clone() else {
+                let cwd = self.git_panel_state.borrow().cwd.clone();
+                // The person may have moved to another repository by the time
+                // the message is written.
+                let repository = cwd.clone().filter(|_| !self.member_git_models.is_empty());
+                let Some(cwd) = cwd else {
                     ctx.update_view(&self.project_sidebar_view, |sidebar, sidebar_ctx| {
                         sidebar.finish_git_commit_generation(
-                            Err("No Git repository found".to_string()),
+                            repository.as_deref(),
+                            Err(crate::i18n::translate("workspace.action_review_git.no-git-repository-found", "No Git repository found").to_string()),
                             sidebar_ctx,
                         );
                     });
@@ -741,8 +657,9 @@ impl WorkspaceView {
                 if !crate::settings::git_consumers::commit_ai_enabled() {
                     ctx.update_view(&self.project_sidebar_view, |sidebar, sidebar_ctx| {
                         sidebar.finish_git_commit_generation(
+                            repository.as_deref(),
                             Err(
-                                "Commit-message AI is disabled in Settings → Version Control."
+                                crate::i18n::translate("workspace.action_review_git.commit-message-ai-is-disabled-in-settings-versio", "Commit-message AI is disabled in Settings → Version Control.")
                                     .to_string(),
                             ),
                             sidebar_ctx,
@@ -750,25 +667,24 @@ impl WorkspaceView {
                     });
                     return;
                 }
-                let agent_api = crate::agent::default_agent_api();
-                let selected = crate::settings::AppSettings::load().selected_model;
-                let model = crate::settings::git_consumers::commit_ai_model(&selected);
                 ctx.spawn(
                     async move {
                         let (tx, rx) = futures::channel::oneshot::channel();
                         crate::bg::detach(move || {
-                            let result = crate::git_status::commit_message::generate_for_repository(
-                                &cwd, &agent_api, &model,
-                            );
+                            let result = crate::git_status::commit_message::generate_for_repository(&cwd);
                             let _ = tx.send(result);
                         });
                         rx.await.unwrap_or_else(|_| {
-                            Err("The commit-message worker stopped unexpectedly".to_string())
+                            Err(crate::i18n::translate("workspace.action_review_git.the-commit-message-worker-stopped-unexpectedly", "The commit-message worker stopped unexpectedly").to_string())
                         })
                     },
-                    |view, result, ctx| {
+                    move |view, result, ctx| {
                         ctx.update_view(&view.project_sidebar_view, |sidebar, sidebar_ctx| {
-                            sidebar.finish_git_commit_generation(result, sidebar_ctx);
+                            sidebar.finish_git_commit_generation(
+                                repository.as_deref(),
+                                result,
+                                sidebar_ctx,
+                            );
                         });
                     },
                 );
@@ -777,12 +693,11 @@ impl WorkspaceView {
                 if let Some((rel_path, hunk_index, old_start, new_start)) =
                     self.pending_discard_hunk.take()
                 {
-                    let cwd = self
-                        .project_sidebar_model
-                        .read(ctx, |model, _| model.active_cwd.clone());
+                    let cwd = Some(self.open_buffer_root(ctx));
                     let status_handle = self.project_sidebar_model.clone();
                     if let Some(cwd) = cwd {
                         let refresh_cwd = cwd.clone();
+                        let hunk_root = cwd.clone();
                         let refresh_path = rel_path.clone();
                         ctx.spawn(
                             async move {
@@ -813,11 +728,13 @@ impl WorkspaceView {
                                     if let Err(error) = &operation {
                                         model.set_document_notice(
                                             false,
-                                            format!("Discard hunk failed: {error}"),
+                                            crate::i18n::translate_fmt("workspace.action_review_git.discard-hunk-failed", "Discard hunk failed: {error}", &[("error", &error.to_string())]),
                                             model_ctx,
                                         );
                                     }
-                                    if model.git_multi_diff.is_some() {
+                                    if model.workspace_root() != hunk_root {
+                                    // Another repository's tab is in front by now.
+                                } else if model.git_multi_diff.is_some() {
                                         if let Ok(diff) = multi {
                                             model.set_git_multi_diff(diff, model_ctx);
                                         }
@@ -827,14 +744,7 @@ impl WorkspaceView {
                                         }
                                     }
                                 });
-                                view.run_on_git_terminal(ctx, |pane, ctx| {
-                                    let git_status =
-                                        pane.read(ctx, |terminal, _| terminal.git_repo_status());
-                                    let cwd = git_status.read(ctx, |model, _| model.cwd.clone());
-                                    ctx.update_model(&git_status, |model, model_ctx| {
-                                        model.refresh_bypass_throttle(cwd, model_ctx);
-                                    });
-                                });
+                                view.refresh_git_after_hunk(&hunk_root, ctx);
                             },
                         );
                     }
@@ -866,12 +776,11 @@ impl WorkspaceView {
                 let hunk_index = *hunk_index;
                 let expected_starts = (*old_start, *new_start);
                 let staged = *staged;
-                let cwd = self
-                    .project_sidebar_model
-                    .read(ctx, |model, _| model.active_cwd.clone());
+                let cwd = Some(self.open_buffer_root(ctx));
                 let status_handle = self.project_sidebar_model.clone();
                 if let Some(cwd) = cwd {
                     let refresh_cwd = cwd.clone();
+                    let hunk_root = cwd.clone();
                     let refresh_path = rel_path.clone();
                     ctx.spawn(
                         async move {
@@ -882,7 +791,7 @@ impl WorkspaceView {
                                 .iter()
                                 .find(|hunk| (hunk.old_start, hunk.new_start) == expected_starts)
                                 .or_else(|| hunks.get(hunk_index))
-                                .ok_or_else(|| "Git hunk no longer exists".to_string())
+                                .ok_or_else(|| crate::i18n::translate("gitstatus.hunk_stage.git-hunk-no-longer-exists", &crate::i18n::translate("workspace.action_review_git.git-hunk-no-longer-exists", "Git hunk no longer exists")).to_string())
                                 .and_then(|hunk| {
                                     if staged {
                                         crate::git_status::hunk_stage::unstage_hunk(
@@ -919,11 +828,13 @@ impl WorkspaceView {
                                 if let Err(error) = &operation {
                                     model.set_document_notice(
                                         false,
-                                        format!("Git hunk action failed: {error}"),
+                                        crate::i18n::translate_fmt("workspace.action_review_git.git-hunk-failed", "Git hunk action failed: {error}", &[("error", &error.to_string())]),
                                         model_ctx,
                                     );
                                 }
-                                if model.git_multi_diff.is_some() {
+                                if model.workspace_root() != hunk_root {
+                                    // Another repository's tab is in front by now.
+                                } else if model.git_multi_diff.is_some() {
                                     if let Ok(diff) = multi {
                                         model.set_git_multi_diff(diff, model_ctx);
                                     }
@@ -933,14 +844,7 @@ impl WorkspaceView {
                                     }
                                 }
                             });
-                            view.run_on_git_terminal(ctx, |pane, ctx| {
-                                let git_status =
-                                    pane.read(ctx, |terminal, _| terminal.git_repo_status());
-                                let cwd = git_status.read(ctx, |model, _| model.cwd.clone());
-                                ctx.update_model(&git_status, |model, model_ctx| {
-                                    model.refresh_bypass_throttle(cwd, model_ctx);
-                                });
-                            });
+                            view.refresh_git_after_hunk(&hunk_root, ctx);
                         },
                     );
                 }
@@ -983,8 +887,7 @@ impl WorkspaceView {
                     repository
                 } else {
                     return Err(
-                        "This folder isn't a Git repository. Open one, then create the pull request."
-                            .to_string(),
+                        crate::i18n::translate("workspace.action_review_git.folder-not-a-repo-pr", "This folder isn't a Git repository. Open one, then create the pull request."),
                     );
                 };
                 // The branch must exist on the remote before a PR can be
@@ -995,7 +898,7 @@ impl WorkspaceView {
                     &root.to_string_lossy(),
                 );
                 if branch.is_empty() || branch == "HEAD" {
-                    return Err("Check out a branch before creating the pull request.".to_string());
+                    return Err(crate::i18n::translate("workspace.creation_repos.checkout-branch-before-pr", "Check out a branch before creating a pull request."));
                 }
                 match crate::git_cmd::GitCommand::new()
                     .no_window()
@@ -1005,12 +908,9 @@ impl WorkspaceView {
                 {
                     Ok(output) if output.status.success() => {}
                     Ok(output) => {
-                        return Err(format!(
-                            "Could not push {branch}: {}",
-                            String::from_utf8_lossy(&output.stderr).trim()
-                        ));
+                        return Err(crate::i18n::translate_fmt("workspace.action_review_git.could-not-push-branch", "Could not push {branch}: {error}", &[("branch", branch.as_str()), ("error", &String::from_utf8_lossy(&output.stderr).trim().to_string())]));
                     }
-                    Err(error) => return Err(format!("Could not push {branch}: {error}")),
+                    Err(error) => return Err(crate::i18n::translate_fmt("workspace.action_review_git.could-not-push-branch", "Could not push {branch}: {error}", &[("branch", branch.as_str()), ("error", &error.to_string())])),
                 }
                 #[cfg(not(target_family = "wasm"))]
                 {
@@ -1023,7 +923,7 @@ impl WorkspaceView {
                     }
                     if let Some(result) = dragent_host::github::create_pull_request_from_head(&root) {
                         return result.map(|url| (url, false)).map_err(|error| {
-                            format!("Could not create the pull request: {error}")
+                            crate::i18n::translate_fmt("workspace.action_review_git.could-not-create-pr", "Could not create the pull request: {error}", &[("error", &error.to_string())])
                         });
                     }
                 }
@@ -1032,7 +932,7 @@ impl WorkspaceView {
                 }
                 match run_gh(&root, &["pr", "create", "--fill"]) {
                     Ok(output) => Ok((pr_url_from_output(&output).unwrap_or_default(), false)),
-                    Err(error) => Err(format!("Could not create the pull request: {error}")),
+                    Err(error) => Err(crate::i18n::translate_fmt("workspace.action_review_git.could-not-create-pr", "Could not create the pull request: {error}", &[("error", &error.to_string())])),
                 }
             },
             move |view, result: Result<(String, bool), String>, ctx| {
@@ -1040,9 +940,9 @@ impl WorkspaceView {
                 match result {
                     Ok((url, existed)) if !url.is_empty() => {
                         let notice = if existed {
-                            "Opened the existing pull request."
+                            crate::i18n::translate("workspace.action_review_git.opened-the-existing-pull-request", "Opened the existing pull request.")
                         } else {
-                            "Pull request created."
+                            crate::i18n::translate("workspace.action_review_git.pull-request-created", "Pull request created.")
                         };
                         view.review_action_notice = Some(notice.to_string());
                         view.prompt_notice = Some(notice.to_string());
@@ -1054,7 +954,7 @@ impl WorkspaceView {
                         view.handle_action(&WorkspaceAction::OpenExternalUrl { url }, ctx);
                     }
                     Ok(_) => {
-                        let error = "Could not create the pull request. Check `gh auth status` and network access, then try again.".to_string();
+                        let error = crate::i18n::translate("workspace.action_review_git.could-not-create-pr-check", "Could not create the pull request. Check `gh auth status` and network access, then try again.").to_string();
                         view.review_action_error = Some(error.clone());
                         view.prompt_notice = Some(error);
                     }
@@ -1097,7 +997,7 @@ pub(crate) fn run_gh(root: &std::path::Path, args: &[&str]) -> Result<String, St
         .env("GH_PAGER", "")
         .no_window()
         .output()
-        .map_err(|error| format!("Could not start gh: {error}"))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.action_review_git.could-not-start-gh", "Could not start gh: {error}", &[("error", &error.to_string())]))?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     } else {
@@ -1131,10 +1031,9 @@ fn push_error_hint(stderr: &str) -> String {
         || lower.contains("non-fast-forward")
         || lower.contains("fetch first")
     {
-        "Push rejected: the remote has commits you don't. Pull or rebase first, then push again."
-            .to_string()
+        crate::i18n::translate("workspace.action_review_git.push-rejected-hint", "Push rejected: the remote has commits you don't. Pull or rebase first, then push again.")
     } else if stderr.trim().is_empty() {
-        "Push failed.".to_string()
+        crate::i18n::translate("workspace.action_review_git.push-failed", "Push failed.").to_string()
     } else {
         stderr.trim().chars().take(300).collect()
     }

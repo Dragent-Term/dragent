@@ -188,19 +188,28 @@ pub(crate) fn new_work_intro(theme: &Theme, font: FamilyId) -> Box<dyn Element> 
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_spacing(8.0)
             .with_child(label(
-                "Shape a new outcome",
+                &crate::i18n::translate(
+                    "workspace.shape_view_plan.shape-new-outcome",
+                    "Shape a new outcome",
+                ),
                 theme.main_text(),
                 17.0,
                 font,
             ))
             .with_child(label(
-                "Describe the result you want, the context that matters, and any constraints.",
+                &crate::i18n::translate(
+                    "workspace.shape_view_plan.describe-result",
+                    "Describe the result you want, the context that matters, and any constraints.",
+                ),
                 theme.sub_text(),
                 11.0,
                 font,
             ))
             .with_child(label(
-                "Dragent will create one durable work item, then the Principal will turn the conversation into an editable brief and plan.",
+                &crate::i18n::translate(
+                    "workspace.shape_view_plan.durable-work-item",
+                    "Dragent will create one durable work item, then the Principal will turn the conversation into an editable brief and plan.",
+                ),
                 theme.disabled_text(),
                 10.2,
                 font,
@@ -383,7 +392,10 @@ pub(super) fn render_editable_plan(
     let ui = &ui;
     let Some(proposal) = proposal else {
         return Container::new(label(
-            "Describe the outcome you want. The Principal will turn it into an editable plan.",
+            &crate::i18n::translate(
+                "workspace.shape_view_plan.describe-outcome",
+                "Describe the outcome you want. The Principal will turn it into an editable plan.",
+            ),
             theme.sub_text(),
             10.5,
             font,
@@ -445,8 +457,22 @@ pub(super) fn render_editable_plan(
             .unwrap_or(&proposal.plan_summary);
         (
             work_brief.map_or_else(
-                || format!("Proposed plan · v{}", proposal.revision),
-                |brief| format!("Work brief · v{}", brief.version),
+                || {
+                    let revision = proposal.revision.to_string();
+                    crate::i18n::translate_fmt(
+                        "workspace.shape_view_plan.proposed-plan",
+                        "Proposed plan · v{revision}",
+                        &[("revision", revision.as_str())],
+                    )
+                },
+                |brief| {
+                    let version = brief.version.to_string();
+                    crate::i18n::translate_fmt(
+                        "workspace.shape_view_plan.work-brief",
+                        "Work brief · v{version}",
+                        &[("version", version.as_str())],
+                    )
+                },
             ),
             editable_record_list(
                 [(
@@ -485,7 +511,10 @@ pub(super) fn render_editable_plan(
                     .with_child(label(&heading, theme.main_text(), WI_SUBHEAD, font))
                     .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                     .with_child(label(
-                        "Select an item to edit",
+                        &crate::i18n::translate(
+                            "workspace.shape_view_plan.select-item-to-edit",
+                            "Select an item to edit",
+                        ),
                         theme.disabled_text(),
                         WI_CAPTION,
                         font,
@@ -499,16 +528,24 @@ pub(super) fn render_editable_plan(
             .with_border(Border::bottom(1.0).with_border_color(theme.border()))
             .finish(),
         )
-        .with_child(plan_row("Goal", goal, theme, font));
+        .with_child(plan_row(
+            &crate::i18n::translate("workspace.shape_view_plan.goal", "Goal"),
+            goal,
+            theme,
+            font,
+        ));
     // NOTE: no shared top-placed editor panel — each editable row renders
     // its own panel inline (see editable_record_list / plan_task_row /
     // with_add_control / role_contract_field), exactly where clicked.
     rows = rows
         .with_child(plan_row(
-            "Requirements",
+            &crate::i18n::translate("workspace.shape_view_plan.requirements", "Requirements"),
             with_add_control(
                 requirements,
-                "+ Add requirement",
+                crate::i18n::translate(
+                    "workspace.shape_view_plan.add-requirement",
+                    "+ Add requirement",
+                ),
                 super::ShapeRecordEditTarget::NewRequirement,
                 workspace_view_id,
                 ui,
@@ -519,10 +556,10 @@ pub(super) fn render_editable_plan(
             font,
         ))
         .with_child(plan_row(
-            "Open decisions",
+            &crate::i18n::translate("workspace.shape_view_plan.open-decisions", "Open decisions"),
             with_add_control(
                 decisions,
-                "+ Add decision",
+                crate::i18n::translate("workspace.shape_view_plan.add-decision", "+ Add decision"),
                 super::ShapeRecordEditTarget::NewDecision,
                 workspace_view_id,
                 ui,
@@ -533,10 +570,16 @@ pub(super) fn render_editable_plan(
             font,
         ))
         .with_child(plan_row(
-            "Acceptance criteria",
+            &crate::i18n::translate(
+                "workspace.review_workspace.acceptance-criteria",
+                "Acceptance criteria",
+            ),
             with_add_control(
                 criteria,
-                "+ Add criterion",
+                crate::i18n::translate(
+                    "workspace.shape_view_plan.add-criterion",
+                    "+ Add criterion",
+                ),
                 super::ShapeRecordEditTarget::NewAcceptanceCriterion,
                 workspace_view_id,
                 ui,
@@ -547,7 +590,10 @@ pub(super) fn render_editable_plan(
             font,
         ))
         .with_child(plan_row(
-            "Repository context",
+            &crate::i18n::translate(
+                "workspace.shape_view_plan.repository-context",
+                "Repository context",
+            ),
             with_add_control(
                 editable_record_list(
                     artifacts.iter().map(|artifact| {
@@ -566,7 +612,7 @@ pub(super) fn render_editable_plan(
                     theme,
                     font,
                 ),
-                "+ Add artifact",
+                crate::i18n::translate("workspace.shape_view_plan.add-artifact", "+ Add artifact"),
                 super::ShapeRecordEditTarget::NewArtifact,
                 workspace_view_id,
                 ui,
@@ -577,17 +623,34 @@ pub(super) fn render_editable_plan(
             font,
         ));
     if let Some(approach) = approach {
-        rows = rows.with_child(plan_row("Approach", approach, theme, font));
+        rows = rows.with_child(plan_row(
+            &crate::i18n::translate("workspace.shape_view_plan.approach", "Approach"),
+            approach,
+            theme,
+            font,
+        ));
     }
     // A role is the primary unit here, not a task: each role card owns its
     // mission, its one model picker, and its own nested tasks — never the
     // task showing (or editing) a model of its own.
+    let team_label = {
+        let role_count = proposed_roles.len().to_string();
+        if proposed_roles.len() == 1 {
+            crate::i18n::translate_fmt(
+                "workspace.shape_view_plan.team-tasks-one",
+                "Team & tasks · {count} role",
+                &[("count", role_count.as_str())],
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                "workspace.shape_view_plan.team-tasks-other",
+                "Team & tasks · {count} roles",
+                &[("count", role_count.as_str())],
+            )
+        }
+    };
     rows = rows.with_child(plan_row(
-        &format!(
-            "Team & tasks · {} role{}",
-            proposed_roles.len(),
-            if proposed_roles.len() == 1 { "" } else { "s" }
-        ),
+        &team_label,
         plan_team_and_tasks_section(
             plan,
             proposed_roles,
@@ -653,7 +716,15 @@ pub(crate) fn owned_decision_list(
     font: FamilyId,
 ) -> Box<dyn Element> {
     if lines.is_empty() {
-        return label("No open decisions", theme.disabled_text(), WI_BODY, font);
+        return label(
+            &crate::i18n::translate(
+                "workspace.shape_view_plan.no-open-decisions",
+                "No open decisions",
+            ),
+            theme.disabled_text(),
+            WI_BODY,
+            font,
+        );
     }
     let mut list = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -672,7 +743,10 @@ pub(crate) fn owned_decision_list(
                 .with_child(label(decision, theme.sub_text(), WI_BODY, font))
                 .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                 .with_child(status_badge(
-                    "Needs decision",
+                    &crate::i18n::translate(
+                        "workspace.shape_view_plan.needs-decision",
+                        "Needs decision",
+                    ),
                     theme.ui_yellow(),
                     theme,
                     font,
@@ -736,7 +810,10 @@ pub(crate) fn plan_team_and_tasks_section(
         .with_spacing(6.0);
     if proposed_roles.is_empty() {
         list = list.with_child(label(
-            "No proposed team yet — ask the Principal to propose one.",
+            &crate::i18n::translate(
+                "workspace.shape_view_plan.no-proposed-team",
+                "No proposed team yet — ask the Principal to propose one.",
+            ),
             theme.disabled_text(),
             10.1,
             font,
@@ -753,23 +830,41 @@ pub(crate) fn plan_team_and_tasks_section(
             role.status,
             WorkContractStatus::Draft | WorkContractStatus::Proposed
         );
-        let (badge_text, badge_color) = match role.status {
-            WorkContractStatus::Approved => ("Approved", theme.ui_green()),
-            WorkContractStatus::Active => ("Active", theme.accent),
-            WorkContractStatus::Completed => ("Completed", theme.ui_green()),
-            WorkContractStatus::Revoked => ("Revoked", theme.ui_red()),
-            _ if pending => ("Approving…", theme.ui_yellow()),
-            _ => ("Needs approval", theme.ui_yellow()),
+        let (badge_text, badge_color): (String, _) = match role.status {
+            WorkContractStatus::Approved => (
+                crate::i18n::translate("terminal.approval.approved", "Approved"),
+                theme.ui_green(),
+            ),
+            WorkContractStatus::Active => (
+                crate::i18n::translate("automations.row.active", &crate::i18n::translate("automations.stats.active", "Active")),
+                theme.accent,
+            ),
+            WorkContractStatus::Completed => (
+                crate::i18n::translate("workspace.exec_view_cards.task-completed", "Completed"),
+                theme.ui_green(),
+            ),
+            WorkContractStatus::Revoked => (
+                crate::i18n::translate("workspace.shape_view_plan.status-revoked", "Revoked"),
+                theme.ui_red(),
+            ),
+            _ if pending => (
+                crate::i18n::translate("workspace.shape_view_roles.approving", "Approving…"),
+                theme.ui_yellow(),
+            ),
+            _ => (
+                crate::i18n::translate("settings.skills.needs-approval", "Needs approval"),
+                theme.ui_yellow(),
+            ),
         };
         let mut header = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(7.0)
             .with_child(label(&role.name, theme.main_text(), WI_SUBHEAD, font))
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-            .with_child(status_badge(badge_text, badge_color, theme, font));
+            .with_child(status_badge(&badge_text, badge_color, theme, font));
         if approvable {
             header = header.with_child(record_edit_button(
-                "Approve",
+                crate::i18n::translate("workspace.work_journey.approve", "Approve"),
                 WorkspaceAction::ApproveProposedRole {
                     work_contract_id: contract_id,
                 },
@@ -836,7 +931,12 @@ pub(crate) fn plan_team_and_tasks_section(
         let mut tasks = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(3.0)
-            .with_child(label("Unassigned", theme.disabled_text(), WI_SMALL, font));
+            .with_child(label(
+                &crate::i18n::translate("workspace.shape_view_plan.unassigned", "Unassigned"),
+                theme.disabled_text(),
+                WI_SMALL,
+                font,
+            ));
         for (index, task) in remaining {
             tasks = tasks.with_child(plan_task_row(
                 task,
@@ -866,7 +966,7 @@ pub(crate) fn plan_team_and_tasks_section(
     if plan.is_some() {
         list = list.with_child(
             Container::new(record_edit_button(
-                "+ Add task",
+                crate::i18n::translate("workspace.shape_view_plan.add-task", "+ Add task"),
                 WorkspaceAction::StartShapeRecordEdit {
                     target: super::ShapeRecordEditTarget::NewPlanTask,
                 },

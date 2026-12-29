@@ -37,6 +37,12 @@ impl IdeMetrics {
     pub const TAB_ACTIVE_RAIL: f32 = 2.0;
     /// Rounded tab chips (main tabs and the right sidebar's tabs).
     pub const TAB_CHIP_HEIGHT: f32 = 32.0;
+    /// Space above and below a tab in a bar as tall as a panel's header, so
+    /// the open tab's outline stays clear of the bar's own lines.
+    pub const TAB_CHIP_INSET_Y: f32 = 4.0;
+    /// Height of a tab in such a bar.
+    pub const PANEL_TAB_CHIP_HEIGHT: f32 =
+        crate::theme::PANEL_HEADER_HEIGHT - 2.0 * Self::TAB_CHIP_INSET_Y;
     pub const TAB_CHIP_RADIUS: f32 = 6.0;
     pub const TAB_CHIP_GAP: f32 = 4.0;
     pub const TAB_DIVIDER_HEIGHT: f32 = 20.0;
@@ -59,9 +65,8 @@ impl IdeMetrics {
 ///
 /// Rules (terminal header is the reference):
 /// - `min_height` is PANEL_HEADER_HEIGHT (34) for every bar, except the
-///   file tab bar, which passes 0.0: it shrink-fits its cards
-///   (`navbar height = file card height`), so no empty space can sit
-///   between the cards and the divider.
+///   file tab bar, which passes 0.0: it is as tall as its cards and the
+///   even space the cards keep above and below them.
 /// - zero vertical padding, zero margin: inner content centers in the
 ///   leftover space instead of pushing its bar taller.
 /// - one bottom border in `outline` at the same position in every bar.

@@ -63,10 +63,10 @@ const ZONES: [&str; 22] = [
     "Pacific/Auckland",
 ];
 
-fn trigger_label(trigger: Trigger) -> &'static str {
+fn trigger_label(trigger: Trigger) -> String {
     match trigger {
-        Trigger::Schedule => "On schedule",
-        Trigger::Manual => "Run manually",
+        Trigger::Schedule => crate::i18n::translate("automations.trigger.schedule", "On schedule"),
+        Trigger::Manual => crate::i18n::translate("automations.trigger.manual", "Run manually"),
     }
 }
 
@@ -164,7 +164,7 @@ fn form_error(view: &AutomationsView, theme: &Theme) -> Option<Box<dyn Element>>
             view.view_id,
             view.mouse("upgrade-form"),
             Some(AppIcon::ArrowUp),
-            "Upgrade to Pro",
+            &crate::i18n::translate("automations.form.upgrade-pro", "Upgrade to Pro"),
             ButtonKind::Primary,
             Some(A::Upgrade),
         ));
@@ -183,7 +183,7 @@ pub(crate) fn create_panel(view: &AutomationsView, theme: &Theme) -> Box<dyn Ele
         .with_child(card_section(
             theme,
             ui,
-            "Name",
+            &crate::i18n::translate("automations.form.name", &crate::i18n::translate("workspace.view_build.name", "Name")),
             field(theme, &view.name_editor, 0.0),
         ))
         .with_child(form_fields(view, theme));
@@ -204,7 +204,10 @@ pub(crate) fn create_panel(view: &AutomationsView, theme: &Theme) -> Box<dyn Ele
                             1.0,
                             label(
                                 ui,
-                                "Start from a template",
+                                &crate::i18n::translate(
+                                    "automations.form.start-from-template",
+                                    "Start from a template",
+                                ),
                                 13.0,
                                 if state.is_hovered() {
                                     theme.main_text()
@@ -270,7 +273,7 @@ pub(crate) fn create_panel(view: &AutomationsView, theme: &Theme) -> Box<dyn Ele
                 id,
                 view.mouse("cancel-create"),
                 None,
-                "Cancel",
+                &crate::i18n::translate("automations.dialog.cancel", &crate::i18n::translate("tasks.form.cancel", &crate::i18n::translate("teams.delete.cancel", &crate::i18n::translate("tasks.form.cancel", "Cancel")))),
                 ButtonKind::Secondary,
                 Some(A::ClosePanel),
             ))
@@ -280,7 +283,7 @@ pub(crate) fn create_panel(view: &AutomationsView, theme: &Theme) -> Box<dyn Ele
                 id,
                 view.mouse("create"),
                 None,
-                "Create automation",
+                &crate::i18n::translate("automations.form.create-automation", "Create automation"),
                 ButtonKind::Primary,
                 Some(A::Save),
             ))
@@ -291,14 +294,19 @@ pub(crate) fn create_panel(view: &AutomationsView, theme: &Theme) -> Box<dyn Ele
     .with_uniform_padding(12.0)
     .finish();
 
+    let new_title = crate::i18n::translate("automations.panel.new-title", &crate::i18n::translate("automations.page.new", &crate::i18n::translate("automations.panel.new-title", "New automation")));
+    let new_subtitle = crate::i18n::translate(
+        "automations.panel.new-subtitle",
+        "An agent runs this on a schedule, in its own workspace.",
+    );
     Flex::column()
         .with_main_axis_size(MainAxisSize::Max)
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_child(panel_header(
             view,
             theme,
-            "New automation",
-            Some("An agent runs this on a schedule, in its own workspace."),
+            &new_title,
+            Some(new_subtitle.as_str()),
         ))
         .with_child(scrolling(view, theme, body.finish()))
         .with_child(templates)
@@ -337,7 +345,7 @@ pub(crate) fn detail_panel(
                     id,
                     view.mouse("menu-history"),
                     AppIcon::History,
-                    "Prompt history",
+                    &crate::i18n::translate("automations.detail.prompt-history", "Prompt history"),
                     false,
                     A::ShowPromptHistory,
                 ),
@@ -347,7 +355,7 @@ pub(crate) fn detail_panel(
                     id,
                     view.mouse("menu-link"),
                     AppIcon::Copy,
-                    "Copy link",
+                    &crate::i18n::translate("automations.detail.copy-link", "Copy link"),
                     false,
                     A::CopyLink(automation.id.clone()),
                 ),
@@ -358,7 +366,7 @@ pub(crate) fn detail_panel(
                     id,
                     view.mouse("menu-delete"),
                     AppIcon::XClose,
-                    "Delete automation",
+                    &crate::i18n::translate("automations.detail.delete", "Delete automation"),
                     true,
                     A::RequestDelete,
                 ),
@@ -391,18 +399,34 @@ pub(crate) fn detail_panel(
         .and_then(|run| run.scheduled_at_ms);
     let (banner_text, banner_color) = if over {
         (
-            "Not running: the free plan runs your first 4 automations. Upgrade to Pro to run them all.".to_string(),
+            crate::i18n::translate(
+                "automations.detail.over-limit",
+                "Not running: the free plan runs your first 4 automations. Upgrade to Pro to run them all.",
+            ),
             theme.ui_yellow(),
         )
     } else {
         match (automation.enabled, next) {
-            (true, Some(next)) => (format!("Next run {}", format_time(next)), theme.accent),
+            (true, Some(next)) => (
+                crate::i18n::translate_fmt(
+                    "automations.detail.next-run",
+                    "Next run {when}",
+                    &[("when", &format_time(next))],
+                ),
+                theme.accent,
+            ),
             (true, None) => (
-                "No upcoming run: the schedule has no future time.".into(),
+                crate::i18n::translate(
+                    "automations.detail.no-upcoming",
+                    "No upcoming run: the schedule has no future time.",
+                ),
                 theme.accent,
             ),
             (false, _) => (
-                "Paused. Turn it on to schedule runs again.".into(),
+                crate::i18n::translate(
+                    "automations.detail.paused",
+                    "Paused. Turn it on to schedule runs again.",
+                ),
                 theme.sub_text(),
             ),
         }
@@ -428,13 +452,13 @@ pub(crate) fn detail_panel(
     .with_padding_bottom(7.0)
     .finish();
 
-    let tab = |key: &'static str, text: &'static str, which: PanelTab| {
+    let tab = |key: &'static str, text: String, which: PanelTab| {
         let selected = view.tab == which;
         let theme = *theme;
         Hoverable::new(view.mouse(key), move |state| {
             Container::new(label(
                 ui,
-                text,
+                &text,
                 12.5,
                 if selected || state.is_hovered() {
                     theme.main_text()
@@ -462,8 +486,16 @@ pub(crate) fn detail_panel(
         .with_main_axis_size(MainAxisSize::Max)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(4.0)
-        .with_child(tab("tab-runs", "Runs", PanelTab::Runs))
-        .with_child(tab("tab-settings", "Settings", PanelTab::Settings))
+        .with_child(tab(
+            "tab-runs",
+            crate::i18n::translate("automations.detail.tab-runs", "Runs"),
+            PanelTab::Runs,
+        ))
+        .with_child(tab(
+            "tab-settings",
+            crate::i18n::translate("automations.detail.tab-settings", "Settings"),
+            PanelTab::Settings,
+        ))
         .with_child(Expanded::new(1.0, Empty::new().finish()).finish());
     if view.tab == PanelTab::Runs {
         tabs_row = tabs_row.with_child(button(
@@ -472,7 +504,7 @@ pub(crate) fn detail_panel(
             id,
             view.mouse("run-now"),
             Some(AppIcon::ArrowRight),
-            "Run now",
+            &crate::i18n::translate("automations.detail.run-now", "Run now"),
             ButtonKind::Secondary,
             (automation.enabled && !over).then_some(A::RunNow),
         ));
@@ -496,7 +528,7 @@ pub(crate) fn detail_panel(
                 .with_child(card_section(
                     theme,
                     ui,
-                    "Name",
+                    &crate::i18n::translate("automations.form.name", "Name"),
                     field(theme, &view.name_editor, 0.0),
                 ))
                 .with_child(form_fields(view, theme))
@@ -510,7 +542,10 @@ pub(crate) fn detail_panel(
                             id,
                             view.mouse("save"),
                             None,
-                            "Save changes",
+                            &crate::i18n::translate(
+                                "automations.detail.save-changes",
+                                "Save changes",
+                            ),
                             ButtonKind::Primary,
                             Some(A::Save),
                         ))
@@ -523,10 +558,11 @@ pub(crate) fn detail_panel(
         }
     };
 
+    let detail_title = crate::i18n::translate("automations.panel.detail-title", "Automation");
     Flex::column()
         .with_main_axis_size(MainAxisSize::Max)
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_child(panel_header(view, theme, "Automation", None))
+        .with_child(panel_header(view, theme, &detail_title, None))
         .with_child(scrolling(view, theme, body.finish()))
         .finish()
 }
@@ -604,10 +640,18 @@ fn run_history(
     let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
     if runs.is_empty() {
         list = list.with_child(
-            Container::new(Align::new(label(ui, "No runs yet.", 12.5, theme.sub_text())).finish())
-                .with_padding_top(28.0)
-                .with_padding_bottom(28.0)
+            Container::new(
+                Align::new(label(
+                    ui,
+                    &crate::i18n::translate("automations.history.empty", "No runs yet."),
+                    12.5,
+                    theme.sub_text(),
+                ))
                 .finish(),
+            )
+            .with_padding_top(28.0)
+            .with_padding_bottom(28.0)
+            .finish(),
         );
     }
     for (index, run) in runs.iter().enumerate() {
@@ -625,7 +669,7 @@ fn run_history(
                     id,
                     view.mouse("more-runs"),
                     None,
-                    "Show more",
+                    &crate::i18n::translate("automations.history.show-more", "Show more"),
                     ButtonKind::Ghost,
                     Some(A::ShowMoreRuns),
                 ))
@@ -648,8 +692,8 @@ fn run_history(
             .with_child(list.finish())
             .finish(),
     )
-    .with_border(Border::all(1.0).with_border_color(theme.outline()))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+    .with_background_color(theme.surface_1())
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
     .finish()
 }
 
@@ -664,9 +708,20 @@ fn run_row(view: &AutomationsView, theme: &Theme, run: &Run) -> Box<dyn Element>
         .display_time_ms()
         .map(format_time)
         .unwrap_or_else(|| "—".into());
-    let mut meta = format!("{when} · {}", trigger_label(run.trigger));
+    let trigger = trigger_label(run.trigger);
+    let mut meta = crate::i18n::translate_fmt(
+        "automations.run-row.meta",
+        "{when} · {trigger}",
+        &[("when", when.as_str()), ("trigger", trigger.as_str())],
+    );
     if run.continued {
-        meta.push_str(" · sent to the running agent");
+        meta.push_str(
+            crate::i18n::translate(
+                "automations.run-row.continued",
+                " · sent to the running agent",
+            )
+            .as_str(),
+        );
     }
     let note = run
         .error
@@ -689,7 +744,7 @@ fn run_row(view: &AutomationsView, theme: &Theme, run: &Run) -> Box<dyn Element>
             id,
             view.mouse(format!("copy-reply-{}", run.id)),
             Some(AppIcon::Copy),
-            "Copy reply",
+            &crate::i18n::translate("automations.run-row.copy-reply", "Copy reply"),
             ButtonKind::Ghost,
             Some(A::CopyRunReply(run.id.clone())),
         )
@@ -715,7 +770,7 @@ fn run_row(view: &AutomationsView, theme: &Theme, run: &Run) -> Box<dyn Element>
             id,
             view.mouse(format!("cancel-{}", run.id)),
             None,
-            "Cancel",
+            &crate::i18n::translate("automations.run-row.cancel", "Cancel"),
             ButtonKind::Ghost,
             Some(A::CancelRun(run.id.clone())),
         )
@@ -816,7 +871,14 @@ pub(crate) fn team_panel(
     let owner = if automation.owner_name.is_empty() {
         automation.owner_email.clone()
     } else {
-        format!("{} ({})", automation.owner_name, automation.owner_email)
+        crate::i18n::translate_fmt(
+            "automations.team.owner-name",
+            "{name} ({email})",
+            &[
+                ("name", automation.owner_name.as_str()),
+                ("email", automation.owner_email.as_str()),
+            ],
+        )
     };
     let schedule = if automation.schedule_label.is_empty() {
         describe_schedule(&automation.schedule)
@@ -824,46 +886,72 @@ pub(crate) fn team_panel(
         automation.schedule_label.clone()
     };
     let last = match (&automation.last_run_status, automation.last_run_at) {
-        (Some(status), Some(at)) => format!("{} · {}", status.replace('_', " "), format_time(at)),
+        (Some(status), Some(at)) => crate::i18n::translate_fmt(
+            "automations.team.last-run-with-time",
+            "{status} · {when}",
+            &[
+                ("status", &status.replace('_', " ")),
+                ("when", &format_time(at)),
+            ],
+        ),
         (Some(status), None) => status.replace('_', " "),
-        _ => "No runs yet".into(),
+        _ => crate::i18n::translate("automations.team.no-runs", "No runs yet"),
     };
+    let owner_title = crate::i18n::translate("automations.team.owner", "Owner");
+    let status_title = crate::i18n::translate("automations.team.status", "Status");
+    let status_value = if automation.enabled {
+        crate::i18n::translate("automations.team.status-active", &crate::i18n::translate("automations.stats.active", &crate::i18n::translate("automations.team.status-active", "Active")))
+    } else {
+        crate::i18n::translate("automations.team.status-paused", "Paused")
+    };
+    let schedule_title = crate::i18n::translate("automations.team.schedule", "Schedule");
+    let works_in_title = crate::i18n::translate("automations.team.works-in", "Works in");
+    let works_in_value = automation
+        .project_label
+        .as_deref()
+        .unwrap_or("A session (no project)");
+    let works_in_value = if automation.project_label.is_some() {
+        works_in_value.to_string()
+    } else {
+        crate::i18n::translate("automations.team.session", "A session (no project)")
+    };
+    let agent_title = crate::i18n::translate("automations.team.agent", "Agent");
+    let last_run_title = crate::i18n::translate("automations.team.last-run", "Last run");
+    let next_run_title = crate::i18n::translate("automations.team.next-run", "Next run");
+    let prompt_title = crate::i18n::translate("automations.team.prompt", "Prompt");
+    let readonly_note = crate::i18n::translate(
+        "automations.team.readonly-note",
+        "Only its owner can change or run this automation; it runs on their computer.",
+    );
     let mut body = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(14.0)
         .with_child(label(ui, &automation.name, 17.0, theme.main_text()))
-        .with_child(label(
-            ui,
-            "Only its owner can change or run this automation; it runs on their computer.",
-            12.0,
-            theme.sub_text(),
-        ))
-        .with_child(read_only_row(view, theme, "Owner", &owner))
+        .with_child(label(ui, readonly_note.as_str(), 12.0, theme.sub_text()))
+        .with_child(read_only_row(view, theme, owner_title.as_str(), &owner))
         .with_child(read_only_row(
             view,
             theme,
-            "Status",
-            if automation.enabled {
-                "Active"
-            } else {
-                "Paused"
-            },
+            status_title.as_str(),
+            status_value.as_str(),
         ))
-        .with_child(read_only_row(view, theme, "Schedule", &schedule))
         .with_child(read_only_row(
             view,
             theme,
-            "Works in",
-            automation
-                .project_label
-                .as_deref()
-                .unwrap_or("A session (no project)"),
+            schedule_title.as_str(),
+            &schedule,
+        ))
+        .with_child(read_only_row(
+            view,
+            theme,
+            works_in_title.as_str(),
+            works_in_value.as_str(),
         ))
         .with_child(
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(3.0)
-                .with_child(label(ui, "Agent", 11.0, theme.disabled_text()))
+                .with_child(label(ui, agent_title.as_str(), 11.0, theme.disabled_text()))
                 .with_child(
                     Flex::row()
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -888,16 +976,32 @@ pub(crate) fn team_panel(
                 )
                 .finish(),
         )
-        .with_child(read_only_row(view, theme, "Last run", &last));
+        .with_child(read_only_row(
+            view,
+            theme,
+            last_run_title.as_str(),
+            last.as_str(),
+        ));
     if let Some(next) = automation.next_run_at.filter(|_| automation.enabled) {
-        body = body.with_child(read_only_row(view, theme, "Next run", &format_time(next)));
+        let next_time = format_time(next);
+        body = body.with_child(read_only_row(
+            view,
+            theme,
+            next_run_title.as_str(),
+            next_time.as_str(),
+        ));
     }
     if !automation.prompt.is_empty() {
         body = body.with_child(
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(5.0)
-                .with_child(label(ui, "Prompt", 11.0, theme.disabled_text()))
+                .with_child(label(
+                    ui,
+                    prompt_title.as_str(),
+                    11.0,
+                    theme.disabled_text(),
+                ))
                 .with_child(
                     Container::new(label(ui, &automation.prompt, 12.5, theme.main_text()))
                         .with_background_color(theme.surface_2())
@@ -909,23 +1013,29 @@ pub(crate) fn team_panel(
                 .finish(),
         );
     }
+    let team_title = crate::i18n::translate("automations.panel.team-title", "Team automation");
     Flex::column()
         .with_main_axis_size(MainAxisSize::Max)
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_child(panel_header(view, theme, "Team automation", None))
+        .with_child(panel_header(view, theme, team_title.as_str(), None))
         .with_child(scrolling(view, theme, body.finish()))
         .finish()
 }
 
 pub(crate) fn missing_panel(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
+    let missing_title = crate::i18n::translate("automations.panel.detail-title", "Automation");
+    let missing_detail = crate::i18n::translate(
+        "automations.panel.missing",
+        "This automation isn't available. It may have been deleted, or it belongs to another organization.",
+    );
     Flex::column()
         .with_main_axis_size(MainAxisSize::Max)
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_child(panel_header(view, theme, "Automation", None))
+        .with_child(panel_header(view, theme, missing_title.as_str(), None))
         .with_child(
             Container::new(label(
                 view.ui_font,
-                "This automation isn't available. It may have been deleted, or it belongs to another organization.",
+                missing_detail.as_str(),
                 12.5,
                 theme.sub_text(),
             ))
@@ -950,18 +1060,23 @@ pub(crate) fn prompt_history(
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(10.0);
     if versions.is_empty() {
-        list = list.with_child(label(
-            ui,
+        let empty = crate::i18n::translate(
+            "automations.prompt-history.empty",
             "No earlier versions yet.",
-            12.5,
-            theme.sub_text(),
-        ));
+        );
+        list = list.with_child(label(ui, empty.as_str(), 12.5, theme.sub_text()));
     }
     for (index, version) in versions.iter().enumerate() {
         let source = match version.source {
-            PromptSource::Human => "Edited in Dragent",
-            PromptSource::Agent => "Written by an agent",
-            PromptSource::Restore => "Restored",
+            PromptSource::Human => {
+                crate::i18n::translate("automations.prompt-history.edited", "Edited in Dragent")
+            }
+            PromptSource::Agent => {
+                crate::i18n::translate("automations.prompt-history.agent", "Written by an agent")
+            }
+            PromptSource::Restore => {
+                crate::i18n::translate("automations.prompt-history.restored", "Restored")
+            }
         };
         let preview: String = version
             .prompt
@@ -969,32 +1084,32 @@ pub(crate) fn prompt_history(
             .take(6)
             .collect::<Vec<_>>()
             .join("\n");
+        let when = format_time(version.created_at_ms);
+        let header_text = crate::i18n::translate_fmt(
+            "automations.prompt-history.version",
+            "{when} · {source}",
+            &[("when", when.as_str()), ("source", source.as_str())],
+        );
         let mut header = Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(8.0)
             .with_child(
-                Expanded::new(
-                    1.0,
-                    label(
-                        ui,
-                        &format!("{} · {source}", format_time(version.created_at_ms)),
-                        11.5,
-                        theme.sub_text(),
-                    ),
-                )
-                .finish(),
+                Expanded::new(1.0, label(ui, header_text.as_str(), 11.5, theme.sub_text()))
+                    .finish(),
             );
         header = if index == 0 {
-            header.with_child(label(ui, "Current", 11.5, theme.accent))
+            let current = crate::i18n::translate("automations.prompt-history.current", "Current");
+            header.with_child(label(ui, current.as_str(), 11.5, theme.accent))
         } else {
+            let restore = crate::i18n::translate("automations.prompt-history.restore", "Restore");
             header.with_child(button(
                 theme,
                 ui,
                 id,
                 view.mouse(format!("restore-{}", version.id)),
                 Some(AppIcon::Undo2),
-                "Restore",
+                restore.as_str(),
                 ButtonKind::Secondary,
                 Some(A::RestorePrompt(version.id)),
             ))
@@ -1014,6 +1129,8 @@ pub(crate) fn prompt_history(
             .finish(),
         );
     }
+    let history_title =
+        crate::i18n::translate("automations.prompt-history.title", "Prompt history");
     let card = Container::new(
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -1023,8 +1140,11 @@ pub(crate) fn prompt_history(
                     .with_main_axis_size(MainAxisSize::Max)
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_child(
-                        Expanded::new(1.0, label(ui, "Prompt history", 16.0, theme.main_text()))
-                            .finish(),
+                        Expanded::new(
+                            1.0,
+                            label(ui, history_title.as_str(), 16.0, theme.main_text()),
+                        )
+                        .finish(),
                     )
                     .with_child(button(
                         theme,
@@ -1154,19 +1274,29 @@ fn branch_picker(view: &AutomationsView, theme: &Theme, base: bool) -> Box<dyn E
     };
     let current = if selected.is_empty() {
         if base {
-            "Project's current branch"
+            crate::i18n::translate("automations.branch.current", "Project's current branch")
         } else {
-            "Choose a branch"
+            crate::i18n::translate("automations.branch.choose", "Choose a branch")
         }
     } else {
-        selected.as_str()
+        selected.clone()
     };
+    let base_title = crate::i18n::translate(
+        "automations.branch.base-title",
+        "Base branch for new worktrees",
+    );
+    let runs_title = crate::i18n::translate(
+        "automations.branch.runs-title",
+        "Branch for automation runs",
+    );
+    let default_branch =
+        crate::i18n::translate("automations.branch.current", "Project's current branch");
     let trigger = select(
         theme,
         view.ui_font,
         view.view_id,
         view.mouse(format!("picker-{which:?}")),
-        current,
+        current.as_str(),
         FIELD_WIDTH,
         false,
         A::TogglePicker(which),
@@ -1186,13 +1316,13 @@ fn branch_picker(view: &AutomationsView, theme: &Theme, base: bool) -> Box<dyn E
             busy: &std::collections::HashSet::new(),
             selected: (!selected.is_empty()).then_some(selected.as_str()),
             title: if base {
-                "Base branch for new worktrees"
+                base_title.as_str()
             } else {
-                "Branch for automation runs"
+                runs_title.as_str()
             },
             width: FIELD_WIDTH,
             loading: view.branches_loading,
-            default_label: base.then_some("Project's current branch"),
+            default_label: base.then_some(default_branch.as_str()),
             pick: Rc::new(move |branch| A::SelectBranch { base, branch }),
         })
     });
@@ -1237,14 +1367,17 @@ fn schedule_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
                 segment(
                     view,
                     "starts-schedule",
-                    "On a schedule",
+                    &crate::i18n::translate("automations.schedule.on-schedule", "On a schedule"),
                     !watching,
                     Some(A::SetWatch(None)),
                 ),
                 segment(
                     view,
                     "starts-watch",
-                    "When something new shows up",
+                    &crate::i18n::translate(
+                        "automations.schedule.when-new",
+                        "When something new shows up",
+                    ),
                     watching,
                     first.map(|service| A::SetWatch(Some(service))),
                 ),
@@ -1252,11 +1385,11 @@ fn schedule_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
         ));
     if !watching {
         if connected.is_empty() {
-            column = column.with_child(hint(
-                view,
-                theme,
+            let connect_hint = crate::i18n::translate(
+                "automations.schedule.connect-hint",
                 "To start runs from what shows up in Linear, Jira, Sentry or another service, connect it in Settings → Integrations.",
-            ));
+            );
+            column = column.with_child(hint(view, theme, connect_hint.as_str()));
         }
         return column.with_child(schedule_rows(view, theme)).finish();
     }
@@ -1279,44 +1412,53 @@ fn schedule_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
         .into_iter()
         .map(|minutes| {
             let text = if minutes >= 60 {
-                "1 hour".to_string()
+                crate::i18n::translate("automations.watch.interval-hour", "1 hour")
             } else {
-                format!("{minutes} min")
+                crate::i18n::translate_fmt(
+                    "automations.watch.interval-minutes",
+                    "{count} min",
+                    &[("count", &minutes.to_string())],
+                )
             };
             segment(
                 view,
                 &format!("watch-every-{minutes}"),
-                &text,
+                text.as_str(),
                 form.watch_minutes == minutes,
                 Some(A::SetWatchInterval(minutes)),
             )
         })
         .collect();
     let label_for = service
-        .map(|provider| provider.label())
-        .unwrap_or("the service");
+        .map(|provider| provider.label().to_string())
+        .unwrap_or_else(|| crate::i18n::translate("automations.watch.the-service", "the service"));
+    let watch_hint = if needs_words {
+        crate::i18n::translate_fmt(
+            "automations.watch.hint-words",
+            "{service} only finds items for words: say what to look for.",
+            &[("service", &label_for)],
+        )
+    } else {
+        crate::i18n::translate_fmt(
+            "automations.watch.hint-search",
+            "Uses {service}'s own search, as its search box takes it. Empty: its recent, open or assigned items.",
+            &[("service", &label_for)],
+        )
+    };
+    let check_every = crate::i18n::translate("automations.watch.check-every", "Check every");
+    let daily = super::watch::DAILY_LIMIT.to_string();
+    let watch_note = crate::i18n::translate_fmt(
+        "automations.watch.note",
+        "Each check searches {service}. A run starts only for what it hasn't seen before, all of it in one run, and at most {limit} runs a day. The first check just notes what's already there. Dragent has to be open to check.",
+        &[("service", &label_for), ("limit", daily.as_str())],
+    );
     column = column
         .with_child(services.finish())
         .with_child(field(theme, &view.watch_query_editor, 34.0))
-        .with_child(hint(
-            view,
-            theme,
-            &if needs_words {
-                format!("{label_for} only finds items for words: say what to look for.")
-            } else {
-                format!("Uses {label_for}'s own search, as its search box takes it. Empty: its recent, open or assigned items.")
-            },
-        ))
-        .with_child(word(view, theme, "Check every"))
+        .with_child(hint(view, theme, watch_hint.as_str()))
+        .with_child(word(view, theme, check_every.as_str()))
         .with_child(segmented(theme, ui, id, intervals))
-        .with_child(hint(
-            view,
-            theme,
-            &format!(
-                "Each check searches {label_for}. A run starts only for what it hasn't seen before, all of it in one run, and at most {} runs a day. The first check just notes what's already there. Dragent has to be open to check.",
-                super::watch::DAILY_LIMIT
-            ),
-        ));
+        .with_child(hint(view, theme, watch_note.as_str()));
     column.finish()
 }
 
@@ -1386,11 +1528,17 @@ fn schedule_rows(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
     } else {
         repeat.period.label().to_string()
     };
+    let every = crate::i18n::translate("automations.schedule.every", "Every");
+    let on = crate::i18n::translate("automations.schedule.on", "on");
+    let on_the = crate::i18n::translate("automations.schedule.on-the", "on the");
+    let in_month = crate::i18n::translate("automations.schedule.in", "in");
+    let at_minute = crate::i18n::translate("automations.schedule.at-minute", "at minute");
+    let at = crate::i18n::translate("automations.schedule.at", "at");
     let mut schedule = Wrap::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(6.0)
         .with_run_spacing(6.0)
-        .with_child(word(view, theme, "Every"))
+        .with_child(word(view, theme, every.as_str()))
         .with_child(picker(
             view,
             theme,
@@ -1417,7 +1565,7 @@ fn schedule_rows(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
         match repeat.period {
             Period::Week => {
                 schedule = schedule
-                    .with_child(word(view, theme, "on"))
+                    .with_child(word(view, theme, on.as_str()))
                     .with_child(picker(
                         view,
                         theme,
@@ -1437,7 +1585,7 @@ fn schedule_rows(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
             }
             Period::Month => {
                 schedule = schedule
-                    .with_child(word(view, theme, "on the"))
+                    .with_child(word(view, theme, on_the.as_str()))
                     .with_child(picker(
                         view,
                         theme,
@@ -1449,7 +1597,7 @@ fn schedule_rows(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
             }
             Period::Year => {
                 schedule = schedule
-                    .with_child(word(view, theme, "in"))
+                    .with_child(word(view, theme, in_month.as_str()))
                     .with_child(picker(
                         view,
                         theme,
@@ -1466,7 +1614,7 @@ fn schedule_rows(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
                             })
                             .collect(),
                     ))
-                    .with_child(word(view, theme, "on the"))
+                    .with_child(word(view, theme, on_the.as_str()))
                     .with_child(picker(
                         view,
                         theme,
@@ -1497,7 +1645,7 @@ fn schedule_rows(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
             Period::Minute => {}
             Period::Hour => {
                 schedule = schedule
-                    .with_child(word(view, theme, "at minute"))
+                    .with_child(word(view, theme, at_minute.as_str()))
                     .with_child(picker(
                         view,
                         theme,
@@ -1509,7 +1657,7 @@ fn schedule_rows(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
             }
             _ => {
                 schedule = schedule
-                    .with_child(word(view, theme, "at"))
+                    .with_child(word(view, theme, at.as_str()))
                     .with_child(picker(
                         view,
                         theme,
@@ -1558,7 +1706,11 @@ fn schedule_rows(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
         .iter()
         .map(|zone| {
             let text = if *zone == local {
-                format!("{zone} (this computer)")
+                crate::i18n::translate_fmt(
+                    "automations.schedule.zone-local",
+                    "{zone} (this computer)",
+                    &[("zone", zone.as_str())],
+                )
             } else {
                 zone.clone()
             };
@@ -1589,21 +1741,42 @@ fn schedule_rows(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
             // `format_time` shows this computer's clock; say so when the
             // schedule's zone is a different one.
             .map(|next| {
-                let yours = if current_zone == local {
-                    ""
+                let when = format_time(next);
+                if current_zone == local {
+                    crate::i18n::translate_fmt(
+                        "automations.schedule.next",
+                        " · next {when}",
+                        &[("when", when.as_str())],
+                    )
                 } else {
-                    " your time"
-                };
-                format!(" · next {}{yours}", format_time(next))
+                    crate::i18n::translate_fmt(
+                        "automations.schedule.next-yours",
+                        " · next {when} your time",
+                        &[("when", when.as_str())],
+                    )
+                }
             })
             .unwrap_or_default();
             if custom {
-                format!("Custom schedule “{expression}”{next}. Choosing a period replaces it.")
+                crate::i18n::translate_fmt(
+                    "automations.schedule.custom",
+                    "Custom schedule “{expression}”{next}. Choosing a period replaces it.",
+                    &[("expression", expression.as_str()), ("next", next.as_str())],
+                )
             } else {
-                format!("{}{next}", parsed.describe())
+                let described = parsed.describe();
+                crate::i18n::translate_fmt(
+                    "automations.schedule.summary",
+                    "{described}{next}",
+                    &[("described", described.as_str()), ("next", next.as_str())],
+                )
             }
         }
-        Err(reason) => format!("Invalid schedule: {reason}"),
+        Err(reason) => crate::i18n::translate_fmt(
+            "automations.schedule.invalid-reason",
+            "Invalid schedule: {reason}",
+            &[("reason", &reason.to_string())],
+        ),
     };
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -1625,22 +1798,69 @@ fn workspace_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
         .with_spacing(10.0);
 
     if form.session {
+        let new_folder =
+            crate::i18n::translate("automations.workspace.new-folder", "A new folder each run");
+        let same_folder = crate::i18n::translate(
+            "automations.workspace.same-folder",
+            "The same folder every run",
+        );
+        let session_hint = crate::i18n::translate(
+            "automations.workspace.session-hint",
+            "A session has no project: the agent works in a folder of its own, listed under Sessions in the sidebar.",
+        );
         column = column
             .with_child(segmented(
                 theme,
                 ui,
                 id,
                 vec![
-                    segment(view, "kind-new", "A new folder each run", form.kind != WorkspaceKind::Pinned, Some(A::SetWorkspaceKind(WorkspaceKind::New))),
-                    segment(view, "kind-pinned", "The same folder every run", form.kind == WorkspaceKind::Pinned, Some(A::SetWorkspaceKind(WorkspaceKind::Pinned))),
+                    segment(
+                        view,
+                        "kind-new",
+                        new_folder.as_str(),
+                        form.kind != WorkspaceKind::Pinned,
+                        Some(A::SetWorkspaceKind(WorkspaceKind::New)),
+                    ),
+                    segment(
+                        view,
+                        "kind-pinned",
+                        same_folder.as_str(),
+                        form.kind == WorkspaceKind::Pinned,
+                        Some(A::SetWorkspaceKind(WorkspaceKind::Pinned)),
+                    ),
                 ],
             ))
-            .with_child(hint(
-                view,
-                theme,
-                "A session has no project: the agent works in a folder of its own, listed under Sessions in the sidebar.",
-            ));
+            .with_child(hint(view, theme, session_hint.as_str()));
     } else {
+        let kind_new = crate::i18n::translate("automations.workspace.kind-new", &crate::i18n::translate("workspace.overlays_sharing.new-worktree", &crate::i18n::translate("automations.workspace.kind-new", "New worktree")));
+        let kind_branch =
+            crate::i18n::translate("automations.workspace.kind-branch", "Existing branch");
+        let kind_pinned =
+            crate::i18n::translate("automations.workspace.kind-pinned", "Pinned workspace");
+        let new_hint = crate::i18n::translate(
+            "automations.workspace.new-hint",
+            "Each run creates a separate checkout and a new branch. Start it from:",
+        );
+        let publish_label = crate::i18n::translate(
+            "automations.workspace.publish",
+            "Publish each new branch to the remote",
+        );
+        let branch_hint = crate::i18n::translate(
+            "automations.workspace.branch-hint",
+            "Choose an existing branch. Runs reuse its checkout, or create a checkout if needed. Changes stay on this branch.",
+        );
+        let pinned_hint = crate::i18n::translate(
+            "automations.workspace.pinned-hint",
+            "Every run uses this same checkout and its existing files. No new branch or worktree is created:",
+        );
+        let copy_title = crate::i18n::translate(
+            "automations.workspace.copy-title",
+            "Copy into new worktrees",
+        );
+        let copy_hint = crate::i18n::translate(
+            "automations.workspace.copy-hint",
+            "Gitignored files (comma separated) copied from the project into each new worktree. Applies to every automation in this project.",
+        );
         column = column.with_child(segmented(
             theme,
             ui,
@@ -1649,21 +1869,21 @@ fn workspace_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
                 segment(
                     view,
                     "kind-new",
-                    "New worktree",
+                    kind_new.as_str(),
                     form.kind == WorkspaceKind::New,
                     Some(A::SetWorkspaceKind(WorkspaceKind::New)),
                 ),
                 segment(
                     view,
                     "kind-branch",
-                    "Existing branch",
+                    kind_branch.as_str(),
                     form.kind == WorkspaceKind::Branch,
                     Some(A::SetWorkspaceKind(WorkspaceKind::Branch)),
                 ),
                 segment(
                     view,
                     "kind-pinned",
-                    "Pinned workspace",
+                    kind_pinned.as_str(),
                     form.kind == WorkspaceKind::Pinned,
                     Some(A::SetWorkspaceKind(WorkspaceKind::Pinned)),
                 ),
@@ -1672,11 +1892,7 @@ fn workspace_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
         match form.kind {
             WorkspaceKind::New => {
                 column = column
-                    .with_child(hint(
-                        view,
-                        theme,
-                        "Each run creates a separate checkout and a new branch. Start it from:",
-                    ))
+                    .with_child(hint(view, theme, new_hint.as_str()))
                     .with_child(branch_picker(view, theme, true))
                     .with_child(
                         Flex::row()
@@ -1688,22 +1904,13 @@ fn workspace_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
                                 form.push_branch,
                                 A::SetPushBranch(!form.push_branch),
                             ))
-                            .with_child(label(
-                                ui,
-                                "Publish each new branch to the remote",
-                                12.5,
-                                theme.main_text(),
-                            ))
+                            .with_child(label(ui, publish_label.as_str(), 12.5, theme.main_text()))
                             .finish(),
                     );
             }
             WorkspaceKind::Branch => {
                 column = column
-                    .with_child(hint(
-                        view,
-                        theme,
-                        "Choose an existing branch. Runs reuse its checkout, or create a checkout if needed. Changes stay on this branch.",
-                    ))
+                    .with_child(hint(view, theme, branch_hint.as_str()))
                     .with_child(branch_picker(view, theme, false));
             }
             WorkspaceKind::Pinned => {
@@ -1718,7 +1925,12 @@ fn workspace_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
                         }
                     })
                     .map(|(_, label)| label.clone())
-                    .unwrap_or_else(|| "Project checkout".into());
+                    .unwrap_or_else(|| {
+                        crate::i18n::translate(
+                            "automations.workspace.project-checkout",
+                            "Project checkout",
+                        )
+                    });
                 let options = view
                     .pinned_options
                     .iter()
@@ -1732,24 +1944,27 @@ fn workspace_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
                     })
                     .collect();
                 column = column
-                    .with_child(hint(view, theme, "Every run uses this same checkout and its existing files. No new branch or worktree is created:"))
-                    .with_child(picker(view, theme, Picker::Pinned, &current, FIELD_WIDTH, options));
+                    .with_child(hint(view, theme, pinned_hint.as_str()))
+                    .with_child(picker(
+                        view,
+                        theme,
+                        Picker::Pinned,
+                        &current,
+                        FIELD_WIDTH,
+                        options,
+                    ));
             }
         }
         if form.kind != WorkspaceKind::Pinned {
             column = column.with_child(labelled(
                 theme,
                 ui,
-                "Copy into new worktrees",
+                copy_title.as_str(),
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                     .with_spacing(5.0)
                     .with_child(field(theme, &view.copy_editor, 0.0))
-                    .with_child(hint(
-                        view,
-                        theme,
-                        "Gitignored files (comma separated) copied from the project into each new worktree. Applies to every automation in this project.",
-                    ))
+                    .with_child(hint(view, theme, copy_hint.as_str()))
                     .finish(),
             ));
         }
@@ -1757,10 +1972,38 @@ fn workspace_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
 
     // Session: a new agent each run, or the one the last run left running.
     let can_continue = form.can_continue();
+    let session_title =
+        crate::i18n::translate("automations.workspace.session-title", "Agent session");
+    let session_new = crate::i18n::translate(
+        "automations.workspace.session-new",
+        "A new session each run",
+    );
+    let session_continue = crate::i18n::translate(
+        "automations.workspace.session-continue",
+        "Continue the last session",
+    );
+    let session_hint = if can_continue {
+        if form.continue_session {
+            crate::i18n::translate(
+                "automations.workspace.session-hint-continue",
+                "Each run sends its prompt to the previous live agent in this workspace, keeping that conversation. If the agent has ended, a new session starts.",
+            )
+        } else {
+            crate::i18n::translate(
+                "automations.workspace.session-hint-fresh",
+                "Each run starts a new agent conversation. Files stay in the same workspace, but the conversation starts fresh.",
+            )
+        }
+    } else {
+        crate::i18n::translate(
+            "automations.workspace.session-hint-pinned",
+            "Each run starts a new agent conversation. Choose Pinned workspace to reuse the previous live conversation between runs.",
+        )
+    };
     column = column.with_child(labelled(
         theme,
         ui,
-        "Agent session",
+        session_title.as_str(),
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(5.0)
@@ -1769,37 +2012,49 @@ fn workspace_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
                 ui,
                 id,
                 vec![
-                    segment(view, "session-new", "A new session each run", !form.continue_session, Some(A::SetContinueSession(false))),
+                    segment(
+                        view,
+                        "session-new",
+                        session_new.as_str(),
+                        !form.continue_session,
+                        Some(A::SetContinueSession(false)),
+                    ),
                     segment(
                         view,
                         "session-continue",
-                        "Continue the last session",
+                        session_continue.as_str(),
                         form.continue_session,
                         can_continue.then_some(A::SetContinueSession(true)),
                     ),
                 ],
             ))
-            .with_child(hint(
-                view,
-                theme,
-                if can_continue {
-                    if form.continue_session {
-                        "Each run sends its prompt to the previous live agent in this workspace, keeping that conversation. If the agent has ended, a new session starts."
-                    } else {
-                        "Each run starts a new agent conversation. Files stay in the same workspace, but the conversation starts fresh."
-                    }
-                } else {
-                    "Each run starts a new agent conversation. Choose Pinned workspace to reuse the previous live conversation between runs."
-                },
-            ))
+            .with_child(hint(view, theme, session_hint.as_str()))
             .finish(),
     ));
 
     // Connected services: read only, unless the automation may post.
+    let services_title =
+        crate::i18n::translate("automations.workspace.services-title", "Connected services");
+    let services_read = crate::i18n::translate("automations.workspace.services-read", "Read only");
+    let services_write = crate::i18n::translate(
+        "automations.workspace.services-write",
+        "Can comment and change status",
+    );
+    let services_hint = if form.service_writes {
+        crate::i18n::translate(
+            "automations.workspace.services-hint-write",
+            "Runs can comment on items, change their status and create new ones in Linear, Jira, Slack and the other connected services, under your account.",
+        )
+    } else {
+        crate::i18n::translate(
+            "automations.workspace.services-hint-read",
+            "Runs can search and read Linear, Jira, Slack and the other connected services, but can't post anything to them.",
+        )
+    };
     column = column.with_child(labelled(
         theme,
         ui,
-        "Connected services",
+        services_title.as_str(),
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(5.0)
@@ -1808,25 +2063,23 @@ fn workspace_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
                 ui,
                 id,
                 vec![
-                    segment(view, "services-read", "Read only", !form.service_writes, Some(A::SetServiceWrites(false))),
+                    segment(
+                        view,
+                        "services-read",
+                        services_read.as_str(),
+                        !form.service_writes,
+                        Some(A::SetServiceWrites(false)),
+                    ),
                     segment(
                         view,
                         "services-write",
-                        "Can comment and change status",
+                        services_write.as_str(),
                         form.service_writes,
                         Some(A::SetServiceWrites(true)),
                     ),
                 ],
             ))
-            .with_child(hint(
-                view,
-                theme,
-                if form.service_writes {
-                    "Runs can comment on items, change their status and create new ones in Linear, Jira, Slack and the other connected services, under your account."
-                } else {
-                    "Runs can search and read Linear, Jira, Slack and the other connected services, but can't post anything to them."
-                },
-            ))
+            .with_child(hint(view, theme, services_hint.as_str()))
             .finish(),
     ));
 
@@ -1846,12 +2099,11 @@ fn workspace_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
         ));
     }
     if form.tags.is_empty() {
-        chips = chips.with_child(label(
-            ui,
+        let no_folder = crate::i18n::translate(
+            "automations.workspace.no-folder",
             "No folder: runs appear with the project's other workspaces.",
-            11.5,
-            theme.disabled_text(),
-        ));
+        );
+        chips = chips.with_child(label(ui, no_folder.as_str(), 11.5, theme.disabled_text()));
     }
     let suggestions: Vec<&String> = view
         .tag_suggestions
@@ -1879,18 +2131,25 @@ fn workspace_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
                     id,
                     view.mouse("tag-add"),
                     Some(AppIcon::Plus),
-                    "Add",
+                    &crate::i18n::translate("automations.workspace.add", "Add"),
                     ButtonKind::Secondary,
                     Some(A::AddTagFromField),
                 ))
                 .finish(),
         );
     if !suggestions.is_empty() {
+        let existing_groups =
+            crate::i18n::translate("automations.workspace.existing-groups", "Existing groups:");
         let mut row = Wrap::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(6.0)
             .with_run_spacing(6.0)
-            .with_child(label(ui, "Existing groups:", 11.5, theme.disabled_text()));
+            .with_child(label(
+                ui,
+                existing_groups.as_str(),
+                11.5,
+                theme.disabled_text(),
+            ));
         for tag in suggestions {
             row = row.with_child(button(
                 theme,
@@ -1905,8 +2164,14 @@ fn workspace_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
         }
         tags = tags.with_child(row.finish());
     }
-    column = column.with_child(labelled(theme, ui, "Sidebar groups", tags.finish()))
-        .with_child(hint(view, theme, "Group each run's workspace under these names in the sidebar. These are labels, not folders on disk, and do not change where the agent runs."));
+    let sidebar_title = crate::i18n::translate("automations.workspace.sidebar", "Sidebar groups");
+    let sidebar_hint = crate::i18n::translate(
+        "automations.workspace.sidebar-hint",
+        "Group each run's workspace under these names in the sidebar. These are labels, not folders on disk, and do not change where the agent runs.",
+    );
+    column = column
+        .with_child(labelled(theme, ui, sidebar_title.as_str(), tags.finish()))
+        .with_child(hint(view, theme, sidebar_hint.as_str()));
     column.finish()
 }
 
@@ -1915,13 +2180,16 @@ fn form_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
     let form = &view.form;
 
     // Project, or a session with no project.
+    let session_label = crate::i18n::translate("automations.form.session", "Session (no project)");
+    let choose_project =
+        crate::i18n::translate("automations.form.choose-project", "Choose a project");
     let current_project = if form.session {
-        "Session (no project)".to_string()
+        session_label.clone()
     } else {
         form.project
             .as_deref()
             .map(|root| project_label(view, root))
-            .unwrap_or_else(|| "Choose a project".into())
+            .unwrap_or_else(|| choose_project.clone())
     };
     let mut project_options: Vec<(String, bool, A)> = view
         .projects
@@ -1935,11 +2203,7 @@ fn form_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
             )
         })
         .collect();
-    project_options.push((
-        "Session (no project)".into(),
-        form.session,
-        A::SetProject(None),
-    ));
+    project_options.push((session_label.clone(), form.session, A::SetProject(None)));
     let project = picker(
         view,
         theme,
@@ -1969,11 +2233,11 @@ fn form_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
         .with_spacing(5.0)
         .with_child(agent);
     if form.agent.as_deref() == Some(super::executor::DRAGENT_AGENT) {
-        agent_column = agent_column.with_child(hint(
-            view,
-            theme,
+        let dragent_hint = crate::i18n::translate(
+            "automations.form.dragent-hint",
             "Dragent's own agent runs inside a window, so Dragent needs a window open when this runs.",
-        ));
+        );
+        agent_column = agent_column.with_child(hint(view, theme, dragent_hint.as_str()));
     }
     if let Some(agent) = form
         .agent
@@ -1981,37 +2245,51 @@ fn form_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
         .and_then(super::executor::prompt_agent)
         .filter(|agent| view.asking_agents.contains(agent))
     {
-        let message = format!(
-            "{} may stop to ask for approval during a run, and the run waits until someone \
-             answers (it's stopped after {} minutes). To let it work on its own, add its \
-             skip-approval option to its command in Settings → Agents.",
-            agent.label(),
-            super::progress::WAIT_LIMIT_MS / 60_000
+        let message = crate::i18n::translate_fmt(
+            "automations.form.approval-hint",
+            "{agent} may stop to ask for approval during a run, and the run waits until someone answers (it's stopped after {minutes} minutes). To let it work on its own, add its skip-approval option to its command in Settings → Agents.",
+            &[
+                ("agent", agent.label()),
+                (
+                    "minutes",
+                    &(super::progress::WAIT_LIMIT_MS / 60_000).to_string(),
+                ),
+            ],
         );
-        agent_column = agent_column.with_child(hint(view, theme, &message));
+        agent_column = agent_column.with_child(hint(view, theme, message.as_str()));
     }
 
+    let works_in = crate::i18n::translate("automations.form.works-in", "Works in");
+    let schedule = crate::i18n::translate("automations.form.schedule", "Schedule");
+    let agent_title = crate::i18n::translate("automations.form.agent", "Agent");
+    let prompt_title = crate::i18n::translate("automations.form.prompt", "Prompt");
+    let workspace_title = crate::i18n::translate("automations.form.workspace", &crate::i18n::translate("tasks.link.workspace-one", &crate::i18n::translate("workspace.view_render.actor-workspace", &crate::i18n::translate("automations.form.workspace", &crate::i18n::translate("tasks.link.workspace-one", &crate::i18n::translate("automations.form.workspace", "Workspace"))))));
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(12.0)
-        .with_child(card_section(theme, ui, "Works in", project))
+        .with_child(card_section(theme, ui, works_in.as_str(), project))
         .with_child(card_section(
             theme,
             ui,
-            "Schedule",
+            schedule.as_str(),
             schedule_fields(view, theme),
         ))
-        .with_child(card_section(theme, ui, "Agent", agent_column.finish()))
         .with_child(card_section(
             theme,
             ui,
-            "Prompt",
+            agent_title.as_str(),
+            agent_column.finish(),
+        ))
+        .with_child(card_section(
+            theme,
+            ui,
+            prompt_title.as_str(),
             field(theme, &view.prompt_editor, 110.0),
         ))
         .with_child(card_section(
             theme,
             ui,
-            "Workspace",
+            workspace_title.as_str(),
             workspace_fields(view, theme),
         ))
         .finish()
@@ -2022,26 +2300,45 @@ fn form_fields(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
 pub(crate) fn delete_dialog(view: &AutomationsView, theme: &Theme, name: &str) -> Box<dyn Element> {
     let ui = view.ui_font;
     let id = view.view_id;
+    let title = crate::i18n::translate("automations.dialog.delete-title", "Delete automation?");
+    let body = crate::i18n::translate_fmt(
+        "automations.dialog.delete-body",
+        "“{name}” and its run history will be removed. Agents it already started keep running in their workspaces.",
+        &[("name", name)],
+    );
+    let cancel = crate::i18n::translate("automations.dialog.cancel", "Cancel");
+    let delete = crate::i18n::translate("automations.dialog.delete", "Delete");
     let card = Container::new(
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(12.0)
-            .with_child(label(ui, "Delete automation?", 16.0, theme.main_text()))
-            .with_child(label(
-                ui,
-                &format!(
-                    "“{name}” and its run history will be removed. Agents it already started keep running in their workspaces."
-                ),
-                12.5,
-                theme.sub_text(),
-            ))
+            .with_child(label(ui, title.as_str(), 16.0, theme.main_text()))
+            .with_child(label(ui, body.as_str(), 12.5, theme.sub_text()))
             .with_child(
                 Flex::row()
                     .with_main_axis_size(MainAxisSize::Max)
                     .with_main_axis_alignment(MainAxisAlignment::End)
                     .with_spacing(8.0)
-                    .with_child(button(theme, ui, id, view.mouse("delete-cancel"), None, "Cancel", ButtonKind::Secondary, Some(A::CancelDelete)))
-                    .with_child(button(theme, ui, id, view.mouse("delete-confirm"), None, "Delete", ButtonKind::Danger, Some(A::ConfirmDelete)))
+                    .with_child(button(
+                        theme,
+                        ui,
+                        id,
+                        view.mouse("delete-cancel"),
+                        None,
+                        cancel.as_str(),
+                        ButtonKind::Secondary,
+                        Some(A::CancelDelete),
+                    ))
+                    .with_child(button(
+                        theme,
+                        ui,
+                        id,
+                        view.mouse("delete-confirm"),
+                        None,
+                        delete.as_str(),
+                        ButtonKind::Danger,
+                        Some(A::ConfirmDelete),
+                    ))
                     .finish(),
             )
             .finish(),

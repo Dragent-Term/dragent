@@ -311,10 +311,22 @@ pub(super) fn work_navigation(
     let mut work_items = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(3.0)
-        .with_child(nav_heading("WORK", theme, font))
-        .with_child(nav_row("Work", AppIcon::Agent, true, theme, font));
+        .with_child(nav_heading(
+            &crate::i18n::translate("workspace.shape_view_nav.heading-work", "WORK"),
+            theme,
+            font,
+        ))
+        .with_child(nav_row(
+            &crate::i18n::translate("workspace.shape_view_nav.nav-work", "Work"),
+            AppIcon::Agent,
+            true,
+            theme,
+            font,
+        ));
     work_items = work_items.with_child(work_item_row(
-        work_title.unwrap_or("New work item"),
+        &work_title.map(str::to_string).unwrap_or_else(|| {
+            crate::i18n::translate("workspace.shape_view_nav.new-work-item", "New work item")
+        }),
         true,
         theme,
         font,
@@ -324,11 +336,39 @@ pub(super) fn work_navigation(
     let knowledge = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(3.0)
-        .with_child(nav_heading("KNOWLEDGE", theme, font))
-        .with_child(nav_row("Documents", AppIcon::File, false, theme, font))
-        .with_child(nav_row("Changes", AppIcon::Code, false, theme, font))
-        .with_child(nav_row("Artifacts", AppIcon::Grid, false, theme, font))
-        .with_child(nav_row("Memory", AppIcon::History, false, theme, font))
+        .with_child(nav_heading(
+            &crate::i18n::translate("workspace.shape_view_nav.heading-knowledge", "KNOWLEDGE"),
+            theme,
+            font,
+        ))
+        .with_child(nav_row(
+            &crate::i18n::translate("workspace.shape_view_nav.nav-documents", "Documents"),
+            AppIcon::File,
+            false,
+            theme,
+            font,
+        ))
+        .with_child(nav_row(
+            &crate::i18n::translate("workspace.shape_view_nav.nav-changes", "Changes"),
+            AppIcon::Code,
+            false,
+            theme,
+            font,
+        ))
+        .with_child(nav_row(
+            &crate::i18n::translate("workspace.shape_view_nav.nav-artifacts", "Artifacts"),
+            AppIcon::Grid,
+            false,
+            theme,
+            font,
+        ))
+        .with_child(nav_row(
+            &crate::i18n::translate("workspace.shape_view_nav.nav-memory", &crate::i18n::translate("workspace.status_load.memory", &crate::i18n::translate("workspace.shape_view_nav.nav-memory", "Memory"))),
+            AppIcon::History,
+            false,
+            theme,
+            font,
+        ))
         .finish();
 
     Container::new(
@@ -342,7 +382,10 @@ pub(super) fn work_navigation(
                         .with_child(render_icon(AppIcon::Folder, theme.main_text(), 14.0))
                         .with_child(
                             Container::new(label(
-                                "Acme Platform",
+                                &crate::i18n::translate(
+                                    "workspace.shape_view_nav.project-name",
+                                    "Acme Platform",
+                                ),
                                 theme.main_text(),
                                 WI_SUBHEAD,
                                 font,
@@ -386,7 +429,15 @@ pub(super) fn work_navigation(
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
                         .with_spacing(9.0)
                         .with_child(render_icon(AppIcon::Settings, theme.sub_text(), 14.0))
-                        .with_child(label("Settings", theme.sub_text(), WI_BODY, font))
+                        .with_child(label(
+                            &crate::i18n::translate(
+                                "workspace.shape_view_nav.settings",
+                                "Settings",
+                            ),
+                            theme.sub_text(),
+                            WI_BODY,
+                            font,
+                        ))
                         .finish(),
                 )
                 .with_padding_left(13.0)
@@ -512,7 +563,10 @@ pub(crate) fn activity_dock(
         .with_spacing(6.0);
     if activity.is_empty() {
         rows = rows.with_child(label(
-            "Canonical work activity will appear here as the work is shaped.",
+            &crate::i18n::translate(
+                "workspace.shape_view_nav.activity-empty",
+                "Canonical work activity will appear here as the work is shaped.",
+            ),
             theme.disabled_text(),
             10.2,
             font,
@@ -544,13 +598,52 @@ pub(crate) fn activity_dock(
                     Flex::row()
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
                         .with_spacing(24.0)
-                        .with_child(activity_tab("Activity", true, theme, font))
-                        .with_child(activity_tab("Terminal", false, theme, font))
-                        .with_child(activity_tab("Tests", false, theme, font))
-                        .with_child(activity_tab("Attention", false, theme, font))
+                        .with_child(activity_tab(
+                            &crate::i18n::translate(
+                                "workspace.shape_view_nav.tab-activity",
+                                &crate::i18n::translate("reviews.tabs.activity", "Activity"),
+                            ),
+                            true,
+                            theme,
+                            font,
+                        ))
+                        .with_child(activity_tab(
+                            &crate::i18n::translate(
+                                "workspace.shape_view_nav.tab-terminal",
+                                "Terminal",
+                            ),
+                            false,
+                            theme,
+                            font,
+                        ))
+                        .with_child(activity_tab(
+                            &crate::i18n::translate("workspace.shape_view_nav.tab-tests", "Tests"),
+                            false,
+                            theme,
+                            font,
+                        ))
+                        .with_child(activity_tab(
+                            &crate::i18n::translate(
+                                "workspace.shape_view_nav.tab-attention",
+                                "Attention",
+                            ),
+                            false,
+                            theme,
+                            font,
+                        ))
                         .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-                        .with_child(label("Clear", theme.sub_text(), WI_BUTTON, font))
-                        .with_child(outline_button("All", AppIcon::ChevronDown, theme, font))
+                        .with_child(label(
+                            &crate::i18n::translate("workspace.shape_view_nav.clear", &crate::i18n::translate("workspace.status_disk.clear", &crate::i18n::translate("workspace.shape_view_nav.clear", "Clear"))),
+                            theme.sub_text(),
+                            WI_BUTTON,
+                            font,
+                        ))
+                        .with_child(outline_button(
+                            &crate::i18n::translate("workspace.shape_view_nav.filter-all", &crate::i18n::translate("tasks.filter.all", &crate::i18n::translate("workspace.shape_view_nav.filter-all", "All"))),
+                            AppIcon::ChevronDown,
+                            theme,
+                            font,
+                        ))
                         .finish(),
                 )
                 .with_padding_left(18.0)
@@ -722,19 +815,23 @@ pub(crate) fn approve_and_coordinate_button(
     pending: bool,
 ) -> Box<dyn Element> {
     let theme = *theme;
+    let action_label = if pending {
+        crate::i18n::translate("workspace.shape_view_nav.preparing", "Preparing…")
+    } else {
+        crate::i18n::translate(
+            "workspace.shape_view_nav.start-coordination",
+            "Start Coordination",
+        )
+    };
     Hoverable::new(mouse_state, move |state| {
         Container::new(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(8.0)
                 .with_child(label(
-                    if pending {
-                        "Preparing…"
-                    } else {
-                        "Start Coordination"
-                    },
+                    &action_label,
                     if enabled {
-                        theme.accent_text()
+                        theme.solid_button_text()
                     } else {
                         theme.disabled_text()
                     },
@@ -744,7 +841,7 @@ pub(crate) fn approve_and_coordinate_button(
                 .with_child(render_icon(
                     AppIcon::ArrowRight,
                     if enabled {
-                        theme.accent_text()
+                        theme.solid_button_text()
                     } else {
                         theme.disabled_text()
                     },
@@ -757,18 +854,18 @@ pub(crate) fn approve_and_coordinate_button(
         .with_padding_top(6.0)
         .with_padding_bottom(6.0)
         .with_background_color(if enabled && state.is_hovered() {
-            theme.link()
+            theme.solid_button_hover()
         } else if enabled {
-            theme.accent
+            theme.solid_button_background()
         } else {
             theme.surface_2()
         })
         .with_border(Border::all(1.0).with_border_color(if enabled {
-            theme.accent
+            theme.solid_button_background()
         } else {
             theme.outline()
         }))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
+        .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
         .finish()
     })
     .with_cursor(if enabled {

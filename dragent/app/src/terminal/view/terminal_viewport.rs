@@ -451,6 +451,9 @@ impl TerminalView {
                 self.auto_scroll = false;
                 let cwd = self.model.read(ctx, |m, _| m.cwd().to_path_buf());
                 self.suggest_engine.on_cwd_changed(&cwd);
+                if !was_agent_command {
+                    self.suggest_after_command(context, ctx);
+                }
                 self.on_block_completed_git(context, ctx);
                 self.sync_foreground_registry(ctx);
                 let still_running = self.model.read(ctx, |m, _| m.is_command_running());
@@ -496,6 +499,10 @@ impl TerminalView {
                 self.apply_clear_viewport(ctx);
                 self.rebuild_height_index(ctx);
                 self.pin_to_bottom(ctx);
+                // What it named is gone; nothing else would take it down until
+                // the next scroll.
+                self.sync_sticky_header(ctx);
+                self.agent_did.cleared = true;
                 // A submitted `clear` finalizes its block by nulling
                 // `active_block_id`, so the usual `BlockCompleted` never fires —
                 // and that's what normally restores input focus and clears the
@@ -703,6 +710,7 @@ impl TerminalView {
             .auto_fix_on_failure;
 
         let indexed_entries = self.block_height_index.visible_entries(0.0, f32::INFINITY);
+        let following = self.is_following_newest_output();
 
         // Scan entries top-to-bottom to find which block owns the sticky header.
         //
@@ -728,7 +736,13 @@ impl TerminalView {
         for ie in &indexed_entries {
             let block_top = ie.content_top_px;
 
-            if block_top > scroll_top {
+            // Following the newest output of a cleared pane shows nothing of
+            // what was cleared, whatever the heights add up to meanwhile.
+            let cleared = matches!(
+                ie.entry,
+                crate::terminal::model::block_height_tree::BlockListEntry::ViewportClearGap { .. }
+            );
+            if block_top > scroll_top && !(cleared && following) {
                 break;
             }
 
@@ -915,6 +929,10 @@ impl TerminalView {
         // build_block_list_child (paint path) to keep the two in sync.
         // Running block (has a live emulator) captured for the height diagnostic log.
         let mut running_dbg: Option<(usize, f32, usize)> = None;
+        // The block that was running at the last rebuild and has finished:
+        // its measured height is still the running one's.
+        let was_running = self.height_sync.running_block_id();
+        let mut settled: Option<(usize, f32)> = None;
         let (
             block_data,
             bootstrap_line_count,
@@ -940,6 +958,9 @@ impl TerminalView {
                         let h = height_cache.estimate(b, epoch, |b| {
                             view_block_estimate(b, cell_h, &theme, dir_view, viewport_width)
                         });
+                        if b.emulator.is_none() && was_running == Some(b.id) {
+                            settled = Some((b.id, self.settled_block_height(b)));
+                        }
                         if let Some(emu) = &b.emulator {
                             running_dbg = Some((
                                 b.id,
@@ -965,7 +986,8 @@ impl TerminalView {
         self.live_prompt_height_px = (prompt_lines as f32) * cell_h;
         let bootstrap_height = (bootstrap_line_count as f32) * cell_h;
         // Merge measured heights from BlockListElement::after_layout (written via shared Arc).
-        let measured = self.measured_block_heights.lock().unwrap();
+        let mut measured = self.measured_block_heights.lock().unwrap();
+        measured.extend(settled);
         let running_id = running_dbg.map(|(id, _, _)| id);
         let final_block_data: Vec<(usize, f32, i64)> = block_data
             .into_iter()
@@ -992,6 +1014,7 @@ impl TerminalView {
             c.agent_blocks()
                 .iter()
                 .map(|b| (b.id, b.kind.estimated_height_px(), b.created_at_unix_ms))
+                .chain(self.agent_did_rows())
                 .collect()
         });
 
@@ -1149,6 +1172,7 @@ impl TerminalView {
             hidden_block_id: gap_trigger,
             gap_identity,
             bootstrap_len: bootstrap_line_count,
+            running_block_id: running_id,
             shell_created: shell_blocks_created,
             agent_created: agent_blocks_created,
             gap_after_sum,

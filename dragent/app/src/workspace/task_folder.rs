@@ -121,15 +121,15 @@ fn save_store(path: &Path, store: &ManifestStore) -> Result<(), String> {
     }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|error| format!("Could not create manifest folder: {error}"))?;
+            .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-create-manifest-folder", "Could not create manifest folder: {error}", &[("error", &error.to_string())]))?;
     }
     let text = serde_json::to_string_pretty(store)
-        .map_err(|error| format!("Could not serialize task-folder manifest: {error}"))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-serialize-manifest", "Could not serialize task-folder manifest: {error}", &[("error", &error.to_string())]))?;
     let part = path.with_extension("json.part");
     std::fs::write(&part, text)
-        .map_err(|error| format!("Could not save task-folder manifest: {error}"))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-save-manifest", "Could not save task-folder manifest: {error}", &[("error", &error.to_string())]))?;
     std::fs::rename(&part, path)
-        .map_err(|error| format!("Could not save task-folder manifest: {error}"))
+        .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-save-manifest", "Could not save task-folder manifest: {error}", &[("error", &error.to_string())]))
 }
 
 fn key_for(task_root: &Path) -> String {
@@ -283,7 +283,7 @@ fn git_output(root: &Path, args: &[&str]) -> Result<std::process::Output, String
         .env("GIT_TERMINAL_PROMPT", "0")
         .no_window()
         .output()
-        .map_err(|error| format!("Could not run git: {error}"))
+        .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-run-git", "Could not run git: {error}", &[("error", &error.to_string())]))
 }
 
 fn git_ok(root: &Path, args: &[&str]) -> bool {
@@ -371,10 +371,7 @@ fn member_start_point(
     if ref_exists(main, &format!("{base}^{{commit}}")) {
         return Ok(base);
     }
-    Err(format!(
-        "Base branch {base} has no commit yet in {}. Create an initial commit or choose another base.",
-        main.display()
-    ))
+    Err(crate::i18n::translate_fmt("workspace.task_folder.base-branch-no-commit", "Base branch {base} has no commit yet in {project}. Create an initial commit or choose another base.", &[("base", &base), ("project", &main.display().to_string())]))
 }
 
 /// Whether a manifest/stored relative path is safe to join onto a
@@ -416,12 +413,9 @@ fn safe_relative(rel: &str) -> bool {
 fn member_rel(anchor: &Path, source: &Path, used: &mut BTreeSet<String>) -> Result<String, String> {
     let canonical_anchor = anchor
         .canonicalize()
-        .map_err(|error| format!("Could not resolve anchor {}: {error}", anchor.display()))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-resolve-anchor", "Could not resolve anchor {path}: {error}", &[("path", &anchor.display().to_string()), ("error", &error.to_string())]))?;
     let canonical_source = source.canonicalize().map_err(|error| {
-        format!(
-            "Could not resolve member {} (missing, or spelled with ..) : {error}",
-            source.display()
-        )
+crate::i18n::translate_fmt("workspace.task_folder.could-not-resolve-member", "Could not resolve member {path} (missing, or spelled with ..) : {error}", &[("path", &source.display().to_string()), ("error", &error.to_string())])
     })?;
     let candidate = if canonical_source == canonical_anchor {
         ".".to_string()
@@ -433,20 +427,14 @@ fn member_rel(anchor: &Path, source: &Path, used: &mut BTreeSet<String>) -> Resu
             .map(|name| name.to_string_lossy().into_owned())
             .filter(|name| !name.is_empty() && name != "..")
             .ok_or_else(|| {
-                format!(
-                    "Member {} has no folder name to place in the task folder.",
-                    source.display()
-                )
+crate::i18n::translate_fmt("workspace.task_folder.member-no-folder-name", "Member {path} has no folder name to place in the task folder.", &[("path", &source.display().to_string())])
             })?
     };
     if candidate == "." {
         return Ok(candidate);
     }
     if !safe_relative(&candidate) {
-        return Err(format!(
-            "Member {} would escape the task folder; refused.",
-            source.display()
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.task_folder.member-would-escape", "Member {path} would escape the task folder; refused.", &[("path", &source.display().to_string())]));
     }
     let mut chosen = candidate.clone();
     let mut suffix = 2;
@@ -461,7 +449,7 @@ fn member_rel(anchor: &Path, source: &Path, used: &mut BTreeSet<String>) -> Resu
 #[cfg(unix)]
 fn symlink_entry(target: &Path, link: &Path) -> Result<(), String> {
     std::os::unix::fs::symlink(target, link)
-        .map_err(|error| format!("Could not link {}: {error}", link.display()))
+        .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-link", "Could not link {path}: {error}", &[("path", &link.display().to_string()), ("error", &error.to_string())]))
 }
 
 #[cfg(windows)]
@@ -471,12 +459,12 @@ fn symlink_entry(target: &Path, link: &Path) -> Result<(), String> {
     } else {
         std::os::windows::fs::symlink_file(target, link)
     };
-    result.map_err(|error| format!("Could not link {}: {error}", link.display()))
+    result.map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-link", "Could not link {path}: {error}", &[("path", &link.display().to_string()), ("error", &error.to_string())]))
 }
 
 #[cfg(not(any(unix, windows)))]
 fn symlink_entry(_target: &Path, _link: &Path) -> Result<(), String> {
-    Err("Symlinks are unavailable on this platform".into())
+    Err(crate::i18n::translate("workspace.task_folder.symlinks-unavailable", "Symlinks are unavailable on this platform"))
 }
 
 fn is_symlink(path: &Path) -> bool {
@@ -511,7 +499,7 @@ fn create_member_worktree(
     let rel_note = dest.display().to_string();
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|error| format!("Could not create worktree folder: {error}"))?;
+            .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-create-folder", "Could not create the worktree folder: {error}", &[("error", &error.to_string())]))?;
     }
     let mut command = crate::git_cmd::GitCommand::new();
     command
@@ -523,13 +511,9 @@ fn create_member_worktree(
         .no_window();
     let output = command
         .output()
-        .map_err(|error| format!("Could not create worktree: {error}"))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-create-worktree", "Could not create the worktree: {error}", &[("error", &error.to_string())]))?;
     if !output.status.success() {
-        return Err(format!(
-            "Could not create worktree {}: {}",
-            rel_note,
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.task_folder.could-not-create-worktree-at", "Could not create worktree {path}: {error}", &[("path", rel_note.as_str()), ("error", &String::from_utf8_lossy(&output.stderr).trim().to_string())]));
     }
     // Shared paths (Project settings -> Workspaces) link in from the
     // member's main checkout, like the single-repo flow.
@@ -560,11 +544,11 @@ pub fn materialize_task_folder_at<F: Fn(&str) -> PathBuf>(
     manifest_path: &Path,
 ) -> Result<TaskFolderManifest, String> {
     if crate::remote_fs::is_remote(anchor) {
-        return Err("Task folders are created on this machine only.".into());
+        return Err(crate::i18n::translate("workspace.task_folder.created-on-this-machine-only", "Task folders are created on this machine only."));
     }
     if members.is_empty() {
         return Err(
-            "This project has no repositories or folders to create a workspace from.".into(),
+            crate::i18n::translate("workspace.task_folder.no-repositories-or-folders", "This project has no repositories or folders to create a workspace from."),
         );
     }
     let anchor = anchor
@@ -596,7 +580,7 @@ pub fn materialize_task_folder_at<F: Fn(&str) -> PathBuf>(
         }
     }
     let Some(branch) = branch else {
-        return Err("Could not find an available branch name for this workspace.".into());
+        return Err(crate::i18n::translate("workspace.task_folder.no-available-branch-name", "Could not find an available branch name for this workspace."));
     };
     let task_root = task_root_for(&branch);
 
@@ -616,13 +600,13 @@ pub fn materialize_task_folder_at<F: Fn(&str) -> PathBuf>(
             // The anchor's own worktree is the task-folder root.
             if let Some(parent) = task_root.parent() {
                 std::fs::create_dir_all(parent)
-                    .map_err(|error| format!("Could not create task folder: {error}"))?;
+                    .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-create-task-folder", "Could not create task folder: {error}", &[("error", &error.to_string())]))?;
             }
         } else if let Some(parent) = task_root.parent() {
             std::fs::create_dir_all(parent)
-                .map_err(|error| format!("Could not create task folder: {error}"))?;
+                .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-create-task-folder", "Could not create task folder: {error}", &[("error", &error.to_string())]))?;
             std::fs::create_dir(&task_root)
-                .map_err(|error| format!("Could not create task folder: {error}"))?;
+                .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-create-task-folder", "Could not create task folder: {error}", &[("error", &error.to_string())]))?;
         }
 
         for member in members {
@@ -666,7 +650,7 @@ pub fn materialize_task_folder_at<F: Fn(&str) -> PathBuf>(
                     let dest = task_root.join(&rel);
                     if let Some(parent) = dest.parent() {
                         std::fs::create_dir_all(parent)
-                            .map_err(|error| format!("Could not create task folder: {error}"))?;
+                            .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-create-task-folder", "Could not create task folder: {error}", &[("error", &error.to_string())]))?;
                     }
                     symlink_entry(source, &dest)?;
                     materialized.push(MemberMaterialization {
@@ -860,37 +844,23 @@ fn remove_member_worktree(
 ) -> Result<(), String> {
     let main = member_main(source);
     let Some(expected) = expected_gitdir.filter(|dir| !dir.trim().is_empty()) else {
-        return Err(format!(
-            "{} has no recorded gitdir identity; left untouched",
-            task_path.display()
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.task_folder.no-gitdir-identity", "{path} has no recorded gitdir identity; left untouched", &[("path", &task_path.display().to_string())]));
     };
     let Some(current) = gitdir_from_pointer_file(task_path) else {
-        return Err(format!(
-            "{} is not a linked worktree (no .git pointer file); left untouched",
-            task_path.display()
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.task_folder.not-a-linked-worktree", "{path} is not a linked worktree (no .git pointer file); left untouched", &[("path", &task_path.display().to_string())]));
     };
     if !same_gitdir(expected, &current) {
-        return Err(format!(
-            "{} points at {}, not the recorded worktree {}; left untouched",
-            task_path.display(),
-            current,
-            expected
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.task_folder.points-at-other-worktree", "{path} points at {current}, not the recorded worktree {expected}; left untouched", &[("path", &task_path.display().to_string()), ("current", current.as_str()), ("expected", expected)]));
     }
     if task_path.exists() {
         let canonical_root = task_root
             .canonicalize()
-            .map_err(|error| format!("Could not resolve task folder: {error}"))?;
+            .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-resolve-task-folder", "Could not resolve task folder: {error}", &[("error", &error.to_string())]))?;
         let canonical_path = task_path
             .canonicalize()
-            .map_err(|error| format!("Could not resolve {}: {error}", task_path.display()))?;
+            .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-resolve-path", "Could not resolve {path}: {error}", &[("path", &task_path.display().to_string()), ("error", &error.to_string())]))?;
         if canonical_path != canonical_root && !canonical_path.starts_with(&canonical_root) {
-            return Err(format!(
-                "{} resolves outside the task folder; left untouched",
-                task_path.display()
-            ));
+            return Err(crate::i18n::translate_fmt("workspace.task_folder.resolves-outside", "{path} resolves outside the task folder; left untouched", &[("path", &task_path.display().to_string())]));
         }
     }
     let output = crate::git_cmd::GitCommand::new()
@@ -900,16 +870,11 @@ fn remove_member_worktree(
         .env("GIT_TERMINAL_PROMPT", "0")
         .no_window()
         .output()
-        .map_err(|error| format!("Could not run git: {error}"))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-run-git", "Could not run git: {error}", &[("error", &error.to_string())]))?;
     if output.status.success() {
         Ok(())
     } else {
-        Err(format!(
-            "Git would not remove the worktree {} from {}: {}; left in place",
-            task_path.display(),
-            main.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        ))
+        Err(crate::i18n::translate_fmt("workspace.task_folder.git-would-not-remove", "Git would not remove the worktree {path} from {main}: {error}; left in place", &[("path", &task_path.display().to_string()), ("main", &main.display().to_string()), ("error", &String::from_utf8_lossy(&output.stderr).trim().to_string())]))
     }
 }
 
@@ -924,20 +889,17 @@ fn remove_link_inside(task_root: &Path, task_path: &Path) -> Result<bool, String
     }
     let canonical_root = task_root
         .canonicalize()
-        .map_err(|error| format!("Could not resolve task folder: {error}"))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-resolve-task-folder", "Could not resolve task folder: {error}", &[("error", &error.to_string())]))?;
     let parent = task_path.parent().unwrap_or(task_root);
     let canonical_parent = parent
         .canonicalize()
-        .map_err(|error| format!("Could not resolve {}: {error}", parent.display()))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-resolve-path", "Could not resolve {path}: {error}", &[("path", &parent.display().to_string()), ("error", &error.to_string())]))?;
     if canonical_parent != canonical_root && !canonical_parent.starts_with(&canonical_root) {
-        return Err(format!(
-            "{} resolves outside the task folder; left untouched",
-            task_path.display()
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.task_folder.resolves-outside", "{path} resolves outside the task folder; left untouched", &[("path", &task_path.display().to_string())]));
     }
     std::fs::remove_file(task_path)
         .map(|()| true)
-        .map_err(|error| format!("Could not remove {}: {error}", task_path.display()))
+        .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-remove", "Could not remove {path}: {error}", &[("path", &task_path.display().to_string()), ("error", &error.to_string())]))
 }
 
 /// Remove `dir` and any now-empty subdirectories under it; stops at
@@ -1016,11 +978,7 @@ fn teardown_manifest(
         // teardown outside the task folder and is refused wholesale
         // (no removal, no branch pruning for that member).
         if member.task_rel != "." && !safe_relative(&member.task_rel) {
-            errors.push(format!(
-                "Recorded path {:?} for {} is not a safe inside path; left untouched",
-                member.task_rel,
-                source.display()
-            ));
+            errors.push(crate::i18n::translate_fmt("workspace.task_folder.recorded-path-not-safe", "Recorded path {stored} for {path} is not a safe inside path; left untouched", &[("stored", &format!("{:?}", member.task_rel)), ("path", &source.display().to_string())]));
             continue;
         }
         let task_path = if member.task_rel == "." {
@@ -1031,10 +989,7 @@ fn teardown_manifest(
         match member.kind {
             MemberMaterializationKind::Worktree => {
                 if !inside(task_root, &task_path) {
-                    errors.push(format!(
-                        "{} escapes the task folder; left untouched",
-                        task_path.display()
-                    ));
+                    errors.push(crate::i18n::translate_fmt("workspace.task_folder.escapes-task-folder", "{path} escapes the task folder; left untouched", &[("path", &task_path.display().to_string())]));
                     continue;
                 }
                 if task_path.exists() {
@@ -1064,10 +1019,7 @@ fn teardown_manifest(
                     continue;
                 }
                 if !inside(task_root, &task_path) {
-                    errors.push(format!(
-                        "{} escapes the task folder; left untouched",
-                        task_path.display()
-                    ));
+                    errors.push(crate::i18n::translate_fmt("workspace.task_folder.escapes-task-folder", "{path} escapes the task folder; left untouched", &[("path", &task_path.display().to_string())]));
                     continue;
                 }
                 match remove_link_inside(task_root, &task_path) {
@@ -1081,18 +1033,12 @@ fn teardown_manifest(
 
     for link in &manifest.loose_links {
         if !safe_relative(&link.task_rel) {
-            errors.push(format!(
-                "Recorded loose-link path {:?} is not a safe inside path; left untouched",
-                link.task_rel
-            ));
+            errors.push(crate::i18n::translate_fmt("workspace.task_folder.recorded-loose-link-not-safe", "Recorded loose-link path {path} is not a safe inside path; left untouched", &[("path", &format!("{:?}", link.task_rel))]));
             continue;
         }
         let task_path = task_root.join(&link.task_rel);
         if !inside(task_root, &task_path) {
-            errors.push(format!(
-                "{} escapes the task folder; left untouched",
-                task_path.display()
-            ));
+            errors.push(crate::i18n::translate_fmt("workspace.task_folder.escapes-task-folder", "{path} escapes the task folder; left untouched", &[("path", &task_path.display().to_string())]));
             continue;
         }
         match remove_link_inside(task_root, &task_path) {
@@ -1151,10 +1097,7 @@ pub fn teardown_task_folder_at(
 ) -> Result<TeardownReport, String> {
     let mut store = load_store(manifest_path);
     let Some(manifest) = store.folders.remove(&key_for(task_root)) else {
-        return Err(format!(
-            "No task folder is recorded for {}",
-            task_root.display()
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.task_folder.no-task-folder-recorded", "No task folder is recorded for {path}", &[("path", &task_root.display().to_string())]));
     };
     let result = teardown_manifest(&manifest, true, true);
     // The entry is dropped either way (the folder is gone or partly
@@ -1206,31 +1149,17 @@ pub(crate) fn remove_root_worktree_gated(manifest: &TaskFolderManifest) -> Resul
         .as_deref()
         .filter(|dir| !dir.trim().is_empty())
     else {
-        return Err(format!(
-            "{} has no recorded gitdir identity for its root worktree; left untouched",
-            task_root.display()
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.task_folder.no-gitdir-identity-root", "{path} has no recorded gitdir identity for its root worktree; left untouched", &[("path", &task_root.display().to_string())]));
     };
     let Some(current) = gitdir_from_pointer_file(task_root) else {
-        return Err(format!(
-            "{} is not a linked worktree (no .git pointer file); left untouched",
-            task_root.display()
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.task_folder.not-a-linked-worktree", "{path} is not a linked worktree (no .git pointer file); left untouched", &[("path", &task_root.display().to_string())]));
     };
     if !same_gitdir(expected, &current) {
-        return Err(format!(
-            "{} points at {}, not the recorded root worktree {}; left untouched",
-            task_root.display(),
-            current,
-            expected
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.task_folder.points-at-other-root", "{path} points at {current}, not the recorded root worktree {expected}; left untouched", &[("path", &task_root.display().to_string()), ("current", current.as_str()), ("expected", expected)]));
     }
     match super::project_naming::worktree_main_checkout(task_root) {
         Some(main) => crate::git_status::worktree::force_remove_worktree(&main, task_root),
-        None => Err(format!(
-            "Could not resolve the main checkout of {}; root worktree left in place",
-            task_root.display()
-        )),
+        None => Err(crate::i18n::translate_fmt("workspace.task_folder.could-not-resolve-main-checkout", "Could not resolve the main checkout of {path}; root worktree left in place", &[("path", &task_root.display().to_string())])),
     }
 }
 

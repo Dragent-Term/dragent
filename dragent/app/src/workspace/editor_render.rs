@@ -259,7 +259,7 @@ impl Element for FixedGutterViewport {
     }
 }
 
-/// Longest source line a read-only diff row lays out. Shaping cost grows
+/// Longest source line a read-only row lays out. Shaping cost grows
 /// much faster than line length: a highlighted 458,345-character minified
 /// line measured 28 s to lay out, 2,000 characters about 2 ms. Rows show a
 /// "more characters" marker past this; the editor keeps the full line.
@@ -283,8 +283,10 @@ pub fn highlighted_source(
     weight: Weight,
     show_whitespace: bool,
 ) -> Text {
-    highlighted_source_with_state(
-        line,
+    // Read-only rows: a giant line would hold up the whole window.
+    let (shown, hidden) = display_prefix(line, DIFF_ROW_MAX_CHARS);
+    let mut text = highlighted_source_with_state(
+        shown,
         language,
         &mut dragent_editor::HighlightState::default(),
         theme,
@@ -292,7 +294,12 @@ pub fn highlighted_source(
         size,
         weight,
         show_whitespace,
-    )
+    );
+    if hidden > 0 {
+        let plain = EditorPalette::from_theme(theme).plain();
+        text.add_text_with_highlights("…", plain, Properties::default().weight(weight));
+    }
+    text
 }
 
 /// Render spaces as visible dots. Applied per already-sliced highlight

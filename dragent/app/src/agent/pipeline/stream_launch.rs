@@ -96,9 +96,10 @@ pub fn start_scoped_task_stream_with_run_id(
     _mcp_loaded_tools: &[String],
     _tx: mpsc::Sender<Result<PipelineEvent, StreamError>>,
 ) -> Result<(), StreamError> {
-    Err(StreamError::Network(
-        "agent streaming unavailable in the web viewer".to_string(),
-    ))
+    Err(StreamError::Network(crate::i18n::translate(
+        crate::agent::ids::STREAM_WEB_UNAVAILABLE,
+        "agent streaming unavailable in the web viewer",
+    )))
 }
 
 /// Start a scoped desktop-owned task with a caller-provided stable run ID.

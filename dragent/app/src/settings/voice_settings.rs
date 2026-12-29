@@ -5,47 +5,34 @@
 
 use serde::{Deserialize, Serialize};
 
-/// How dictation is triggered.
+/// What the dictation shortcut does while it is held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
-pub enum DictationMode {
-    /// Tap to start, tap to stop.
+pub enum PressMode {
+    /// A tap starts and stops; holding dictates until it is let go.
     #[default]
-    Toggle,
-    /// Dictate while held.
+    Auto,
+    /// Dictate only while held.
     Hold,
-    /// Push-to-talk key.
-    #[serde(rename = "push_to_talk")]
-    PushToTalk,
+    /// Press to start, press to stop.
+    Toggle,
 }
 
-impl DictationMode {
-    pub const ALL: [Self; 3] = [Self::Toggle, Self::Hold, Self::PushToTalk];
+impl PressMode {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Hold, Self::Toggle];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
+        use crate::i18n::translate;
         match self {
-            Self::Toggle => "Toggle",
-            Self::Hold => "Hold",
-            Self::PushToTalk => "Push to talk",
+            Self::Auto => translate("settings.voice.press-auto", "Tap or hold"),
+            Self::Hold => translate("settings.voice.press-hold", "Hold to talk"),
+            Self::Toggle => translate("settings.voice.press-toggle", "Tap to start and stop"),
         }
     }
+}
 
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "toggle" => Some(Self::Toggle),
-            "hold" => Some(Self::Hold),
-            "push_to_talk" | "push-to-talk" | "push to talk" => Some(Self::PushToTalk),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Toggle => "toggle",
-            Self::Hold => "hold",
-            Self::PushToTalk => "push_to_talk",
-        }
-    }
+fn default_unload() -> u32 {
+    5
 }
 
 fn default_true() -> bool {
@@ -62,83 +49,153 @@ pub struct VoiceSettings {
     /// available before this switch existed.
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// Engine preference: empty = automatic, "os-default" = system speech.
-    /// Older model ids remain readable, but resolve to automatic: the app
-    /// has no selectable cloud or local-model implementation.
+    /// Empty = the best speech model for the language, a model's id = that
+    /// one, "os-default" = the system's speech recognition. Anything else is
+    /// left from older versions and counts as empty.
     #[serde(default)]
     pub stt_model: String,
-    /// Legacy local-model directory, preserved for compatibility only.
-    #[serde(default)]
-    pub models_dir: String,
-    /// BCP-47 language passed to the STT backend.
+    /// BCP-47 language that is spoken; "system" follows the computer's,
+    /// "auto" lets the model find out.
     #[serde(default = "default_language")]
     pub language: String,
     #[serde(default)]
-    pub dictation_mode: DictationMode,
+    pub press: PressMode,
     /// When true, a finished dictation waits for explicit user confirmation
     /// instead of being inserted into the composer automatically.
     #[serde(default)]
     pub confirm_before_insert: bool,
-    /// Legacy custom model ids, preserved for compatibility only.
-    #[serde(default)]
-    pub user_models: Vec<String>,
-    /// Legacy microphone preference. Capture uses the system default input.
+    /// The chosen microphone; the system's own while it is not plugged in.
     #[serde(default)]
     pub microphone_device_id: Option<String>,
     #[serde(default)]
     pub microphone_label: Option<String>,
+    /// Keep silence from the model, which may hear words in it.
+    #[serde(default = "default_true")]
+    pub skip_silence: bool,
+    /// Leave out "um" and the like.
+    #[serde(default = "default_true")]
+    pub drop_fillers: bool,
+    /// The person's own words and names.
+    #[serde(default)]
+    pub words: Vec<Word>,
+    /// Keep speech recognition off the graphics chip.
+    #[serde(default)]
+    pub cpu_only: bool,
+    /// Minutes an unused model stays in memory; 0 = until the app closes.
+    #[serde(default = "default_unload")]
+    pub unload_after_minutes: u32,
 }
+
+/// A word the person taught, and how it is heard instead.
+#[cfg(not(target_family = "wasm"))]
+pub use dragent_speech::text::Word;
+#[cfg(target_family = "wasm")]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Word {
+    pub word: String,
+    #[serde(default)]
+    pub heard_as: Vec<String>,
+}
+
+pub const MAX_WORDS: usize = 100;
 
 impl Default for VoiceSettings {
     fn default() -> Self {
         Self {
             enabled: true,
             stt_model: String::new(),
-            models_dir: String::new(),
             language: default_language(),
-            dictation_mode: DictationMode::Toggle,
+            press: PressMode::Auto,
             confirm_before_insert: false,
-            user_models: Vec::new(),
             microphone_device_id: None,
             microphone_label: None,
+            skip_silence: true,
+            drop_fillers: true,
+            words: Vec::new(),
+            cpu_only: false,
+            unload_after_minutes: default_unload(),
         }
     }
 }
 
-/// The engines actually implemented by the recording pipeline.
+/// What does the hearing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VoiceBackend {
-    Automatic,
+    /// A speech model on this computer.
+    Local,
+    /// The system's own speech recognition.
     System,
 }
 
 impl VoiceSettings {
-    pub fn preferred_backend(&self) -> VoiceBackend {
-        if self.stt_model.trim() == "os-default" {
-            VoiceBackend::System
-        } else {
-            VoiceBackend::Automatic
+    /// The engine a dictation would use here, if there is one.
+    pub fn engine(&self) -> Option<VoiceBackend> {
+        self.engine_of(crate::voice::local_available(), cfg!(any(target_os = "macos", windows)))
+    }
+
+    fn engine_of(&self, local: bool, system: bool) -> Option<VoiceBackend> {
+        let wants_system = self.stt_model.trim() == "os-default";
+        match (local, system) {
+            (_, true) if wants_system || !local => Some(VoiceBackend::System),
+            (true, _) => Some(VoiceBackend::Local),
+            _ => None,
         }
     }
 
-    /// Gate a dictation start. Returns the backend label to use, or a
-    /// human-readable error — never a fake transcript.
-    pub fn dictation_backend(&self, platform_supported: bool) -> Result<VoiceBackend, String> {
+    /// The engine for a dictation that starts now, or why there is none.
+    pub fn usable_engine(&self) -> Result<VoiceBackend, String> {
         if !self.enabled {
-            return Err("Voice input is disabled. Enable it in Settings → Voice.".to_string());
+            return Err(crate::i18n::translate(
+                "settings.voice-state.voice-input-is-disabled-enable-it-in-settings-vo",
+                "Voice input is disabled. Enable it in Settings → Voice.",
+            ));
         }
-        if !platform_supported {
-            return Err("Voice input is not yet supported on this platform.".to_string());
-        }
-        Ok(self.preferred_backend())
+        self.engine().ok_or_else(|| {
+            crate::i18n::translate(
+                "settings.voice-state.voice-input-is-not-yet-supported-on-this-platfor",
+                "Voice input is not yet supported on this platform.",
+            )
+        })
+    }
+
+    /// The language for the speech model; `None` when it is to find out.
+    pub fn spoken_language(&self) -> Option<&str> {
+        (!self.language.trim().eq_ignore_ascii_case("auto")).then(|| self.effective_language())
     }
 
     /// Effective language tag sent to the backend (falls back to "en").
+    /// `"system"`/`"auto"`/empty follows the OS locale (contract §6); legacy short
+    /// tags migrate to canonical BCP-47 (`pt`→`pt-BR`, `zh`→`zh-CN`);
+    /// explicit regional tags (`en-GB`) and recognizer-only codes (`it`,
+    /// `nl`) pass through untouched for `recognizer_locale`.
     pub fn effective_language(&self) -> &str {
-        if self.language.trim().is_empty() {
-            "en"
+        let trimmed = self.language.trim();
+        if trimmed.is_empty() || ["system", "auto"].iter().any(|tag| trimmed.eq_ignore_ascii_case(tag)) {
+            let tags = crate::i18n::os_locale_tags();
+            let refs: Vec<&str> = tags.iter().map(String::as_str).collect();
+            return crate::i18n::resolve_locale(&refs);
+        }
+        // Canonicalize known aliases/short tags; preserve explicit regions.
+        if let Some(canonical) = crate::i18n::alias_for(trimmed) {
+            return canonical;
+        }
+        if crate::i18n::is_supported(trimmed) {
+            return crate::i18n::resolve_locale(&[trimmed]);
+        }
+        // `es-MX` → `es` for UI-style region tags, but keep explicit
+        // recognizer tags (`en-GB`) as-is: they already carry a region.
+        let lower = trimmed.to_lowercase().replace('_', "-");
+        if lower.contains('-') {
+            return trimmed;
+        }
+        if crate::i18n::normalize_locale(trimmed).is_some() {
+            // Known short tag without a region: return the canonical key.
+            return crate::i18n::resolve_locale(&[trimmed]);
+        }
+        if trimmed.is_empty() {
+            crate::i18n::DEFAULT_LOCALE
         } else {
-            self.language.trim()
+            trimmed
         }
     }
 }
@@ -148,77 +205,58 @@ mod tests {
     use super::*;
 
     #[test]
-    fn voice_defaults_keep_dictation_on() {
-        let v = VoiceSettings::default();
-        assert!(v.enabled);
-        let legacy: VoiceSettings = serde_json::from_str("{}").unwrap();
-        assert!(legacy.enabled);
-        assert!(v.stt_model.is_empty());
-        assert!(v.models_dir.is_empty());
-        assert_eq!(v.language, "en");
-        assert_eq!(v.dictation_mode, DictationMode::Toggle);
-        assert!(!v.confirm_before_insert);
-        assert!(v.user_models.is_empty());
-        assert_eq!(v.microphone_device_id, None);
-        assert_eq!(v.microphone_label, None);
+    fn what_older_versions_saved_still_reads() {
+        assert_eq!(
+            serde_json::from_str::<VoiceSettings>("{}").unwrap(),
+            VoiceSettings::default()
+        );
+        let old: VoiceSettings = serde_json::from_str(
+            r#"{"enabled":true,"stt_model":"nova-2","models_dir":"/m","language":"de",
+                "dictation_mode":"push_to_talk","user_models":["x"]}"#,
+        )
+        .unwrap();
+        assert_eq!((old.language.as_str(), old.press), ("de", PressMode::Auto));
+        assert_eq!(old.engine_of(true, true), Some(VoiceBackend::Local));
     }
 
     #[test]
     fn round_trip_json() {
         let v = VoiceSettings {
-            enabled: true,
-            stt_model: "nova-2".into(),
-            models_dir: "/models".into(),
+            stt_model: "whisper-small".into(),
             language: "de".into(),
-            dictation_mode: DictationMode::PushToTalk,
-            confirm_before_insert: true,
-            user_models: vec!["custom-1".into()],
+            press: PressMode::Hold,
             microphone_device_id: Some("mic-1".into()),
             microphone_label: Some("Built-in".into()),
+            words: vec![Word { word: "Dragent".into(), heard_as: vec!["dragon".into()] }],
+            unload_after_minutes: 0,
+            ..Default::default()
         };
         let json = serde_json::to_string(&v).unwrap();
-        let back: VoiceSettings = serde_json::from_str(&json).unwrap();
-        assert_eq!(v, back);
+        assert_eq!(v, serde_json::from_str(&json).unwrap());
     }
 
     #[test]
-    fn legacy_missing_sections_use_defaults() {
-        let v: VoiceSettings = serde_json::from_str("{}").unwrap();
-        assert_eq!(v, VoiceSettings::default());
-    }
-
-    #[test]
-    fn legacy_dictation_mode_camel_or_missing() {
-        // Unknown values fall back via explicit parse helper, not serde;
-        // serde default covers the missing case.
-        let v: VoiceSettings = serde_json::from_str(r#"{"dictation_mode":"hold"}"#).unwrap();
-        assert_eq!(v.dictation_mode, DictationMode::Hold);
-        assert_eq!(
-            DictationMode::parse("push_to_talk"),
-            Some(DictationMode::PushToTalk)
-        );
-        assert_eq!(DictationMode::parse("bogus"), None);
-    }
-
-    #[test]
-    fn dictation_backend_gate_is_honest() {
+    fn the_engine_is_one_that_is_there() {
         let mut v = VoiceSettings::default();
-        // Disabled → disabled error, never a transcript.
-        v.enabled = false;
-        assert!(v.dictation_backend(true).is_err());
-        v.enabled = true;
-        // A model name cannot make an unsupported platform record audio.
-        assert!(v.dictation_backend(false).is_err());
-        assert_eq!(v.dictation_backend(true).unwrap(), VoiceBackend::Automatic);
+        assert_eq!(v.engine_of(true, false), Some(VoiceBackend::Local));
+        assert_eq!(v.engine_of(false, true), Some(VoiceBackend::System));
+        assert_eq!(v.engine_of(false, false), None);
         v.stt_model = "os-default".into();
-        assert_eq!(v.dictation_backend(true).unwrap(), VoiceBackend::System);
-        v.stt_model = "nova-2".into();
-        assert_eq!(v.dictation_backend(true).unwrap(), VoiceBackend::Automatic);
-        assert!(v.dictation_backend(false).is_err());
-        // Language falls back to "en" when blank.
+        assert_eq!(v.engine_of(true, true), Some(VoiceBackend::System));
+        assert_eq!(v.engine_of(true, false), Some(VoiceBackend::Local));
+        v.enabled = false;
+        assert!(v.usable_engine().is_err());
+    }
+
+    #[test]
+    fn the_spoken_language_may_be_left_to_the_model() {
+        let mut v = VoiceSettings::default();
+        assert_eq!(v.spoken_language(), Some("en"));
         v.language = "  ".into();
         assert_eq!(v.effective_language(), "en");
+        v.language = "auto".into();
+        assert_eq!(v.spoken_language(), None);
         v.language = "fr".into();
-        assert_eq!(v.effective_language(), "fr");
+        assert_eq!(v.spoken_language(), Some("fr"));
     }
 }

@@ -262,7 +262,11 @@ impl TerminalView {
             list = list.with_child(
                 Container::new(
                     Text::new(
-                        format!("No model matches \"{}\"", self.model_search.trim()),
+                        crate::i18n::translate_fmt(
+                            crate::terminal::ids::PANEL_NO_MODEL_MATCH_ONE,
+                            "No model matches \"{query}\"",
+                            &[("query", self.model_search.trim())],
+                        ),
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::small(),
                     )
@@ -363,7 +367,10 @@ impl TerminalView {
             list = list.with_child(
                 Container::new(
                     Text::new(
-                        "Sign in to load more models".to_string(),
+                        crate::i18n::translate(
+                            crate::terminal::ids::PANEL_SIGN_IN_MODELS,
+                            "Sign in to load more models",
+                        ).to_string(),
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::caption(),
                     )
@@ -599,9 +606,9 @@ pub(crate) fn effort_slider(
         .finish();
     let ends = Flex::row()
         .with_main_axis_size(warpui::elements::MainAxisSize::Max)
-        .with_child(small("Faster", theme.disabled_text()))
+        .with_child(small(&crate::i18n::translate("workspace.terminal_panels.faster", "Faster"), theme.disabled_text()))
         .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-        .with_child(small("Smarter", theme.disabled_text()))
+        .with_child(small(&crate::i18n::translate("workspace.terminal_panels.smarter", "Smarter"), theme.disabled_text()))
         .finish();
     let section = Container::new(
         Flex::column()

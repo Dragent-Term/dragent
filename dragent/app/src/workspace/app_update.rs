@@ -41,6 +41,14 @@ pub(crate) struct UpdateNotice {
     pub tone: NoticeTone,
     /// Tells this notice from a later one, for its timeout.
     pub id: u64,
+    /// A button under it. A notice with one stays until it is answered.
+    pub button: Option<NoticeButton>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct NoticeButton {
+    pub label: String,
+    pub act: super::installs::InstallAct,
 }
 
 impl UpdateNotice {
@@ -51,6 +59,7 @@ impl UpdateNotice {
             detail,
             tone: outcome.tone(),
             id,
+            button: None,
         })
     }
 }
@@ -67,6 +76,9 @@ impl WorkspaceView {
             self.app_update_generation = generation;
             ctx.notify();
         }
+        #[cfg(not(target_family = "wasm"))]
+        self.auto_update_agents(ctx);
+        self.open_incoming_links(ctx);
         let tick = if moving {
             ANIMATING_TICK_MS
         } else {
@@ -123,11 +135,20 @@ impl WorkspaceView {
             .update_notice
             .as_ref()
             .map_or(1, |notice| notice.id + 1);
-        let Some(notice) = UpdateNotice::from_outcome(outcome, id) else {
-            return;
-        };
+        if let Some(notice) = UpdateNotice::from_outcome(outcome, id) {
+            self.show_notice(notice, ctx);
+        }
+    }
+
+    /// Show `notice` for a while.
+    pub(crate) fn show_notice(&mut self, notice: UpdateNotice, ctx: &mut ViewContext<Self>) {
+        let id = notice.id;
+        let stays = notice.button.is_some();
         self.update_notice = Some(notice);
         ctx.notify();
+        if stays {
+            return;
+        }
         ctx.spawn(
             warpui::r#async::Timer::after(NOTICE_SHOWN),
             move |view, _, ctx| {
@@ -197,6 +218,22 @@ pub(crate) fn render_update_notice(
                 .with_color(theme.sub_text())
                 .finish(),
         );
+    }
+    if let Some(button) = &notice.button {
+        let hover = states.borrow_mut().entry("update-notice-button".into()).or_default().clone();
+        let button = crate::machine_ui::button(
+            theme,
+            ui,
+            view_id,
+            hover,
+            None,
+            &button.label,
+            crate::machine_ui::Variant::Primary,
+            crate::machine_ui::Size::Xs,
+            true,
+            WorkspaceAction::Install(button.act.clone()),
+        );
+        text = text.with_child(Container::new(button).with_margin_top(7.0).finish());
     }
     let close_theme = *theme;
     let close = Hoverable::new(

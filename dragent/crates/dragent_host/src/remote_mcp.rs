@@ -55,9 +55,10 @@ pub fn launcher() -> Option<PathBuf> {
 
 /// What the dispatcher reads from its session, for an agent (Codex) that
 /// starts tools servers with only the variables it is told to pass.
-pub const DISPATCH_ENV: [&str; 3] = [
+pub const DISPATCH_ENV: [&str; 4] = [
     "DRAGENT_REMOTE_HOST_BINARY",
     "DRAGENT_HOME",
+    "DRAGENT_DEV_HOME",
     "DRAGENT_HOST_ENDPOINT_FILE",
 ];
 

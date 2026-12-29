@@ -381,7 +381,15 @@ pub fn project(blocks: &[AgentBlock], busy: bool) -> Snapshot {
     for block in blocks {
         rows_of(block, &mut rows);
     }
-    let mut clipped = false;
+    fit(rows, busy, false)
+}
+
+/// The same for rows made elsewhere (an agent chat's), each with its id.
+pub fn bounded(rows: Vec<(u64, Value)>, busy: bool, clipped: bool) -> Snapshot {
+    fit(rows.into_iter().map(|(id, value)| row(id, value)).collect(), busy, clipped)
+}
+
+fn fit(mut rows: Vec<Row>, busy: bool, mut clipped: bool) -> Snapshot {
     if rows.len() > MAX_BLOCKS {
         rows.drain(..rows.len() - MAX_BLOCKS);
         clipped = true;
@@ -462,6 +470,7 @@ mod tests {
         let turn = block(
             9,
             AgentBlockKind::TurnGroup {
+                agent: None,
                 children: vec![
                     block(
                         2,

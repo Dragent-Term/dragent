@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useLingui } from "@lingui/react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DesktopLinkStatus } from "../../transport/e2ee/desktopLink";
-import { securityStateFor, type SecurityScreenState } from "./securityStates";
+import { securityStateForLocalized, type SecurityScreenState } from "./securityStates";
 
 /**
  * Phone §9 screen for one desktop, with the key-change latch: a desktop
@@ -14,6 +15,11 @@ export function useSecurityState(input: {
   desktopLegacy?: boolean | undefined;
   desktopName?: string | undefined;
 }): SecurityScreenState | null {
+  const { i18n } = useLingui();
+  const t = useCallback(
+    (id: string, fallback: string, values?: Record<string, string | number>) => i18n._({ id, message: fallback, ...(values ? { values } : {}) }),
+    [i18n],
+  );
   const [wasOpen, setWasOpen] = useState(false);
   const openNow = input.secure?.state === "open";
   useEffect(() => {
@@ -21,13 +27,16 @@ export function useSecurityState(input: {
   }, [openNow]);
   return useMemo(
     () =>
-      securityStateFor({
-        secure: input.secure,
-        socketError: input.socketError,
-        wasOpen,
-        desktopLegacy: input.desktopLegacy,
-        desktopName: input.desktopName,
-      }),
-    [input.secure, input.socketError, wasOpen, input.desktopLegacy, input.desktopName],
+      securityStateForLocalized(
+        {
+          secure: input.secure,
+          socketError: input.socketError,
+          wasOpen,
+          desktopLegacy: input.desktopLegacy,
+          desktopName: input.desktopName,
+        },
+        t,
+      ),
+    [input.secure, input.socketError, wasOpen, input.desktopLegacy, input.desktopName, t],
   );
 }

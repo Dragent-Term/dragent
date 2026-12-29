@@ -154,51 +154,31 @@ impl WorkspaceView {
         self.open_document_path_at_root(root, relative_path, allow_preview_reuse, ctx);
     }
 
-    /// Open a file path detected in terminal output (block text, an agent
-    /// card, or the alt-screen). Unlike `open_document_path`, the caller has
-    /// no "active tab" project root to lean on — `path` was already resolved
-    /// to an absolute path against the originating block's cwd, so this finds
-    /// its own root by walking up to the nearest `.git`, falling back to the
-    /// file's parent directory for files outside any repo.
-    pub(crate) fn open_terminal_detected_path(
-        &mut self,
-        path: PathBuf,
-        line: Option<u32>,
-        column: Option<u32>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        if !path.is_file() {
-            log::info!(
-                "[terminal-link] not a file, ignoring click path={}",
-                path.display()
-            );
-            return;
-        }
-        let root = find_git_root(&path).or_else(|| path.parent().map(|p| p.to_path_buf()));
-        let Some(root) = root else {
-            log::warn!("[terminal-link] no usable root for path={}", path.display());
-            return;
+    /// A file of a repository inside the open workspace is a file of the
+    /// workspace: it opens beside the other tabs instead of closing them.
+    fn path_in_workspace(&mut self, root: PathBuf, path: PathBuf) -> (PathBuf, PathBuf) {
+        let workspace = self
+            .tabs
+            .iter()
+            .find(|tab| tab.id == self.active_tab_id)
+            .and_then(|tab| tab.project_root.clone());
+        let Some(workspace) = workspace.filter(|_| !self.workspace_repos().is_empty()) else {
+            return (root, path);
         };
-        let relative_path = path
-            .strip_prefix(&root)
-            .map(|p| p.to_path_buf())
-            .unwrap_or_else(|_| PathBuf::from(path.file_name().unwrap_or_default()));
-
-        if let Some(line) = line {
-            let position = TextPosition {
-                line: line.saturating_sub(1),
-                character: column.unwrap_or(1).saturating_sub(1),
-            };
-            self.pending_language_navigation = Some((
-                relative_path.clone(),
-                TextRange {
-                    start: position,
-                    end: position,
-                },
-            ));
+        let inside = root.strip_prefix(&workspace).ok().map(PathBuf::from).or_else(|| {
+            let real = super::project_sidebar::detect::normalize_path(&workspace);
+            root.strip_prefix(real).ok().map(PathBuf::from)
+        });
+        let Some(inside) = inside.filter(|inside| !inside.as_os_str().is_empty()) else {
+            return (root, path);
+        };
+        let moved = inside.join(&path);
+        if let Some((waiting, _)) = self.pending_language_navigation.as_mut() {
+            if *waiting == path {
+                *waiting = moved.clone();
+            }
         }
-
-        self.open_document_path_at_root(root, relative_path, true, ctx);
+        (workspace, moved)
     }
 
     /// Open a path using the root that produced it. Search and Git paths are
@@ -212,6 +192,7 @@ impl WorkspaceView {
         allow_preview_reuse: bool,
         ctx: &mut ViewContext<Self>,
     ) {
+        let (root, relative_path) = self.path_in_workspace(root, relative_path);
         let restoring = self.document_restore_pending;
         if !restoring && !root.is_dir() {
             log::warn!(
@@ -295,6 +276,13 @@ impl WorkspaceView {
         let owner_tab_id = self.active_tab_id;
         self.document_requested_path = Some(relative_path.clone());
         self.reveal_document_tab(&relative_path);
+        let at_line = self
+            .pending_language_navigation
+            .as_ref()
+            .is_some_and(|(waiting, _)| *waiting == relative_path);
+        ctx.update_view(&self.project_sidebar_view, |view, ctx| {
+            view.document_asked_for(&root.join(&relative_path), at_line, ctx);
+        });
         let sidebar_model = self.project_sidebar_model.clone();
         ctx.update_model(&sidebar_model, |model, model_ctx| {
             model.begin_document_load(root.clone(), model_ctx);
@@ -305,8 +293,10 @@ impl WorkspaceView {
             relative_path.display()
         );
         let expected_root = root.clone();
+        let projects = self.open_projects();
         ctx.spawn(
             async move {
+                let outside = projects.leave_out(&root.join(&relative_path));
                 let mut preview = super::project_documents::read_preview(&root, &relative_path);
                 // A checkout or mount may still be becoming available at startup.
                 // Retry only I/O availability failures, off the UI thread, and
@@ -322,9 +312,9 @@ impl WorkspaceView {
                     warpui::r#async::Timer::after(std::time::Duration::from_millis(delay_ms)).await;
                     preview = super::project_documents::read_preview(&root, &relative_path);
                 }
-                preview
+                (preview, outside)
             },
-            move |view, preview, ctx| {
+            move |view, (preview, outside), ctx| {
                 if view.document_tab_id != Some(owner_tab_id)
                     || view.document_owner_root.as_ref() != Some(&expected_root)
                     || view.document_requested_path.as_ref() != Some(&preview.relative_path)
@@ -347,8 +337,9 @@ impl WorkspaceView {
                     if preview.error.is_some() { "error" } else { "ok" }
                 );
                 let loaded_path = preview.relative_path.clone();
-                ctx.update_model(&sidebar_model, |model, model_ctx| {
-                    model.set_preview(preview, model_ctx);
+                ctx.update_model(&sidebar_model, |model, model_ctx| match outside {
+                    true => model.set_outside_preview(preview, model_ctx),
+                    false => model.set_preview(preview, model_ctx),
                 });
                 if view
                     .pending_language_navigation
@@ -378,26 +369,13 @@ impl WorkspaceView {
         let active_pane = self.active_pane_id;
         let dock_maximized = self.document_terminal_maximized;
         let work_active = self.work_item_tab_active;
+        // Nor the sidebar: one the person closed stays closed.
+        let (sidebar_shown, sidebar_closed) =
+            (self.right_panel_visible, self.right_panel_user_closed);
+        let (page, over_overlay) = (self.environment_page, self.overlay_before_sidebar);
         // These paths identify editor surfaces, not files on disk. Restore
         // them through the same asynchronous loaders as an explicit tab click.
-        let virtual_action =
-            if let Some((rel_path, staged)) = Self::parse_git_file_diff_tab_path(&path) {
-                Some(WorkspaceAction::OpenGitDiff { rel_path, staged })
-            } else if let Some(attempt_id) = Self::parse_workspace_attempt_diff_tab_path(&path) {
-                Some(WorkspaceAction::OpenWorkspaceAttemptChanges { attempt_id })
-            } else if path == std::path::Path::new(".git-diff/Uncommitted Changes") {
-                Some(WorkspaceAction::OpenGitWorktreeDiff)
-            } else if path == std::path::Path::new(".search/Search Results") {
-                Some(WorkspaceAction::OpenProjectSearchResults)
-            } else if let Ok(sha) = path.strip_prefix(".git-history") {
-                let sha = sha.to_string_lossy().trim_matches('/').to_string();
-                Some(WorkspaceAction::OpenGitCommitDiff {
-                    short_sha: sha.clone(),
-                    sha,
-                })
-            } else {
-                None
-            };
+        let virtual_action = Self::made_up_tab_action(&path);
         if let Some(action) = virtual_action {
             self.document_restore_pending = false;
             self.document_owner_root = Some(root.clone());
@@ -434,6 +412,10 @@ impl WorkspaceView {
         self.active_pane_id = active_pane;
         self.document_terminal_maximized = dock_maximized;
         self.work_item_tab_active = work_active;
+        self.right_panel_visible = sidebar_shown;
+        self.right_panel_user_closed = sidebar_closed;
+        self.environment_page = page;
+        self.overlay_before_sidebar = over_overlay;
     }
 
     pub(crate) fn close_document_tab_now(
@@ -466,26 +448,8 @@ impl WorkspaceView {
         if was_active {
             let next_index = index.min(self.document_open_paths.len() - 1);
             let next = self.document_open_paths[next_index].clone();
-            if let Some((rel_path, staged)) = Self::parse_git_file_diff_tab_path(&next) {
-                self.handle_action(&WorkspaceAction::OpenGitDiff { rel_path, staged }, ctx);
-            } else if let Some(attempt_id) = Self::parse_workspace_attempt_diff_tab_path(&next) {
-                self.handle_action(
-                    &WorkspaceAction::OpenWorkspaceAttemptChanges { attempt_id },
-                    ctx,
-                );
-            } else if next == std::path::Path::new(".git-diff/Uncommitted Changes") {
-                self.handle_action(&WorkspaceAction::OpenGitWorktreeDiff, ctx);
-            } else if next == std::path::Path::new(".search/Search Results") {
-                self.handle_action(&WorkspaceAction::OpenProjectSearchResults, ctx);
-            } else if let Ok(short_sha) = next.strip_prefix(".git-history") {
-                let short_sha = short_sha.to_string_lossy().trim_matches('/').to_string();
-                self.handle_action(
-                    &WorkspaceAction::OpenGitCommitDiff {
-                        sha: short_sha.clone(),
-                        short_sha,
-                    },
-                    ctx,
-                );
+            if let Some(action) = Self::made_up_tab_action(&next) {
+                self.handle_action(&action, ctx);
             } else {
                 self.open_document_path(next, false, ctx);
             }
@@ -618,7 +582,7 @@ impl WorkspaceView {
                 if let Some(preview) = preview {
                     let text = preview.text.clone();
                     let reloaded = ctx.update_model(&sidebar_model, |model, model_ctx| {
-                        model.reload_clean_document(&preview, model_ctx)
+                        model.reload_clean_document(&expected_root, &preview, model_ctx)
                     });
                     if reloaded {
                         ctx.update_view(&view.project_sidebar_view, |sidebar, sidebar_ctx| {
@@ -650,7 +614,7 @@ impl WorkspaceView {
             text.len(),
             expected_fingerprint.is_some()
         );
-        let root = self.document_index_root.clone();
+        let root = self.open_buffer_root(ctx);
         let recovery_root = root.clone();
         let sidebar_model = self.project_sidebar_model.clone();
         ctx.spawn(
@@ -734,7 +698,7 @@ impl WorkspaceView {
         let Some((relative_path, patch)) = snapshot else {
             return;
         };
-        let root = self.document_index_root.clone();
+        let root = self.open_buffer_root(ctx);
         let sidebar_model = self.project_sidebar_model.clone();
         ctx.spawn(
             async move {
@@ -744,7 +708,7 @@ impl WorkspaceView {
                 ctx.update_model(&sidebar_model, |model, model_ctx| match &result {
                     Ok(path) => model.set_document_notice(
                         true,
-                        format!("Checkpoint saved: {}", path.display()),
+                        crate::i18n::translate_fmt("workspace.view_documents.checkpoint-saved", "Checkpoint saved: {path}", &[("path", &path.display().to_string())]),
                         model_ctx,
                     ),
                     Err(error) => model.set_document_notice(false, error.clone(), model_ctx),
@@ -781,29 +745,6 @@ impl WorkspaceView {
             });
     }
 
-    pub(crate) fn git_file_diff_tab_path(relative_path: &std::path::Path, staged: bool) -> PathBuf {
-        PathBuf::from(".git-diff")
-            .join("file")
-            .join(if staged { "staged" } else { "working" })
-            .join(relative_path)
-    }
-
-    pub(crate) fn parse_git_file_diff_tab_path(path: &std::path::Path) -> Option<(String, bool)> {
-        let suffix = path.strip_prefix(".git-diff/file").ok()?;
-        let mut components = suffix.components();
-        let target = components.next()?.as_os_str().to_str()?;
-        let staged = match target {
-            "staged" => true,
-            "working" => false,
-            _ => return None,
-        };
-        let relative_path = components.as_path();
-        if relative_path.as_os_str().is_empty() {
-            return None;
-        }
-        Some((relative_path.to_string_lossy().into_owned(), staged))
-    }
-
     pub(crate) fn workspace_attempt_diff_tab_path(attempt_id: ExecutionAttemptId) -> PathBuf {
         PathBuf::from(".work-changes").join(attempt_id.0.to_string())
     }
@@ -824,15 +765,7 @@ impl WorkspaceView {
             let short = attempt_id.0.simple().to_string();
             return Some(format!("Agent changes · {}", &short[..8]));
         }
-        let (relative_path, staged) = Self::parse_git_file_diff_tab_path(path)?;
-        let file_name = std::path::Path::new(&relative_path)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(&relative_path);
-        Some(format!(
-            "{file_name} — {}",
-            if staged { "Staged" } else { "Working" }
-        ))
+        super::review_tabs::ReviewTab::parse(path)?.label()
     }
 }
 

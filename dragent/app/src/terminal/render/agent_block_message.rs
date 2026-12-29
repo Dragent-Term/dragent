@@ -106,10 +106,11 @@ pub(crate) fn build_user_query(
         actions = actions.with_child(restore_btn);
     }
     actions = actions.with_child(copy_btn);
+    let you = crate::i18n::translate(crate::terminal::ids::BLOCK_YOU, "You");
     let label = author
         .map(|author| author.display_name.trim())
         .filter(|name| !name.is_empty())
-        .unwrap_or("You");
+        .unwrap_or(you.as_str());
     let avatar_url = author
         .map(|author| author.avatar_url.as_str())
         .unwrap_or("");
@@ -204,7 +205,11 @@ pub(crate) fn build_user_query(
                 ))
                 .with_child(Box::new(
                     Text::new(
-                        format!("Block #{}", block_id),
+                        crate::i18n::translate_fmt(
+                            crate::terminal::ids::BLOCK_TITLE,
+                            "Block #{id}",
+                            &[("id", &block_id.to_string())],
+                        ),
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::body(),
                     )
@@ -261,7 +266,7 @@ pub(crate) fn build_queued_message(
             crate::fonts::ui_role(mono),
             crate::theme::type_scale::tiny(),
         )
-        .with_color(theme.accent)
+        .with_color(theme.accent_ink())
         .with_style(Properties {
             weight: Weight::Semibold,
             ..Default::default()
@@ -339,7 +344,12 @@ pub(crate) fn build_queued_message(
         .finish();
 
     // Dashed-feel muted card (reuses the standard header/card frame in a quiet accent).
-    let header = agent_block_header("Queued", accent, theme, mono);
+    let header = agent_block_header(
+        &crate::i18n::translate(crate::terminal::ids::BLOCK_QUEUED_HEADER, "Queued"),
+        accent,
+        theme,
+        mono,
+    );
     agent_block_card(header, Some(body), accent)
 }
 
@@ -348,7 +358,7 @@ pub(crate) fn build_queued_message(
 /// control, condensed body.
 pub(crate) fn build_system_note(text: &str, theme: Theme, mono: FamilyId) -> Box<dyn Element> {
     let accent = theme.disabled_text();
-    let header = agent_block_header("System", accent, theme, mono);
+    let header = agent_block_header(&crate::i18n::translate(crate::terminal::ids::BLOCK_SYSTEM_HEADER, "System"), accent, theme, mono);
 
     // Condense: show the first line (usually the "[Background task … finished]"
     // banner) plus a short tail so the user can see the outcome at a glance.
@@ -359,7 +369,7 @@ pub(crate) fn build_system_note(text: &str, theme: Theme, mono: FamilyId) -> Box
         } else {
             let head = lines[..4].join("\n");
             let tail = lines[lines.len() - 3..].join("\n");
-            format!("{head}\n… ({} more lines) …\n{tail}", lines.len() - 7)
+            crate::i18n::translate_fmt("terminal.blocks.more-lines-middle", "{head}\n… ({count} more lines) …\n{tail}", &[("head", head.as_str()), ("count", &(lines.len() - 7).to_string()), ("tail", tail.as_str())])
         }
     };
 

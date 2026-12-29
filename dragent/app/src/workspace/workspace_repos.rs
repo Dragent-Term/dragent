@@ -101,19 +101,19 @@ pub enum BatchOp {
 impl BatchOp {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Commit => "Commit all",
-            Self::CommitPush => "Commit & push all",
-            Self::Push => "Push all",
-            Self::CreatePrs => "Create missing pull requests",
+            Self::Commit => crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_repos.commit-all", "Commit all")),
+            Self::CommitPush => crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_repos.commit-push-all", "Commit & push all")),
+            Self::Push => crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_repos.push-all", "Push all")),
+            Self::CreatePrs => crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_repos.create-missing-prs", "Create missing pull requests")),
         }
     }
 
     pub(crate) fn progress_label(self) -> &'static str {
         match self {
-            Self::Commit => "Committing…",
-            Self::CommitPush => "Committing and pushing…",
-            Self::Push => "Pushing…",
-            Self::CreatePrs => "Creating pull requests…",
+            Self::Commit => crate::i18n::intern_label(crate::i18n::translate("workspace.creation_repos.committing", "Committing…")),
+            Self::CommitPush => crate::i18n::intern_label(crate::i18n::translate("workspace.creation_repos.committing-and-pushing", "Committing and pushing…")),
+            Self::Push => crate::i18n::intern_label(crate::i18n::translate("workspace.header_menus.pushing", "Pushing…")),
+            Self::CreatePrs => crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_repos.creating-prs", "Creating pull requests…")),
         }
     }
 
@@ -176,16 +176,16 @@ pub(crate) fn run_batch_one(root: &Path, op: BatchOp, message: &str) -> Result<S
                 creation_repos::run_op(root, RepoGitOp::Push, message)?;
             }
             if let Some(((number, _), _)) = creation_repos::open_pull_request(root) {
-                return Ok(format!("#{number} already open"));
+                return Ok(crate::i18n::translate_fmt("workspace.workspace_repos.pr-already-open", "#{number} already open", &[("number", &number.to_string())]));
             }
             #[cfg(not(target_family = "wasm"))]
             if let Some(result) = dragent_host::github::create_pull_request_from_head(root) {
                 let url = result
-                    .map_err(|error| format!("Could not create the pull request: {error}"))?;
+                    .map_err(|error| crate::i18n::translate_fmt("workspace.action_review_git.could-not-create-pr", "Could not create the pull request: {error}", &[("error", &error.to_string())]))?;
                 return Ok(if url.is_empty() {
-                    "Pull request created".to_string()
+                    crate::i18n::translate("workspace.action_review_git.pull-request-created", "Pull request created.")
                 } else {
-                    format!("Opened {url}")
+                    crate::i18n::translate_fmt("workspace.workspace_repos.opened-url", "Opened {url}", &[("url", url.as_str())])
                 });
             }
             #[cfg(not(target_family = "wasm"))]
@@ -193,18 +193,18 @@ pub(crate) fn run_batch_one(root: &Path, op: BatchOp, message: &str) -> Result<S
                 let output = super::action_review_git::run_gh(root, &["pr", "create", "--fill"])
                     .map_err(|error| {
                         if error.is_empty() {
-                            "Could not create the pull request. Check `gh auth status`.".to_string()
+                            crate::i18n::translate("workspace.workspace_repos.could-not-create-pr-gh", "Could not create the pull request. Check `gh auth status`.")
                         } else {
                             error
                         }
                     })?;
                 Ok(super::action_review_git::pr_url_from_output(&output)
-                    .map(|url| format!("Opened {url}"))
-                    .unwrap_or_else(|| "Pull request created".to_string()))
+                    .map(|url| crate::i18n::translate_fmt("workspace.workspace_repos.opened-url", "Opened {url}", &[("url", url.as_str())]))
+                    .unwrap_or_else(|| crate::i18n::translate("workspace.action_review_git.pull-request-created", "Pull request created.")))
             }
             #[cfg(target_family = "wasm")]
             {
-                Err("Pull requests are created from the desktop app.".to_string())
+                Err(crate::i18n::translate("workspace.workspace_repos.prs-desktop-app-only", "Pull requests are created from the desktop app."))
             }
         }
     }
@@ -213,21 +213,21 @@ pub(crate) fn run_batch_one(root: &Path, op: BatchOp, message: &str) -> Result<S
 /// One line for a finished batch: what succeeded, and the first failure.
 pub(crate) fn batch_summary(op: BatchOp, outcomes: &[BatchOutcome]) -> String {
     if outcomes.is_empty() {
-        return "Nothing to do in the chosen repositories.".to_string();
+        return crate::i18n::translate("workspace.project_prompt.nothing-to-do-repositories", "Nothing to do in the chosen repositories.");
     }
     let done = outcomes.iter().filter(|o| o.result.is_ok()).count();
     let failed: Vec<&BatchOutcome> = outcomes.iter().filter(|o| o.result.is_err()).collect();
     let verb = match op {
-        BatchOp::Commit => "Committed",
-        BatchOp::CommitPush => "Committed and pushed",
-        BatchOp::Push => "Pushed",
-        BatchOp::CreatePrs => "Pull requests ready",
+        BatchOp::Commit => crate::i18n::translate("workspace.workspace_repos.verb-committed", "Committed"),
+        BatchOp::CommitPush => crate::i18n::translate("workspace.workspace_repos.verb-committed-and-pushed", "Committed and pushed"),
+        BatchOp::Push => crate::i18n::translate("workspace.workspace_repos.verb-pushed", "Pushed"),
+        BatchOp::CreatePrs => crate::i18n::translate("workspace.workspace_repos.prs-ready", "Pull requests ready"),
     };
     let repos = |n: usize| {
         if n == 1 {
-            "1 repository".to_string()
+            crate::i18n::translate("workspace.environment_panel.one-repository", "1 repository")
         } else {
-            format!("{n} repositories")
+            crate::i18n::translate_fmt("workspace.environment_panel.repositories-count", "{count} repositories", &[("count", &n.to_string())])
         }
     };
     match failed.first() {

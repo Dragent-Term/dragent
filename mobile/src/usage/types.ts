@@ -72,18 +72,34 @@ export function shortCount(count: number): string {
   return String(Math.round(count));
 }
 
-/** "$0.42", "$12.30", "$1,204". */
-export function dollars(amount: number): string {
-  if (amount >= 1000) return `$${Math.round(amount).toLocaleString("en-US")}`;
-  return `$${amount.toFixed(2)}`;
+/** "$0.42", "$12.30", "$1,204" — explicit locale, never ambient (contract §7a). */
+export function dollars(amount: number, locale = "en-US"): string {
+  const group = (n: number): string => {
+    try {
+      return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.round(n));
+    } catch {
+      return String(Math.round(n));
+    }
+  };
+  if (amount >= 1000) return `$${group(amount)}`;
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount);
+  } catch {
+    return `$${amount.toFixed(2)}`;
+  }
 }
 
 export function measure(totals: { tokens: number; cost: number }, metric: UsageMetric): number {
   return metric === "cost" ? totals.cost : totals.tokens;
 }
 
-export function formatMeasure(value: number, metric: UsageMetric): string {
-  return metric === "cost" ? dollars(value) : shortCount(value);
+export function formatMeasure(value: number, metric: UsageMetric, locale = "en-US"): string {
+  return metric === "cost" ? dollars(value, locale) : shortCount(value);
 }
 
 /** "in 2 h 14 min", "in 3 days", "now"; null without a time. */

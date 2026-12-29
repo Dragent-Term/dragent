@@ -213,7 +213,7 @@ impl WorkspaceView {
                             .env("GIT_TERMINAL_PROMPT", "0")
                             .no_window()
                             .output()
-                            .map_err(|error| format!("Could not start git init: {error}"))?;
+                            .map_err(|error| crate::i18n::translate_fmt("workspace.action_projects.dispatch_worktree.could-not-start-git-init", "Could not start git init: {error}", &[("error", &error.to_string())]))?;
                         Ok::<_, String>(root)
                     },
                     |view, result: Result<PathBuf, String>, ctx| match result {
@@ -245,7 +245,7 @@ impl WorkspaceView {
                             .env("GIT_TERMINAL_PROMPT", "0")
                             .no_window()
                             .output()
-                            .map_err(|error| format!("Could not start git init: {error}"))?;
+                            .map_err(|error| crate::i18n::translate_fmt("workspace.action_projects.dispatch_worktree.could-not-start-git-init", "Could not start git init: {error}", &[("error", &error.to_string())]))?;
                         Ok::<_, String>(root)
                     },
                     |view, result: Result<PathBuf, String>, ctx| match result {
@@ -304,9 +304,9 @@ impl WorkspaceView {
                         ctx.update_view(&self.prompt_agent_search_editor, |editor, editor_ctx| {
                             editor.set_placeholder(
                                 if *menu == super::super::action::PromptMenu::LeadModel {
-                                    "Search models"
+                                    crate::i18n::intern_label(crate::i18n::translate("workspace.action_projects.dispatch_worktree.search-models", "Search models"))
                                 } else {
-                                    "Search agents…"
+                                    crate::i18n::intern_label(crate::i18n::translate("automations.agent.search-placeholder", &crate::i18n::translate("workspace.view_build.search-agents", "Search agents…")))
                                 },
                                 editor_ctx,
                             );
@@ -349,7 +349,7 @@ impl WorkspaceView {
                     editor.get_text().trim().to_string()
                 });
                 if branch.is_empty() {
-                    self.worktree_error = Some("Enter a branch name.".to_string());
+                    self.worktree_error = Some(crate::i18n::translate("workspace.action_projects.enter-a-branch-name", "Enter a branch name.").to_string());
                     ctx.notify();
                     return;
                 }
@@ -370,9 +370,9 @@ impl WorkspaceView {
                     ctx.notify();
                     ctx.spawn(async move {
                         let result = (|| -> Result<(), String> {
-                            let current = local_branch_name(&root).ok_or("This checkout has no branch to rename.")?;
+                            let current = local_branch_name(&root).ok_or_else(|| crate::i18n::translate("workspace.action_projects.dispatch_worktree.checkout-has-no-branch-to-rename", "This checkout has no branch to rename."))?;
                             if Some(&current) != expected.as_ref() {
-                                return Err("The checkout's branch changed. Close this dialog and try again.".into());
+                                return Err(crate::i18n::translate("workspace.action_projects.the-checkout-s-branch-changed-close-this-dialog", "The checkout's branch changed. Close this dialog and try again.").into());
                             }
                             let output = crate::git_cmd::GitCommand::new()
                                 .args(["branch", "-m", "--", &branch])
@@ -410,16 +410,13 @@ impl WorkspaceView {
                 let Some(base) = self.worktree_base_root.clone().filter(|root| root.is_dir())
                 else {
                     self.worktree_error =
-                        Some("The project folder is no longer available.".to_string());
+                        Some(crate::i18n::translate("workspace.action_projects.the-project-folder-is-no-longer-available", "The project folder is no longer available.").to_string());
                     ctx.notify();
                     return;
                 };
                 let target = worktree_dir(&base, &branch);
                 if target.exists() {
-                    self.worktree_error = Some(format!(
-                        "{} already exists. Choose another branch name.",
-                        target.display()
-                    ));
+                    self.worktree_error = Some(crate::i18n::translate_fmt("workspace.action_projects.dispatch_worktree.branch-already-exists-choose-another", "{path} already exists. Choose another branch name.", &[("path", &target.display().to_string())]));
                     ctx.notify();
                     return;
                 }
@@ -431,7 +428,7 @@ impl WorkspaceView {
                     async move {
                         if let Some(parent) = target.parent() {
                             std::fs::create_dir_all(parent).map_err(|error| {
-                                format!("Could not create worktree root: {error}")
+                                crate::i18n::translate_fmt("workspace.action_projects.dispatch_worktree.could-not-create-worktree-root", "Could not create worktree root: {error}", &[("error", &error.to_string())])
                             })?;
                         }
                         let start = super::super::project_workspace_creation::latest_start_point(
@@ -448,7 +445,7 @@ impl WorkspaceView {
                             .env("GIT_TERMINAL_PROMPT", "0")
                             .no_window()
                             .output()
-                            .map_err(|error| format!("Could not start git worktree: {error}"))?;
+                            .map_err(|error| crate::i18n::translate_fmt("workspace.action_projects.dispatch_worktree.could-not-start-git-worktree", "Could not start git worktree: {error}", &[("error", &error.to_string())]))?;
                         if output.status.success() {
                             Ok(target)
                         } else {
@@ -504,16 +501,16 @@ impl WorkspaceView {
                     async move {
                         tokio::task::spawn_blocking(move || {
                             std::fs::create_dir_all(&parent)
-                                .map_err(|error| format!("Could not create project directory: {error}"))?;
+                                .map_err(|error| crate::i18n::translate_fmt("workspace.action_projects.dispatch_worktree.could-not-create-project-directory", "Could not create project directory: {error}", &[("error", &error.to_string())]))?;
                             // Reserve the destination atomically; never overwrite an existing folder.
                             std::fs::create_dir(&target).map_err(|error| {
-                                format!("Could not create {}: {error}. Choose another directory.", target.display())
+                                crate::i18n::translate_fmt("workspace.action_projects.dispatch_worktree.could-not-create-choose-another-directory", "Could not create {path}: {error}. Choose another directory.", &[("path", &target.display().to_string()), ("error", &error.to_string())])
                             })?;
                             let result = crate::git_cmd::GitCommand::new()
                                 .current_dir(&parent)
                                 .env("GIT_TERMINAL_PROMPT", "0")
                                 .arg("clone").arg("--").arg(&repository).arg(&target).output()
-                                .map_err(|error| format!("Could not start git clone: {error}"))
+                                .map_err(|error| crate::i18n::translate_fmt("workspace.action_projects.dispatch_worktree.could-not-start-git-clone", "Could not start git clone: {error}", &[("error", &error.to_string())]))
                                 .and_then(|output| {
                                     if output.status.success() { Ok(()) } else {
                                         let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -524,13 +521,13 @@ impl WorkspaceView {
                                 // This directory was created by this operation, so a retry starts cleanly.
                                 if let Err(cleanup) = std::fs::remove_dir_all(&target) {
                                     if target.exists() {
-                                        return Err(format!("{error}\nCould not remove the incomplete clone: {cleanup}"));
+                                        return Err(crate::i18n::translate_fmt("workspace.action_projects.dispatch_worktree.clone-cleanup-failed", "{error}\nCould not remove the incomplete clone: {cleanup}", &[("error", error.as_str()), ("cleanup", &cleanup.to_string())]));
                                     }
                                 }
                                 return Err(error);
                             }
                             Ok(target)
-                        }).await.map_err(|error| format!("Cloning failed: {error}"))?
+                        }).await.map_err(|error| crate::i18n::translate_fmt("workspace.action_projects.dispatch_worktree.cloning-failed", "Cloning failed: {error}", &[("error", &error.to_string())]))?
                     },
                     |view, result, ctx| {
                         view.clone_busy = false;

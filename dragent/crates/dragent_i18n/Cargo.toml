@@ -1,0 +1,13 @@
+[package]
+name = "dragent_i18n"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+description = "Runtime UI language lookup shared by the desktop app and the terminal viewer"
+
+[features]
+# Per-thread active language for parallel tests (the app enables it in dev).
+test-isolation = []
+
+[dependencies]
+serde_json = { workspace = true }

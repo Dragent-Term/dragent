@@ -1,6 +1,7 @@
 //! Moved verbatim from `workspace_setup.rs` (pure-move split for the
 //! 1500-line limit; private items raised to `pub(super)`, `super::`
 //! paths repointed one level up). No behaviour change.
+use crate::workspace::ErrorNotice;
 
 use super::super::WorkspaceView;
 use super::{
@@ -190,6 +191,9 @@ impl WorkspaceView {
             return (None, Vec::new(), Vec::new());
         };
         let root = &workspace.root;
+        if crate::workspace::home::is_home(root) {
+            return (None, Vec::new(), Vec::new());
+        }
         if crate::remote_fs::is_remote(root) {
             // Every input is a network read there: built on a worker.
             let (card, profiles, rows) = self.remote_setup_card(root, ctx);
@@ -476,7 +480,8 @@ impl WorkspaceView {
         let terminal = match &tab.pane {
             super::super::pane::WorkspacePane::Terminal(terminal) => Some(terminal.clone()),
             super::super::pane::WorkspacePane::Settings(_)
-            | super::super::pane::WorkspacePane::Browser(_) => None,
+            | super::super::pane::WorkspacePane::Browser(_)
+            | super::super::pane::WorkspacePane::Chat(_) => None,
         };
         self.tabs.push(tab);
         self.active_tab_id = id;
@@ -652,13 +657,13 @@ impl WorkspaceView {
                     }
                     Some(Err(error)) => {
                         log::warn!("[workspace-setup] saving detected setup: {error}");
-                        view.show_error_notice("Couldn't save setup script", error, ctx);
+                        view.show_error_notice(ErrorNotice::CouldntSaveSetupScript, error, ctx);
                     }
                     None => {
                         log::warn!("[workspace-setup] saving detected setup: worker stopped");
                         view.show_error_notice(
-                            "Couldn't save setup script",
-                            "The save worker stopped unexpectedly.".to_string(),
+                            ErrorNotice::CouldntSaveSetupScript,
+                            crate::i18n::translate("workspace.workspace_setup.save-worker-stopped", "The save worker stopped unexpectedly."),
                             ctx,
                         );
                     }
@@ -675,7 +680,7 @@ impl WorkspaceView {
             }
             Err(error) => {
                 log::warn!("[workspace-setup] saving detected setup: {error}");
-                self.show_error_notice("Couldn't save setup script", error, ctx);
+                self.show_error_notice(ErrorNotice::CouldntSaveSetupScript, error, ctx);
             }
         }
     }

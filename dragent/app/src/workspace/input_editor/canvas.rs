@@ -26,9 +26,10 @@ use crate::workspace::editor_render::{
 };
 use dragent_document::{
     capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow,
+    TextStore,
 };
 use dragent_editor::{
-    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldParser, FoldRegion,
+    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldRegion,
     FoldState, Language, LineChangeKind, ResolvedDiagnostic,
 };
 use std::cell::RefCell;
@@ -67,6 +68,7 @@ use warpui_core::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, Radius};
 use warpui_core::units::IntoPixels;
 
+use super::rows::{folded_line, HiddenRows, ShownRows};
 use super::InputEditor;
 
 /// The gap between the caret and an empty input's placeholder text.
@@ -75,7 +77,7 @@ const PLACEHOLDER_INSET: f32 = 1.0;
 impl InputEditor {
     pub(crate) fn render_empty_state(&self, cx: &AppContext) -> Box<dyn Element> {
         let placeholder_el = Box::new(
-            Text::new(self.placeholder.clone(), self.ui_font, self.font_size())
+            Text::new(self.placeholder_text(), self.ui_font, self.font_size())
                 .with_style(Properties::default().weight(self.font_weight))
                 .with_line_height_ratio(self.line_height_ratio())
                 .with_color(self.placeholder_color),
@@ -239,62 +241,6 @@ impl InputEditor {
     }
 
     ///  editor canvas: syntax-highlighted lines, ghost suffix, click-to-place caret.
-    /// A diff line's gutter with the comment +. It shows while the pointer
-    /// is anywhere on the line (`line` is `(number, deleted)`), and the
-    /// gutter's own hover state is kept per line so it survives redraws.
-    fn render_diff_comment_gutter(
-        &self,
-        line: (usize, bool),
-        gutter: Box<dyn Element>,
-    ) -> Box<dyn Element> {
-        let theme = self.theme;
-        let height = self.line_height();
-        let line_hovered = self.diff_comment_hover_line == Some(line);
-        let hover = {
-            let mut handles = self.diff_comment_hover.borrow_mut();
-            if handles.len() > 4096 {
-                handles.clear();
-            }
-            handles
-                .entry(format!("{}:{}", line.0, line.1))
-                .or_default()
-                .clone()
-        };
-        Hoverable::new(hover, move |state| {
-            if !state.is_hovered() && !line_hovered {
-                return gutter;
-            }
-            let badge = Container::new(render_icon(
-                AppIcon::Plus,
-                theme.background,
-                crate::theme::scaled(10.0),
-            ))
-            .with_uniform_padding(2.0)
-            .with_background_color(theme.accent)
-            .with_corner_radius(warpui_core::scene::CornerRadius::with_all(
-                warpui_core::scene::Radius::Pixels(4.0),
-            ))
-            .finish();
-            Stack::new()
-                .with_child(gutter)
-                .with_positioned_child(
-                    ConstrainedBox::new(Align::new(badge).finish())
-                        .with_width(20.0)
-                        .with_height(height)
-                        .finish(),
-                    OffsetPositioning::offset_from_parent(
-                        vec2f(0.0, 0.0),
-                        ParentOffsetBounds::ParentByPosition,
-                        ParentAnchor::MiddleRight,
-                        ChildAnchor::MiddleRight,
-                    ),
-                )
-                .finish()
-        })
-        .with_cursor(Cursor::PointingHand)
-        .finish()
-    }
-
     pub(crate) fn render_command_canvas(&self, app: &AppContext) -> Box<dyn Element> {
         if self.is_source_editor() && self.document_capabilities.large_file {
             return self.render_large_source_canvas(app);
@@ -319,16 +265,17 @@ impl InputEditor {
             _ => INPUT_MAX_HEIGHT,
         };
 
-        let visual_lines = self.visual_line_map(available_width, app.font_cache());
-        let git_row_width = visual_lines
-            .iter()
-            .map(|line| line.layout.width + line.layout.trailing_whitespace_width)
-            .fold(0.0_f32, f32::max)
-            .max(
-                (available_width - self.source_gutter_width() - EDITOR_CONTENT_PADDING_LEFT)
-                    .max(1.0),
-            )
-            + SOURCE_EDITOR_RIGHT_PADDING;
+        let rows = self.rows(available_width, app.font_cache());
+        // How far a source document reaches sideways, whichever rows are on
+        // screen: scrolling down must not resize it.
+        let source_width = if is_source_editor {
+            self.source_text_width(app.font_cache())
+        } else {
+            0.0
+        };
+        let git_row_width = source_width.max(
+            (available_width - self.source_gutter_width() - EDITOR_CONTENT_PADDING_LEFT).max(1.0),
+        ) + SOURCE_EDITOR_RIGHT_PADDING;
         let git_diff_rows = self
             .git_diff_projection
             .as_ref()
@@ -336,17 +283,15 @@ impl InputEditor {
         let fold_index =
             (is_source_editor && git_diff_rows.is_none() && self.document_capabilities.folding)
                 .then(|| self.fold_index());
-        let visible_visual_indices = fold_index
-            .as_ref()
-            .map(|index| self.visible_visual_indices(&visual_lines, index, available_width));
-        let total = git_diff_rows.map_or_else(
-            || {
-                visible_visual_indices
-                    .as_ref()
-                    .map_or(visual_lines.len(), |indices| indices.len())
+        let shown = ShownRows {
+            all: rows,
+            hidden: if fold_index.is_some() {
+                self.hidden_rows()
+            } else {
+                HiddenRows::default()
             },
-            |rows| rows.len(),
-        );
+        };
+        let total = git_diff_rows.map_or(shown.len(), |rows| rows.len());
         let line_height = self.line_height();
         // One gutter width for the whole editor, derived from the final line
         // number. Paint, viewport, hit-testing and content offsets all share
@@ -366,7 +311,16 @@ impl InputEditor {
             .lock()
             .map(|state| state.is_hovered())
             .unwrap_or(false);
-        let render_range = if matches!(self.mode, InputMode::MultiLine { .. }) {
+        // The terminal's input grows with its text up to its largest height,
+        // so rows past that are out of sight whatever it measures now.
+        let render_range = if matches!(self.mode, InputMode::TerminalCommand) {
+            multiline_render_range(
+                total,
+                self.scroll_state.scroll_start().as_f32(),
+                max_height,
+                line_height,
+            )
+        } else if matches!(self.mode, InputMode::MultiLine { .. }) {
             let measured_height = self.available_height.get();
             let viewport_height = if measured_height.is_finite() && measured_height > 0.0 {
                 measured_height.min(max_height)
@@ -384,8 +338,13 @@ impl InputEditor {
         };
         let render_start = render_range.start;
         let render_end = render_range.end;
-        let source_cursor_line =
-            is_source_editor.then(|| source_line_number(&self.char_vec(), self.cursor));
+        let source_cursor_line = is_source_editor.then(|| self.source_line_of(self.cursor));
+        // The lines from the first row drawn to the last, folded ones included.
+        let drawn_lines = {
+            let line_at = |row| shown.get(row).map(|row| row.source_line);
+            line_at(render_start).unwrap_or(1)
+                ..render_end.checked_sub(1).and_then(line_at).unwrap_or(0) + 1
+        };
         // Folding and guides project the same parsed ranges. Indentation only
         // chooses a range's horizontal column; it never invents a guide.
         // Guides render only when enabled in settings (Editor → Indent guides).
@@ -401,6 +360,9 @@ impl InputEditor {
                     .map(|index| {
                         index
                             .regions()
+                            // Regions come in order of their first line.
+                            .take_while(|region| region.start_line < drawn_lines.end)
+                            .filter(|region| region.end_line >= drawn_lines.start)
                             .filter_map(|region| {
                                 region.guide_line_range().map(|range| {
                                     let start = *range.start();
@@ -425,18 +387,11 @@ impl InputEditor {
                     total_rows: total,
                 }
             } else {
-                SourceDisplayGrid::build(
-                    &visual_lines,
-                    visible_visual_indices
-                        .as_ref()
-                        .map(|indices| indices.as_slice()),
-                )
+                SourceDisplayGrid::build(&shown, render_start..render_end)
             }
         });
         let mut lines_col = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
         let mut fixed_gutter_col = is_source_editor.then(Flex::column);
-        let comment_states = (is_source_editor && self.document_capabilities.syntax_highlighting)
-            .then(|| self.lexical_line_start_states());
 
         if render_start > 0 {
             let spacer_height = render_start as f32 * line_height;
@@ -576,24 +531,13 @@ impl InputEditor {
                 _ => None,
             });
             let vl_idx = if let Some((_, line, _)) = projected_line {
-                let direct = line.saturating_sub(1);
-                if visual_lines
-                    .get(direct)
-                    .is_some_and(|visual| visual.source_line == line && !visual.continuation)
-                {
-                    direct
-                } else {
-                    visual_lines
-                        .iter()
-                        .position(|visual| visual.source_line == line && !visual.continuation)
-                        .unwrap_or(direct.min(visual_lines.len().saturating_sub(1)))
-                }
+                line.saturating_sub(1).min(shown.all.len().saturating_sub(1))
             } else {
-                visible_visual_indices
-                    .as_ref()
-                    .map_or(display_index, |indices| indices[display_index])
+                shown.hidden.row_of(display_index)
             };
-            let visual_line = &visual_lines[vl_idx];
+            let Some(visual_line) = shown.all.get(vl_idx) else {
+                continue;
+            };
             let mut folded_text = None;
             if is_source_editor
                 && !visual_line.continuation
@@ -605,17 +549,12 @@ impl InputEditor {
                     .as_ref()
                     .and_then(|index| index.region_starting_at(visual_line.source_line))
                 {
-                    folded_text = region.folded_line(&self.buffer);
+                    folded_text = folded_line(region, &self.buffer);
                 }
             }
             let visual_text = folded_text.as_deref().unwrap_or(&visual_line.text);
-            let abs_offset = visual_line.abs_char_offset;
-            let is_last = vl_idx + 1 == visual_lines.len();
-            let mut highlight_state = comment_states
-                .as_ref()
-                .and_then(|states| states.get(visual_line.source_line.saturating_sub(1)))
-                .copied()
-                .unwrap_or_default();
+            let abs_offset = visual_line.start;
+            let next_start = shown.all.start(vl_idx + 1);
             let syntax_spans = (is_source_editor && self.document_capabilities.syntax_highlighting)
                 .then(|| {
                     self.syntax_spans_for_row(visual_line.source_line, abs_offset, visual_text)
@@ -634,6 +573,7 @@ impl InputEditor {
                         .show_whitespace,
                 )
             } else if is_source_editor && self.document_capabilities.syntax_highlighting {
+                let mut highlight_state = self.lexical_state_at(visual_line.source_line);
                 editor_render::highlighted_source_with_state(
                     visual_text,
                     self.source_language,
@@ -660,6 +600,8 @@ impl InputEditor {
                     self.font_size(),
                 )
                 .with_color(self.theme.main_text())
+            } else if !is_cmd && self.formats() {
+                self.formatted_row(visual_text, abs_offset, app)
             } else {
                 build_highlighted_command(
                     visual_text,
@@ -676,9 +618,9 @@ impl InputEditor {
             // A fold placeholder is presentation-only. The source buffer and
             // all character offsets continue to refer to the untouched text.
             let mut draw_ghost_arrow = false;
-            if is_last {
+            if next_start.is_none() {
                 if let Some(ref ghost) = self.ghost_suffix {
-                    let len = self.buffer.chars().count();
+                    let len = self.buffer.len_chars();
                     if self.cursor.min(len) == len {
                         text_el.add_text_with_highlights(
                             ghost.clone(),
@@ -695,8 +637,7 @@ impl InputEditor {
                 let is_on_line = if projected_line.is_some() {
                     self.cursor >= lo
                         && self.cursor <= lo.saturating_add(visual_line.text.chars().count())
-                } else if vl_idx + 1 < visual_lines.len() {
-                    let next_lo = visual_lines[vl_idx + 1].abs_char_offset;
+                } else if let Some(next_lo) = next_start {
                     self.cursor >= lo && self.cursor < next_lo
                 } else {
                     self.cursor >= lo
@@ -751,7 +692,7 @@ impl InputEditor {
                             ),
                         )
                     } else {
-                        editor_render::gutter(
+                        let gutter = editor_render::gutter(
                             crate::console::editor_settings::EditorSettings::global()
                                 .editor
                                 .line_numbers,
@@ -777,7 +718,8 @@ impl InputEditor {
                             &self.theme,
                             self.ui_font,
                             self.font_size(),
-                        )
+                        );
+                        self.with_comment_mark(visual_line.source_line, gutter)
                     };
                     fixed_gutter_col = Some(
                         gutter_col.with_child(
@@ -794,7 +736,7 @@ impl InputEditor {
                         .with_width(git_row_width)
                         .finish()
                 } else {
-                    code
+                    self.with_comment_tint(visual_line.source_line, code)
                 }
             } else {
                 code
@@ -825,30 +767,32 @@ impl InputEditor {
             // assumed a tab is 4 columns, but a tab renders at the font's own
             // advance — so tab-indented code (Go) drifted a column right per
             // nesting level while space-indented code looked fine.
-            let source_lines: Vec<&str> = if source_indent_guides.is_empty() {
-                Vec::new()
-            } else {
-                self.buffer.split('\n').collect()
-            };
             let space_width = self.caret_x_on_line(" ", 1, app, true);
-            let mut indent_x_by_prefix: HashMap<&str, f32> = HashMap::new();
+            let mut indent_x_by_prefix: HashMap<String, f32> = HashMap::new();
             let row_tab_width = super::text::source_tab_size();
             for (guide, guide_start, guide_end) in &source_indent_guides {
-                let opener = source_lines.get(guide.start_line.saturating_sub(1));
+                let opener = guide
+                    .start_line
+                    .checked_sub(1)
+                    .filter(|line| *line < self.buffer.line_count())
+                    .map(|line| self.buffer.line(line));
                 // The guide's column must be measured exactly like each row's
                 // first-content column (same function, same tab width), or a
                 // tab-indented file hides guides whenever the Tab size setting
                 // differs from the fold index's 4-column default.
                 let guide_column = opener
+                    .as_deref()
                     .and_then(|line| first_source_content_column(line, row_tab_width))
                     .unwrap_or(guide.indent_column);
-                let x = match opener {
+                let x = match opener.as_deref() {
                     Some(line) => {
                         let text_start = line.len() - line.trim_start_matches([' ', '\t']).len();
                         let prefix = &line[..text_start];
-                        *indent_x_by_prefix.entry(prefix).or_insert_with(|| {
-                            self.caret_x_on_line(prefix, prefix.chars().count(), app, true)
-                        })
+                        *indent_x_by_prefix
+                            .entry(prefix.to_string())
+                            .or_insert_with(|| {
+                                self.caret_x_on_line(prefix, prefix.chars().count(), app, true)
+                            })
                     }
                     None => space_width * guide.indent_column as f32,
                 };
@@ -912,11 +856,7 @@ impl InputEditor {
             // Keep the content extent stable while vertically virtualising.
             // Otherwise a long line entering/leaving overscan would resize the
             // horizontal scrollbar and make the viewport jump.
-            let content_width = visual_lines
-                .iter()
-                .map(|line| line.layout.width + line.layout.trailing_whitespace_width)
-                .fold(0.0_f32, f32::max)
-                + SOURCE_EDITOR_RIGHT_PADDING;
+            let content_width = source_width + SOURCE_EDITOR_RIGHT_PADDING;
             let content = ConstrainedBox::new(
                 Container::new(lines)
                     .with_padding_bottom(self.source_editor_bottom_padding())
@@ -1089,6 +1029,7 @@ impl InputEditor {
         } else {
             scrollable
         };
+        let scrollable = self.with_comment_anchor(scrollable, app);
 
         SavePosition::new(
             ConstrainedBox::new(scrollable)
@@ -1109,8 +1050,7 @@ impl InputEditor {
             _ => INPUT_MAX_HEIGHT,
         };
         let line_height = self.line_height();
-        let index = self.large_source_index();
-        let total = index.line_count();
+        let total = self.buffer.line_count();
         let viewport_height = {
             let measured = self.available_height.get();
             if measured.is_finite() && measured > 0.0 {
@@ -1127,7 +1067,7 @@ impl InputEditor {
         );
         let render_start = range.start;
         let render_end = range.end;
-        let source_cursor_line = index.line_for_char(self.cursor) + 1;
+        let source_cursor_line = self.source_line_of(self.cursor);
         let mut lines_col = Flex::column();
         let mut fixed_gutter_col = Flex::column();
 
@@ -1140,23 +1080,17 @@ impl InputEditor {
         }
 
         for line_number in render_start..render_end {
-            let Some(line) =
-                self.large_source_visual_line(&index, line_number, app.font_cache(), false)
-            else {
-                continue;
-            };
+            let text = self.source_line_text(line_number);
+            let range = self.buffer.line_range(line_number);
+            let source_line = line_number + 1;
             // Keep the normal source-editor palette in large-file mode. The
             // renderer is already viewport based, so highlighting these few
             // visible rows does not require the whole document to be parsed
             // or laid out at once.
             let syntax_highlighted = true;
-            let mut highlight_state = index
-                .comment_states
-                .get(line_number)
-                .copied()
-                .unwrap_or_default();
+            let mut highlight_state = self.lexical_state_at(source_line);
             let text_el = editor_render::highlighted_source_with_state(
-                &line.text,
+                &text,
                 self.source_language,
                 &mut highlight_state,
                 &self.theme,
@@ -1169,51 +1103,49 @@ impl InputEditor {
             )
             .soft_wrap(false)
             .with_line_height_ratio(self.line_height_ratio());
-            let line_end = index
-                .line_range(&self.buffer, line_number)
-                .map(|(_, _, length)| line.abs_char_offset + length)
-                .unwrap_or(line.abs_char_offset);
-            let line_cursor = (self.cursor >= line.abs_char_offset && self.cursor <= line_end)
-                .then_some(self.cursor.saturating_sub(line.abs_char_offset));
+            let line_cursor = (self.cursor >= range.start && self.cursor <= range.end)
+                .then_some(self.cursor.saturating_sub(range.start));
             let code = self.line_with_overlays(
                 Box::new(text_el),
-                &line.text,
-                line.abs_char_offset,
+                &text,
+                range.start,
                 line_cursor,
-                Some(line.source_line),
-                source_cursor_line == line.source_line && self.focus_handle.is_focused(app),
+                Some(source_line),
+                source_cursor_line == source_line && self.focus_handle.is_focused(app),
                 app,
                 syntax_highlighted,
                 false,
             );
+            let code = self.with_comment_tint(source_line, code);
             lines_col =
                 lines_col.with_child(ConstrainedBox::new(code).with_height(line_height).finish());
 
             let breakpoint = self
                 .source_path
                 .as_deref()
-                .and_then(|path| self.breakpoints.state(path, line.source_line));
+                .and_then(|path| self.breakpoints.state(path, source_line));
+            let gutter = editor_render::gutter(
+                crate::console::editor_settings::EditorSettings::global()
+                    .editor
+                    .line_numbers,
+                source_line,
+                total,
+                false,
+                self.source_line_changes.get(&source_line).copied(),
+                self.source_diagnostic_lines.get(&source_line).copied(),
+                breakpoint,
+                false,
+                false,
+                false,
+                source_cursor_line == source_line && self.focus_handle.is_focused(app),
+                &self.theme,
+                self.ui_font,
+                self.font_size(),
+            );
             fixed_gutter_col = fixed_gutter_col.with_child(
-                ConstrainedBox::new(editor_render::gutter(
-                    crate::console::editor_settings::EditorSettings::global()
-                        .editor
-                        .line_numbers,
-                    line.source_line,
-                    total,
-                    false,
-                    self.source_line_changes.get(&line.source_line).copied(),
-                    self.source_diagnostic_lines.get(&line.source_line).copied(),
-                    breakpoint,
-                    false,
-                    false,
-                    false,
-                    source_cursor_line == line.source_line && self.focus_handle.is_focused(app),
-                    &self.theme,
-                    self.ui_font,
-                    self.font_size(),
-                ))
-                .with_height(line_height)
-                .finish(),
+                ConstrainedBox::new(self.with_comment_mark(source_line, gutter))
+                    .with_height(line_height)
+                    .finish(),
             );
         }
 
@@ -1232,9 +1164,7 @@ impl InputEditor {
         }
 
         let lines = lines_col.finish();
-        let content_width = large_source_layout_char_extent(&index) as f32
-            * (self.font_size() * 0.62)
-            + SOURCE_EDITOR_RIGHT_PADDING;
+        let content_width = self.large_source_text_width() + SOURCE_EDITOR_RIGHT_PADDING;
         let content = ConstrainedBox::new(
             Container::new(lines)
                 .with_padding_bottom(self.source_editor_bottom_padding())
@@ -1369,6 +1299,7 @@ impl InputEditor {
             )
             .with_child(Expanded::new(1.0, scrollable).finish())
             .finish();
+        let scrollable = self.with_comment_anchor(scrollable, app);
         SavePosition::new(
             ConstrainedBox::new(scrollable)
                 .with_max_height(max_height)

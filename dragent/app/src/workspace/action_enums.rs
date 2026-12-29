@@ -349,7 +349,9 @@ impl PromptAgent {
             PromptAgent::Kiro => Some(
                 r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Variable ProgressPreference SilentlyContinue; irm https://cli.kiro.dev/install.ps1 | iex""#,
             ),
-            PromptAgent::Codex => Some("npm install -g @openai/codex"),
+            PromptAgent::Codex => Some(
+                r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Variable ProgressPreference SilentlyContinue; [Environment]::SetEnvironmentVariable('CODEX_NON_INTERACTIVE','1'); irm https://chatgpt.com/codex/install.ps1 | iex""#,
+            ),
             PromptAgent::Gemini => Some("npm install -g @google/gemini-cli"),
             PromptAgent::OpenCode => Some("npm install -g opencode-ai"),
             PromptAgent::Amp => Some("npm install -g @ampcode/cli"),
@@ -380,7 +382,7 @@ impl PromptAgent {
     pub fn unix_install_command(self) -> Option<&'static str> {
         match self {
             PromptAgent::Claude => Some("curl -fsSL https://claude.ai/install.sh | bash"),
-            PromptAgent::Codex => Some("npm install -g @openai/codex"),
+            PromptAgent::Codex => Some("curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh"),
             PromptAgent::Gemini => Some("npm install -g @google/gemini-cli"),
             PromptAgent::OpenCode => Some("npm install -g opencode-ai"),
             PromptAgent::Amp => Some("npm install -g @ampcode/cli"),
@@ -417,6 +419,17 @@ impl PromptAgent {
             PromptAgent::Qwen => Some("npm install -g @qwen-code/qwen-code"),
             PromptAgent::Rovo => Some("acli rovodev auth login"),
             PromptAgent::Zero => Some("npm install -g @gitlawb/zero"),
+            _ => None,
+        }
+    }
+
+    /// Its maker's own installer for macOS and Linux, for an agent that is
+    /// usually installed with npm: used on a computer without npm.
+    pub fn installer_without_npm(self) -> Option<&'static str> {
+        match self {
+            PromptAgent::OpenCode => Some("curl -fsSL https://opencode.ai/install | bash"),
+            PromptAgent::Amp => Some("curl -fsSL https://ampcode.com/install.sh | bash"),
+            PromptAgent::Copilot => Some("curl -fsSL https://gh.io/copilot-install | bash"),
             _ => None,
         }
     }
@@ -634,6 +647,20 @@ impl WorkItemView {
             Self::Knowledge => "Knowledge",
             Self::Review => "Review",
             Self::Agent => "Agent",
+        }
+    }
+
+    /// The drawn label for this view, in the current language.
+    pub fn ui_label(self) -> String {
+        match self.label() {
+            "Conversation" => crate::i18n::translate("workspace.action_enums.view-conversation", "Conversation"),
+            "Plan" => crate::i18n::translate("workspace.action_enums.view-plan", "Plan"),
+            "Coordinate" => crate::i18n::translate("workspace.project_prompt.coordinate", "Coordinate"),
+            "Changes" => crate::i18n::translate("workspace.project_sidebar.sidebar_open_tabs.changes", "Changes"),
+            "Knowledge" => crate::i18n::translate("workspace.action_enums.view-knowledge", "Knowledge"),
+            "Review" => crate::i18n::translate("workspace.project_sidebar.sidebar_open_tabs.review-tab", "Review"),
+            "Agent" => crate::i18n::translate("workspace.panel_tabs.purpose-agent", "Agent"),
+            other => other.to_string(),
         }
     }
 

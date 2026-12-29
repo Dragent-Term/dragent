@@ -3,6 +3,7 @@
 //! Responsible for: active pane sync, split mutations, pane titles/colors,
 //! editor pane management, left panel sync.
 //! Blocks here are impl WorkspaceView: same type, same behavior.
+use crate::workspace::ErrorNotice;
 
 use super::share_sheet;
 use super::viewer_bar;
@@ -158,8 +159,10 @@ impl WorkspaceView {
                     .clone()
                     .or_else(|| Some(tab.pane.cwd(ctx)))
                     .filter(|root| root.is_dir()),
-                // A browser stays scoped to the project it was opened in.
-                WorkspacePane::Browser(_) => tab.project_root.clone().filter(|root| root.is_dir()),
+                // These stay scoped to the project they were opened in.
+                WorkspacePane::Browser(_) | WorkspacePane::Chat(_) => {
+                    tab.project_root.clone().filter(|root| root.is_dir())
+                }
                 WorkspacePane::Settings(_) => None,
             };
         }
@@ -271,13 +274,21 @@ impl WorkspaceView {
             }
             None => (None, None, None),
         };
+        // A workspace of several repositories shows the picked one, never
+        // the terminal's folder.
+        let (terminal_view_id, git_model, git_cwd) = match self.member_panel() {
+            Some((model, root)) => (None, model, Some(root)),
+            None => (terminal_view_id, git_model, git_cwd),
+        };
         {
             let armed = self.git_panel_state.borrow().armed_discard.clone();
+            let repositories = self.changes_repositories();
             *self.git_panel_state.borrow_mut() = super::project_sidebar::GitPanelState {
                 git_model,
                 terminal_view_id,
                 cwd: git_cwd,
                 armed_discard: armed,
+                repositories,
             };
         }
         self.active_pane_id = Some(pane_id);
@@ -355,7 +366,7 @@ impl WorkspaceView {
     /// their own task labels; non-project windows retain the terminal title.
     pub(crate) fn window_title_for_tab(&self, tab: &PaneTab, app: &AppContext) -> String {
         if tab.pane.is_settings() {
-            return "Settings".to_string();
+            return crate::i18n::translate("workspace.panel_tabs.settings", "Settings").to_string();
         }
         if let Some(root) = tab.project_root.as_ref() {
             let main =
@@ -368,7 +379,7 @@ impl WorkspaceView {
                             .and_then(|name| name.to_str())
                             .map(str::to_string)
                     })
-                    .unwrap_or_else(|| "Worktree".to_string());
+                    .unwrap_or_else(|| crate::i18n::translate("workspace.tabs_panes.worktree", "Worktree").to_string());
                 return format!("{project} · {worktree}");
             }
             return project;
@@ -553,7 +564,10 @@ impl WorkspaceView {
     /// follows the editor (the file open was an explicit request to see
     /// it). All `document_center_open = true` sites route through here.
     pub(crate) fn show_document_center(&mut self, ctx: &mut ViewContext<Self>) {
-        self.project_start_visible = false;
+        if std::mem::take(&mut self.project_start_visible) {
+            // The panes behind the start screen are on screen again.
+            self.sync_pane_activity(ctx);
+        }
         self.document_center_open = true;
         // The editor shows with its explorer: a file opened from anywhere
         // else (an agent's link, a diff card) brings the column to Files.
@@ -648,11 +662,8 @@ impl WorkspaceView {
     /// Tell the person a side-by-side split has no room.
     pub(crate) fn refuse_split(&mut self, ctx: &mut ViewContext<Self>) {
         self.show_error_notice(
-            "Split pane",
-            format!(
-                "Not enough room to split side by side: each pane needs at least {} pt. Widen the window, close a pane or split below instead.",
-                MIN_PANE_WIDTH as u32
-            ),
+            ErrorNotice::SplitPane,
+            crate::i18n::translate_fmt("workspace.tabs_panes.not-enough-room", "Not enough room to split side by side: each pane needs at least {width} pt. Widen the window, close a pane or split below instead.", &[("width", &(MIN_PANE_WIDTH as u32).to_string())]),
             ctx,
         );
     }
@@ -692,13 +703,14 @@ impl WorkspaceView {
             .or_else(|| self.document_owner_root.clone())
             .or_else(|| self.selected_project_root())
             .unwrap_or_else(default_pane_cwd);
-        let split_project_root = self
-            .tabs
-            .iter()
-            .find(|tab| tab.id == current_tab_id)
-            .and_then(|tab| tab.project_root.clone())
-            .or_else(|| self.document_owner_root.clone())
-            .or_else(|| self.selected_project_root());
+        // A tab outside any project splits into another one outside it.
+        let split_project_root = match self.tabs.iter().find(|tab| tab.id == current_tab_id) {
+            Some(tab) => tab.project_root.clone(),
+            None => self
+                .document_owner_root
+                .clone()
+                .or_else(|| self.selected_project_root()),
+        };
         let mut new_tab = self.create_tab_with_cwd(ctx, None, None, split_cwd, split_project_root);
         // Split panes live in the mosaic, not the sidebar: a card per split
         // would duplicate every division.

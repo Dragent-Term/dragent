@@ -362,8 +362,10 @@ impl WorkspaceView {
             .workspace_execution_runtime
             .restore_checkpoint(attempt_id)
         else {
-            self.workspace_checkpoint_notice =
-                Some("This restore point is no longer available.".into());
+            self.workspace_checkpoint_notice = Some(crate::i18n::translate(
+                "workspace.view_tool_exec.this-restore-point-is-no-longer-available",
+                "This restore point is no longer available.",
+            ));
             ctx.notify();
             return;
         };
@@ -382,13 +384,14 @@ impl WorkspaceView {
                 .filter(|buffer| !buffer.is_dirty())
                 .map(|buffer| buffer.document().relative_path.clone())
         });
+        let read_root = root.clone();
         if let Some(relative_path) = reload_path {
             ctx.spawn(
                 async move { super::project_documents::read_preview(&root, &relative_path) },
                 move |view, preview, ctx| {
                     let text = preview.text.clone();
                     let reloaded = ctx.update_model(&sidebar_model, |model, model_ctx| {
-                        model.reload_clean_document(&preview, model_ctx)
+                        model.reload_clean_document(&read_root, &preview, model_ctx)
                     });
                     if reloaded {
                         ctx.update_view(&view.project_sidebar_view, |sidebar, sidebar_ctx| {
@@ -565,9 +568,7 @@ impl WorkspaceView {
                                 pending.delivery_attempts
                             })
                             .unwrap_or_default();
-                        view.shape_coordination_error = Some(format!(
-                            "Saved the workspace change, but its agent acknowledgement is still pending: {error}"
-                        ));
+                        view.shape_coordination_error = Some(crate::i18n::translate_fmt("workspace.view_tool_exec.saved-but-ack-pending", "Saved the workspace change, but its agent acknowledgement is still pending: {error}", &[("error", &error.to_string())]));
                         log::warn!("[workspace-tools] deliver durable result {call_id}: {error}");
                         if attempts >= 5
                             || error.contains("expired local execution")
@@ -607,9 +608,7 @@ impl WorkspaceView {
             match crate::agent::pipeline::local_tool_call_identity(&runtime_task_id, &call_id) {
                 Ok(identity) => identity,
                 Err(error) => {
-                    self.shape_coordination_error = Some(format!(
-                        "Could not identify the provider turn for tool result `{call_id}`: {error}"
-                    ));
+                    self.shape_coordination_error = Some(crate::i18n::translate_fmt("workspace.view_tool_exec.could-not-identify-provider-turn", "Could not identify the provider turn for tool result `{call_id}`: {error}", &[("call_id", call_id.as_str()), ("error", &error.to_string())]));
                     ctx.notify();
                     return;
                 }

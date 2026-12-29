@@ -255,6 +255,19 @@ impl RootView {
                     "[startup] workspace views constructed in {}ms",
                     started.elapsed().as_millis()
                 );
+                #[cfg(all(feature = "e2ee", not(target_family = "wasm")))]
+                if crate::chat::tab::share::is_waiting() {
+                    // The app was opened by a shared chat's link.
+                    let next = warpui::r#async::Timer::after(std::time::Duration::ZERO);
+                    ctx.spawn(next, |_, _, ctx| crate::workspace::open_shared_chat(ctx));
+                }
+                #[cfg(not(target_family = "wasm"))]
+                {
+                    let projects = crate::agent_setup::take_waiting();
+                    if !projects.is_empty() {
+                        workspace.update(ctx, |workspace, ctx| workspace.bring_in_projects(projects, ctx));
+                    }
+                }
                 root.state = RootState::Workspace(workspace);
                 if root.primary {
                     Self::mark_usable_after_next_frame(ctx);

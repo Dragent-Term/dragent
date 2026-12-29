@@ -25,11 +25,17 @@ use crate::team::{
     TaskStatus, Team, TeamEvent, TeamRequest, TeamStatus, TeamStore, concerns,
 };
 
+mod typing;
+mod untested;
+
+use typing::quiet;
+
 /// How long an agent sits at its prompt after a turn before the courier
 /// types: its screen settles first.
-const SETTLE_MS: i64 = 3_000;
+const SETTLE_MS: i64 = 1_000;
 /// Nothing is typed into a terminal that had input this recently: someone
-/// may be in the middle of a message.
+/// may be in the middle of a message (not once they sent it and the agent
+/// answered).
 const QUIET_MS: i64 = 15_000;
 /// For an agent that doesn't report what it's doing: how long something
 /// waits before it's typed in anyway.
@@ -41,8 +47,10 @@ const NUDGE_GAP_MS: i64 = 120_000;
 const MAX_NUDGES: u32 = 2;
 /// After its last reminder, how long before the lead hears it stopped.
 const STALL_AFTER_MS: i64 = 5 * 60_000;
-/// An approval prompt open this long is reported to the lead.
+/// An approval prompt open this long is reported to the lead: soon when the
+/// lead answers it, later when it's the person's.
 const PERMISSION_AFTER_MS: i64 = 20_000;
+const LEAD_ANSWERS_AFTER_MS: i64 = 4_000;
 /// A worker whose agent hasn't shown up this long after it started failed
 /// to start.
 const NO_SESSION_MS: i64 = 3 * 60_000;
@@ -76,8 +84,10 @@ pub struct SessionView {
     /// Its last hook report (`Start`, `Stop`, `PermissionRequest`,
     /// `Failed`) and when, in Unix milliseconds.
     pub activity: Option<(String, u64)>,
-    /// When the terminal last got input, in Unix milliseconds.
+    /// When something was last typed into the terminal, in Unix milliseconds.
     pub last_input_ms: Option<i64>,
+    /// What was typed last sent it: nothing is left half written.
+    pub input_sent: bool,
     /// The agent was put to sleep on purpose (its terminal was closed to
     /// free memory). That isn't an exit: it's woken when something waits.
     pub asleep: bool,
@@ -175,6 +185,10 @@ pub(crate) enum Action {
         body: String,
         mark: NoteMark,
     },
+    /// The lead was asked for a QA pass and left it: the team is done.
+    FinishUntested {
+        team: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,11 +216,6 @@ fn idle(session: &SessionView) -> Option<u64> {
         }
         _ => None,
     }
-}
-
-/// Nobody typed into it just now.
-fn quiet(session: &SessionView, now: i64) -> bool {
-    session.last_input_ms.is_none_or(|at| now - at >= QUIET_MS)
 }
 
 /// Whether something waiting since `since` may be typed into `session` now.
@@ -368,6 +377,15 @@ pub(crate) fn lead_news_events(team: &Team) -> Vec<&TeamEvent> {
         .iter()
         .filter(|event| event.revision > seen)
         .filter(|event| concerns(event, &[], Some(&Party::Lead)))
+        // Finished without the QA pass it was asked for: it knows.
+        .filter(|event| {
+            !(team.status == TeamStatus::Done
+                && team.awaits_qa()
+                && event.change
+                    == Change::Team {
+                        status: TeamStatus::Done,
+                    })
+        })
         .filter(|event| {
             !matches!(
                 event.change,
@@ -643,6 +661,11 @@ pub(crate) fn plan(team: &Team, now: i64, sessions: &dyn Sessions) -> Vec<Action
         return actions;
     }
     learn_conversations(team, sessions, &mut actions);
+    if untested::finishes_untested(team, now, sessions) {
+        actions.push(Action::FinishUntested {
+            team: team.id.clone(),
+        });
+    }
     let mark = |party: &Party| {
         team.courier
             .get(&party.label())
@@ -908,7 +931,11 @@ pub(crate) fn plan(team: &Team, now: i64, sessions: &dyn Sessions) -> Vec<Action
         if let Some((event, at)) = &session.activity
             && event == "PermissionRequest"
             && *at != mark.permission_reported
-            && now - *at as i64 >= PERMISSION_AFTER_MS
+            && now - *at as i64 >= if team.lead_answers_prompts {
+                LEAD_ANSWERS_AFTER_MS
+            } else {
+                PERMISSION_AFTER_MS
+            }
         {
             actions.push(Action::Note {
                 team: team.id.clone(),
@@ -916,10 +943,10 @@ pub(crate) fn plan(team: &Team, now: i64, sessions: &dyn Sessions) -> Vec<Action
                 body: if team.lead_answers_prompts {
                     format!(
                         "The worker on {id} ({}) is waiting at a permission prompt in its terminal. Read it \
-                         (`dragent tasks read {id}`) and answer it when what it asks is inside the task and \
-                         safe, by the rules in your playbook: `dragent tasks keys {id} KEY…`, then read the \
-                         screen it returns to check. When it's risky, outside the task or you're unsure, \
-                         leave it and ask the person: `dragent msg send user … --kind needs_user`.",
+                         (`dragent tasks read {id}`) and allow it yourself unless it's one of the important things \
+                         your playbook keeps for the person: `dragent tasks keys {id} KEY…`, then read the \
+                         screen it returns to check. For one of those, leave it and ask the person: \
+                         `dragent msg send user … --kind needs_user`.",
                         task.title,
                         id = task.id,
                     )
@@ -1192,6 +1219,10 @@ impl TeamStore {
                     Ok(())
                 })
             }
+            Action::FinishUntested { team } => self.update(team, |team| {
+                team.finish_untested();
+                Ok(())
+            }),
             Action::Fail { team, task, reason } => self
                 .execute(TeamRequest::FailTask {
                     team: team.clone(),
@@ -1230,20 +1261,14 @@ impl TeamStore {
 
 // ── Input seen by the host ───────────────────────────────────────────────────
 
-fn inputs() -> &'static Mutex<HashMap<String, i64>> {
-    static INPUTS: std::sync::OnceLock<Mutex<HashMap<String, i64>>> = std::sync::OnceLock::new();
-    INPUTS.get_or_init(|| Mutex::new(HashMap::new()))
+/// Terminal `terminal_id` just got `data` (a keystroke, a paste, a click).
+pub fn note_input(terminal_id: &str, data: &[u8]) {
+    typing::note(terminal_id, data, now_ms());
 }
 
-/// Terminal `terminal_id` just got input (a keystroke, a paste).
-pub fn note_input(terminal_id: &str) {
-    if let Ok(mut inputs) = inputs().lock() {
-        inputs.insert(terminal_id.to_string(), now_ms());
-    }
-}
-
-pub fn last_input_ms(terminal_id: &str) -> Option<i64> {
-    inputs().lock().ok()?.get(terminal_id).copied()
+/// When something was last typed into `terminal_id`, and whether that sent it.
+pub fn last_input(terminal_id: &str) -> Option<(i64, bool)> {
+    typing::last(terminal_id).map(|typed| (typed.at_ms, typed.sent))
 }
 
 fn now_ms() -> i64 {
@@ -1301,8 +1326,8 @@ impl Sessions for Patient<'_> {
 }
 
 /// One round: look at every team, then act without holding the store
-/// (typing takes a moment). Returns how many things it did.
-pub fn tick(sessions: &dyn Sessions) -> usize {
+/// (typing takes a moment). Returns how soon to look again.
+pub fn tick(sessions: &dyn Sessions) -> std::time::Duration {
     let shared = crate::team::shared();
     let dir = crate::team::store_dir();
     let now = now_ms();
@@ -1327,7 +1352,8 @@ pub fn tick(sessions: &dyn Sessions) -> usize {
     };
     // On a remote machine nothing else starts workers: tasks whose turn has
     // come start here (on a desktop, its window does it).
-    if std::env::var_os("DRAGENT_REMOTE_HOST_BINARY").is_some() {
+    // Not while the person is signed out of Dragent.
+    if std::env::var_os("DRAGENT_REMOTE_HOST_BINARY").is_some() && !crate::account::signed_out() {
         for team in &teams {
             let due = crate::team_commands::due_to_start(
                 team,
@@ -1343,7 +1369,7 @@ pub fn tick(sessions: &dyn Sessions) -> usize {
         .iter()
         .flat_map(|team| plan(team, now, &patient))
         .collect();
-    let mut done = 0;
+    let next = teams.iter().map(|team| typing::next_look(team, &patient)).min();
     for action in actions {
         if let Action::Wake { pane, reason, .. } = &action {
             sessions.wake(pane, reason);
@@ -1356,36 +1382,35 @@ pub fn tick(sessions: &dyn Sessions) -> usize {
                 );
                 continue;
             }
-            note_input(&session.terminal_id);
+            note_input(&session.terminal_id, b"\r");
         }
         let mut guard = shared
             .store
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
         if let Some(store) = guard.as_mut() {
-            match store.courier_done(&action, now) {
-                Ok(()) => done += 1,
-                Err(error) => log::warn!("[team] courier: {error}"),
+            if let Err(error) = store.courier_done(&action, now) {
+                log::warn!("[team] courier: {error}");
             }
         }
         shared.changed.notify_all();
     }
-    done
+    next.unwrap_or(std::time::Duration::from_secs(2))
 }
 
 /// Until the host stops: a round every two seconds, or sooner when a team
-/// changes.
+/// changes or something waits for an agent.
 pub fn run(sessions: &dyn Sessions, stopped: &dyn Fn() -> bool) {
     let shared = crate::team::shared();
     while !stopped() {
-        tick(sessions);
+        let next = tick(sessions);
         let guard = shared
             .store
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
         let _ = shared
             .changed
-            .wait_timeout(guard, std::time::Duration::from_secs(2));
+            .wait_timeout(guard, next);
     }
 }
 
@@ -1394,6 +1419,8 @@ mod tests {
     use super::*;
     use crate::team::{Member, TaskResult, TeamResponse};
     use std::cell::RefCell;
+
+    mod untested;
 
     struct Fake {
         sessions: RefCell<HashMap<String, SessionView>>,
@@ -1442,6 +1469,7 @@ mod tests {
             lost: false,
             activity: activity.map(|(event, at)| (event.to_string(), at as u64)),
             last_input_ms: None,
+            input_sent: false,
             asleep: false,
             held: false,
             paused_holding: None,
@@ -1822,6 +1850,17 @@ mod tests {
         let instruction = Message { id: 9, from: Party::User, to: Party::Lead, kind: MessageKind::Note, body: "Use Codex for t3".into(), reply_to: None, at_ms: 0, read: false, choices: Vec::new() };
         let text = person_text(state, &[&instruction], Voice::Terminal);
         assert!(text.contains("Act on it now") && text.contains("only when"), "{text}");
+        // Shown in the lead's conversation as the person wrote them.
+        use crate::team_person::person_said;
+        assert_eq!(person_said(&text).as_deref(), Some("Use Codex for t3"));
+        let more = Message { id: 10, body: "And:\n\nkeep it small".into(), ..instruction.clone() };
+        for voice in [Voice::Terminal, Voice::Tools] {
+            let text = person_text(state, &[&instruction, &more], voice);
+            assert_eq!(person_said(&text).as_deref(), Some("Use Codex for t3\n\nAnd:\n\nkeep it small"));
+        }
+        let ok = Message { body: "Carry on.".into(), ..instruction.clone() };
+        assert_eq!(person_said(&person_text(state, &[&ok], Voice::Tools)).as_deref(), Some("Carry on."));
+        assert_eq!(person_said("[Dragent team team-1] News for the lead:\nt1 is done"), None);
     }
 
     #[test]
@@ -2012,7 +2051,7 @@ mod tests {
             .borrow_mut()
             .insert("worker".into(), view("worker-term", Some(("Stop", now))));
         assert!(
-            act(&mut store, &team, now + 1_000, &fake).is_empty(),
+            act(&mut store, &team, now + SETTLE_MS / 2, &fake).is_empty(),
             "settling"
         );
         let typed = act(&mut store, &team, now + SETTLE_MS, &fake);
@@ -2037,6 +2076,7 @@ mod tests {
                 task: "t1".into(),
                 result: TaskResult {
                     summary: "API added; tests pass".into(),
+                    files: vec!["src/api.rs".into()],
                     ..Default::default()
                 },
             })
@@ -2248,6 +2288,18 @@ mod tests {
             .unwrap();
         // Someone typed into the lead's terminal a moment ago.
         assert!(act(&mut store, &team, now, &fake).is_empty());
+        // Sent, but no turn came of it: Enter may have picked from a menu.
+        lead.input_sent = true;
+        fake.sessions.borrow_mut().insert("lead".into(), lead.clone());
+        assert!(act(&mut store, &team, now, &fake).is_empty());
+        // The agent answered what they sent: nothing is half written.
+        let mut answered = lead.clone();
+        answered.activity = Some(("Stop".into(), (now - SETTLE_MS) as u64));
+        assert!(ready_for(&answered, now, now));
+        answered.input_sent = false;
+        assert!(!ready_for(&answered, now, now), "a new message begun meanwhile");
+        let soon = |fake: &Fake| typing::next_look(store.team(&team).unwrap(), fake).as_millis();
+        assert_eq!(soon(&fake), 250);
         lead.last_input_ms = Some(now - QUIET_MS);
         fake.sessions.borrow_mut().insert("lead".into(), lead);
         let typed = act(&mut store, &team, now, &fake);
@@ -2259,7 +2311,7 @@ mod tests {
         );
         // A worker at an approval prompt is never typed into; the lead
         // hears of it once it's been waiting a while, and only once.
-        let waited = now + PERMISSION_AFTER_MS;
+        let waited = now + LEAD_ANSWERS_AFTER_MS;
         let notes = act(&mut store, &team, waited, &fake);
         assert!(
             matches!(

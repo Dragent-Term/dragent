@@ -144,9 +144,9 @@ impl WorkspaceView {
                 .filter_map(|event| match &event.kind {
                     WorkspaceEventKind::UserMessagePosted { body } => {
                         Some(super::shape_workspace::ConversationMessage {
-                            actor: "You".into(),
+                            actor: crate::i18n::translate("teams.party.you", "You").into(),
                             time: chrono::DateTime::from_timestamp_millis(event.timestamp_unix_ms)
-                                .map(|time| time.format("%-I:%M %p").to_string())
+                                .map(|time| time.format(&crate::i18n::translate("workspace.common.time-short", "%-I:%M %p")).to_string())
                                 .unwrap_or_default(),
                             body: body.clone(),
                             principal: false,
@@ -156,7 +156,7 @@ impl WorkspaceView {
                     }
                     WorkspaceEventKind::PrincipalMessagePosted { body } => {
                         Some(super::shape_workspace::ConversationMessage {
-                            actor: "Principal Agent".into(),
+                            actor: crate::i18n::translate("workspace.render_editor.principal-agent", &crate::i18n::translate("workspace.view_render.actor-principal", &crate::i18n::translate("workspace.render_editor.principal-agent", &crate::i18n::translate("workspace.view_render.actor-principal", "Principal Agent")))).into(),
                             time: chrono::DateTime::from_timestamp_millis(event.timestamp_unix_ms)
                                 .map(|time| time.format("%-I:%M %p").to_string())
                                 .unwrap_or_default(),
@@ -235,80 +235,82 @@ impl WorkspaceView {
             let readiness_checks = vec![
                 super::work_item_surface::ReadinessCheck {
                     label: if self.workspace_state.latest_shaping_proposal().is_some() {
-                        "Shaped proposal".to_string()
+                        crate::i18n::translate("workspace.render_editor.shaped-proposal", "Shaped proposal").to_string()
                     } else {
-                        "Shaped proposal — shape the work item with the Principal first".to_string()
+                        crate::i18n::translate("workspace.render_editor.shaped-proposal-shape-the-work-item-with-the-pri", "Shaped proposal — shape the work item with the Principal first").to_string()
                     },
                     done: self.workspace_state.latest_shaping_proposal().is_some(),
                 },
                 super::work_item_surface::ReadinessCheck {
                     label: if open_decisions == 0 {
-                        "No open shaping decisions".to_string()
+                        crate::i18n::translate("workspace.render_editor.no-open-shaping-decisions", "No open shaping decisions").to_string()
                     } else {
-                        format!(
-                            "Resolve {} open shaping decision{} — press Resolve on each one below, or answer them with the Principal",
-                            open_decisions,
-                            if open_decisions == 1 { "" } else { "s" },
-                        )
+                        if open_decisions == 1 {
+                            crate::i18n::translate_fmt("workspace.render_editor.resolve-open-decision-one", "Resolve {count} open shaping decision — press Resolve on each one below, or answer them with the Principal", &[("count", &open_decisions.to_string())])
+                        } else {
+                            crate::i18n::translate_fmt("workspace.render_editor.resolve-open-decision-other", "Resolve {count} open shaping decisions — press Resolve on each one below, or answer them with the Principal", &[("count", &open_decisions.to_string())])
+                        }
                     },
                     done: open_decisions == 0,
                 },
                 super::work_item_surface::ReadinessCheck {
                     label: if readiness.role_count > 0 {
-                        format!(
-                            "Proposed team ({} role{})",
-                            readiness.role_count,
-                            if readiness.role_count == 1 { "" } else { "s" },
-                        )
+                        if readiness.role_count == 1 {
+                            crate::i18n::translate_fmt("workspace.render_editor.proposed-team-one", "Proposed team ({count} role)", &[("count", &readiness.role_count.to_string())])
+                        } else {
+                            crate::i18n::translate_fmt("workspace.render_editor.proposed-team-other", "Proposed team ({count} roles)", &[("count", &readiness.role_count.to_string())])
+                        }
                     } else {
-                        "Proposed team — ask the Principal to propose one".to_string()
+                        crate::i18n::translate("workspace.render_editor.proposed-team-ask-the-principal-to-propose-one", "Proposed team — ask the Principal to propose one").to_string()
                     },
                     done: readiness.role_count > 0,
                 },
                 super::work_item_surface::ReadinessCheck {
                     label: if contracts_ready {
-                        format!(
-                            "Role contracts approved ({}/{})",
-                            readiness.approved_role_count, readiness.role_count
+                        crate::i18n::translate_fmt(
+                            "workspace.render_editor.role-contracts-approved",
+                            "Role contracts approved ({approved}/{total})",
+                            &[("approved", &readiness.approved_role_count.to_string()), ("total", &readiness.role_count.to_string())],
                         )
                     } else {
-                        format!(
-                            "Approve role contracts ({}/{} approved) — press Approve on each role in the Team section below",
-                            readiness.approved_role_count, readiness.role_count
+                        crate::i18n::translate_fmt(
+                            "workspace.render_editor.approve-role-contracts",
+                            "Approve role contracts ({approved}/{total} approved) — press Approve on each role in the Team section below",
+                            &[("approved", &readiness.approved_role_count.to_string()), ("total", &readiness.role_count.to_string())],
                         )
                     },
                     done: contracts_ready,
                 },
                 super::work_item_surface::ReadinessCheck {
                     label: if readiness.plan_present {
-                        "Structured plan".to_string()
+                        crate::i18n::translate("workspace.render_editor.structured-plan", "Structured plan").to_string()
                     } else {
-                        "Structured plan — waiting for the plan".to_string()
+                        crate::i18n::translate("workspace.render_editor.structured-plan-waiting-for-the-plan", "Structured plan — waiting for the plan").to_string()
                     },
                     done: readiness.plan_present,
                 },
                 super::work_item_surface::ReadinessCheck {
                     label: if unassigned_tasks == 0 {
-                        "Every plan task assigned".to_string()
+                        crate::i18n::translate("workspace.render_editor.every-plan-task-assigned", "Every plan task assigned").to_string()
                     } else {
-                        "Assign every plan task to a role contract".to_string()
+                        crate::i18n::translate("workspace.render_editor.assign-every-plan-task-to-a-role-contract", "Assign every plan task to a role contract").to_string()
                     },
                     done: unassigned_tasks == 0,
                 },
                 super::work_item_surface::ReadinessCheck {
                     label: if roles_without_tasks == 0 {
-                        "Every role has a task".to_string()
+                        crate::i18n::translate("workspace.render_editor.every-role-has-a-task", "Every role has a task").to_string()
                     } else {
-                        "Give every role at least one plan task".to_string()
+                        crate::i18n::translate("workspace.render_editor.give-every-role-at-least-one-plan-task", "Give every role at least one plan task").to_string()
                     },
                     done: roles_without_tasks == 0,
                 },
                 super::work_item_surface::ReadinessCheck {
                     label: if team_data_broken {
-                        "Team data incomplete — ask the Principal to re-propose the team"
+                        crate::i18n::translate("workspace.render_editor.team-data-incomplete", "Team data incomplete — ask the Principal to re-propose the team")
                             .to_string()
                     } else {
-                        "Team data consistent".to_string()
+                        crate::i18n::translate("workspace.render_editor.team-data-consistent", "Team data consistent").to_string()
                     },
                     done: !team_data_broken,
                 },
@@ -484,12 +486,10 @@ impl WorkspaceView {
                     // messages queue canonically and are answered next.
                     composer_busy: self.shape_principal_pending,
                     principal_activity: self.workspace_principal_coordination_pending.then(|| {
-                        format!(
-                            "Principal is working on {} — you can still send; it answers next.",
-                            self.workspace_principal_coordination_activity
-                                .as_deref()
-                                .unwrap_or("an agent request")
-                        )
+                        {
+                            let activity = self.workspace_principal_coordination_activity.clone().unwrap_or_else(|| crate::i18n::translate("workspace.render_editor.principal-activity-fallback", "an agent request"));
+                            crate::i18n::translate_fmt("workspace.render_editor.principal-is-working", "Principal is working on {activity} — you can still send; it answers next.", &[("activity", activity.as_str())])
+                        }
                     }),
                     shape_approved: self.shape_approved,
                     requirements_complete: self.shape_requirements_complete,
@@ -574,6 +574,8 @@ impl WorkspaceView {
                     .with_child(Expanded::new(1.0, work).finish())
                     .finish()
             })
+        } else if self.no_file_picked(app) {
+            super::environment_panel::render_empty_docked_editor(&theme, ui, self.environment_page)
         } else {
             self.project_sidebar_view.read(app, |view, _| {
                 view.render_document_workspace(app, &theme, ui, self.mono_font)
@@ -698,18 +700,28 @@ impl WorkspaceView {
         .finish();
 
         // Tab bar: the scrollable strip takes the remaining width and clips
-        // underneath the pinned docked-terminal button on the right. Shared
-        // `nav_header_bar` style with min-height 0: the bar shrink-fits the
-        // 33px file cards (bar = cards + 1px divider = 34, same as the
-        // terminal navbar), so no empty space sits below the cards.
+        // underneath the pinned buttons on the right: the docked terminal's,
+        // then the file list's. Shared `nav_header_bar` style with min-height
+        // 0: the row of file tabs is 33px with its even space above and
+        // below, 34 with the divider, the same as the file list's header.
         // Expand and show/hide live in the sidebar's header in the top bar.
+        let mut bar = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_child(Expanded::new(1.0, tabs_bar).finish())
+            .with_child(terminal_btn);
+        // With no file open the list is all there is to see: it stays.
+        let explorer_btn = (!self.no_file_picked(app))
+            .then(|| {
+                self.project_sidebar_view
+                    .read(app, |view, app| view.explorer_button(app, theme))
+            })
+            .flatten();
+        if let Some(button) = explorer_btn {
+            bar = bar.with_child(Container::new(button).with_padding_left(4.0).finish());
+        }
         let header = super::ide_chrome::nav_header_bar(
-            Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_main_axis_size(MainAxisSize::Max)
-                .with_child(Expanded::new(1.0, tabs_bar).finish())
-                .with_child(terminal_btn)
-                .finish(),
+            bar.finish(),
             theme,
             0.0,
             8.0,
@@ -753,6 +765,13 @@ impl WorkspaceView {
         pane
     }
 
+    /// The editor is open with nothing in it and nothing on its way.
+    pub(super) fn no_file_picked(&self, app: &AppContext) -> bool {
+        self.document_open_paths.is_empty()
+            && self.document_requested_path.is_none()
+            && self.project_sidebar_model.read(app, |model, _| model.preview.is_none())
+    }
+
     pub(crate) fn render_split_tab_pane(
         &self,
         tab_id: usize,
@@ -774,7 +793,7 @@ impl WorkspaceView {
         // work context only while the pane is not idle, updating live.
         let agent_chip = self.full_pane_chip(tab, app);
         let header_title = if is_work_item_pane {
-            format!("Work: {}", self.work_item_display_title())
+            crate::i18n::translate_fmt("workspace.render_editor.work-title", "Work: {title}", &[("title", self.work_item_display_title().as_str())])
         } else {
             agent_chip.label
         };
@@ -840,8 +859,10 @@ impl WorkspaceView {
         let body = Shrinkable::new(1.0, body).finish();
 
         // A browser's own bar carries the pane actions; a second header row
-        // would stack two bars.
-        let column = if tab.pane.is_browser() {
+        // would stack two bars. A chat on its own is named by its tab; beside
+        // other panes it keeps the header, to tell them apart and close it.
+        let in_split = self.split_tree.as_ref().is_some_and(|tree| tree.contains(tab_id));
+        let column = if tab.pane.is_browser() || (tab.pane.is_chat() && !in_split) {
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_main_axis_size(MainAxisSize::Max)
@@ -1051,6 +1072,7 @@ impl WorkspaceView {
             WorkspacePane::Terminal(p) => Shrinkable::new(1.0, ChildView::new(p).finish()).finish(),
             WorkspacePane::Settings(s) => Shrinkable::new(1.0, ChildView::new(s).finish()).finish(),
             WorkspacePane::Browser(b) => Shrinkable::new(1.0, ChildView::new(b).finish()).finish(),
+            WorkspacePane::Chat(c) => Shrinkable::new(1.0, ChildView::new(c).finish()).finish(),
         }
     }
 
@@ -1101,7 +1123,7 @@ impl WorkspaceView {
                     .is_some_and(|root| tab.owner_root == *root)
             })
             .map(|tab| {
-                let mut label = tab.pane.display_title(app);
+                let mut label = tab.label.clone().unwrap_or_else(|| tab.pane.display_title(app));
                 if label.trim().is_empty() || label == DEFAULT_SESSION_TITLE {
                     label = tab
                         .pane

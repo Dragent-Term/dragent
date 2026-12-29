@@ -70,8 +70,8 @@ pub enum SettingsEvent {
         title: String,
         command: String,
     },
-    /// Install, update or remove tools in the install sheet, in a terminal
-    /// on the machine.
+    /// Install, update or remove tools in the background, in a terminal on
+    /// the machine.
     RunToolJob {
         machine_id: String,
         job: crate::settings::tool_catalog::ToolJob,
@@ -193,6 +193,7 @@ pub struct SettingsView {
     pub(crate) font_picker_scroll: ClippedScrollStateHandle,
     pub(crate) ui_font_picker_scroll: ClippedScrollStateHandle,
     pub(crate) prompt_font_picker_scroll: ClippedScrollStateHandle,
+    pub(crate) chat_font_picker_scroll: ClippedScrollStateHandle,
     pub(crate) code_font_picker_scroll: ClippedScrollStateHandle,
     /// Indexed-folders accordion: collapsed to a count by default; expands to a
     /// searchable, paginated card list.
@@ -242,7 +243,6 @@ pub struct SettingsView {
     // ── Git / General / Repo ────────────────────────────────
     pub(crate) git_prefix_custom_editor: Option<warpui::ViewHandle<crate::workspace::InputEditor>>,
     pub(crate) workspace_dir_editor: Option<warpui::ViewHandle<crate::workspace::InputEditor>>,
-    pub(crate) commit_ai_agent_editor: Option<warpui::ViewHandle<crate::workspace::InputEditor>>,
     pub(crate) pr_bot_draft: String,
     pub(crate) pr_bot_draft_editor: Option<warpui::ViewHandle<crate::workspace::InputEditor>>,
     pub(crate) open_in_draft: String,
@@ -296,6 +296,7 @@ pub struct SettingsView {
     pub(crate) quick_draft_scope_path: String,
     pub(crate) quick_draft_action: super::quick_commands::QuickCommandAction,
     pub(crate) quick_editing_id: Option<String>,
+    pub(crate) voice_page: super::pages::voice::VoicePage,
     pub(crate) quick_error: Option<String>,
     pub(crate) quick_delete_confirm: Option<String>,
     pub(crate) agent_menu_scroll: ClippedScrollStateHandle,
@@ -319,7 +320,7 @@ impl SettingsView {
         ctx.subscribe_to_model(&auth, |view, _, event, ctx| {
             match event {
                 AuthManagerEvent::AuthComplete => {
-                    view.auth_status_message = Some("Signed in".to_string());
+                    view.auth_status_message = Some(crate::i18n::translate("settings.view.signed-in", "Signed in").to_string());
                     let account = AccountStore::handle(ctx);
                     ctx.update_model(&account, |store, mctx| store.fetch(mctx));
                     ctx.notify();
@@ -332,9 +333,9 @@ impl SettingsView {
                     view.auth_status_message =
                         Some(if matches!(event, AuthManagerEvent::SessionExpired) {
                             // The user didn't ask to be signed out — say why.
-                            "Your session expired. Please sign in again.".to_string()
+                            crate::i18n::translate("settings.view.session-expired", "Your session expired. Please sign in again.").to_string()
                         } else {
-                            "Signed out".to_string()
+                            crate::i18n::translate("settings.view.signed-out", "Signed out").to_string()
                         });
                     // Drop the cached account data immediately — the page must
                     // not keep showing the signed-out user's name and usage.
@@ -436,9 +437,9 @@ impl SettingsView {
             |view, name, ctx| {
                 let count = crate::agent::mcp::tool_count_for(&name);
                 view.mcp_status_message = Some(if count > 0 {
-                    format!("'{}' connected — {} tool(s) available.", name, count)
+                    crate::i18n::translate_fmt("settings.settings_view.connected-tools-available", "'{name}' connected — {count} tool(s) available.", &[("name", name.as_str()), ("count", count.to_string().as_str())])
                 } else {
-                    format!("'{}' reconnected (0 tools — check credentials).", name)
+                    crate::i18n::translate_fmt("settings.settings_view.reconnected-no-tools", "'{name}' reconnected (0 tools — check credentials).", &[("name", name.as_str())])
                 });
                 // Navigate to the MCP page so the user sees the result immediately.
                 view.section = crate::settings::action::SettingsSection::AgentMcp;
@@ -472,7 +473,7 @@ impl SettingsView {
 
         let search_editor = ctx.add_typed_action_view(move |inner| {
             InputEditor::new(
-                "Search settings…",
+                &crate::i18n::translate("settings.nav.search-placeholder", "Search settings…"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -486,7 +487,7 @@ impl SettingsView {
 
         let mcp_search_editor = ctx.add_typed_action_view(move |inner| {
             InputEditor::new(
-                "Search MCP Servers…",
+                &crate::i18n::translate("settings.widgets.search-mcp", "Search MCP Servers…"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -500,7 +501,7 @@ impl SettingsView {
 
         let skill_search_editor = ctx.add_typed_action_view(move |inner| {
             InputEditor::new(
-                "Search skills by name or description…",
+                &crate::i18n::translate("settings.widgets.search-skills", "Search skills by name or description…"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -514,7 +515,7 @@ impl SettingsView {
 
         let shortcut_search_editor = ctx.add_typed_action_view(move |inner| {
             InputEditor::new(
-                "Search shortcuts…",
+                &crate::i18n::translate("settings.widgets.search-shortcuts", "Search shortcuts…"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -542,7 +543,7 @@ impl SettingsView {
 
         let computer_app_editor = ctx.add_typed_action_view(move |inner| {
             InputEditor::new(
-                "App name, e.g. Terminal…",
+                &crate::i18n::translate("settings.widgets.computer-app-placeholder", "App name, e.g. Terminal…"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -556,7 +557,7 @@ impl SettingsView {
 
         let agent_menu_search_editor = ctx.add_typed_action_view(move |inner| {
             InputEditor::new(
-                "Search agents",
+                &crate::i18n::translate("settings.widgets.search-agents", "Search agents"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -570,7 +571,7 @@ impl SettingsView {
 
         let index_search_editor = ctx.add_typed_action_view(move |inner| {
             InputEditor::new(
-                "Search indexed folders…",
+                &crate::i18n::translate("settings.widgets.search-indexed", "Search indexed folders…"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -584,7 +585,7 @@ impl SettingsView {
 
         let theme_search_editor = ctx.add_typed_action_view(move |inner| {
             InputEditor::new(
-                "Search themes…",
+                &crate::i18n::translate("settings.widgets.search-themes", "Search themes…"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -598,7 +599,7 @@ impl SettingsView {
 
         let command_agent_search_editor = ctx.add_typed_action_view(move |inner| {
             InputEditor::new(
-                "Search agents…",
+                &crate::i18n::translate("settings.widgets.search-agents-ellipsis", "Search agents…"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -690,7 +691,7 @@ impl SettingsView {
 
         let projects_search_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
-                "Search projects",
+                &crate::i18n::translate("settings.widgets.search-projects", "Search projects"),
                 ui_font,
                 crate::theme::scaled(13.0),
                 theme.main_text(),
@@ -806,6 +807,7 @@ impl SettingsView {
             quick_draft_scope_path: String::new(),
             quick_draft_action: super::quick_commands::QuickCommandAction::TerminalCommand,
             quick_editing_id: None,
+            voice_page: Default::default(),
             quick_error: None,
             quick_delete_confirm: None,
             agent_menu_scroll: ClippedScrollStateHandle::new(),
@@ -815,6 +817,7 @@ impl SettingsView {
             font_picker_scroll: ClippedScrollStateHandle::new(),
             ui_font_picker_scroll: ClippedScrollStateHandle::new(),
             prompt_font_picker_scroll: ClippedScrollStateHandle::new(),
+            chat_font_picker_scroll: ClippedScrollStateHandle::new(),
             code_font_picker_scroll: ClippedScrollStateHandle::new(),
             index_list_expanded: false,
             index_search_query: String::new(),
@@ -844,7 +847,6 @@ impl SettingsView {
             org: OrgPageState::default(),
             git_prefix_custom_editor: None,
             workspace_dir_editor: None,
-            commit_ai_agent_editor: None,
             pr_bot_draft: String::new(),
             pr_bot_draft_editor: None,
             open_in_draft: String::new(),
@@ -892,7 +894,6 @@ impl SettingsView {
         .chain(self.ignore_patterns_editor.iter())
         .chain(self.git_prefix_custom_editor.iter())
         .chain(self.workspace_dir_editor.iter())
-        .chain(self.commit_ai_agent_editor.iter())
         .chain(self.pr_bot_draft_editor.iter())
         .chain(self.open_in_draft_editor.iter())
         .chain(self.repo_hook_draft_editor.iter())
@@ -966,36 +967,6 @@ impl SettingsView {
 
     /// Lazily create the multiline ignore-patterns editor, pre-filled from the
     /// global index.ignore file, when the Code and Index page is first opened.
-    pub(crate) fn ensure_ignore_editor(&mut self, ctx: &mut ViewContext<Self>) {
-        if self.ignore_patterns_editor.is_some() {
-            return;
-        }
-        let ui = self.ui_font;
-        let theme = self.theme();
-        let initial = dragent_index::walk::global_ignore_path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .unwrap_or_default();
-        let editor = ctx.add_typed_action_view(move |inner| {
-            InputEditor::new_secure(
-                "node_modules/\ndist/\n*.log",
-                ui,
-                crate::theme::type_scale::body(),
-                theme.main_text(),
-                theme.disabled_text(),
-                theme.accent,
-                theme,
-                InputMode::MultiLine {
-                    key: "index_ignore_patterns".to_string(),
-                    max_height: 160,
-                },
-                inner.focus_handle(),
-                false,
-                &initial,
-            )
-        });
-        self.ignore_patterns_editor = Some(editor);
-    }
-
     pub(crate) fn ensure_font_discovery(&mut self, ctx: &mut ViewContext<Self>) {
         if self.font_discovery_started {
             return;
@@ -1011,7 +982,7 @@ impl SettingsView {
             if ctx.update_model(&font_cache, |cache, _| {
                 cache.load_system_font("Menlo").is_ok()
             }) {
-                self.available_mono_fonts.push("Menlo".to_string());
+                self.available_mono_fonts.push(crate::i18n::translate("settings.settings_view.menlo", "Menlo").to_string());
                 ctx.notify();
             }
             let discovery = ctx.update_model(&font_cache, |cache, model_ctx| {
@@ -1313,19 +1284,19 @@ impl View for SettingsView {
             .finish()
         };
 
-        let content = if self.section == SettingsSection::AgentCommands {
-            // Commands owns a sidebar scroll surface; the form never scrolls.
-            ConstrainedBox::new(pages::render_agent_commands(self, &theme))
-                .with_height(self.pane_height())
-                .finish()
-        } else if self.section == SettingsSection::Projects {
-            // Projects owns its scrolling: the list stays while the detail
-            // scrolls. It keeps the same responsive margin as every page.
+        let content = if matches!(self.section, SettingsSection::AgentCommands | SettingsSection::Projects) {
+            // These own their scrolling: the list stays while the detail
+            // scrolls. They keep the same responsive margin as every page.
             ConstrainedBox::new(
                 ResponsivePaddingContainer::new(
-                    pages::render_projects(self, &theme),
+                    if self.section == SettingsSection::Projects {
+                        pages::render_projects(self, &theme)
+                    } else {
+                        pages::render_agent_commands(self, &theme)
+                    },
                     ColorU::new(0, 0, 0, 0),
                     self.content_pane_width,
+                    CONTENT_MAX_WIDTH,
                 )
                 .finish(),
             )
@@ -1338,6 +1309,7 @@ impl View for SettingsView {
                     self.render_content(app),
                     ColorU::new(0, 0, 0, 0),
                     self.content_pane_width,
+                    CONTENT_MAX_WIDTH,
                 )
                 .finish(),
                 ScrollbarWidth::Auto,
@@ -1374,13 +1346,8 @@ impl View for SettingsView {
             tx: self.content_height_tx.clone(),
         });
 
-        let agent_menu = if self.section == SettingsSection::AgentGeneral
-            && self.picker_open("default_agent")
-        {
-            Some((
-                pages::render_default_agent_menu(self, &theme),
-                DEFAULT_AGENT_CHIP_TAG,
-            ))
+        let agent_menu = if let Some(menu) = pages::agent_page_menu(self, &theme) {
+            Some(menu)
         } else if self.section == SettingsSection::Projects && self.picker_open("project_agent") {
             Some((
                 super::projects_detail::render_project_agent_menu(self, &theme),
@@ -1529,6 +1496,10 @@ impl TypedActionView for SettingsView {
             self.handle_notification_action(action, ctx);
             return;
         }
+        if let SettingsAction::Voice(action) = action {
+            self.handle_voice(action, ctx);
+            return;
+        }
         if let SettingsAction::QuickCommand(action) = action {
             self.handle_quick_command_action(action, ctx);
             return;
@@ -1542,7 +1513,6 @@ impl TypedActionView for SettingsView {
             return;
         }
         self.handle_theme(action, ctx);
-        self.handle_voice(action, ctx);
         self.handle_models(action, ctx);
         self.handle_skills_actions(action, ctx);
         self.handle_plugin_actions(action, ctx);
@@ -1561,7 +1531,7 @@ impl TypedActionView for SettingsView {
 /// The width pages get inside a settings pane `pane_width` wide (0 = not
 /// measured yet, guessed wide like the first frame's layout).
 pub(crate) fn content_width(pane_width: f32) -> f32 {
-    ResponsivePaddingContainer::content_width(pane_width)
+    ResponsivePaddingContainer::content_width(pane_width, CONTENT_MAX_WIDTH)
 }
 
 /// What Dragent would write into another agent's own setup, waiting for a yes.

@@ -120,8 +120,8 @@ pub(crate) fn render_empty_docked_editor(
     page: EnvironmentPage,
 ) -> Box<dyn Element> {
     let message = match page {
-        EnvironmentPage::Changes => "Select a changed file to view its diff.",
-        _ => "Select a file from the tree to view it.",
+        EnvironmentPage::Changes => crate::i18n::translate("workspace.environment_panel.select-changed-file", "Select a changed file to view its diff."),
+        _ => crate::i18n::translate("workspace.environment_panel.select-a-file", "Select a file from the tree to view it."),
     };
     Container::new(
         Align::new(
@@ -241,12 +241,23 @@ impl WorkspaceView {
             workspace_view_id: self.workspace_view_id,
             mouse_states: &self.header_mouse_states,
         };
-        let strip = self.render_agent_strip(app, theme);
+        let strip = warpui::elements::SavePosition::new(
+            self.render_agent_strip(app, theme),
+            super::tour::steps::AGENT_ROW,
+        )
+        .for_single_frame()
+        .finish();
+        #[cfg(not(target_family = "wasm"))]
+        let strip = match self.render_continue_rows(&cx, app) {
+            Some(rows) => above_strip(rows, strip, theme),
+            None => strip,
+        };
         let repositories = self.render_workspace_repositories(&cx);
         render_environment_summary(
             &self.environment_summary(),
             &cx,
             &self.environment_scroll,
+            self.render_environment_team(&cx, app),
             repositories,
             Some(strip),
         )
@@ -272,8 +283,8 @@ impl WorkspaceView {
                 cx,
                 "wenv_repository_add_first",
                 AppIcon::Plus,
-                "Add another repository…",
-                Some("Turns this into a multi-repo workspace".to_string()),
+                crate::i18n::intern_label(crate::i18n::translate("workspace.environment_panel.add-another-repository", "Add another repository…")),
+                Some(crate::i18n::translate("workspace.environment_panel.multi-repo-workspace", "Turns this into a multi-repo workspace")),
                 EnvironmentTrailing::None,
                 false,
                 Some(WorkspaceAction::CreationRepository(
@@ -295,9 +306,9 @@ impl WorkspaceView {
         ))
     }
 
-    /// The Changes column's repository bar in a multi-repo workspace: one
-    /// chip per repository (with its changed-file count), the one shown
-    /// highlighted; picking one shows its changes.
+    /// The history's repository bar in a multi-repo workspace: one chip per
+    /// repository (with its changed-file count), the one shown highlighted;
+    /// picking one shows its history.
     pub(crate) fn render_changes_repo_bar(&self, theme: &Theme) -> Option<Box<dyn Element>> {
         use warpui::elements::Hoverable;
         use warpui_core::platform::Cursor;
@@ -415,6 +426,8 @@ pub(crate) fn render_environment_summary(
     summary: &EnvironmentSummary,
     cx: &EnvRowCtx<'_>,
     scroll: &ClippedScrollStateHandle,
+    // The team of the agent in front.
+    team: Option<Box<dyn Element>>,
     // A multi-repo workspace's repositories, under Changes.
     repositories: Option<Box<dyn Element>>,
     // The installed-agents row at the card's foot.
@@ -440,13 +453,18 @@ pub(crate) fn render_environment_summary(
             cx,
             "wenv_no_project",
             AppIcon::Folder,
-            "No project open",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.environment_panel.no-project-open", "No project open")),
             None,
             EnvironmentTrailing::None,
             false,
             None,
         ));
-        return environment_card(theme, card.finish(), agent_strip, scroll);
+        return super::environment_card::environment_card(
+            theme,
+            card.finish(),
+            agent_strip,
+            scroll,
+        );
     };
 
     card = card
@@ -464,7 +482,7 @@ pub(crate) fn render_environment_summary(
             cx,
             "wenv_open_terminal",
             AppIcon::Terminal,
-            "Terminal",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.render_picker.terminal", "Terminal")),
             None,
             EnvironmentTrailing::Icon(AppIcon::ExternalLink),
             false,
@@ -474,27 +492,30 @@ pub(crate) fn render_environment_summary(
             cx,
             "wenv_add_script",
             AppIcon::Plus,
-            "Add project script",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.add-project-script", "Add project script")),
             None,
             EnvironmentTrailing::None,
             false,
             Some(WorkspaceAction::ReviewSetup {
                 root: summary.project_root.clone().unwrap_or_else(|| root.clone()),
             }),
-        ))
+        ));
+    if let Some(team) = team {
+        card = card.with_child(separator(theme)).with_child(team);
+    }
+    card = card
         .with_child(separator(theme))
         .with_child(env_row(
             cx,
             "wenv_branch",
             AppIcon::GitBranch,
-            summary.branch.as_deref().unwrap_or("no branch"),
+            summary.branch.as_deref().unwrap_or(&crate::i18n::translate("workspace.project_prompt.no-branch", "no branch")),
             Some(
                 if summary.is_worktree {
-                    "Worktree"
+                    crate::i18n::translate("workspace.environment_panel.worktree", "Worktree")
                 } else {
-                    "Local"
-                }
-                .to_string(),
+                    crate::i18n::translate("workspace.environment_panel.local", "Local")
+                },
             ),
             EnvironmentTrailing::None,
             false,
@@ -504,7 +525,7 @@ pub(crate) fn render_environment_summary(
             cx,
             "wenv_git_actions",
             AppIcon::GitHub,
-            "Commit, push & PR",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.commit-push-pr", "Commit, push & PR")),
             None,
             EnvironmentTrailing::None,
             true,
@@ -516,8 +537,8 @@ pub(crate) fn render_environment_summary(
             cx,
             "wenv_files",
             AppIcon::Folder,
-            "Files",
-            Some("Explorer and search".to_string()),
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.sidebar_open_tabs.files", "Files")),
+            Some(crate::i18n::translate("workspace.environment_panel.explorer-and-search", "Explorer and search")),
             EnvironmentTrailing::Icon(AppIcon::ChevronRight),
             false,
             Some(WorkspaceAction::SetEnvironmentPage {
@@ -528,11 +549,11 @@ pub(crate) fn render_environment_summary(
             cx,
             "wenv_changes",
             AppIcon::GitCompare,
-            "Changes",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.sidebar_open_tabs.changes", "Changes")),
             Some(match summary.changed_files {
-                0 => "Changes and review".to_string(),
-                1 => "1 file changed".to_string(),
-                n => format!("{n} files changed"),
+                0 => crate::i18n::translate("workspace.environment_panel.changes-and-review", "Changes and review"),
+                1 => crate::i18n::translate("teams.summary.files-one", "1 file changed").to_string(),
+                n => crate::i18n::translate_fmt("workspace.environment_panel.files-changed-count", "{count} files changed", &[("count", &n.to_string())]),
             }),
             if summary.added > 0 || summary.deleted > 0 {
                 EnvironmentTrailing::Diff(summary.added, summary.deleted)
@@ -555,62 +576,8 @@ pub(crate) fn render_environment_summary(
             &summary.servers,
             summary.servers_collapsed,
             summary.is_remote,
-            None,
         ));
-    environment_card(theme, card.finish(), agent_strip, scroll)
-}
-
-/// The summary's card, in the creation overlay's look (glassy under a
-/// translucent window), scrolling when the column is short.
-fn environment_card(
-    theme: &Theme,
-    content: Box<dyn Element>,
-    agent_strip: Option<Box<dyn Element>>,
-    scroll: &ClippedScrollStateHandle,
-) -> Box<dyn Element> {
-    // The installed agents close the card, under the servers.
-    let content = match agent_strip {
-        Some(strip) => Flex::column()
-            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_child(content)
-            .with_child(separator(theme))
-            .with_child(strip)
-            .finish(),
-        None => content,
-    };
-    let background = if theme.whole_window_glass() {
-        let fill = theme.popover_background();
-        let alpha = (theme.background.a as f32 * 0.6).clamp(96.0, 168.0) as u8;
-        ColorU::new(fill.r, fill.g, fill.b, alpha)
-    } else {
-        theme.composer_background()
-    };
-    let card = Container::new(content)
-        .with_background_color(background)
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(16.0)))
-        .with_uniform_padding(10.0)
-        .finish();
-    let padded = Container::new(card).with_uniform_padding(10.0).finish();
-    let column = Flex::column()
-        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_main_axis_size(MainAxisSize::Min)
-        .with_child(padded)
-        .finish();
-    Shrinkable::new(
-        1.0,
-        ClippedScrollable::vertical(
-            scroll.clone(),
-            column,
-            ScrollbarWidth::Auto,
-            theme.disabled_text().into(),
-            theme.sub_text().into(),
-            theme.content_background().into(),
-        )
-        .with_overlayed_scrollbar()
-        .finish(),
-    )
-    .finish()
+    super::environment_card::environment_card(theme, card.finish(), agent_strip, scroll)
 }
 
 /// The repositories block of the Environment card: a heading row with
@@ -636,9 +603,9 @@ pub(crate) fn render_repositories_block(
         .collect();
     let rollup = super::workspace_repos::pr_rollup(statuses.iter().copied());
     let mut subtitle = vec![match repos.len() {
-        0 => "No repositories yet".to_string(),
-        1 => "1 repository".to_string(),
-        n => format!("{n} repositories"),
+        0 => crate::i18n::translate("workspace.environment_panel.no-repositories-yet", "No repositories yet"),
+        1 => crate::i18n::translate("workspace.environment_panel.one-repository", "1 repository"),
+        n => crate::i18n::translate_fmt("workspace.environment_panel.repositories-count", "{count} repositories", &[("count", &n.to_string())]),
     }];
     if rollup.possible > 0 {
         subtitle.push(format!("{}/{} PRs", rollup.open, rollup.possible));
@@ -655,7 +622,7 @@ pub(crate) fn render_repositories_block(
         // The batch menu anchors to this row.
         "wenv_repositories_batch",
         AppIcon::Layers,
-        "Repositories",
+        crate::i18n::intern_label(crate::i18n::translate("workspace.environment_panel.repositories", "Repositories")),
         Some(subtitle.join(" · ")),
         // Each section shows its own line counts; the heading keeps its
         // width for the rollup.
@@ -697,9 +664,9 @@ pub(crate) fn render_repositories_block(
     }
     if repos.len() > VISIBLE {
         let label = if show_all {
-            "Show fewer".to_string()
+            crate::i18n::translate("workspace.project_prompt.show-fewer", "Show fewer")
         } else {
-            format!("Show {} more", repos.len() - shown)
+            crate::i18n::translate_fmt("workspace.project_prompt.show-more", "Show {count} more", &[("count", &(repos.len() - shown).to_string())])
         };
         column = column.with_child(env_row(
             cx,
@@ -719,8 +686,8 @@ pub(crate) fn render_repositories_block(
             cx,
             "wenv_repository_add",
             AppIcon::Plus,
-            "Add repository…",
-            Some("Pick a folder on this computer".to_string()),
+            crate::i18n::intern_label(crate::i18n::translate("workspace.environment_panel.add-repository", "Add repository…")),
+            Some(crate::i18n::translate("workspace.environment_panel.pick-a-folder", "Pick a folder on this computer")),
             EnvironmentTrailing::None,
             false,
             Some(WorkspaceAction::CreationRepository(
@@ -733,8 +700,8 @@ pub(crate) fn render_repositories_block(
         cx,
         "wenv_repositories_manage",
         AppIcon::Sliders,
-        "Manage repositories…",
-        Some("Add or remove members".to_string()),
+        crate::i18n::intern_label(crate::i18n::translate("workspace.environment_panel.manage-repositories", "Manage repositories…")),
+        Some(crate::i18n::translate("workspace.environment_panel.add-or-remove-members", "Add or remove members")),
         EnvironmentTrailing::Icon(AppIcon::ChevronRight),
         false,
         Some(WorkspaceAction::OpenSettingsSection(
@@ -742,6 +709,16 @@ pub(crate) fn render_repositories_block(
         )),
     ));
     column.finish()
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn above_strip(rows: Box<dyn Element>, strip: Box<dyn Element>, theme: &Theme) -> Box<dyn Element> {
+    Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_child(rows)
+        .with_child(separator(theme))
+        .with_child(strip)
+        .finish()
 }
 
 /// The summary card in a column of the workspace's measure, for the
@@ -783,7 +760,7 @@ pub(crate) fn preview(
                 place: Place::Here,
             },
         ],
-        servers_collapsed: false,
+        servers_collapsed: theme.is_dark,
         is_remote: false,
     };
     // A sample row: the first few agents as installed, then the +.
@@ -807,6 +784,8 @@ pub(crate) fn preview(
             14.0,
         )),
     );
+    #[cfg(not(target_family = "wasm"))]
+    let strip = above_strip(super::chat_moves::preview(&cx, theme.is_dark), strip, theme);
     // A three-repository task folder: api unfolded with an open pull
     // request, web with uncommitted work, docs a plain folder.
     let repos = vec![
@@ -875,6 +854,7 @@ pub(crate) fn preview(
         &summary,
         &cx,
         &ClippedScrollStateHandle::default(),
+        Some(super::environment_team::preview(&cx)),
         Some(repositories),
         Some(strip),
     );

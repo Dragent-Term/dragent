@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { StyleSheet, View } from "react-native";
+import { useLingui } from "@lingui/react";
 import { AppText, StatusBadge, Surface, type StatusTone } from "../../components";
 import { agentRole } from "../../terminal";
 import type { TerminalAgentBlock } from "../../terminal";
@@ -13,17 +14,18 @@ function badgeTone(block: TerminalAgentBlock): StatusTone {
   return "neutral";
 }
 
-function disclosureCopy(kind: TerminalAgentBlock["kind"]): { show: string; hide: string } {
+function disclosureCopy(kind: TerminalAgentBlock["kind"], t: (id: string, message: string) => string): { show: string; hide: string } {
   switch (kind) {
-    case "thinking": return { show: "Show thinking", hide: "Hide thinking" };
-    case "tool_step": return { show: "Show tool details", hide: "Hide tool details" };
+    case "thinking": return { show: t("chat.message.show-thinking", "Show thinking"), hide: t("chat.message.hide-thinking", "Hide thinking") };
+    case "tool_step": return { show: t("chat.message.show-tool", "Show tool details"), hide: t("chat.message.hide-tool", "Hide tool details") };
     case "turn_group":
-    case "activity_group": return { show: "Show grouped conversation", hide: "Hide grouped conversation" };
-    default: return { show: "Show details", hide: "Hide details" };
+    case "activity_group": return { show: t("chat.message.show-group", "Show grouped conversation"), hide: t("chat.message.hide-group", "Hide grouped conversation") };
+    default: return { show: t("chat.message.show-details", "Show details"), hide: t("chat.message.hide-details", "Hide details") };
   }
 }
 
 const UserMessage = memo(function UserMessage({ block }: { block: TerminalAgentBlock }) {
+  const { i18n } = useLingui();
   return (
     <Surface tone="surfaceRaised">
       <View style={styles.row}>
@@ -33,7 +35,7 @@ const UserMessage = memo(function UserMessage({ block }: { block: TerminalAgentB
       {block.text ? (
         <AppText variant="body" selectable>{block.text}</AppText>
       ) : (
-        <AppText variant="caption" tone="textMuted">No text was shared for this message.</AppText>
+        <AppText variant="caption" tone="textMuted">{i18n._({ id: "chat.message.no-text-message", message: "No text was shared for this message." })}</AppText>
       )}
       {block.truncated ? <ChatClippedNote /> : null}
     </Surface>
@@ -41,6 +43,7 @@ const UserMessage = memo(function UserMessage({ block }: { block: TerminalAgentB
 });
 
 const AssistantMessage = memo(function AssistantMessage({ block }: { block: TerminalAgentBlock }) {
+  const { i18n } = useLingui();
   return (
     <View style={styles.plain}>
       <View style={styles.row}>
@@ -50,7 +53,7 @@ const AssistantMessage = memo(function AssistantMessage({ block }: { block: Term
       {block.text ? (
         <AppText variant="body" selectable>{block.text}</AppText>
       ) : (
-        <AppText variant="caption" tone="textMuted">No text was shared for this update.</AppText>
+        <AppText variant="caption" tone="textMuted">{i18n._({ id: "chat.message.no-text-update", message: "No text was shared for this update." })}</AppText>
       )}
       {block.truncated ? <ChatClippedNote /> : null}
     </View>
@@ -73,7 +76,9 @@ const QuietNote = memo(function QuietNote({ block }: { block: TerminalAgentBlock
 });
 
 const CollapsibleMessage = memo(function CollapsibleMessage({ block }: { block: TerminalAgentBlock }) {
-  const copy = disclosureCopy(block.kind);
+  const { i18n } = useLingui();
+  const t = (id: string, message: string): string => i18n._({ id, message });
+  const copy = disclosureCopy(block.kind, t);
   const thought = agentRole(block.kind) === "thought";
   return (
     <View style={styles.plain}>
@@ -87,7 +92,7 @@ const CollapsibleMessage = memo(function CollapsibleMessage({ block }: { block: 
             {block.text}
           </AppText>
         ) : (
-          <AppText variant="caption" tone="textMuted">No text was shared for this update.</AppText>
+          <AppText variant="caption" tone="textMuted">{i18n._({ id: "chat.message.no-text-update", message: "No text was shared for this update." })}</AppText>
         )}
       </ChatDisclosure>
       {block.truncated ? <ChatClippedNote /> : null}
@@ -100,6 +105,7 @@ const CollapsibleMessage = memo(function CollapsibleMessage({ block }: { block: 
  * response commands, so no action buttons are rendered here.
  */
 const ReadOnlyRequest = memo(function ReadOnlyRequest({ block }: { block: TerminalAgentBlock }) {
+  const { i18n } = useLingui();
   return (
     <Surface>
       <View style={styles.row}>
@@ -109,9 +115,9 @@ const ReadOnlyRequest = memo(function ReadOnlyRequest({ block }: { block: Termin
       {block.text ? (
         <AppText variant="body" selectable>{block.text}</AppText>
       ) : (
-        <AppText variant="caption" tone="textMuted">No text was shared for this request.</AppText>
+        <AppText variant="caption" tone="textMuted">{i18n._({ id: "chat.message.no-text-request", message: "No text was shared for this request." })}</AppText>
       )}
-      <AppText variant="caption" tone="textSubtle">Read only — respond from the host.</AppText>
+      <AppText variant="caption" tone="textSubtle">{i18n._({ id: "chat.message.read-only", message: "Read only — respond from the host." })}</AppText>
       {block.truncated ? <ChatClippedNote /> : null}
     </Surface>
   );

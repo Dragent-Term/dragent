@@ -52,14 +52,14 @@ impl SettingsView {
             .with_child(mui::field(
                 ui,
                 theme,
-                "Name",
+                &crate::i18n::translate("machines.form.name", "Name"),
                 self.machine_input(theme, "name"),
-                Some("Shown in the sidebar and the project location menu."),
+                Some(&crate::i18n::translate("machines.form.name-hint", "Shown in the sidebar and the project location menu.")),
             ))
             .with_child(mui::field(
                 ui,
                 theme,
-                "Connect using",
+                &crate::i18n::translate("machines.form.connect-using", "Connect using"),
                 self.source_toggle(theme, form.config_mode),
                 None,
             ));
@@ -72,7 +72,7 @@ impl SettingsView {
                         theme,
                         ui,
                         Tone::Info,
-                        "Reading your SSH config…",
+                        &crate::i18n::translate("machines.form.reading-ssh-config", "Reading your SSH config…"),
                         None,
                         None,
                     ))
@@ -82,7 +82,7 @@ impl SettingsView {
                         theme,
                         ui,
                         Tone::Error,
-                        "OpenSSH couldn't resolve this host",
+                        &crate::i18n::translate("machines.form.resolve-failed", "OpenSSH couldn't resolve this host"),
                         Some(error.clone()),
                         None,
                     ))
@@ -101,7 +101,7 @@ impl SettingsView {
                     .with_child(
                         Expanded::new(
                             1.0,
-                            mui::field(ui, theme, "Host", self.machine_input(theme, "host"), None),
+                            mui::field(ui, theme, &crate::i18n::translate("settings.form.host", "Host"), self.machine_input(theme, "host"), None),
                         )
                         .finish(),
                     )
@@ -109,7 +109,7 @@ impl SettingsView {
                         ConstrainedBox::new(mui::field(
                             ui,
                             theme,
-                            "Port",
+                            &crate::i18n::translate("machines.form.port", "Port"),
                             self.machine_input(theme, "port"),
                             None,
                         ))
@@ -121,7 +121,7 @@ impl SettingsView {
             body = body.with_child(mui::field(
                 ui,
                 theme,
-                "Username",
+                &crate::i18n::translate("machines.form.username", "Username"),
                 self.machine_input(theme, "user"),
                 None,
             ));
@@ -139,24 +139,24 @@ impl SettingsView {
                 theme,
                 ui,
                 Tone::Error,
-                "Couldn't save this machine",
+                &crate::i18n::translate("machines.form.save-failed", "Couldn't save this machine"),
                 Some(error.clone()),
                 None,
             ));
         }
 
         let primary_label = if form.saving {
-            "Saving…"
+            crate::i18n::translate("machines.form.saving", "Saving…")
         } else if !ready {
             match form.resolution {
-                Resolution::Resolving => "Resolving…",
-                Resolution::Failed(_) => "Try again",
-                _ => "Continue",
+                Resolution::Resolving => crate::i18n::translate("machines.form.resolving", "Resolving…"),
+                Resolution::Failed(_) => crate::i18n::translate("machines.detail.try-again", "Try again"),
+                _ => crate::i18n::translate("machines.form.continue", "Continue"),
             }
         } else if editing {
-            "Save changes"
+            crate::i18n::translate("machines.form.save-changes", "Save changes")
         } else {
-            "Add machine"
+            crate::i18n::translate("machines.form.add-machine", "Add machine")
         };
         let test = ready.then(|| {
             mui::button(
@@ -165,10 +165,10 @@ impl SettingsView {
                 self.view_id,
                 self.hover("machines:test"),
                 Some(AppIcon::Plug),
-                if matches!(form.test, TestState::Testing) {
-                    "Testing…"
+                &if matches!(form.test, TestState::Testing) {
+                    crate::i18n::translate("machines.form.testing", "Testing…")
                 } else {
-                    "Test connection"
+                    crate::i18n::translate("machines.form.test-connection", "Test connection")
                 },
                 Variant::Secondary,
                 Size::Md,
@@ -185,7 +185,7 @@ impl SettingsView {
                     self.view_id,
                     self.hover("machines:cancel"),
                     None,
-                    "Cancel",
+                    &crate::i18n::translate("machines.detail.cancel", "Cancel"),
                     Variant::Secondary,
                     Size::Md,
                     !form.saving,
@@ -197,7 +197,7 @@ impl SettingsView {
                     self.view_id,
                     self.hover("machines:submit"),
                     None,
-                    primary_label,
+                    &primary_label,
                     Variant::Primary,
                     Size::Md,
                     !form.saving && !matches!(form.resolution, Resolution::Resolving),
@@ -235,12 +235,12 @@ impl SettingsView {
                 theme,
                 ui,
                 AppIcon::Monitor,
-                if editing {
-                    "Edit machine"
+                &if editing {
+                    crate::i18n::translate("machines.form.edit-machine", "Edit machine")
                 } else {
-                    "Add machine"
+                    crate::i18n::translate("settings.form.add-machine", "Add machine").to_string()
                 },
-                Some("Connect a server over SSH to run projects and agents on it."),
+                Some(&crate::i18n::translate("machines.form.add-machine-hint", "Connect a server over SSH to run projects and agents on it.")),
             ),
             body,
             Some(footer),
@@ -258,14 +258,14 @@ impl SettingsView {
                 Segment {
                     hover: self.hover("machines:mode:true"),
                     icon: Some(AppIcon::File),
-                    label: "SSH config".into(),
+                    label: crate::i18n::translate("machines.form.ssh-config", "SSH config").into(),
                     selected: config,
                     action: act(MachineAction::FormMode { config: true }),
                 },
                 Segment {
                     hover: self.hover("machines:mode:false"),
                     icon: Some(AppIcon::Edit),
-                    label: "Enter manually".into(),
+                    label: crate::i18n::translate("machines.form.enter-manually", "Enter manually").into(),
                     selected: !config,
                     action: act(MachineAction::FormMode { config: false }),
                 },
@@ -321,13 +321,13 @@ impl SettingsView {
                 .filter(|h| h.to_lowercase().contains(&typed))
                 .take(12)
                 .collect();
-            let mut rows = vec![mui::menu_heading(ui, theme, "From your SSH config")];
+            let mut rows = vec![mui::menu_heading(ui, theme, &crate::i18n::translate("machines.form.from-ssh-config", "From your SSH config"))];
             if hosts.is_empty() {
                 rows.push(
                     Container::new(mui::text(
                         ui,
-                        "No saved hosts match. Continue to resolve this hostname.",
-                        12.0,
+                        crate::i18n::translate("machines.form.no-hosts-match", "No saved hosts match. Continue to resolve this hostname."),
+                        11.5,
                         theme.sub_text(),
                     ))
                     .with_padding_left(10.0)
@@ -356,9 +356,9 @@ impl SettingsView {
         mui::field(
             ui,
             theme,
-            "Host",
+            &crate::i18n::translate("machines.form.host", "Host"),
             mui::with_menu(input, menu, false),
-            Some("A Host entry from ~/.ssh/config, or any hostname OpenSSH can resolve."),
+            Some(&crate::i18n::translate("machines.form.host-hint", "A Host entry from ~/.ssh/config, or any hostname OpenSSH can resolve.")),
         )
     }
 
@@ -378,10 +378,10 @@ impl SettingsView {
         let fell_back = typed.is_empty() && host.user.is_some() && host.user == local;
         let hint = match &host.user {
             _ if !typed.is_empty() => {
-                format!("Logs in as {typed} instead of what your SSH config says.")
+                crate::i18n::translate_fmt("settings.form.logs-in-as-typed-instead-of-what-your-ssh-config", "Logs in as {typed} instead of what your SSH config says.", &[("typed", typed.to_string().as_str())])
             }
-            Some(user) => format!("Leave blank to log in as {user}."),
-            None => "Leave blank to use the username from your SSH config.".to_string(),
+            Some(user) => crate::i18n::translate_fmt("settings.form.leave-blank-to-log-in-as-user", "Leave blank to log in as {user}.", &[("user", user.to_string().as_str())]),
+            None => crate::i18n::translate("settings.form.leave-blank-to-use-the-username-from-your-ssh-co", "Leave blank to use the username from your SSH config.").to_string(),
         };
         let mut column = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -389,7 +389,7 @@ impl SettingsView {
             .with_child(mui::field(
                 ui,
                 theme,
-                "Username",
+                &crate::i18n::translate("settings.form.username", "Username"),
                 self.machine_input(theme, "user"),
                 Some(&hint),
             ));
@@ -399,11 +399,9 @@ impl SettingsView {
                 theme,
                 ui,
                 Tone::Warning,
-                "No username set for this host",
-                Some(format!(
-                    "Your SSH config has no User for this host, so OpenSSH would log in as {user}, your account on this computer. \
-                     Servers usually expect their own user, such as ubuntu, ec2-user, admin or root. Enter it above."
-                )),
+                &crate::i18n::translate("settings.form.no-username-set-for-this-host", "No username set for this host"),
+                Some(crate::i18n::translate_fmt("settings.form.your-ssh-config-has-no-user-for-this-host-so-ope", "Your SSH config has no User for this host, so OpenSSH would log in as {user}, your account on this computer. \
+                     Servers usually expect their own user, such as ubuntu, ec2-user, admin or root. Enter it above.", &[("user", user.as_str())])),
                 None,
             ));
         }
@@ -422,37 +420,37 @@ impl SettingsView {
                     .with_child(render_icon(AppIcon::CircleCheck, theme.ui_green(), 14.0))
                     .with_child(mui::medium(
                         ui,
-                        "Resolved by OpenSSH",
+                        crate::i18n::translate("machines.form.resolved-by-openssh", "Resolved by OpenSSH"),
                         12.5,
                         theme.main_text(),
                     ))
                     .finish(),
             )
-            .with_child(mui::detail_row(ui, theme, "Host", host.hostname.clone()))
-            .with_child(mui::detail_row(ui, theme, "Port", host.port.to_string()))
+            .with_child(mui::detail_row(ui, theme, &crate::i18n::translate("settings.form.host", "Host"), host.hostname.clone()))
+            .with_child(mui::detail_row(ui, theme, &crate::i18n::translate("settings.form.port", "Port"), host.port.to_string()))
             .with_child(mui::detail_row(
                 ui,
                 theme,
-                "Username",
-                host.user.clone().unwrap_or_else(|| "Not specified".into()),
+                &crate::i18n::translate("settings.form.username", "Username"),
+                host.user.clone().unwrap_or_else(|| crate::i18n::translate("machines.form.not-specified", "Not specified").into()),
             ))
             .with_child(mui::detail_row(
                 ui,
                 theme,
-                "Jump host",
-                host.proxy_jump.clone().unwrap_or_else(|| "None".into()),
+                &crate::i18n::translate("machines.form.jump-host", "Jump host"),
+                host.proxy_jump.clone().unwrap_or_else(|| crate::i18n::translate("machines.form.none", "None").into()),
             ));
         if let Some(command) = &host.proxy_command {
-            rows = rows.with_child(mui::detail_row(ui, theme, "Proxy command", command.clone()));
+            rows = rows.with_child(mui::detail_row(ui, theme, &crate::i18n::translate("machines.form.proxy-command", "Proxy command"), command.clone()));
         }
         if let Some(agent) = &host.identity_agent {
-            rows = rows.with_child(mui::detail_row(ui, theme, "Identity agent", agent.clone()));
+            rows = rows.with_child(mui::detail_row(ui, theme, &crate::i18n::translate("settings.form.identity-agent", "Identity agent"), agent.clone()));
         }
         rows = rows.with_child(mui::detail_row(
             ui,
             theme,
-            "Agent forwarding",
-            if host.forward_agent { "On" } else { "Off" }.into(),
+            &crate::i18n::translate("machines.form.agent-forwarding", "Agent forwarding"),
+            if host.forward_agent { crate::i18n::translate("machines.form.on", "On") } else { crate::i18n::translate("machines.form.off", "Off") }.into(),
         ));
         mui::sunken(theme, rows.finish())
     }
@@ -471,52 +469,52 @@ impl SettingsView {
             ui,
             self.view_id,
             vec![
-                choice(Authentication::Key, AppIcon::Key, "SSH key"),
-                choice(Authentication::Agent, AppIcon::User, "SSH agent"),
-                choice(Authentication::Password, AppIcon::Lock, "Password"),
+                choice(Authentication::Key, AppIcon::Key, &crate::i18n::translate("machines.detail.ssh-key", "SSH key")),
+                choice(Authentication::Agent, AppIcon::User, &crate::i18n::translate("machines.detail.ssh-agent", "SSH agent")),
+                choice(Authentication::Password, AppIcon::Lock, &crate::i18n::translate("machines.detail.password", "Password")),
             ],
             true,
         );
         let mut section = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(16.0)
-            .with_child(mui::field(ui, theme, "Authentication", selector, None));
+            .with_child(mui::field(ui, theme, &crate::i18n::translate("machines.form.authentication", "Authentication"), selector, None));
         section = match form.auth {
             Authentication::Key => section
                 .with_child(mui::field(
                     ui,
                     theme,
-                    "Private key",
+                    &crate::i18n::translate("machines.form.private-key", "Private key"),
                     self.machine_input(theme, "key"),
                     form.config_mode
-                        .then_some("Leave blank to use the key from your SSH config."),
+                        .then_some(&crate::i18n::translate("machines.form.private-key-hint", "Leave blank to use the key from your SSH config.")),
                 ))
                 .with_child(mui::field(
                     ui,
                     theme,
-                    "Passphrase",
+                    &crate::i18n::translate("machines.form.passphrase", "Passphrase"),
                     self.machine_input(theme, "passphrase"),
-                    Some(if form.id.is_some() {
-                        "Optional. Leave blank to keep the saved passphrase."
+                    Some(&if form.id.is_some() {
+                        crate::i18n::translate("machines.form.passphrase-keep-hint", "Optional. Leave blank to keep the saved passphrase.")
                     } else {
-                        "Optional. Stored in your system keychain."
+                        crate::i18n::translate("machines.form.passphrase-keychain-hint", "Optional. Stored in your system keychain.")
                     }),
                 )),
             Authentication::Password => section.with_child(mui::field(
                 ui,
                 theme,
-                "Password",
+                &crate::i18n::translate("machines.form.password-field", "Password"),
                 self.machine_input(theme, "password"),
-                Some(if form.id.is_some() {
-                    "Leave blank to keep the saved password."
+                Some(&if form.id.is_some() {
+                    crate::i18n::translate("machines.form.password-keep-hint", "Leave blank to keep the saved password.")
                 } else {
-                    "Stored in your system keychain."
+                    crate::i18n::translate("machines.form.password-keychain-hint", "Stored in your system keychain.")
                 }),
             )),
             Authentication::Agent => section.with_child(mui::text(
                 ui,
-                "Uses the keys loaded in your local SSH agent. Nothing is stored by Dragent.",
-                12.0,
+                crate::i18n::translate("machines.form.agent-keys-note", "Uses the keys loaded in your local SSH agent. Nothing is stored by Dragent."),
+                11.5,
                 theme.sub_text(),
             )),
         };
@@ -536,7 +534,7 @@ impl SettingsView {
             } else {
                 AppIcon::ChevronRight
             }),
-            "Advanced",
+            &crate::i18n::translate("machines.form.advanced", "Advanced"),
             Variant::Ghost,
             Size::Xs,
             true,
@@ -555,33 +553,33 @@ impl SettingsView {
                     .with_child(mui::field(
                         ui,
                         theme,
-                        "Jump host",
+                        &crate::i18n::translate("settings.form.jump-host", "Jump host"),
                         self.machine_input(theme, "jump"),
-                        Some("Optional bastion to connect through, such as user@bastion:2222."),
+                        Some(&crate::i18n::translate("machines.form.jump-host-hint", "Optional bastion to connect through, such as user@bastion:2222.")),
                     ))
                     .with_child(mui::field(
                         ui,
                         theme,
-                        "Proxy command",
+                        &crate::i18n::translate("settings.form.proxy-command", "Proxy command"),
                         self.machine_input(theme, "proxy"),
-                        Some("Optional command OpenSSH runs to reach the machine, such as `nc -X 5 -x proxy:1080 %h %p`."),
+                        Some(&crate::i18n::translate("settings.form.optional-command-openssh-runs-to-reach-the-machi", "Optional command OpenSSH runs to reach the machine, such as `nc -X 5 -x proxy:1080 %h %p`.")),
                     ))
                     .with_child(mui::field(
                         ui,
                         theme,
-                        "Identity agent",
+                        &crate::i18n::translate("settings.form.identity-agent", "Identity agent"),
                         self.machine_input(theme, "identity_agent"),
-                        Some("Optional SSH agent socket, such as ~/.ssh/agent.sock. Leave blank for the default agent."),
+                        Some(&crate::i18n::translate("settings.form.optional-ssh-agent-socket-such-as-ssh-agent-sock", "Optional SSH agent socket, such as ~/.ssh/agent.sock. Leave blank for the default agent.")),
                     ))
                     .with_child(mui::settings_row(
                         ui,
                         theme,
-                        "Forward SSH agent",
+                        &crate::i18n::translate("machines.form.forward-agent", "Forward SSH agent"),
                         Vec::new(),
                         Some(mui::text(
                             ui,
-                            "Lets the machine use your local SSH keys. Enable only for hosts you trust.",
-                            12.0,
+                            crate::i18n::translate("machines.form.forward-agent-hint", "Lets the machine use your local SSH keys. Enable only for hosts you trust."),
+                            11.5,
                             theme.sub_text(),
                         )),
                         Some(mui::switch(
@@ -596,9 +594,9 @@ impl SettingsView {
             inner = inner.with_child(mui::field(
                 ui,
                 theme,
-                "SSH config file",
+                &crate::i18n::translate("machines.form.ssh-config-file", "SSH config file"),
                 self.machine_input(theme, "config"),
-                Some("Optional. Use a file other than ~/.ssh/config for this machine."),
+                Some(&crate::i18n::translate("machines.form.ssh-config-file-hint", "Optional. Use a file other than ~/.ssh/config for this machine.")),
             ));
             column = column.with_child(mui::sunken(theme, inner.finish()));
         }
@@ -611,14 +609,14 @@ impl SettingsView {
         let banner = match &form.test {
             TestState::Idle => return None,
             TestState::Testing => {
-                mui::notice(theme, ui, Tone::Info, "Testing the connection…", None, None)
+                mui::notice(theme, ui, Tone::Info, &crate::i18n::translate("machines.form.testing-connection", "Testing the connection…"), None, None)
             }
             TestState::Passed { latency_ms } => mui::notice(
                 theme,
                 ui,
                 Tone::Success,
-                "Connection works",
-                Some(format!("Reached the machine in {latency_ms} ms.")),
+                &crate::i18n::translate("machines.form.connection-works", "Connection works"),
+                Some(crate::i18n::translate_fmt("machines.form.reached-the-machine-in-latency-ms-ms", "Reached the machine in {latency_ms} ms.", &[("latency_ms", latency_ms.to_string().as_str())])),
                 None,
             ),
             TestState::Failed { message, logs } => {
@@ -633,10 +631,10 @@ impl SettingsView {
                         } else {
                             AppIcon::ChevronDown
                         }),
-                        if form.show_logs {
-                            "Hide log"
+                        &if form.show_logs {
+                            crate::i18n::translate("machines.form.hide-log", "Hide log")
                         } else {
-                            "Show log"
+                            crate::i18n::translate("machines.form.show-log", "Show log")
                         },
                         Variant::Ghost,
                         Size::Xs,
@@ -648,7 +646,7 @@ impl SettingsView {
                     theme,
                     ui,
                     Tone::Error,
-                    "Couldn't connect",
+                    &crate::i18n::translate("machines.form.couldnt-connect", "Couldn't connect"),
                     Some(message.clone()),
                     toggle,
                 )
@@ -664,7 +662,7 @@ impl SettingsView {
                     self.view_id,
                     self.hover("machines:trust-key"),
                     None,
-                    "Trust and test",
+                    &crate::i18n::translate("machines.form.trust-and-test", "Trust and test"),
                     Variant::Primary,
                     Size::Xs,
                     true,

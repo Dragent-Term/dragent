@@ -19,35 +19,8 @@ pub(crate) fn prompt_box(
     context_right: Vec<Box<dyn Element>>,
     access: Option<crate::terminal::view::agent_launch_choices::Access>,
 ) -> Box<dyn Element> {
-    let editor_view = Flex::row()
-        .with_cross_axis_alignment(CrossAxisAlignment::Start)
-        .with_child(
-            Container::new(
-                ConstrainedBox::new(
-                    Align::new(render_icon(
-                        AppIcon::ChevronRight,
-                        theme.ansi_green(),
-                        crate::theme::scaled(crate::theme::INPUT_FONT_SIZE),
-                    ))
-                    .finish(),
-                )
-                .with_width(crate::theme::scaled(crate::theme::INPUT_FONT_SIZE))
-                .with_height(crate::console::input_layout::line_height_with_spacing(
-                    crate::theme::scaled(crate::theme::INPUT_FONT_SIZE),
-                ))
-                .finish(),
-            )
-            .with_padding_right(4.0)
-            .finish(),
-        )
-        .with_child(Expanded::new(1.0, ChildView::new(editor).finish()).finish())
-        .finish();
     let editor_id = editor.id();
-    let editor_view = EventHandler::new(
-        Container::new(editor_view)
-            .with_padding_bottom(20.0)
-            .finish(),
-    )
+    let editor_view = EventHandler::new(prompt_field(theme, editor))
     .on_left_mouse_down(move |ctx, _app, position| {
         ctx.dispatch_typed_action_for(
             editor_id,
@@ -74,7 +47,7 @@ pub(crate) fn prompt_box(
         theme,
         mono,
         agent_image(agent, theme, 16.0, 1.0),
-        lead_model.unwrap_or("Default").to_string(),
+        lead_model.map_or_else(|| agent.label().to_string(), |m| m.to_string()),
         prompt_effort
             .filter(|level| !level.is_empty())
             .map(crate::workspace::agent_launch_picker::effort_stop_label),
@@ -133,234 +106,68 @@ pub(crate) fn prompt_box(
         mouse_state(states, "prompt_team_chip"),
     );
 
-    let submit = Hoverable::new(mouse_state(states, "prompt_submit"), move |state| {
-        let ink = theme.solid_button_background();
-        let ink_text = theme.solid_button_text();
-        let bg = if busy {
-            ink
+    let submit = prompt_submit(
+        theme,
+        mono,
+        if busy {
+            Submit::Busy
         } else if prompt_empty {
-            theme.surface_2()
-        } else if state.is_hovered() {
-            theme.solid_button_hover()
+            Submit::Empty
         } else {
-            ink
-        };
-        let glyph = if busy {
-            // Match the terminal agent's filled square, keeping the idle
-            // button's dimensions so the controls don't move on submission.
-            ConstrainedBox::new(
-                Align::new(
-                    ConstrainedBox::new(
-                        Container::new(warpui::elements::Empty::new().finish())
-                            .with_background_color(ink_text)
-                            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(2.0)))
-                            .finish(),
-                    )
-                    .with_width(12.0)
-                    .with_height(12.0)
-                    .finish(),
-                )
-                .finish(),
-            )
-            .with_width(16.0)
-            .with_height(16.0)
-            .finish()
-        } else if team_on {
-            // A team starts rather than sends: say so on the button.
-            Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(5.0)
-                .with_child(
-                    Text::new(
-                        "Start team",
-                        crate::fonts::ui_role(mono),
-                        crate::theme::type_scale::body(),
-                    )
-                    .with_color(ink_text)
-                    .with_style(Properties::default().weight(Weight::Semibold))
-                    .finish(),
-                )
-                .with_child(render_icon(AppIcon::ArrowUp, ink_text, 13.0))
-                .finish()
-        } else {
-            render_icon(
-                AppIcon::ArrowUp,
-                if prompt_empty && !busy {
-                    theme.sub_text()
-                } else {
-                    ink_text
-                },
-                15.0,
-            )
-        };
-        if team_on && !busy {
-            Container::new(glyph)
-                .with_background_color(bg)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(16.0)))
-                .with_padding_left(10.0)
-                .with_padding_right(10.0)
-                .with_padding_top(7.0)
-                .with_padding_bottom(7.0)
-                .finish()
-        } else {
-            ConstrainedBox::new(
-                Container::new(Align::new(glyph).finish())
-                    .with_background_color(bg)
-                    .with_corner_radius(CornerRadius::with_all(Radius::Percentage(50.0)))
-                    .finish(),
-            )
-            .with_width(32.0)
-            .with_height(32.0)
-            .finish()
-        }
-    })
-    .with_cursor(if prompt_empty || busy {
-        Cursor::Arrow
-    } else {
-        Cursor::PointingHand
-    })
-    .on_click(move |event_ctx, _app, _pos| {
-        if !prompt_empty && !busy {
-            event_ctx.dispatch_typed_action_for(id, WorkspaceAction::SubmitPrompt);
-        }
-    })
-    .finish();
-
+            Submit::Ready
+        },
+        team_on,
+        mouse_state(states, "prompt_submit"),
+        (!prompt_empty && !busy).then(|| -> Box<dyn Fn(&mut EventContext)> {
+            Box::new(move |event_ctx| {
+                event_ctx.dispatch_typed_action_for(id, WorkspaceAction::SubmitPrompt)
+            })
+        }),
+    );
     let submit = SavePosition::new(submit, "prompt_submit").finish();
 
-    let upload = Hoverable::new(mouse_state(states, "prompt_upload"), move |state| {
-        Container::new(render_icon(
-            AppIcon::Plus,
-            if state.is_hovered() {
-                theme.main_text()
-            } else {
-                theme.sub_text()
-            },
-            15.0,
-        ))
-        .with_padding_left(5.0)
-        .with_padding_right(5.0)
-        .with_padding_top(4.0)
-        .with_padding_bottom(4.0)
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
-        .with_background_color(if state.is_hovered() {
-            theme.surface_2()
-        } else {
-            warpui::color::ColorU::transparent_black()
-        })
-        .finish()
-    })
-    .with_cursor(Cursor::PointingHand)
-    .on_click(move |event_ctx, _app, _pos| {
+    let upload = prompt_plus(theme, mouse_state(states, "prompt_upload"), move |event_ctx| {
         event_ctx.dispatch_typed_action_for(
             id,
             WorkspaceAction::OpenPromptMenu {
                 menu: PromptMenu::Add,
             },
         );
-    })
-    .finish();
+    });
     let upload = SavePosition::new(upload, "prompt_add").finish();
 
-    let microphone = if crate::voice::supported() {
-        Some(
-            Hoverable::new(mouse_state(states, "prompt_microphone"), move |state| {
-                let color = match voice_ui {
-                    crate::voice::VoiceUiState::Idle => {
-                        if state.is_hovered() {
-                            theme.main_text()
-                        } else {
-                            theme.sub_text()
-                        }
-                    }
-                    crate::voice::VoiceUiState::Connecting => theme.accent,
-                    crate::voice::VoiceUiState::Recording => theme.ui_red(),
-                };
-                let icon = if voice_ui == crate::voice::VoiceUiState::Connecting {
-                    crate::icons::render_spinner(voice_spin, color, 15.0)
-                } else {
-                    render_icon(AppIcon::Microphone, color, 15.0)
-                };
-                Container::new(icon)
-                    .with_padding_left(5.0)
-                    .with_padding_right(5.0)
-                    .with_padding_top(4.0)
-                    .with_padding_bottom(4.0)
-                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
-                    .with_background_color(if state.is_hovered() {
-                        theme.surface_2()
-                    } else {
-                        warpui::color::ColorU::transparent_black()
-                    })
-                    .finish()
-            })
-            .with_cursor(Cursor::PointingHand)
-            .on_click(move |event_ctx, _app, _pos| {
-                event_ctx.dispatch_typed_action_for(id, WorkspaceAction::TogglePromptVoiceInput);
-            })
-            .finish(),
+    let microphone = crate::voice::supported().then(|| {
+        prompt_microphone(
+            theme,
+            voice_ui,
+            voice_spin,
+            mouse_state(states, "prompt_microphone"),
+            move |event_ctx| {
+                event_ctx.dispatch_typed_action_for(id, WorkspaceAction::TogglePromptVoiceInput)
+            },
         )
-    } else {
-        None
-    };
+    });
 
     // Reserve the trailing actions before laying out selectors. Long names
     // ellipsize within a chip, and the chips wrap inside the remaining width.
     let access_label = access
         .map(|level| level.label().to_string())
-        .unwrap_or_else(|| "Full access".to_string());
-    let access_chip = Hoverable::new(mouse_state(states, "prompt_access_chip"), move |state| {
-        let fg = if access.is_none() {
-            theme.accent
-        } else if state.is_hovered() {
-            theme.main_text()
-        } else {
-            theme.sub_text()
-        };
-        Container::new(
-            Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(5.0)
-                .with_child(render_icon(AppIcon::Lock, fg, 12.0))
-                .with_child(
-                    Text::new(
-                        access_label.clone(),
-                        crate::fonts::ui_role(mono),
-                        crate::theme::type_scale::small(),
-                    )
-                    .with_color(fg)
-                    .with_style(Properties::default().weight(Weight::Medium))
-                    .finish(),
-                )
-                .with_child(render_icon(
-                    AppIcon::ChevronDown,
-                    theme.disabled_text(),
-                    11.0,
-                ))
-                .finish(),
-        )
-        .with_padding_left(8.0)
-        .with_padding_right(8.0)
-        .with_padding_top(6.0)
-        .with_padding_bottom(6.0)
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
-        .with_background_color(if state.is_hovered() {
-            theme.surface_2()
-        } else {
-            ColorU::transparent_black()
-        })
-        .finish()
-    })
-    .with_cursor(Cursor::PointingHand)
-    .on_click(move |event_ctx, _app, _pos| {
-        event_ctx.dispatch_typed_action_for(
-            id,
-            WorkspaceAction::OpenPromptMenu {
-                menu: PromptMenu::Access,
-            },
-        );
-    })
-    .finish();
+        .unwrap_or_else(|| crate::i18n::translate("workspace.share_sheet.full-access", "Full access").to_string());
+    let access_chip = prompt_access_chip(
+        theme,
+        mono,
+        access_label,
+        access.is_none(),
+        mouse_state(states, "prompt_access_chip"),
+        move |event_ctx| {
+            event_ctx.dispatch_typed_action_for(
+                id,
+                WorkspaceAction::OpenPromptMenu {
+                    menu: PromptMenu::Access,
+                },
+            );
+        },
+    );
     let access_chip = SavePosition::new(access_chip, "prompt_access_chip").finish();
 
     let selectors = Wrap::row()
@@ -381,24 +188,7 @@ pub(crate) fn prompt_box(
     }
     let footer = footer.with_child(submit).finish();
 
-    let context_row = {
-        let mut row = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_main_axis_size(MainAxisSize::Max)
-            .with_spacing(4.0);
-        for chip in context_left {
-            row = row.with_child(chip);
-        }
-        row = row.with_child(Expanded::new(1.0, Empty::new().finish()).finish());
-        for chip in context_right {
-            row = row.with_child(chip);
-        }
-        Container::new(row.finish())
-            .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
-            .with_padding_bottom(8.0)
-            .with_margin_bottom(2.0)
-            .finish()
-    };
+    let context_row = prompt_context_row(theme, context_left, context_right);
     let mut content = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(8.0)
@@ -409,9 +199,9 @@ pub(crate) fn prompt_box(
         content = content.with_child(
             Text::new(
                 if team_on {
-                    "Starting the lead…"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.starting-the-lead", "Starting the lead…"))
                 } else {
-                    "Creating workspace…"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.creating-workspace", "Creating workspace…"))
                 }
                 .to_string(),
                 crate::fonts::ui_role(mono),
@@ -423,15 +213,7 @@ pub(crate) fn prompt_box(
     }
     let content = content.finish();
 
-    let content = Container::new(content)
-        .with_background_color(theme.composer_background())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(20.0)))
-        .with_padding_left(14.0)
-        .with_padding_right(14.0)
-        .with_padding_top(12.0)
-        .with_padding_bottom(10.0)
-        .finish();
+    let content = prompt_card(theme, content);
     // While the work starts, with a team or not, a light laps the box's edge.
     let content: Box<dyn Element> = if busy {
         Box::new(crate::workspace::workspace_activity::EdgeLap::new(
@@ -442,6 +224,7 @@ pub(crate) fn prompt_box(
     } else {
         content
     };
+    let content = crate::voice::place(id, content);
     let boxed = crate::workspace::composer_input::file_drop_target(content, id, |paths| {
         WorkspaceAction::AttachPromptFiles { paths }
     });
@@ -461,12 +244,11 @@ pub(crate) fn prompt_box(
         }
     }
     let workers = others.len() + 1;
-    let line = format!(
-        "{} leads and splits the work across {} agent{}. You're asked only when it needs you.",
-        agent.label(),
-        workers,
-        if workers == 1 { "" } else { "s" },
-    );
+    let line = if workers == 1 {
+        crate::i18n::translate_fmt("workspace.project_prompt.leads-work-one", "{agent} leads and splits the work across {count} agent. You're asked only when it needs you.", &[("agent", agent.label()), ("count", &workers.to_string())])
+    } else {
+        crate::i18n::translate_fmt("workspace.project_prompt.leads-work-other", "{agent} leads and splits the work across {count} agents. You're asked only when it needs you.", &[("agent", agent.label()), ("count", &workers.to_string())])
+    };
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(12.0)
@@ -523,11 +305,11 @@ pub(super) fn coordination_chip(
                 Text::new(
                     // On, it counts the team (the lead too); off, it offers one.
                     if on && !agents.is_empty() {
-                        format!("{} agents", agents.len() + 1)
+                        crate::i18n::translate_fmt("workspace.project_prompt.agents-count", "{count} agents", &[("count", &(agents.len() + 1).to_string())])
                     } else {
-                        "Coordinate".to_string()
+                        crate::i18n::translate("workspace.project_prompt.coordinate", "Coordinate")
                     },
-                    mono,
+                    crate::fonts::ui_role(mono),
                     crate::theme::type_scale::small(),
                 )
                 .with_color(color)
@@ -866,39 +648,9 @@ pub(super) fn context_chip(
 ) -> Box<dyn Element> {
     let label_owned = label.to_string();
     let key_owned = key.to_string();
+    let theme = *theme;
     let trigger = Hoverable::new(mouse_state(states, key_owned.clone()), move |state| {
-        Container::new(
-            Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(5.0)
-                .with_child(render_icon(icon, theme.sub_text(), 12.0))
-                .with_child(
-                    Text::new(label_owned.clone(), ui, crate::theme::type_scale::small())
-                        .with_color(if state.is_hovered() {
-                            theme.main_text()
-                        } else {
-                            theme.sub_text()
-                        })
-                        .finish(),
-                )
-                .with_child(render_icon(
-                    AppIcon::ChevronDown,
-                    theme.disabled_text(),
-                    11.0,
-                ))
-                .finish(),
-        )
-        .with_padding_left(8.0)
-        .with_padding_right(8.0)
-        .with_padding_top(6.0)
-        .with_padding_bottom(6.0)
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
-        .with_background_color(if state.is_hovered() {
-            theme.surface_2()
-        } else {
-            warpui::color::ColorU::transparent_black()
-        })
-        .finish()
+        prompt_context_label(&theme, ui, icon, &label_owned, true, state.is_hovered())
     })
     .with_cursor(Cursor::PointingHand)
     .on_click(move |event_ctx, _app, _pos| {

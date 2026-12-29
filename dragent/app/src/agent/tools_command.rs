@@ -30,7 +30,12 @@ use uuid::Uuid;
 pub(crate) fn exec_github_create_pull_request(args: &serde_json::Value) -> (String, bool) {
     let title = match str_arg(args, "title") {
         Ok(v) if !v.trim().is_empty() => v,
-        Ok(_) => return ("title must not be empty".to_string(), true),
+        Ok(_) => {
+            return (
+                "title must not be empty".to_string(),
+                true,
+            )
+        }
         Err(e) => return (e, true),
     };
     let body = match str_arg(args, "body") {
@@ -39,12 +44,22 @@ pub(crate) fn exec_github_create_pull_request(args: &serde_json::Value) -> (Stri
     };
     let base = match str_arg(args, "base") {
         Ok(v) if !v.trim().is_empty() => v,
-        Ok(_) => return ("base must not be empty".to_string(), true),
+        Ok(_) => {
+            return (
+                "base must not be empty".to_string(),
+                true,
+            )
+        }
         Err(e) => return (e, true),
     };
     let head = match str_arg(args, "head") {
         Ok(v) if !v.trim().is_empty() => v,
-        Ok(_) => return ("head must not be empty".to_string(), true),
+        Ok(_) => {
+            return (
+                "head must not be empty".to_string(),
+                true,
+            )
+        }
         Err(e) => return (e, true),
     };
 
@@ -58,7 +73,7 @@ pub(crate) fn exec_github_create_pull_request(args: &serde_json::Value) -> (Stri
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     if !cwd.is_dir() {
         return (
-            format!("Working directory does not exist: {}", cwd.display()),
+            format!("Working directory does not exist: {dir}", dir = &cwd.display().to_string()),
             true,
         );
     }
@@ -89,7 +104,15 @@ pub(crate) fn exec_github_create_pull_request(args: &serde_json::Value) -> (Stri
         .output()
     {
         Ok(output) => output,
-        Err(error) => return (format!("Unable to run GitHub CLI (`gh`): {error}"), true),
+        Err(error) => {
+            return (
+                {
+                    let error_s = error.to_string();
+                    format!("Unable to run GitHub CLI (`gh`): {error}", error = error_s.as_str())
+                },
+                true,
+            )
+        }
     };
     let mut text = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -101,13 +124,22 @@ pub(crate) fn exec_github_create_pull_request(args: &serde_json::Value) -> (Stri
     }
     if text.len() > MAX_OUTPUT {
         truncate_utf8(&mut text, MAX_OUTPUT);
-        text.push_str("\n…(output truncated)…");
+        text.push_str(&"\n…(output truncated)…");
     }
     if output.status.success() {
-        (format!("Pull request created successfully.\n{text}"), false)
+        (
+            format!("Pull request created successfully.\n{text}", text = text.as_str()),
+            false,
+        )
     } else {
         let code = output.status.code().unwrap_or(-1);
-        (format!("GitHub CLI failed (exit {code}).\n{text}"), true)
+        (
+            {
+                let code_s = code.to_string();
+                format!("GitHub CLI failed (exit {code}).\n{text}", code = code_s.as_str(), text = text.as_str())
+            },
+            true,
+        )
     }
 }
 
@@ -177,7 +209,13 @@ pub(crate) fn exec_run_command(args: &serde_json::Value) -> (String, bool) {
         Ok(receipt) => receipt,
         Err(error) => {
             crate::agent::checkpoint_store::finish_shell_checkpoint(&task_id);
-            return (format!("Could not record verification: {error}"), true);
+            return (
+                {
+                    let error_s = error.to_string();
+                    format!("Could not record verification: {error}", error = error_s.as_str())
+                },
+                true,
+            );
         }
     };
 
@@ -383,12 +421,20 @@ pub(crate) fn exec_manage_task(args: &serde_json::Value) -> (String, bool) {
 
     let task_id = match args["task_id"].as_str() {
         Some(id) => id,
-        None => return ("manage_task requires task_id".to_string(), true),
+        None => {
+            return (
+                "manage_task requires task_id".to_string(),
+                true,
+            )
+        }
     };
 
     let tasks = BACKGROUND_TASKS.lock().unwrap();
     let Some(task) = tasks.get(task_id) else {
-        return (format!("No background task '{task_id}' found."), true);
+        return (
+            format!("No background task '{task}' found.", task = task_id),
+            true,
+        );
     };
 
     match action {
@@ -403,11 +449,26 @@ pub(crate) fn exec_manage_task(args: &serde_json::Value) -> (String, bool) {
                     format!("{input}\n")
                 };
                 match stdin.write_all(line.as_bytes()).and_then(|_| stdin.flush()) {
-                    Ok(_) => (format!("Sent to task {task_id}: {input:?}"), false),
-                    Err(e) => (format!("Failed to write to task {task_id}: {e}"), true),
+                    Ok(_) => (
+                        {
+                            let input_s = format!("{input:?}");
+                            format!("Sent to task {task}: {input}", task = task_id, input = input_s.as_str())
+                        },
+                        false,
+                    ),
+                    Err(e) => (
+                        {
+                            let e_s = e.to_string();
+                            format!("Failed to write to task {task}: {error}", task = task_id, error = e_s.as_str())
+                        },
+                        true,
+                    ),
                 }
             } else {
-                (format!("Task {task_id} stdin is not available."), true)
+                (
+                    format!("Task {task} stdin is not available.", task = task_id),
+                    true,
+                )
             }
         }
         "kill" => {
@@ -417,15 +478,18 @@ pub(crate) fn exec_manage_task(args: &serde_json::Value) -> (String, bool) {
                 // The watcher observes the death, notifies completion, and
                 // removes the registry entry — same path as a natural exit.
                 (
-                    format!("Task {task_id} ({command}) has been killed."),
+                    format!("Task {task} ({command}) has been killed.", task = task_id, command = command.as_str()),
                     false,
                 )
             } else {
-                (format!("Task {task_id} already finished."), false)
+                (
+                    format!("Task {task} already finished.", task = task_id),
+                    false,
+                )
             }
         }
         other => (
-            format!("Unknown action '{other}'. Use: send_input, kill"),
+            format!("Unknown action '{action}'. Use: send_input, kill", action = other),
             true,
         ),
     }

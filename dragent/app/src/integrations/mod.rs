@@ -27,6 +27,7 @@ pub mod items;
 pub mod links;
 pub mod marks;
 mod oauth;
+mod pictures;
 pub mod policy;
 pub mod remote;
 mod services;
@@ -88,6 +89,23 @@ impl Category {
             Self::Messages => "Messages",
         }
     }
+
+    /// The group name as drawn on screen, translated; `label` stays the
+    /// English word discovery text reads.
+    pub fn label_localized(self) -> &'static str {
+        crate::i18n::intern_label(crate::i18n::translate(
+            match self {
+                Self::Code => "integrations.category.code",
+                Self::Issues => "integrations.category.issues",
+                Self::Projects => "integrations.category.projects",
+                Self::Docs => "integrations.category.docs",
+                Self::Support => "integrations.category.support",
+                Self::Monitoring => "integrations.category.monitoring",
+                Self::Messages => "integrations.category.messages",
+            },
+            self.label(),
+        ))
+    }
 }
 
 /// How a provider looks: its mark (a bundled single-colour logo, or
@@ -108,6 +126,45 @@ pub struct Field {
     pub required: bool,
     /// Filled in when left empty (a cloud service's address).
     pub default: Option<&'static str>,
+}
+
+impl Field {
+    /// The field name as drawn on screen, translated; `label` stays the
+    /// English word the settings form and discovery read.
+    pub fn label_localized(&self) -> String {
+        match self.label {
+            "Host" => crate::i18n::translate("integrations.field.host", "Host"),
+            "Token" => crate::i18n::translate("integrations.field.token", "Token"),
+            "Access token" => crate::i18n::translate("integrations.field.access-token", "Access token"),
+            "Server" => crate::i18n::translate("integrations.field.server", "Server"),
+            "API key" => crate::i18n::translate("integrations.field.api-key", "API key"),
+            "Site" => crate::i18n::translate("integrations.field.site", "Site"),
+            "Email" => crate::i18n::translate("integrations.field.email", "Email"),
+            "API token" => crate::i18n::translate("integrations.field.api-token", "API token"),
+            "Workspace" => crate::i18n::translate("integrations.field.workspace", "Workspace"),
+            "Permanent token" => crate::i18n::translate("integrations.field.permanent-token", "Permanent token"),
+            "Personal access token" => crate::i18n::translate("integrations.field.personal-access-token", "Personal access token"),
+            "Integration secret" => crate::i18n::translate("integrations.field.integration-secret", "Integration secret"),
+            "Organization" => crate::i18n::translate("integrations.field.organization", "Organization"),
+            "Auth token" => crate::i18n::translate("integrations.field.auth-token", "Auth token"),
+            "User token" => crate::i18n::translate("integrations.field.user-token", "User token"),
+            other => other.to_string(),
+        }
+    }
+
+    /// Sentence placeholders as drawn, translated; token/address examples
+    /// stay as they are.
+    pub fn placeholder_localized(&self) -> String {
+        match self.placeholder {
+            "Atlassian API token" => crate::i18n::translate("integrations.placeholder.atlassian-token", "Atlassian API token"),
+            "Your Power-Up's API key" => crate::i18n::translate("integrations.placeholder.power-up-key", "Your Power-Up's API key"),
+            "Token for that key" => crate::i18n::translate("integrations.placeholder.token-for-key", "Token for that key"),
+            "Workspace slug, as in its address" => crate::i18n::translate("integrations.placeholder.workspace-slug", "Workspace slug, as in its address"),
+            "Organization slug, as in its address" => crate::i18n::translate("integrations.placeholder.organization-slug", "Organization slug, as in its address"),
+            "Access token" => crate::i18n::translate("integrations.field.access-token", "Access token"),
+            other => other.to_string(),
+        }
+    }
 }
 
 const fn field(id: &'static str, label: &'static str, placeholder: &'static str) -> Field {
@@ -279,6 +336,38 @@ impl Provider {
         format!("{article} {item}")
     }
 
+    /// The item word (and "an issue"-style phrase) as drawn on screen,
+    /// translated; `item`/`an_item` stay the English words agents read.
+    pub fn item_localized(self) -> String {
+        match self.item() {
+            "issue" => crate::i18n::translate("integrations.item.issue", "issue"),
+            "work item" => crate::i18n::translate("integrations.item.work-item", "work item"),
+            "task" => crate::i18n::translate("integrations.item.task", "task"),
+            "card" => crate::i18n::translate("integrations.item.card", "card"),
+            "item" => crate::i18n::translate("integrations.item.item", "item"),
+            "page" => crate::i18n::translate("integrations.item.page", "page"),
+            "post" => crate::i18n::translate("integrations.item.post", "post"),
+            "thread" => crate::i18n::translate("integrations.item.thread", "thread"),
+            "message" => crate::i18n::translate("integrations.item.message", "message"),
+            "email" => crate::i18n::translate("integrations.item.email", "email"),
+            other => other.to_string(),
+        }
+    }
+
+    pub fn an_item_localized(self) -> String {
+        // The article follows the English id word, never the translation.
+        let article = if self.item().starts_with(['a', 'e', 'i', 'o', 'u']) {
+            crate::i18n::translate("integrations.item.article-an", "an")
+        } else {
+            crate::i18n::translate("integrations.item.article-a", "a")
+        };
+        crate::i18n::translate_fmt(
+            "integrations.item.an-item",
+            "{article} {item}",
+            &[("article", &article), ("item", &self.item_localized())],
+        )
+    }
+
     pub fn description(self) -> &'static str {
         match self {
             Self::Github => "Start work from issues and pull requests in your repositories.",
@@ -299,6 +388,30 @@ impl Provider {
             Self::Teams => "Hand the agent a Microsoft Teams message.",
             Self::Gmail => "Hand the agent an email and its thread.",
         }
+    }
+
+    /// The description as drawn on screen, translated; `description`
+    /// stays the English text agents and discovery read.
+    pub fn description_localized(self) -> &'static str {
+        crate::i18n::intern_label(match self {
+            Self::Github => crate::i18n::translate("integrations.description.github", "Start work from issues and pull requests in your repositories."),
+            Self::Gitlab => crate::i18n::translate("integrations.description.gitlab", "Start work from GitLab issues, on gitlab.com or your own server."),
+            Self::Forgejo => crate::i18n::translate("integrations.description.forgejo", "Start work from issues on a Forgejo or Gitea server."),
+            Self::Linear => crate::i18n::translate("integrations.description.linear", "Start work from Linear issues, on the branch Linear suggests."),
+            Self::Jira => crate::i18n::translate("integrations.description.jira", "Start work from issues on your Atlassian site."),
+            Self::Plane => crate::i18n::translate("integrations.description.plane", "Start work from Plane work items, in the cloud or self-hosted."),
+            Self::Youtrack => crate::i18n::translate("integrations.description.youtrack", "Start work from YouTrack issues."),
+            Self::Asana => crate::i18n::translate("integrations.description.asana", "Start work from Asana tasks."),
+            Self::Trello => crate::i18n::translate("integrations.description.trello", "Start work from Trello cards on your boards."),
+            Self::Monday => crate::i18n::translate("integrations.description.monday", "Start work from items on your monday.com boards."),
+            Self::Notion => crate::i18n::translate("integrations.description.notion", "Give the agent a Notion page: a spec, a plan, a ticket."),
+            Self::Featurebase => crate::i18n::translate("integrations.description.featurebase", "Start work from feature requests and bug reports."),
+            Self::Plain => crate::i18n::translate("integrations.description.plain", "Start work from customer support threads."),
+            Self::Sentry => crate::i18n::translate("integrations.description.sentry", "Fix errors straight from Sentry issues."),
+            Self::Slack => crate::i18n::translate("integrations.description.slack", "Hand the agent a Slack message and its thread."),
+            Self::Teams => crate::i18n::translate("integrations.description.teams", "Hand the agent a Microsoft Teams message."),
+            Self::Gmail => crate::i18n::translate("integrations.description.gmail", "Hand the agent an email and its thread."),
+        })
     }
 
     pub fn logo(self) -> Logo {
@@ -500,6 +613,28 @@ impl Provider {
         }
     }
 
+    /// The setup help as drawn on screen, translated.
+    pub fn help_localized(self) -> &'static str {
+        crate::i18n::intern_label(match self {
+            Self::Github => crate::i18n::translate("integrations.help.github", "Create a personal access token with repo scope, or sign in with the GitHub CLI. Leave Host empty for github.com."),
+            Self::Gitlab => crate::i18n::translate("integrations.help.gitlab", "Create a personal access token with the api scope (read_api if agents should only read). Leave Server empty for gitlab.com."),
+            Self::Forgejo => crate::i18n::translate("integrations.help.forgejo", "Create an access token under Settings → Applications on your server, with read and write access to issues."),
+            Self::Linear => crate::i18n::translate("integrations.help.linear", "Create a personal API key in Linear under Settings → Security & access."),
+            Self::Jira => crate::i18n::translate("integrations.help.jira", "Create an API token for your Atlassian account, and use the email you sign in with."),
+            Self::Plane => crate::i18n::translate("integrations.help.plane", "Create an API key under Workspace settings → API tokens. Leave Server empty for Plane Cloud."),
+            Self::Youtrack => crate::i18n::translate("integrations.help.youtrack", "Create a permanent token in your YouTrack profile under Account Security."),
+            Self::Asana => crate::i18n::translate("integrations.help.asana", "Create a personal access token in the Asana developer console."),
+            Self::Trello => crate::i18n::translate("integrations.help.trello", "Create a Power-Up to get an API key, then generate a token for it on the same page."),
+            Self::Monday => crate::i18n::translate("integrations.help.monday", "Copy your personal API token from your avatar menu → Developers → My access tokens."),
+            Self::Notion => crate::i18n::translate("integrations.help.notion", "Create an internal integration, copy its secret, then share the pages you want with it. Allow it to insert comments so agents can comment."),
+            Self::Featurebase => crate::i18n::translate("integrations.help.featurebase", "Create an API key in Featurebase under Settings → API."),
+            Self::Plain => crate::i18n::translate("integrations.help.plain", "Create an API key in Plain under Settings → API keys, with read and write access to threads."),
+            Self::Sentry => crate::i18n::translate("integrations.help.sentry", "Create a personal token with project:read, event:read and event:write (to comment and resolve). Leave Server empty for sentry.io."),
+            Self::Slack => crate::i18n::translate("integrations.help.slack", "Create a Slack app with the search:read, channels:history and chat:write user scopes, install it, and copy its User OAuth Token."),
+            Self::Teams => crate::i18n::translate("integrations.help.teams", "Sign in with your Microsoft work account in the browser."),
+            Self::Gmail => crate::i18n::translate("integrations.help.gmail", "Sign in with your Google account in the browser. Dragent only reads mail."),
+        })
+    }
     /// Whether Dragent shows it at all. Services whose browser sign-in has
     /// no registered Dragent app yet (Teams, Gmail) stay out of sight until
     /// a build has one.
@@ -1019,10 +1154,10 @@ pub fn connect(
         return Ok(from_remote(kept));
     }
     if shared {
-        return Err(
-            "Sharing connections with the team needs Dragent's server, which isn't available."
-                .into(),
-        );
+        return Err(crate::i18n::translate(
+            "integrations.connect.sharing-needs-server",
+            "Sharing connections with the team needs Dragent's server, which isn't available.",
+        ));
     }
     store(&Keychain, &connection)?;
     remember(provider, Some(connection.clone()));
@@ -1053,9 +1188,10 @@ pub fn disconnect(provider: Provider) -> Result<(), String> {
     }
     match remote::current().for_provider(provider) {
         Some(found) if !found.shared || found.can_manage => remote::delete(&found.id),
-        Some(_) => Err(
-            "Only whoever connected it, or an admin, can disconnect the team's connection.".into(),
-        ),
+        Some(_) => Err(crate::i18n::translate(
+            "integrations.disconnect.only-connector",
+            "Only whoever connected it, or an admin, can disconnect the team's connection.",
+        )),
         None => Ok(()),
     }
 }
@@ -1078,7 +1214,7 @@ pub fn status(provider: Provider) -> Status {
             source: connection.source,
         },
         None => match provider.unavailable() {
-            Some(reason) => Status::Unavailable(reason.to_string()),
+            Some(reason) => Status::Unavailable(crate::i18n::translate("integrations.unavailable.sign-in", reason)),
             None => Status::NotConnected,
         },
     }
@@ -1094,7 +1230,7 @@ fn normalize(provider: Provider, credentials: Credentials) -> Result<Credentials
             .unwrap_or_default();
         if value.is_empty() {
             if field.required {
-                return Err(format!("Enter the {}.", field.label.to_lowercase()));
+                return Err(crate::i18n::translate_fmt("integrations.field.enter", "Enter the {field}.", &[("field", &field.label_localized().to_lowercase())]));
             }
             continue;
         }
@@ -1258,6 +1394,23 @@ fn interpret(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_words_stay_english_ids_in_another_language() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("de");
+        assert_eq!(Category::Code.label(), "Code hosting");
+        assert_eq!(Provider::Linear.item(), "issue");
+        assert_eq!(Provider::Linear.an_item(), "an issue");
+        // What is shown follows the language; no one translation is pinned.
+        assert_ne!(
+            Provider::Linear.description_localized(),
+            Provider::Linear.description()
+        );
+        assert!(!Category::Code.label_localized().is_empty());
+        assert!(!Provider::Linear.item_localized().is_empty());
+        crate::i18n::set_main_ui_language("en");
+    }
 
     #[derive(Default)]
     struct Memory(Mutex<HashMap<String, String>>);

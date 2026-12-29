@@ -247,7 +247,15 @@ pub enum SidebarAction {
         resolve: bool,
     },
     ToggleGitGroup {
+        /// `None`: the panel shows a single repository.
+        repo: Option<PathBuf>,
         staged: bool,
+    },
+    /// Fold or unfold one repository's section in the Changes list;
+    /// unfolding also makes it the one the commit box works on.
+    SetGitRepositoryOpen {
+        root: PathBuf,
+        open: bool,
     },
     SetGitPanelMode(GitPanelMode),
     ToggleGitDiffLayout,
@@ -413,6 +421,7 @@ pub struct ProjectSidebarView {
     pub git_show_diff_stats: bool,
     pub git_staged_collapsed: bool,
     pub git_changes_collapsed: bool,
+    pub(crate) git_repositories: super::sidebar_repositories::RepositorySections,
     pub git_history: GitHistoryState,
     pub git_commit_generating: bool,
     pub git_commit_generation_error: Option<String>,
@@ -445,6 +454,10 @@ pub struct ProjectSidebarView {
     pub(crate) buffer_search_matches: Vec<std::ops::Range<usize>>,
     pub(crate) buffer_search_active: Option<usize>,
     pub(crate) buffer_search_error: Option<String>,
+    /// Counts searches of the open file; only the newest may answer.
+    pub(crate) buffer_search_epoch: Arc<AtomicU64>,
+    /// The matches shown are from before a search that is still running.
+    pub(crate) buffer_search_pending: bool,
     // Global project search (VS Code style)
     pub(crate) global_search_query_editor: ViewHandle<InputEditor>,
     pub(crate) global_search_replace_editor: ViewHandle<InputEditor>,
@@ -474,6 +487,10 @@ pub struct ProjectSidebarView {
     pub(crate) global_search_details_open: bool,
     pub(crate) editor_document_path: Option<std::path::PathBuf>,
     pub(crate) editor_document_key: Option<PathBuf>,
+    /// The bar's buttons over the open file, and a web page it shows.
+    pub(crate) tools: super::document_tools::DocumentTools,
+    /// Where to go in the file being opened, once its text is in the editor.
+    pub(crate) pending_place: Option<(PathBuf, std::ops::Range<usize>)>,
     pub(crate) editor_view_states:
         HashMap<PathBuf, crate::workspace::input_editor::model::EditorViewState>,
     pub(crate) markdown_preview_open: bool,
@@ -670,3 +687,7 @@ impl View for ProjectSidebarView {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "place_tests.rs"]
+mod place_tests;

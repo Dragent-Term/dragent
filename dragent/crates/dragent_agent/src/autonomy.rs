@@ -72,6 +72,31 @@ pub enum StoredPermission {
     FullAccess,
 }
 
+/// What to do when an agent's command-line tool has a newer version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentUpdates {
+    /// Don't look.
+    Off,
+    /// Say so in the bottom bar.
+    #[default]
+    Remind,
+    /// Install it once no session of that agent is running.
+    Auto,
+}
+
+impl AgentUpdates {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Remind, Self::Auto];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Remind => "Remind me",
+            Self::Auto => "Automatic",
+        }
+    }
+}
+
 /// Which files the automatic context builder may draw from when pre-fetching
 /// semantically relevant code for a query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -130,9 +155,16 @@ pub struct AgentAutonomySettings {
     /// `PromptAgent::command_key()` (`"claude"`, `"codex"`, …).
     #[serde(default)]
     pub default_agent: Option<String>,
-    /// Command keys hidden from agent pickers and launch paths.
+    /// Command keys the person switched off.
     #[serde(default)]
     pub disabled_agents: Vec<String>,
+    /// Command keys the person switched on. Being installed isn't enough:
+    /// only [`ON_AT_FIRST`] are offered without this.
+    #[serde(default)]
+    pub enabled_agents: Vec<String>,
+    /// The agents in use before they had to be switched on were kept on.
+    #[serde(default)]
+    pub agents_carried_over: bool,
     /// Second half of the stored approval mode.
     #[serde(default, rename = "permission_mode")]
     pub stored_permission: StoredPermission,
@@ -140,6 +172,13 @@ pub struct AgentAutonomySettings {
     /// if trusted.
     #[serde(default = "default_true")]
     pub workspace_trust_enabled: bool,
+    /// Files that hold secrets are closed to the agents in chats too. The
+    /// host reads this and the next one when it starts an agent.
+    #[serde(default)]
+    pub close_secrets_in_chats: bool,
+    /// Wherever they are closed, so are other logins and the Mac's Keychain.
+    #[serde(default)]
+    pub close_logins: bool,
     /// Ask before closing a tab with nothing running. Off by default:
     /// closing an idle pane loses nothing (running processes use the General
     /// setting). Stored under a new name so the old default-on value saved
@@ -155,7 +194,66 @@ pub struct AgentAutonomySettings {
     /// conversation when the tab is opened). `0` never puts agents to sleep.
     #[serde(default = "default_idle_sleep_minutes")]
     pub idle_sleep_minutes: u32,
+    /// Newer versions of agents' command-line tools.
+    #[serde(default)]
+    pub agent_updates: AgentUpdates,
+    /// The agent that helps inside the terminal (Fix with agent).
+    #[serde(default)]
+    pub terminal_agent: TerminalAgentSettings,
 }
+
+/// What the agent that helps in the terminal may do without asking.
+/// `ReadOnly`: nothing; it only suggests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalAccess {
+    ReadOnly,
+    Ask,
+    AcceptEdits,
+    /// Works by itself and asks before what can't be taken back.
+    Risky,
+    #[default]
+    Full,
+}
+
+/// The person's own agent, helping where they are in the terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TerminalAgentSettings {
+    pub enabled: bool,
+    /// By command key. `None`: the first agent that can.
+    pub agent: Option<String>,
+    /// Of that agent.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub access: TerminalAccess,
+    /// Take passwords and keys out of what the terminal shows before the
+    /// agent gets it.
+    pub protect_secrets: bool,
+    /// Close files that hold secrets to the agent and all it runs.
+    pub close_secrets: bool,
+}
+
+impl Default for TerminalAgentSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            agent: None,
+            model: None,
+            effort: None,
+            access: TerminalAccess::default(),
+            protect_secrets: true,
+            close_secrets: true,
+        }
+    }
+}
+
+/// Whether Dragent's own agent is one a person can choose. Off: it is in no
+/// menu and starts nothing new. What already uses it goes on working.
+pub const DRAGENT_OFFERED: bool = false;
+
+/// The agents offered until the person switches them off.
+pub const ON_AT_FIRST: [&str; 3] = ["dragent", "claude", "codex"];
 
 /// The choices offered for [`AgentAutonomySettings::idle_sleep_minutes`].
 pub const IDLE_SLEEP_CHOICES: [u32; 4] = [15, 30, 60, 0];
@@ -184,11 +282,17 @@ impl Default for AgentAutonomySettings {
             context_scope: ContextScope::Workspace,
             default_agent: None,
             disabled_agents: Vec::new(),
+            enabled_agents: Vec::new(),
+            agents_carried_over: false,
             stored_permission: StoredPermission::FullAccess,
             workspace_trust_enabled: true,
+            close_secrets_in_chats: false,
+            close_logins: false,
             confirm_close_idle_tab: false,
             terminal_server_isolation: true,
             idle_sleep_minutes: default_idle_sleep_minutes(),
+            agent_updates: AgentUpdates::default(),
+            terminal_agent: TerminalAgentSettings::default(),
         }
     }
 }
@@ -222,9 +326,24 @@ impl AgentAutonomySettings {
         self
     }
 
-    /// Whether `agent_key` (a `PromptAgent::command_key()`) is disabled.
+    /// Whether `agent_key` (a `PromptAgent::command_key()`) is switched off,
+    /// by the person or because nobody switched it on.
     pub fn is_agent_disabled(&self, agent_key: &str) -> bool {
-        self.disabled_agents.iter().any(|key| key == agent_key)
+        if agent_key == "dragent" && !DRAGENT_OFFERED {
+            return true;
+        }
+        let has = |keys: &[String]| keys.iter().any(|key| key == agent_key);
+        has(&self.disabled_agents) || !(ON_AT_FIRST.contains(&agent_key) || has(&self.enabled_agents))
+    }
+
+    pub fn switch_agent(&mut self, agent_key: &str, on: bool) {
+        self.disabled_agents.retain(|key| key != agent_key);
+        self.enabled_agents.retain(|key| key != agent_key);
+        match (on, ON_AT_FIRST.contains(&agent_key)) {
+            (true, false) => self.enabled_agents.push(agent_key.to_string()),
+            (false, true) => self.disabled_agents.push(agent_key.to_string()),
+            _ => {}
+        }
     }
 
     /// Filter a list of command keys down to the enabled ones, preserving order.
@@ -252,20 +371,11 @@ impl AgentAutonomySettings {
             .cloned()
     }
 
-    /// Toggle one agent key in [`disabled_agents`](Self::disabled_agents).
-    /// Returns true when the agent is now disabled.
+    /// Switch one agent on or off. Returns true when it is now off.
     pub fn toggle_disabled_agent(&mut self, agent_key: &str) -> bool {
-        if let Some(index) = self
-            .disabled_agents
-            .iter()
-            .position(|key| key == agent_key)
-        {
-            self.disabled_agents.remove(index);
-            false
-        } else {
-            self.disabled_agents.push(agent_key.to_string());
-            true
-        }
+        let on = self.is_agent_disabled(agent_key);
+        self.switch_agent(agent_key, on);
+        !on
     }
 
 }
@@ -362,6 +472,7 @@ mod tests {
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>();
+        settings.switch_agent("gemini", true);
         // No configured default: first enabled candidate.
         assert_eq!(
             settings.resolve_default_agent(&candidates).as_deref(),
@@ -389,6 +500,11 @@ mod tests {
             settings.enabled_agent_keys(candidates),
             vec!["claude".to_string(), "gemini".to_string()]
         );
+        assert!(settings.is_agent_disabled("droid"), "installed isn't enough");
+        assert!(!settings.toggle_disabled_agent("droid"));
+        assert!(!settings.is_agent_disabled("droid"));
+        settings.switch_agent("droid", false);
+        assert_eq!(settings.enabled_agents, ["gemini"]);
         assert!(!settings.toggle_disabled_agent("codex"));
         assert!(!settings.is_agent_disabled("codex"));
     }

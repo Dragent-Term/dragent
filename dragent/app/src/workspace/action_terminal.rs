@@ -18,6 +18,7 @@
 //!
 //! The block here is the TypedActionView implementation for WorkspaceView:
 //! same type, same behavior, organized by responsibility.
+use crate::workspace::ErrorNotice;
 use super::share_sheet;
 use super::viewer_bar;
 use super::{InputEditor, InputEditorEvent, InputMode, LanguageNavigationCapabilities};
@@ -153,9 +154,15 @@ impl WorkspaceView {
             WorkspaceAction::ToggleMaximizeWindow => ctx.toggle_maximized_window(),
             WorkspaceAction::CloseWindow => ctx.close_window(),
             WorkspaceAction::RunActivePaneCommand { command } => {
-                if self.pull_requests_open || self.settings_open || self.automations_open || self.teams_open || self.tasks_open || self.project_start_visible {
+                if self.pull_requests_open
+                    || self.settings_open
+                    || self.automations_open
+                    || self.teams_open
+                    || self.tasks_open
+                    || self.project_start_visible
+                {
                     let root = self.active_project_root();
-                    self.open_page_command_terminal("Run command", root, command, ctx);
+                    self.open_page_command_terminal(crate::i18n::intern_label(crate::i18n::translate("workspace.action_terminal.run-command", "Run command")), root, command, ctx);
                     return;
                 }
                 if command.trim().is_empty() {
@@ -166,18 +173,23 @@ impl WorkspaceView {
                 let response = self.pane_tool_for_cli(
                     None,
                     None,
-                    "open",
+                    &crate::i18n::translate("tasks.link.state-open", "open"),
                     &serde_json::json!({
                         "target": self.active_tab_id,
                         "command": command,
-                        "label": "Run command",
+                        "label": crate::i18n::translate("workspace.action_terminal.run-command", "Run command"),
                     }),
                     ctx,
                 );
                 if !response.ok {
                     self.show_error_notice(
-                        "Input failed",
-                        response.error.unwrap_or_else(|| "Could not open a command pane.".into()),
+                        ErrorNotice::InputFailed,
+                        response.error.unwrap_or_else(|| {
+                            crate::i18n::translate(
+                                "workspace.action_terminal.could-not-open-a-command-pane",
+                                "Could not open a command pane.",
+                            )
+                        }),
                         ctx,
                     );
                 }

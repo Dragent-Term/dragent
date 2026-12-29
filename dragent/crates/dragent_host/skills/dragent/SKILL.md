@@ -12,6 +12,7 @@ treat this page as the manual for every command.
 ## 1. Find the command and what this build supports
 
 In a Dragent terminal `dragent` is on PATH. Elsewhere it is
+`$DRAGENT_AGENT_COMMAND` when that is set (Dragent started you), else
 `~/.dragent/bin/dragent` (macOS, Linux) or `%USERPROFILE%\.dragent\bin\dragent.cmd`
 (Windows). If neither exists, Dragent hasn't run on this machine: say so.
 
@@ -55,7 +56,7 @@ dragent panes list               # inside a Dragent terminal: your pane is marke
 
 | The request is about… | Load | Not when… |
 |---|---|---|
-| Tabs, splits, terminals and their layout | `dragent-panes` | Agents should do work (`dragent-orchestrate`) |
+| Tabs, splits, terminals and their layout; opening or finding a file in the editor | `dragent-panes` | Agents should do work (`dragent-orchestrate`) |
 | A web page in Dragent's browser pane | `dragent-browser` | It's a native app or the system browser (`dragent-computer`) |
 | A native desktop app or an outside browser window | `dragent-computer` | The page is in Dragent's browser pane |
 | Splitting coding work across agents, teams, tasks | `dragent-orchestrate` | Only reporting what agents did (`dragent-standup`) |
@@ -70,6 +71,10 @@ dragent panes list               # inside a Dragent terminal: your pane is marke
 | Sending a bug report, feature request or feedback | `dragent-feedback` | It still needs diagnosing first |
 | Building or maintaining a standalone HTML page | `dragent-page` | It's the user's own app (`dragent-browser` to test it) |
 | Getting more out of Dragent | `dragent-10x` | A specific workflow above fits |
+
+If the person talks to you in a Dragent chat rather than a terminal
+(`DRAGENT_AGENT_PANE` is set and `DRAGENT_HOST_TERMINAL_ID` is not), your replies can
+hold charts, choices, pictures and live pages: `dragent chat guide` says how.
 
 Requests touching two areas: load the skill for the part you do first, and the
 other when you reach it.

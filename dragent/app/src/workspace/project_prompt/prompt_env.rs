@@ -304,11 +304,11 @@ pub(crate) fn repository_section(
             let hovered = state.is_hovered();
             let detail = match &row_status {
                 None => String::new(),
-                Some(status) if !status.is_repo => "Not a Git repository".to_string(),
+                Some(status) if !status.is_repo => crate::i18n::translate("workspace.project_prompt.not-a-git-repository", "Not a Git repository"),
                 Some(status) => status
                     .branch
                     .clone()
-                    .unwrap_or_else(|| "Detached HEAD".to_string()),
+                    .unwrap_or_else(|| crate::i18n::translate("workspace.project_prompt.detached-head", "Detached HEAD")),
             };
             let mut line = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -439,7 +439,7 @@ pub(crate) fn repository_section(
                         // anchors to this one key.
                         "env_member_base",
                         AppIcon::GitBranch,
-                        &format!("Starts from {base_label}"),
+                        &crate::i18n::translate_fmt("workspace.project_prompt.starts-from", "Starts from {base}", &[("base", base_label.as_str())]),
                         None,
                         EnvironmentTrailing::None,
                         true,
@@ -454,7 +454,7 @@ pub(crate) fn repository_section(
                     &cx.row,
                     &format!("{prefix}_repository_{index}_remove"),
                     AppIcon::XClose,
-                    "Remove from this list",
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.remove-from-this-list", "Remove from this list")),
                     None,
                     EnvironmentTrailing::None,
                     false,
@@ -469,7 +469,7 @@ pub(crate) fn repository_section(
                         &cx.row,
                         &format!("{prefix}_repository_{index}_changes"),
                         AppIcon::GitCompare,
-                        "Show changes",
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.show-changes", "Show changes")),
                         None,
                         EnvironmentTrailing::Icon(AppIcon::ChevronRight),
                         false,
@@ -486,7 +486,7 @@ pub(crate) fn repository_section(
                             &cx.row,
                             &format!("{prefix}_repository_{index}_pr"),
                             AppIcon::PullRequest,
-                            &format!("Open pull request #{number}"),
+                            &crate::i18n::translate_fmt("workspace.project_prompt.open-pull-request-number", "Open pull request #{number}", &[("number", &number.to_string())]),
                             status.checks.map(|checks| checks.label().to_string()),
                             EnvironmentTrailing::Icon(AppIcon::ExternalLink),
                             false,
@@ -509,8 +509,8 @@ pub(crate) fn repository_section(
                 if cx.members_editable {
                     let path = root.to_string_lossy().into_owned();
                     for (key, icon, label, delta) in [
-                        ("up", AppIcon::ArrowUp, "Move up", -1isize),
-                        ("down", AppIcon::ArrowDown, "Move down", 1isize),
+                        ("up", AppIcon::ArrowUp, crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.move-up", "Move up")), -1isize),
+                        ("down", AppIcon::ArrowDown, crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.move-down", "Move down")), 1isize),
                     ] {
                         body = body.with_child(env_row(
                             &cx.row,
@@ -532,8 +532,8 @@ pub(crate) fn repository_section(
                         &cx.row,
                         &format!("{prefix}_repository_{index}_remove"),
                         AppIcon::XClose,
-                        "Remove from project",
-                        Some("Also leaves future workspaces".to_string()),
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.remove-from-project", "Remove from project")),
+                        Some(crate::i18n::translate("workspace.project_prompt.also-leaves-future-workspaces", "Also leaves future workspaces")),
                         EnvironmentTrailing::None,
                         false,
                         Some(WorkspaceAction::CreationRepository(
@@ -579,7 +579,7 @@ pub(super) fn repository_git_row(
             &cx.row,
             &format!("{prefix}_repository_{index}_loading"),
             AppIcon::RefreshCw,
-            "Reading git status…",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.reading-git-status", "Reading git status…")),
             None,
             EnvironmentTrailing::None,
             false,
@@ -799,7 +799,7 @@ pub(super) fn creation_environment_card(props: &ProjectPromptProps<'_>) -> Box<d
             props,
             "env_add_script",
             AppIcon::Plus,
-            "Add project script",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.add-project-script", "Add project script")),
             None,
             EnvironmentTrailing::None,
             false,
@@ -822,7 +822,7 @@ pub(super) fn creation_environment_card(props: &ProjectPromptProps<'_>) -> Box<d
             props,
             "env_git_actions",
             AppIcon::GitHub,
-            "Commit, push & PR",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.commit-push-pr", "Commit, push & PR")),
             None,
             EnvironmentTrailing::None,
             true,
@@ -835,7 +835,7 @@ pub(super) fn creation_environment_card(props: &ProjectPromptProps<'_>) -> Box<d
             props,
             "env_changes",
             AppIcon::GitCompare,
-            "Changes",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.sidebar_open_tabs.changes", "Changes")),
             // Uncommitted line counts, with the branch they sit beside
             // and how far this checkout is from it.
             props
@@ -864,7 +864,6 @@ pub(super) fn creation_environment_card(props: &ProjectPromptProps<'_>) -> Box<d
             &props.local_servers,
             props.servers_collapsed,
             false,
-            Some(props.servers_scroll),
         ),
     );
 
@@ -883,7 +882,7 @@ pub(super) fn creation_environment_card(props: &ProjectPromptProps<'_>) -> Box<d
                     props,
                     "env_repository",
                     AppIcon::GitBranch,
-                    "Initialize Git",
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.initialize-git", "Initialize Git")),
                     None,
                     EnvironmentTrailing::None,
                     false,
@@ -934,7 +933,7 @@ pub(super) fn creation_environment_card(props: &ProjectPromptProps<'_>) -> Box<d
                         .clone()
                         .filter(|base| !base.trim().is_empty())
                 })
-                .unwrap_or_else(|| "the default branch".to_string());
+.map(|b| b.to_string()).unwrap_or_else(|| crate::i18n::translate("workspace.project_prompt.the-default-branch", "the default branch"));
             card = card.with_child(repository_section(
                 &section_cx,
                 *index,
@@ -946,9 +945,9 @@ pub(super) fn creation_environment_card(props: &ProjectPromptProps<'_>) -> Box<d
         }
         if pinned.len() > REPOSITORY_SECTIONS_VISIBLE {
             let label = if props.repos_show_all {
-                "Show fewer".to_string()
+                crate::i18n::translate("workspace.project_prompt.show-fewer", "Show fewer")
             } else {
-                format!("Show {} more", pinned.len() - shown)
+                crate::i18n::translate_fmt("workspace.project_prompt.show-more", "Show {count} more", &[("count", &(pinned.len() - shown).to_string())])
             };
             card = card.with_child(environment_row(
                 props,
@@ -967,7 +966,7 @@ pub(super) fn creation_environment_card(props: &ProjectPromptProps<'_>) -> Box<d
             props,
             "env_other_repositories",
             AppIcon::Plus,
-            "Other repositories…",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.other-repositories", "Other repositories…")),
             None,
             EnvironmentTrailing::None,
             true,
@@ -977,26 +976,5 @@ pub(super) fn creation_environment_card(props: &ProjectPromptProps<'_>) -> Box<d
         ));
     }
 
-    // Glassy under a translucent window: the raised tone at a clearly
-    // see-through alpha (the material's own alpha scaled down, floored
-    // and capped so text stays readable over the sky), so the aurora
-    // shows through the card like the glass it sits on. Solid windows
-    // (and sidebar-only glass, whose content is opaque) keep the opaque
-    // composer tone.
-    let card_background = if theme.whole_window_glass() {
-        let fill = theme.popover_background();
-        let alpha = (theme.background.a as f32 * 0.6).clamp(96.0, 168.0) as u8;
-        ColorU::new(fill.r, fill.g, fill.b, alpha)
-    } else {
-        theme.composer_background()
-    };
-    Container::new(card.finish())
-        .with_background_color(card_background)
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(16.0)))
-        .with_padding_left(10.0)
-        .with_padding_right(10.0)
-        .with_padding_top(10.0)
-        .with_padding_bottom(10.0)
-        .finish()
+    crate::workspace::environment_card::card(theme, card.finish(), None, props.servers_scroll)
 }

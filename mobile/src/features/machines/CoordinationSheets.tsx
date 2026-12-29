@@ -4,6 +4,7 @@
  * lead, and which issues from the desktop's trackers the goal links.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useLingui } from "@lingui/react";
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AgentMark, AppText, Button, Control, Icon } from "../../components";
@@ -25,13 +26,16 @@ function Sheet({ visible, title, subtitle, onClose, children, footer }: {
   footer?: ReactNode;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <ThemedStatusBar />
       <View style={styles.scrim}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable accessibilityRole="button" accessibilityLabel={t("machines.sheets.close", "Close")} style={StyleSheet.absoluteFill} onPress={onClose} />
         <View
           style={[
             styles.sheet,
@@ -49,7 +53,7 @@ function Sheet({ visible, title, subtitle, onClose, children, footer }: {
               <AppText style={styles.title}>{title}</AppText>
               {subtitle ? <AppText variant="caption" tone="textMuted">{subtitle}</AppText> : null}
             </View>
-            <Button label="Done" size="sm" variant="ghost" onPress={onClose} />
+            <Button label={t("machines.common.done", "Done")} size="sm" variant="ghost" onPress={onClose} />
           </View>
           {children}
           {footer}
@@ -67,11 +71,14 @@ function CheckRow({ on, label, detail, leading, onPress }: {
   onPress: () => void;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   return (
     <Control
       accessibilityRole="checkbox"
       accessibilityState={{ checked: on }}
-      accessibilityLabel={detail ? `${label}, ${detail}` : label}
+      accessibilityLabel={detail ? t("machines.sheets.check-accessibility", "{label}, {detail}", { label, detail }) : label}
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed ? { backgroundColor: theme.colors.surfaceRaised } : null]}
     >
@@ -96,12 +103,15 @@ export function WorkersSheet({ visible, agents, lead, selected, onChange, onClos
   onChange: (next: string[]) => void;
   onClose: () => void;
 }) {
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const leadLabel = agents.find((agent) => agent.key === lead)?.label;
   return (
     <Sheet
       visible={visible}
-      title="Workers"
-      subtitle={leadLabel ? `${leadLabel} works too, as the lead's own kind. Add others to share the tasks.` : "Agents that take the lead's tasks."}
+      title={t("machines.sheets.workers", "Workers")}
+      subtitle={leadLabel ? t("machines.sheets.workers-subtitle-lead", "{lead} works too, as the lead's own kind. Add others to share the tasks.", { lead: leadLabel }) : t("machines.sheets.workers-subtitle", "Agents that take the lead's tasks.")}
       onClose={onClose}
     >
       <ScrollView keyboardShouldPersistTaps="handled">
@@ -140,6 +150,9 @@ export function IssuesSheet({ visible, rpc, project, linked, onChange, onClose }
   onClose: () => void;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [query, setQuery] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -147,7 +160,7 @@ export function IssuesSheet({ visible, rpc, project, linked, onChange, onClose }
   useEffect(() => {
     if (!visible) return;
     if (!rpc) {
-      setLoaded({ state: "failed", message: "Your desktop isn't connected." });
+      setLoaded({ state: "failed", message: i18n._({ id: "machines.sheets.not-connected", message: "Your desktop isn't connected." }) });
       return;
     }
     let active = true;
@@ -164,17 +177,17 @@ export function IssuesSheet({ visible, rpc, project, linked, onChange, onClose }
         }
       });
       if (trackers.length > 0 && lists.every((result) => result.status === "rejected")) {
-        throw new Error("Couldn't load issues from the desktop's trackers.");
+        throw new Error(i18n._({ id: "machines.sheets.load-issues-trackers-error", message: "Couldn't load issues from the desktop's trackers." }));
       }
       return { trackers: trackers.length, issues };
     })().then(
       (result) => { if (active) setLoaded({ state: "ready", ...result }); },
       (error: unknown) => {
-        if (active) setLoaded({ state: "failed", message: error instanceof Error && error.message ? error.message : "Couldn't load issues." });
+        if (active) setLoaded({ state: "failed", message: error instanceof Error && error.message ? error.message : i18n._({ id: "machines.sheets.load-issues-error", message: "Couldn't load issues." }) });
       },
     );
     return () => { active = false; };
-  }, [visible, rpc, project, attempt]);
+  }, [visible, rpc, project, attempt, i18n]);
 
   const shown = useMemo(() => {
     if (loaded.state !== "ready") return [];
@@ -193,15 +206,15 @@ export function IssuesSheet({ visible, rpc, project, linked, onChange, onClose }
   };
 
   return (
-    <Sheet visible={visible} title="Link issues" subtitle="The lead gets each one's key, title and link." onClose={onClose}>
+    <Sheet visible={visible} title={t("machines.sheets.link-issues", "Link issues")} subtitle={t("machines.sheets.link-issues-subtitle", "The lead gets each one's key, title and link.")} onClose={onClose}>
       {loaded.state === "ready" && loaded.issues.length > 0 ? (
         <View style={styles.search}>
           <FieldInput
             leading={<Icon name="search" size={15} tone="textMuted" />}
             value={query}
             onChangeText={setQuery}
-            placeholder="Find an issue"
-            accessibilityLabel="Find an issue"
+            placeholder={t("machines.sheets.find-issue", "Find an issue")}
+            accessibilityLabel={t("machines.sheets.find-issue", "Find an issue")}
             autoCorrect={false}
             autoCapitalize="none"
           />
@@ -212,15 +225,15 @@ export function IssuesSheet({ visible, rpc, project, linked, onChange, onClose }
       ) : loaded.state === "failed" ? (
         <View style={styles.status}>
           <AppText tone="textMuted">{loaded.message}</AppText>
-          <Button label="Try again" size="sm" variant="ghost" onPress={() => setAttempt((n) => n + 1)} />
+          <Button label={t("machines.sheets.try-again", "Try again")} size="sm" variant="ghost" onPress={() => setAttempt((n) => n + 1)} />
         </View>
       ) : loaded.trackers === 0 ? (
         <View style={styles.status}>
-          <AppText tone="textMuted">No issue tracker is connected on the desktop. Connect Linear, GitHub or another tracker there first.</AppText>
+          <AppText tone="textMuted">{t("machines.sheets.no-tracker", "No issue tracker is connected on the desktop. Connect Linear, GitHub or another tracker there first.")}</AppText>
         </View>
       ) : shown.length === 0 ? (
         <View style={styles.status}>
-          <AppText tone="textMuted">{query.trim() ? `No issue matches “${query.trim()}”.` : "No open issues."}</AppText>
+          <AppText tone="textMuted">{query.trim() ? t("machines.sheets.no-match", "No issue matches “{query}”.", { query: query.trim() }) : t("machines.sheets.no-open-issues", "No open issues.")}</AppText>
         </View>
       ) : (
         <ScrollView keyboardShouldPersistTaps="handled">
@@ -243,6 +256,9 @@ export function IssuesSheet({ visible, rpc, project, linked, onChange, onClose }
 /** Linked issues, inside the message box above what you type. */
 export function LinkedIssueChips({ issues, onRemove }: { issues: readonly LinkedIssue[]; onRemove: (ref: string) => void }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   if (issues.length === 0) return null;
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
@@ -250,11 +266,11 @@ export function LinkedIssueChips({ issues, onRemove }: { issues: readonly Linked
         <View key={issue.ref} style={[styles.chip, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
           <Icon name="link" size={13} tone="textMuted" />
           <AppText variant="caption" numberOfLines={1} style={styles.chipText}>
-            {issue.key ? `${issue.key} ${issue.title}` : issue.title}
+            {issue.key ? t("machines.sheets.issue-chip", "{key} {title}", { key: issue.key, title: issue.title }) : issue.title}
           </AppText>
           <Control
             accessibilityRole="button"
-            accessibilityLabel={`Unlink ${issue.key || issue.title}`}
+            accessibilityLabel={t("machines.sheets.unlink", "Unlink {issue}", { issue: issue.key || issue.title })}
             onPress={() => onRemove(issue.ref)}
             hitSlop={8}
             style={[styles.remove, { backgroundColor: theme.colors.surfaceRaised }]}

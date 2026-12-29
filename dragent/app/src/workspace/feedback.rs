@@ -93,7 +93,7 @@ pub(crate) fn contact_error(contact: &str) -> Option<&'static str> {
             && !domain.ends_with('.')
             && !contact.chars().any(char::is_whitespace)
     });
-    (!valid).then_some("Please enter a valid email address.")
+    (!valid).then_some(crate::i18n::intern_label(crate::i18n::translate("workspace.feedback.valid-email", "Please enter a valid email address.")))
 }
 
 pub(crate) fn platform_name() -> String {
@@ -163,7 +163,7 @@ impl WorkspaceView {
         let ui_font = self.ui_font;
         let details_editor = ctx.add_typed_action_view(|ed_ctx| {
             InputEditor::new(
-                "Tell us what's working well and what we should fix…",
+                &crate::i18n::translate("workspace.feedback.tell-us-what-s-working-well-and-what-we-should-f", "Tell us what's working well and what we should fix…"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -179,7 +179,7 @@ impl WorkspaceView {
         });
         let contact_editor = ctx.add_typed_action_view(|ed_ctx| {
             InputEditor::new(
-                "Email for follow-up (optional)",
+                &crate::i18n::translate("workspace.feedback.email-for-follow-up-optional", "Email for follow-up (optional)"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -231,16 +231,16 @@ impl WorkspaceView {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| path.display().to_string());
             let Some(mime) = crate::agent::attachments::media_type_for(&path) else {
-                draft.error = Some(format!("{name} isn't an image (png, jpg, webp, gif)."));
+                draft.error = Some(crate::i18n::translate_fmt("workspace.feedback.not-an-image", "{name} isn't an image (png, jpg, webp, gif).", &[("name", name.as_str())]));
                 continue;
             };
             if draft.images.len() >= MAX_FILES {
-                draft.error = Some(format!("Only {MAX_FILES} files can be added."));
+                draft.error = Some(crate::i18n::translate_fmt("workspace.feedback.only-max-files", "Only {max} files can be added.", &[("max", &MAX_FILES.to_string())]));
                 break;
             }
             match std::fs::read(&path) {
                 Ok(data) => draft.images.push(FeedbackImage { name, mime, data }),
-                Err(error) => draft.error = Some(format!("Couldn't read {name}: {error}")),
+                Err(error) => draft.error = Some(crate::i18n::translate_fmt("workspace.feedback.couldnt-read-file", "Couldn't read {name}: {error}", &[("name", name.as_str()), ("error", &error.to_string())])),
             }
         }
         ctx.notify();
@@ -258,7 +258,7 @@ impl WorkspaceView {
         let include_logs = draft.include_logs;
         let draft = self.feedback.as_mut().expect("checked above");
         if details.trim().is_empty() {
-            draft.error = Some("Write a few words of feedback first.".into());
+            draft.error = Some(crate::i18n::translate("workspace.feedback.write-a-few-words-of-feedback-first", "Write a few words of feedback first.").into());
             return;
         }
         if let Some(error) = contact_error(&contact) {
@@ -266,7 +266,7 @@ impl WorkspaceView {
             return;
         }
         if !crate::auth::AuthManager::as_ref(ctx).is_logged_in() {
-            draft.error = Some("Sign in to send feedback here, or report it on GitHub.".into());
+            draft.error = Some(crate::i18n::translate("workspace.feedback.sign-in-to-send-feedback-here-or-report-it-on-gi", "Sign in to send feedback here, or report it on GitHub.").into());
             return;
         }
 
@@ -288,9 +288,7 @@ impl WorkspaceView {
             });
         }
         if parts.len() > MAX_FILES {
-            draft.error = Some(format!(
-                "That's more than {MAX_FILES} files. Remove a few to continue."
-            ));
+            draft.error = Some(crate::i18n::translate_fmt("workspace.feedback.too-many-files", "That's more than {max} files. Remove a few to continue.", &[("max", &MAX_FILES.to_string())]));
             return;
         }
         let total: usize = parts
@@ -302,7 +300,7 @@ impl WorkspaceView {
             .sum();
         if total > MAX_PAYLOAD_BYTES {
             draft.error =
-                Some("Attachments add up to more than 8 MB. Remove some to continue.".into());
+                Some(crate::i18n::translate("workspace.feedback.attachments-add-up-to-more-than-8-mb-remove-some", "Attachments add up to more than 8 MB. Remove some to continue.").into());
             return;
         }
 
@@ -369,7 +367,7 @@ impl WorkspaceView {
                 if let Some(draft) = self.feedback.as_mut() {
                     draft.submitting = false;
                     draft.error = Some(
-                        "Your feedback didn't go through. Check your connection and retry.".into(),
+                        crate::i18n::translate("workspace.feedback.your-feedback-didn-t-go-through-check-your-conne", "Your feedback didn't go through. Check your connection and retry.").into(),
                     );
                 }
                 ctx.notify();
@@ -416,7 +414,7 @@ pub(crate) fn render_feedback_modal(
                 .with_child(render_icon(AppIcon::Check, theme.ui_green(), 22.0))
                 .with_child(
                     Text::new(
-                        "Thank you!".to_string(),
+                        crate::i18n::translate("workspace.feedback.thank-you", "Thank you!").to_string(),
                         ui,
                         crate::theme::type_scale::title(),
                     )
@@ -425,7 +423,7 @@ pub(crate) fn render_feedback_modal(
                 )
                 .with_child(
                     Text::new(
-                        "Your feedback is on its way to the team.".to_string(),
+                        crate::i18n::translate("workspace.feedback.your-feedback-is-on-its-way-to-the-team", "Your feedback is on its way to the team.").to_string(),
                         ui,
                         crate::theme::type_scale::body(),
                     )
@@ -468,7 +466,7 @@ pub(crate) fn render_feedback_modal(
         .with_spacing(12.0)
         .with_child(
             Text::new(
-                "Share feedback".to_string(),
+                crate::i18n::translate("workspace.feedback.share-feedback", "Share feedback").to_string(),
                 ui,
                 crate::theme::type_scale::title(),
             )
@@ -543,7 +541,7 @@ pub(crate) fn render_feedback_modal(
             )
             .with_child(
                 Text::new(
-                    "Attach recent app logs".to_string(),
+                    crate::i18n::translate("workspace.feedback.attach-recent-app-logs", "Attach recent app logs").to_string(),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -565,7 +563,7 @@ pub(crate) fn render_feedback_modal(
             .with_child(
                 Container::new(
                     Text::new(
-                        "Attaches recent app logs with sensitive details stripped out.".to_string(),
+                        crate::i18n::translate("workspace.feedback.attaches-recent-app-logs-with-sensitive-details", "Attaches recent app logs with sensitive details stripped out.").to_string(),
                         ui,
                         crate::theme::type_scale::small(),
                     )
@@ -585,7 +583,7 @@ pub(crate) fn render_feedback_modal(
             .with_spacing(4.0)
             .with_child(
                 Text::new(
-                    "Report it on GitHub instead".to_string(),
+                    crate::i18n::translate("workspace.feedback.report-it-on-github-instead", "Report it on GitHub instead").to_string(),
                     ui,
                     crate::theme::type_scale::small(),
                 )
@@ -688,7 +686,7 @@ pub(crate) fn render_feedback_modal(
         ui,
         mouse("attach"),
         Some(AppIcon::Asset("icons/paperclip.svg")),
-        "Add screenshot",
+        crate::i18n::intern_label(crate::i18n::translate("workspace.feedback.add-screenshot", "Add screenshot")),
         false,
         (!draft.submitting).then_some(WorkspaceAction::AttachFeedbackImages),
         view_id,
@@ -699,9 +697,9 @@ pub(crate) fn render_feedback_modal(
         mouse("send"),
         None,
         if draft.submitting {
-            "Submitting…"
+            crate::i18n::intern_label(crate::i18n::translate("workspace.feedback.submitting", "Submitting…"))
         } else {
-            "Submit"
+            crate::i18n::intern_label(crate::i18n::translate("workspace.feedback.submit", "Submit"))
         },
         true,
         (!draft.submitting).then_some(WorkspaceAction::SubmitFeedback),
@@ -749,12 +747,12 @@ fn footer_button(
         let (bg, fg, border) = if primary {
             (
                 if hovered {
-                    theme_owned.accent_hover()
+                    theme_owned.solid_button_hover()
                 } else {
-                    theme_owned.accent
+                    theme_owned.solid_button_background()
                 },
-                theme_owned.accent_text(),
-                theme_owned.accent,
+                theme_owned.solid_button_text(),
+                theme_owned.solid_button_background(),
             )
         } else {
             (
@@ -785,7 +783,7 @@ fn footer_button(
         Container::new(row.finish())
             .with_background_color(bg)
             .with_border(Border::all(1.0).with_border_color(border))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .with_padding_left(12.0)
             .with_padding_right(12.0)
             .with_padding_top(7.0)

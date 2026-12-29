@@ -11,8 +11,6 @@ use warpui_core::assets::asset_cache::AssetSource;
 use warpui_core::clipboard::ClipboardContent;
 use warpui_core::elements::{Fill, Hoverable, MouseStateHandle, WrapFill};
 use warpui_core::scene::{Border, CornerRadius, Radius};
-use warpui_core::ui_components::components::UiComponent;
-use warpui_core::ui_components::switch::{Switch, SwitchStateHandle};
 
 use crate::theme::Theme;
 
@@ -101,11 +99,7 @@ pub fn mcp_server_row(
         .finish();
 
     let cmd_text = Container::new(
-        Text::new(
-            display_cmd.to_string(),
-            ui_font,
-            crate::theme::type_scale::body(),
-        )
+        crate::settings::widgets::note_text(display_cmd.to_string(), ui_font)
         .with_color(theme.sub_text())
         .finish(),
     )
@@ -126,7 +120,7 @@ pub fn mcp_server_row(
         )
         .finish();
 
-    let toggle_label = if enabled { "Disable" } else { "Enable" };
+    let toggle_label = if enabled { crate::i18n::translate("settings.widgets.disable", "Disable") } else { crate::i18n::translate("settings.widgets.enable", "Enable") };
     let mut actions = Flex::row()
         .with_spacing(6.0)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -135,7 +129,7 @@ pub fn mcp_server_row(
             ui_font,
             view_id,
             toggle_hover,
-            toggle_label,
+            &toggle_label,
             SettingsAction::ToggleMcpEnabled(index),
         ))
         .with_child(secondary_button(
@@ -143,7 +137,7 @@ pub fn mcp_server_row(
             ui_font,
             view_id,
             edit_hover,
-            "Edit",
+            &crate::i18n::translate("settings.widgets.edit", "Edit"),
             SettingsAction::ShowMcpForm(Some(index)),
         ));
 
@@ -153,7 +147,7 @@ pub fn mcp_server_row(
             ui_font,
             view_id,
             disconnect_hover,
-            "Disconnect",
+            &crate::i18n::translate("settings.widgets.disconnect", "Disconnect"),
             SettingsAction::DisconnectMcpOAuth(index),
         ));
     }
@@ -163,7 +157,7 @@ pub fn mcp_server_row(
         ui_font,
         view_id,
         remove_hover,
-        "Remove",
+        &crate::i18n::translate("settings.widgets.remove", "Remove"),
         SettingsAction::RemoveMcpServer(index),
     ));
 
@@ -187,8 +181,8 @@ pub fn mcp_server_row(
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
         .with_padding_left(crate::settings::widgets::ROW_INSET_X)
         .with_padding_right(crate::settings::widgets::ROW_INSET_X)
-        .with_padding_top(12.0)
-        .with_padding_bottom(12.0)
+        .with_padding_top(18.0)
+        .with_padding_bottom(18.0)
         .finish()
 }
 
@@ -212,17 +206,13 @@ pub fn mcp_gallery_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(
-            Text::new(
-                name_owned.clone(),
-                ui_font,
-                crate::theme::type_scale::large(),
-            )
-            .with_color(theme.main_text())
+            crate::settings::widgets::title_text(name_owned.clone(), ui_font)
+            .with_color(theme.main_text()).with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Medium))
             .finish(),
         )
         .with_child(
             Container::new(
-                Text::new(desc_owned, ui_font, crate::theme::type_scale::body())
+                crate::settings::widgets::note_text(desc_owned, ui_font)
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -234,7 +224,7 @@ pub fn mcp_gallery_row(
         details = details.with_child(
             Container::new(
                 Text::new(url, ui_font, crate::theme::type_scale::small())
-                    .with_color(theme.disabled_text())
+                    .with_color(theme.sub_text())
                     .finish(),
             )
             .with_padding_top(2.0)
@@ -267,12 +257,12 @@ pub fn mcp_gallery_row(
 
     Container::new(card_content)
         .with_background_color(theme.surface_1())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+        .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .with_padding_left(crate::settings::widgets::ROW_INSET_X)
         .with_padding_right(crate::settings::widgets::ROW_INSET_X)
-        .with_padding_top(12.0)
-        .with_padding_bottom(12.0)
+        .with_padding_top(crate::settings::widgets::ROW_INSET_Y)
+        .with_padding_bottom(crate::settings::widgets::ROW_INSET_Y)
         .finish()
 }
 
@@ -292,17 +282,13 @@ pub fn mcp_preset_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(
-            Text::new(
-                name_owned.clone(),
-                ui_font,
-                crate::theme::type_scale::large(),
-            )
-            .with_color(theme.main_text())
+            crate::settings::widgets::title_text(name_owned.clone(), ui_font)
+            .with_color(theme.main_text()).with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Medium))
             .finish(),
         )
         .with_child(
             Container::new(
-                Text::new(desc_owned, ui_font, crate::theme::type_scale::body())
+                crate::settings::widgets::note_text(desc_owned, ui_font)
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -325,18 +311,18 @@ pub fn mcp_preset_row(
                 .finish(),
         )
         .with_child(primary_button(
-            theme, ui_font, view_id, hover, "+ Add", action,
+            theme, ui_font, view_id, hover, &crate::i18n::translate("settings.widgets.mcp-add", "+ Add"), action,
         ))
         .finish();
 
     Container::new(card_content)
         .with_background_color(theme.surface_1())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+        .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .with_padding_left(crate::settings::widgets::ROW_INSET_X)
         .with_padding_right(crate::settings::widgets::ROW_INSET_X)
-        .with_padding_top(12.0)
-        .with_padding_bottom(12.0)
+        .with_padding_top(crate::settings::widgets::ROW_INSET_Y)
+        .with_padding_bottom(crate::settings::widgets::ROW_INSET_Y)
         .finish()
 }
 
@@ -381,7 +367,7 @@ pub fn mcp_installed_row(
     let name_s = name.to_string();
     let capability_total = tool_count + prompt_count + resource_count;
     let (status_text, status_color) = if !enabled {
-        ("Disabled".to_string(), theme.disabled_text())
+        (crate::i18n::translate("settings.widgets.status-disabled", "Disabled").to_string(), theme.disabled_text())
     } else if let Some(state) = state.as_ref() {
         let color = match state {
             crate::agent::mcp::McpServerState::Connected => theme.ui_green(),
@@ -393,13 +379,13 @@ pub fn mcp_installed_row(
         };
         (state.label(), color)
     } else if tool_count > 0 {
-        ("Connected".to_string(), theme.ui_green())
+        (crate::i18n::translate("settings.widgets.status-connected", "Connected").to_string(), theme.ui_green())
     } else if has_oauth_token {
-        ("Authorized".to_string(), theme.ui_green())
+        (crate::i18n::translate("settings.widgets.status-authorized", "Authorized").to_string(), theme.ui_green())
     } else if connect_hover.is_some() {
-        ("Needs setup".to_string(), theme.ui_yellow())
+        (crate::i18n::translate("settings.widgets.status-needs-setup", "Needs setup").to_string(), theme.ui_yellow())
     } else {
-        ("Connecting…".to_string(), theme.disabled_text())
+        (crate::i18n::translate("settings.widgets.status-connecting", "Connecting…").to_string(), theme.disabled_text())
     };
 
     let status = Flex::row()
@@ -431,8 +417,8 @@ pub fn mcp_installed_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(Box::new(Shrinkable::new(
             1.0,
-            Text::new(name_s.clone(), ui_font, crate::theme::type_scale::large())
-                .with_color(theme.main_text())
+            crate::settings::widgets::title_text(name_s.clone(), ui_font)
+                .with_color(theme.main_text()).with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Medium))
                 .soft_wrap(false)
                 .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
                 .finish(),
@@ -446,11 +432,7 @@ pub fn mcp_installed_row(
         .with_spacing(3.0)
         .with_child(title)
         .with_child(
-            Text::new(
-                description.to_string(),
-                ui_font,
-                crate::theme::type_scale::body(),
-            )
+            crate::settings::widgets::note_text(description.to_string(), ui_font)
             .with_color(theme.sub_text())
             .soft_wrap(false)
             .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
@@ -459,11 +441,11 @@ pub fn mcp_installed_row(
     if !synced_to.is_empty() {
         details = details.with_child(
             Text::new(
-                format!("Also in {}", synced_to.join(", ")),
+                crate::i18n::translate_fmt("settings.widgets_mcp.also-in", "Also in {value}", &[("value", &(synced_to.join(", ")).to_string())]),
                 ui_font,
                 crate::theme::type_scale::small(),
             )
-            .with_color(theme.disabled_text())
+            .with_color(theme.sub_text())
             .finish(),
         );
     }
@@ -519,24 +501,7 @@ pub fn mcp_installed_row(
     // on_click is what reliably fires.
     let toggle_el: Box<dyn Element> = Box::new(
         Hoverable::new(toggle_hover, move |_state| {
-            let switch_state = SwitchStateHandle::default();
-            Switch::new(
-                switch_state,
-                warpui_core::ui_components::components::UiComponentStyles {
-                    background: Some(Fill::Solid(theme.switch_track_off())),
-                    foreground: Some(Fill::Solid(theme.control_knob())),
-                    ..Default::default()
-                },
-                None,
-                Some(warpui_core::ui_components::components::UiComponentStyles {
-                    background: Some(Fill::Solid(theme.accent)),
-                    ..Default::default()
-                }),
-                None,
-            )
-            .check(enabled)
-            .build()
-            .finish()
+            crate::settings::widgets::switch_look(theme, enabled)
         })
         .on_click(move |ctx, _, _| {
             ctx.dispatch_typed_action_for(view_id, toggle_action.clone());
@@ -570,7 +535,7 @@ pub fn mcp_installed_row(
             ui_font,
             view_id,
             edit_hover,
-            "Edit",
+            &crate::i18n::translate("settings.widgets.edit", "Edit"),
             SettingsAction::ShowMcpForm(Some(index)),
         ));
 
@@ -580,7 +545,7 @@ pub fn mcp_installed_row(
             ui_font,
             view_id,
             refresh_hover,
-            "Refresh",
+            &crate::i18n::translate("settings.org.refresh", "Refresh"),
             SettingsAction::RefreshMcpServer(index),
         ));
     }
@@ -593,12 +558,12 @@ pub fn mcp_installed_row(
                 ui_font,
                 view_id,
                 dh,
-                "Disconnect",
+                &crate::i18n::translate("settings.widgets.disconnect", "Disconnect"),
                 SettingsAction::DisconnectMcpOAuth(index),
             ));
         }
     } else if let (Some(ch), Some(ca), 0) = (connect_hover, connect_action, capability_total) {
-        right = right.with_child(secondary_button(theme, ui_font, view_id, ch, "Connect", ca));
+        right = right.with_child(secondary_button(theme, ui_font, view_id, ch, &crate::i18n::translate("settings.widgets.connect", "Connect"), ca));
     }
 
     right = right.with_child(remove_x).with_child(toggle_el);
@@ -634,9 +599,9 @@ pub fn mcp_installed_row(
                 theme, ui_font, view_id, index, &tools,
             ));
         }
-        for (label, items) in [("Prompts", &prompts), ("Resources", &resources)] {
+        for (label, items) in [(crate::i18n::translate("settings.widgets.prompts-group", "Prompts"), &prompts), (crate::i18n::translate("settings.widgets.resources-group", "Resources"), &resources)] {
             if !items.is_empty() {
-                groups = groups.with_child(capability_group(theme, ui_font, label, items));
+                groups = groups.with_child(capability_group(theme, ui_font, &label, items));
             }
         }
         // Line the lists up with the server name: 32px avatar + 12px gap.
@@ -692,24 +657,7 @@ fn capability_tool_group(
         let tool_name = item.name.clone();
         let switch = Box::new(
             Hoverable::new(item.hover.clone(), move |_state| {
-                let switch_state = SwitchStateHandle::default();
-                Switch::new(
-                    switch_state,
-                    warpui_core::ui_components::components::UiComponentStyles {
-                        background: Some(Fill::Solid(theme.switch_track_off())),
-                        foreground: Some(Fill::Solid(theme.control_knob())),
-                        ..Default::default()
-                    },
-                    None,
-                    Some(warpui_core::ui_components::components::UiComponentStyles {
-                        background: Some(Fill::Solid(theme.accent)),
-                        ..Default::default()
-                    }),
-                    None,
-                )
-                .check(enabled)
-                .build()
-                .finish()
+                crate::settings::widgets::switch_look(theme, enabled)
             })
             .on_click(move |ctx, _, _| {
                 ctx.dispatch_typed_action_for(
@@ -753,11 +701,11 @@ fn capability_tool_group(
         .with_spacing(5.0)
         .with_child(
             Text::new(
-                format!("Tools ({})", items.len()),
+                crate::i18n::translate_fmt("settings.widgets_mcp.tools", "Tools ({value})", &[("value", &(items.len()).to_string())]),
                 ui_font,
                 crate::theme::type_scale::small(),
             )
-            .with_color(theme.disabled_text())
+            .with_color(theme.sub_text())
             .finish(),
         )
         .with_child(rows.finish())
@@ -798,7 +746,7 @@ fn capability_group(
                 ui_font,
                 crate::theme::type_scale::small(),
             )
-            .with_color(theme.disabled_text())
+            .with_color(theme.sub_text())
             .finish(),
         )
         .with_child(chips.finish())

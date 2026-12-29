@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import Constants from "expo-constants";
+import { useLingui } from "@lingui/react";
 import { AppText, Button, Control, FormField, Icon, PageHeader } from "../../components";
 import { ScrollScreen, useResponsiveLayout } from "../../layout";
 import { useTheme, type AppTheme } from "../../theme";
@@ -16,6 +17,7 @@ import { usePush } from "../../notifications/PushProvider";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { Feedback } from "../shared/Feedback";
 import { SecurityPreview } from "../security/SecurityPreview";
+import { LanguageSwitcher } from "../../i18n";
 
 const SETTINGS_WIDTH = 1040;
 
@@ -64,6 +66,7 @@ function gatewayHost(gateway: string): string {
 
 function PairedDesktopSection() {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const device = useDevice();
   const paired = device.device;
   const [label, setLabel] = useState<string | null>(null);
@@ -116,27 +119,27 @@ function PairedDesktopSection() {
   if (!paired) {
     return <View style={styles.section}>
       <View style={styles.sectionHeading}>
-        <AppText style={styles.sectionTitle}>Paired desktop</AppText>
-        <AppText variant="caption" tone="textMuted">This phone is not paired yet.</AppText>
+        <AppText style={styles.sectionTitle}>{i18n._({ id: "settings.section.paired-desktop", message: "Paired desktop" })}</AppText>
+        <AppText variant="caption" tone="textMuted">{i18n._({ id: "settings.paired.not-yet", message: "This phone is not paired yet." })}</AppText>
       </View>
-      <Button label="Pair your phone" leading={<Icon name="scan" size={16} tone="onAccent" />} onPress={() => router.push("/pair-scan")} />
+      <Button label={i18n._({ id: "settings.paired.pair-phone", message: "Pair your phone" })} leading={<Icon name="scan" size={16} tone="onAccent" />} onPress={() => router.push("/pair-scan")} />
     </View>;
   }
 
   return <View style={styles.section}>
     <View style={styles.sectionHeading}>
-      <AppText style={styles.sectionTitle}>Paired desktop</AppText>
+      <AppText style={styles.sectionTitle}>{i18n._({ id: "settings.section.paired-desktop", message: "Paired desktop" })}</AppText>
       <AppText variant="caption" tone="textMuted">
-        Paired as {paired.deviceName} · {gatewayHost(device.gateway ?? paired.gateway)}
+        {i18n._({ id: "settings.paired.as", message: "Paired as {deviceName} · {host}", values: { deviceName: paired.deviceName, host: gatewayHost(device.gateway ?? paired.gateway) } })}
       </AppText>
     </View>
     {editing ? <View style={styles.rename}>
-      <FormField label="Desktop name" value={draft} onChangeText={setDraft} maxLength={100} autoCapitalize="words" />
+      <FormField label={i18n._({ id: "settings.paired.desktop-name", message: "Desktop name" })} value={draft} onChangeText={setDraft} maxLength={100} autoCapitalize="words" />
       <Feedback message={rename.error} />
       <View style={styles.renameActions}>
-        <Button label="Save name" loading={rename.pending} disabled={!draft.trim()}
+        <Button label={i18n._({ id: "settings.paired.save-name", message: "Save name" })} loading={rename.pending} disabled={!draft.trim()}
           onPress={() => { void rename.run(draft); }} />
-        <Button label="Cancel" variant="ghost" onPress={() => {
+        <Button label={i18n._({ id: "settings.paired.cancel", message: "Cancel" })} variant="ghost" onPress={() => {
           setDraft(label ?? paired.displayName);
           setEditing(false);
         }} />
@@ -144,11 +147,11 @@ function PairedDesktopSection() {
     </View> : <View style={[styles.pairedRow, { borderColor: theme.colors.border }]}>
       <View style={styles.pairedCopy}>
         <AppText style={styles.semibold}>{label ?? paired.displayName}</AppText>
-        <AppText variant="caption" tone="textMuted">{paired.deviceName} · connected</AppText>
+        <AppText variant="caption" tone="textMuted">{i18n._({ id: "settings.paired.connected", message: "{deviceName} · connected", values: { deviceName: paired.deviceName } })}</AppText>
       </View>
       <View style={styles.pairedActions}>
-        <Button label="Rename" size="sm" variant="ghost" onPress={() => setEditing(true)} />
-        <Button label="Forget" size="sm" variant="ghost" loading={forget.pending} onPress={() => { void forget.run(); }} />
+        <Button label={i18n._({ id: "settings.paired.rename", message: "Rename" })} size="sm" variant="ghost" onPress={() => setEditing(true)} />
+        <Button label={i18n._({ id: "settings.paired.forget", message: "Forget" })} size="sm" variant="ghost" loading={forget.pending} onPress={() => { void forget.run(); }} />
       </View>
     </View>}
     <Feedback message={forget.error} />
@@ -157,71 +160,117 @@ function PairedDesktopSection() {
 
 function NotificationsSection() {
   const push = usePush();
+  const { i18n } = useLingui();
   const enable = useAsyncAction(push.enable);
   const disable = useAsyncAction(push.disable);
   const pending = push.pending || enable.pending || disable.pending;
+  // Push reasons arrive as raw English from the driver/controller layer
+  // (PushProvider static snapshot, native/web drivers). Map every known
+  // string to a catalog ID so the detail line follows the phone's language;
+  // unknown future reasons fall back to English until catalogued.
+  const reasonText = (reason: string | null | undefined): string | null => {
+    if (reason == null) return null;
+    switch (reason) {
+      case "Pair this phone to manage push notifications.":
+        return i18n._({ id: "settings.notifications.pair-to-manage", message: "Pair this phone to manage push notifications." });
+      case "Push notifications are loading.":
+        return i18n._({ id: "settings.notifications.loading", message: "Push notifications are loading." });
+      case "Push notifications need a native development build; the web preview cannot receive them.":
+        return i18n._({ id: "settings.notifications.need-dev-build-web", message: "Push notifications need a native development build; the web preview cannot receive them." });
+      case "Push notifications are unavailable in the web preview.":
+        return i18n._({ id: "settings.notifications.unavailable-web-preview", message: "Push notifications are unavailable in the web preview." });
+      case "Push notifications require a development build; Expo Go cannot provide device tokens.":
+        return i18n._({ id: "settings.notifications.need-dev-build-expo", message: "Push notifications require a development build; Expo Go cannot provide device tokens." });
+      case "Push notifications require a development build.":
+        return i18n._({ id: "settings.notifications.require-dev-build", message: "Push notifications require a development build." });
+      case "Push notifications are available on iOS and Android only.":
+        return i18n._({ id: "settings.notifications.ios-android-only", message: "Push notifications are available on iOS and Android only." });
+      case "Push notifications are unavailable on this device.":
+        return i18n._({ id: "settings.notifications.unavailable-device", message: "Push notifications are unavailable on this device." });
+      case "Push support is missing from this build. Rebuild the native app.":
+        return i18n._({ id: "settings.notifications.missing-build", message: "Push support is missing from this build. Rebuild the native app." });
+      case "Push support is missing from this build.":
+        return i18n._({ id: "settings.notifications.missing-build-short", message: "Push support is missing from this build." });
+      default:
+        return reason;
+    }
+  };
   const detail = push.status === "enabled"
-    ? "This phone is registered for push. Foreground visits renew the lease."
+    ? i18n._({ id: "settings.notifications.enabled-detail", message: "This phone is registered for push. Foreground visits renew the lease." })
     : push.status === "enabling"
-      ? "Enabling push on this phone…"
+      ? i18n._({ id: "settings.notifications.enabling", message: "Enabling push on this phone…" })
       : push.status === "unavailable"
-        ? (push.reason ?? "Push notifications are unavailable on this phone.")
-        : (push.reason ?? "Get notified when your desktop needs you.");
+        ? (reasonText(push.reason) ?? i18n._({ id: "settings.notifications.unavailable", message: "Push notifications are unavailable on this phone." }))
+        : (reasonText(push.reason) ?? i18n._({ id: "settings.notifications.prompt", message: "Get notified when your desktop needs you." }));
   return <View style={styles.section}>
     <View style={styles.sectionHeading}>
-      <AppText style={styles.sectionTitle}>Notifications</AppText>
+      <AppText style={styles.sectionTitle}>{i18n._({ id: "settings.section.notifications", message: "Notifications" })}</AppText>
       <AppText variant="caption" tone="textMuted">{detail}</AppText>
     </View>
     {push.status === "enabled" ? (
-      <Button label="Disable push" variant="ghost" loading={pending} onPress={() => void disable.run()} />
+      <Button label={i18n._({ id: "settings.notifications.disable", message: "Disable push" })} variant="ghost" loading={pending} onPress={() => void disable.run()} />
     ) : (
-      <Button label={push.status === "error" ? "Retry" : "Enable push"} disabled={push.status === "unavailable"} loading={pending} onPress={() => void enable.run()} />
+      <Button label={push.status === "error" ? i18n._({ id: "settings.notifications.retry", message: "Retry" }) : i18n._({ id: "settings.notifications.enable-push", message: "Enable push" })} disabled={push.status === "unavailable"} loading={pending} onPress={() => void enable.run()} />
     )}
     <Feedback message={enable.error ?? disable.error} />
   </View>;
 }
 
 function TroubleshootingSection() {
+  const { i18n } = useLingui();
   return <View style={styles.section}>
     <View style={styles.sectionHeading}>
-      <AppText style={styles.sectionTitle}>Troubleshooting</AppText>
-      <AppText variant="caption" tone="textMuted">What happened to this phone's connections, and what to try when a desktop won't connect.</AppText>
+      <AppText style={styles.sectionTitle}>{i18n._({ id: "settings.section.troubleshooting", message: "Troubleshooting" })}</AppText>
+      <AppText variant="caption" tone="textMuted">{i18n._({ id: "settings.troubleshooting.help", message: "What happened to this phone's connections, and what to try when a desktop won't connect." })}</AppText>
     </View>
-    <Button label="Connection log" variant="ghost" onPress={() => router.push("/connection-log")} />
+    <Button label={i18n._({ id: "settings.troubleshooting.connection-log", message: "Connection log" })} variant="ghost" onPress={() => router.push("/connection-log")} />
   </View>;
 }
 
 function UpdatesSection() {
   const version = useVersionState();
   const build = thisBuild();
+  const { i18n } = useLingui();
   const notice = version.notice;
   const detail = version.checking
-    ? "Looking for a new version…"
+    ? i18n._({ id: "settings.updates.checking", message: "Looking for a new version…" })
     : notice.kind === "required"
-      ? "This version can no longer work with your desktop. Update to continue."
+      ? i18n._({ id: "settings.updates.required", message: "This version can no longer work with your desktop. Update to continue." })
       : notice.kind === "available"
-        ? (notice.release.notes ?? "A new version is available.")
+        ? (notice.release.notes ?? i18n._({ id: "settings.updates.available", message: "A new version is available." }))
         : version.failed
-          ? "Couldn't check for a new version. Check your connection."
+          ? i18n._({ id: "settings.updates.failed", message: "Couldn't check for a new version. Check your connection." })
           : version.checkedAt
-            ? "You have the latest version."
-            : "New versions come from TestFlight or the download page.";
+            ? i18n._({ id: "settings.updates.current", message: "You have the latest version." })
+            : i18n._({ id: "settings.updates.source", message: "New versions come from TestFlight or the download page." });
   return <View style={styles.section}>
     <View style={styles.sectionHeading}>
-      <AppText style={styles.sectionTitle}>Updates</AppText>
+      <AppText style={styles.sectionTitle}>{i18n._({ id: "settings.section.updates", message: "Updates" })}</AppText>
       <AppText variant="caption" tone="textMuted">{detail}</AppText>
-      <AppText variant="caption" tone="textSubtle">{`Version ${Constants.expoConfig?.version ?? ""}${build !== null ? ` (${build})` : ""}`}</AppText>
+      <AppText variant="caption" tone="textSubtle">{i18n._({ id: "settings.updates.version", message: "Version {version}", values: { version: `${Constants.expoConfig?.version ?? ""}${build !== null ? ` (${build})` : ""}` } })}</AppText>
     </View>
     {notice.kind !== "current" ? (
-      <Button label="Update" onPress={() => void openUpdate(notice.release.url)} />
+      <Button label={i18n._({ id: "settings.updates.update", message: "Update" })} onPress={() => void openUpdate(notice.release.url)} />
     ) : (
-      <Button label="Check for updates" variant="ghost" loading={version.checking} disabled={version.checking} onPress={() => void checkForNewVersion(true)} />
+      <Button label={i18n._({ id: "settings.updates.check", message: "Check for updates" })} variant="ghost" loading={version.checking} disabled={version.checking} onPress={() => void checkForNewVersion(true)} />
     )}
+  </View>;
+}
+
+function LanguageSection() {
+  const { i18n } = useLingui();
+  return <View style={styles.section}>
+    <View style={styles.sectionHeading}>
+      <AppText style={styles.sectionTitle}>{i18n._({ id: "settings.section.language", message: "Language" })}</AppText>
+      <AppText variant="caption" tone="textMuted">{i18n._({ id: "settings.language.help", message: "Choose the language for this phone. Native permission prompts need a rebuild to change." })}</AppText>
+    </View>
+    <LanguageSwitcher />
   </View>;
 }
 
 export function SettingsScreen() {
   const { themes, selection, setThemeId, error } = useTheme();
+  const { i18n } = useLingui();
   const layout = useResponsiveLayout();
   const { fontScale } = useWindowDimensions();
   const available = Math.min(SETTINGS_WIDTH, layout.maxContentWidth);
@@ -232,30 +281,31 @@ export function SettingsScreen() {
   const order = ["light", "dark", "gruvbox_light", "gruvbox_dark"];
   const options = [...themes].filter((option) => order.includes(option.id)).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   return <ScrollScreen maxWidth={SETTINGS_WIDTH} contentStyle={styles.page}>
-    <PageHeader title="Settings" subtitle="Preferences for your mobile workspace." />
+    <PageHeader title={i18n._({ id: "settings.title", message: "Settings" })} subtitle={i18n._({ id: "settings.subtitle", message: "Preferences for your mobile workspace." })} />
     <PairedDesktopSection />
+    <LanguageSection />
     <NotificationsSection />
     <UpdatesSection />
     <TroubleshootingSection />
     <View style={styles.section}>
-      <View style={styles.sectionHeading}><AppText style={styles.sectionTitle}>Appearance</AppText>
-        <AppText variant="caption" tone="textMuted">Choose how Dragent looks on this phone.</AppText></View>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Application theme" style={styles.themeGrid}>
+      <View style={styles.sectionHeading}><AppText style={styles.sectionTitle}>{i18n._({ id: "settings.section.appearance", message: "Appearance" })}</AppText>
+        <AppText variant="caption" tone="textMuted">{i18n._({ id: "settings.appearance.help", message: "Choose how Dragent looks on this phone." })}</AppText></View>
+      <View accessibilityRole="radiogroup" accessibilityLabel={i18n._({ id: "settings.appearance.theme-label", message: "Application theme" })} style={styles.themeGrid}>
         {options.map((option) => <ThemeOption key={option.id} option={option} width={optionWidth} selected={selection === option.id}
           busy={select.pending} onSelect={() => { void select.run(option.id); }} />)}
       </View>
       <Feedback message={select.error ?? error} />
     </View>
     {__DEV__ ? <View style={styles.section}>
-      <View style={styles.sectionHeading}><AppText style={styles.sectionTitle}>Developer</AppText>
-        <AppText variant="caption" tone="textSubtle">Sample screens for development builds only.</AppText></View>
-      <Button label="Open preview" variant="ghost" onPress={() => router.push("/preview")} />
-      <View style={styles.sectionHeading}><AppText style={styles.sectionTitle}>Security states (E2EE §9)</AppText>
-        <AppText variant="caption" tone="textSubtle">Every phone-side failure screen with its trigger. Dev only.</AppText></View>
+      <View style={styles.sectionHeading}><AppText style={styles.sectionTitle}>{i18n._({ id: "settings.dev.title", message: "Developer" })}</AppText>
+        <AppText variant="caption" tone="textSubtle">{i18n._({ id: "settings.dev.help", message: "Sample screens for development builds only." })}</AppText></View>
+      <Button label={i18n._({ id: "settings.dev.open-preview", message: "Open preview" })} variant="ghost" onPress={() => router.push("/preview")} />
+      <View style={styles.sectionHeading}><AppText style={styles.sectionTitle}>{i18n._({ id: "settings.dev.security-title", message: "Security states (E2EE §9)" })}</AppText>
+        <AppText variant="caption" tone="textSubtle">{i18n._({ id: "settings.dev.security-help", message: "Every phone-side failure screen with its trigger. Dev only." })}</AppText></View>
       <SecurityPreview onAction={() => {}} />
     </View> : null}
     <View style={styles.footer}><AppText variant="caption" tone="textSubtle">Dragent Mobile</AppText>
-      <AppText variant="caption" tone="textSubtle">Version {Constants.expoConfig?.version ?? "—"}</AppText></View>
+      <AppText variant="caption" tone="textSubtle">{i18n._({ id: "settings.updates.version", message: "Version {version}", values: { version: Constants.expoConfig?.version ?? "—" } })}</AppText></View>
   </ScrollScreen>;
 }
 

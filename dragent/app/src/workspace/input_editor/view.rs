@@ -28,9 +28,10 @@ use crate::workspace::editor_render::{
 };
 use dragent_document::{
     capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow,
+    TextStore,
 };
 use dragent_editor::{
-    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldParser, FoldRegion,
+    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldRegion,
     FoldState, Language, LineChangeKind, ResolvedDiagnostic,
 };
 use std::cell::RefCell;
@@ -78,7 +79,7 @@ impl View for InputEditor {
         let is_multiline = matches!(self.mode, InputMode::MultiLine { .. });
         let is_review_instructions = matches!(&self.mode,InputMode::MultiLine{key,..} if key=="review_instructions" || key=="preview_review");
         // A chat box: Enter sends (the parent catches it), Shift+Enter is a new line.
-        let enter_sends = matches!(&self.mode, InputMode::MultiLine { key, .. } if key == "team_message" || key == "project_prompt");
+        let enter_sends = matches!(&self.mode, InputMode::MultiLine { key, .. } if key == "team_message" || key == "project_prompt" || key == "chat_composer");
         let is_source_editor = self.is_source_editor();
         let mut row = Flex::row()
             // A source editor is a viewport, not an intrinsically-sized input.
@@ -201,7 +202,7 @@ impl View for InputEditor {
             &self.mode,
             InputMode::Plain { key } if key == "explorer_entry_name"
         );
-        let cursor_at_end = self.cursor == self.buffer.chars().count();
+        let cursor_at_end = self.cursor == self.buffer.len_chars();
         let vim_blocks_history = self.vim_blocks_history_propagation();
         let vim_enabled = self.vim_enabled;
         // Whether an @-mention popup is open — while true, Up/Down/Enter/Escape
@@ -253,14 +254,8 @@ impl View for InputEditor {
         let uses_visual_lines = is_terminal_command || is_multiline;
         let (cursor_visual_row, visual_line_count) = if uses_visual_lines && !self.buffer.is_empty()
         {
-            if is_source_editor && self.document_capabilities.large_file {
-                let index = self.large_source_index();
-                (index.line_for_char(self.cursor), index.line_count())
-            } else {
-                let vls = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
-                let row = Self::cursor_visual_row(self.cursor, &vls);
-                (row, vls.len())
-            }
+            let rows = self.shown_rows(ctx.font_cache());
+            (rows.row_at(self.cursor), rows.len())
         } else {
             (0, 1)
         };
@@ -416,8 +411,9 @@ impl View for InputEditor {
                     }
                     return DispatchEventResult::PropagateToParent;
                 }
-                // A list's filter field: ↑/↓ move the list's highlight.
-                if is_list_filter && matches!(keystroke.key.as_str(), "up" | "down") {
+                // A list's filter field: ↑/↓ move the list's highlight, and
+                // Tab leaves the field.
+                if is_list_filter && matches!(keystroke.key.as_str(), "up" | "down" | "tab") {
                     return DispatchEventResult::PropagateToParent;
                 }
                 // Plain single-line (e.g. block filter): let the parent handle

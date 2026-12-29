@@ -288,6 +288,11 @@ impl Automation {
         }
     }
 
+    /// Whether its runs make their workspaces.
+    pub fn makes_workspace(&self) -> bool {
+        self.workspace.makes_one(self.is_session())
+    }
+
     /// Runs in a project-less session folder instead of a project.
     pub fn is_session(&self) -> bool {
         self.project_root.as_os_str().is_empty()
@@ -453,7 +458,22 @@ pub struct RunSnapshot {
     pub watch: Option<Watch>,
 }
 
+impl WorkspaceMode {
+    /// Each run gets a workspace made for it, rather than one that is there.
+    fn makes_one(&self, session: bool) -> bool {
+        match self {
+            Self::NewWorktree { .. } | Self::ExistingBranch { .. } => true,
+            Self::Pinned { path } => session && path.is_none(),
+        }
+    }
+}
+
 impl RunSnapshot {
+    /// Whether the run made its workspace.
+    pub fn makes_workspace(&self) -> bool {
+        self.workspace.makes_one(self.is_session())
+    }
+
     pub fn is_session(&self) -> bool {
         self.project_root.as_os_str().is_empty()
     }

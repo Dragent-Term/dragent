@@ -18,7 +18,10 @@ pub enum AuthCompletion {
 pub fn parse_auth_completion(raw: &str) -> Result<AuthCompletion> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        anyhow::bail!("empty sign-in data");
+        anyhow::bail!(
+            "{}",
+            crate::i18n::translate(super::ids::EMPTY_DATA, "empty sign-in data")
+        );
     }
 
     if trimmed.contains("://") {
@@ -28,14 +31,23 @@ pub fn parse_auth_completion(raw: &str) -> Result<AuthCompletion> {
         if let Ok(callback) = parse_https_callback(trimmed) {
             return Ok(AuthCompletion::Callback(callback));
         }
-        anyhow::bail!("unrecognized sign-in URL");
+        anyhow::bail!(
+            "{}",
+            crate::i18n::translate(super::ids::UNKNOWN_URL, "unrecognized sign-in URL")
+        );
     }
 
     if looks_like_refresh_token(trimmed) {
         return Ok(AuthCompletion::RefreshTokenOnly(trimmed.to_string()));
     }
 
-    anyhow::bail!("paste a refresh token or full callback URL")
+    anyhow::bail!(
+        "{}",
+        crate::i18n::translate(
+            super::ids::PASTE_HINT,
+            "paste a refresh token or full callback URL"
+        )
+    )
 }
 
 fn parse_https_callback(raw: &str) -> Result<AuthCallback> {

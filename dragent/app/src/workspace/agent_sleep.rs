@@ -103,20 +103,21 @@ pub(crate) fn size_label(bytes: u64) -> String {
 /// "Put 3 agents to sleep, freeing about 2.4 GB. …", and how many of the
 /// `chosen` had started on something since they were offered.
 fn sleep_notice(slept: usize, chosen: usize, freed: u64) -> String {
-    let plural = |n: usize| if n == 1 { "" } else { "s" };
     if slept == 0 {
-        return "No agent was put to sleep: they are in use again.".into();
+        return crate::i18n::translate("workspace.agent_sleep.no-agent-was-put-to-sleep-they-are-in-use-again", "No agent was put to sleep: they are in use again.").into();
     }
     let busy = chosen.saturating_sub(slept);
     let rest = match busy {
         0 => String::new(),
-        n => format!(" {n} stayed awake: in use again."),
+        1 => crate::i18n::translate_fmt("workspace.agent_sleep.chosen-stayed-awake-one", " {count} stayed awake: in use again.", &[("count", &busy.to_string())]),
+        n => crate::i18n::translate_fmt("workspace.agent_sleep.chosen-stayed-awake-other", " {count} stayed awake: in use again.", &[("count", &n.to_string())]),
     };
-    format!(
-        "Put {slept} agent{} to sleep, freeing about {}. Open a tab to wake it.{rest}",
-        plural(slept),
-        size_label(freed)
-    )
+    let size = size_label(freed);
+    if slept == 1 {
+        crate::i18n::translate_fmt("workspace.agent_sleep.chosen-put-one", "Put {count} agent to sleep, freeing about {size}. Open a tab to wake it.{rest}", &[("count", &slept.to_string()), ("size", &size), ("rest", rest.as_str())])
+    } else {
+        crate::i18n::translate_fmt("workspace.agent_sleep.chosen-put-other", "Put {count} agents to sleep, freeing about {size}. Open a tab to wake it.{rest}", &[("count", &slept.to_string()), ("size", &size), ("rest", rest.as_str())])
+    }
 }
 
 /// How many agents may be offered for sleep: those beyond the ones that
@@ -195,24 +196,15 @@ enum Sweep {
 /// and why the rest didn't.
 pub(crate) fn stayed_awake_notice(slept: usize, freed: u64, agents: usize) -> String {
     let awake = agents.saturating_sub(slept);
-    let plural = |n: usize| if n == 1 { "" } else { "s" };
-    let why = "working, running something in the background, waiting for you, on screen, coordinating a team, or can't be resumed";
+    let why = crate::i18n::translate("workspace.agent_sleep.staying-awake-reason", "working, running something in the background, waiting for you, on screen, coordinating a team, or can't be resumed");
+    let size = size_label(freed);
     match (slept, awake) {
-        (0, _) => format!(
-            "No agent was put to sleep: {awake} agent{} {} ({why}).",
-            plural(awake),
-            if awake == 1 { "is" } else { "are" }
-        ),
-        (_, 0) => format!(
-            "Put {slept} agent{} to sleep, freeing about {}. Open a tab to wake it.",
-            plural(slept),
-            size_label(freed)
-        ),
-        _ => format!(
-            "Put {slept} agent{} to sleep, freeing about {}. {awake} stayed awake ({why}).",
-            plural(slept),
-            size_label(freed)
-        ),
+        (0, 1) => crate::i18n::translate_fmt("workspace.agent_sleep.workspace-none-one", "No agent was put to sleep: {count} agent is ({why}).", &[("count", &awake.to_string()), ("why", why.as_str())]),
+        (0, _) => crate::i18n::translate_fmt("workspace.agent_sleep.workspace-none-other", "No agent was put to sleep: {count} agents are ({why}).", &[("count", &awake.to_string()), ("why", why.as_str())]),
+        (_, 0) if slept == 1 => crate::i18n::translate_fmt("workspace.agent_sleep.workspace-all-one", "Put {count} agent to sleep, freeing about {size}. Open a tab to wake it.", &[("count", &slept.to_string()), ("size", &size)]),
+        (_, 0) => crate::i18n::translate_fmt("workspace.agent_sleep.workspace-all-other", "Put {count} agents to sleep, freeing about {size}. Open a tab to wake it.", &[("count", &slept.to_string()), ("size", &size)]),
+        (_, _) if slept == 1 => crate::i18n::translate_fmt("workspace.agent_sleep.workspace-mixed-one", "Put {count} agent to sleep, freeing about {size}. {awake} stayed awake ({why}).", &[("count", &slept.to_string()), ("size", &size), ("awake", &awake.to_string()), ("why", why.as_str())]),
+        _ => crate::i18n::translate_fmt("workspace.agent_sleep.workspace-mixed-other", "Put {count} agents to sleep, freeing about {size}. {awake} stayed awake ({why}).", &[("count", &slept.to_string()), ("size", &size), ("awake", &awake.to_string()), ("why", why.as_str())]),
     }
 }
 
@@ -416,7 +408,7 @@ impl WorkspaceView {
             .count();
         if agents == 0 {
             self.show_agent_sleep_notice(
-                "No running agents in this workspace to put to sleep.".into(),
+                crate::i18n::translate("workspace.agent_sleep.no-running-agents-in-this-workspace-to-put-to-sl", "No running agents in this workspace to put to sleep.").into(),
                 ctx,
             );
             return;
@@ -755,11 +747,11 @@ impl WorkspaceView {
                 .clone()
         };
         let why = if prompt.start_waits {
-            "A new agent is waiting for memory. These have finished and aren't in use."
+            crate::i18n::translate("workspace.agent_sleep.why-waiting-for-memory", "A new agent is waiting for memory. These have finished and aren't in use.")
         } else if prompt.short {
-            "Memory is running low. These have finished and aren't in use."
+            crate::i18n::translate("workspace.agent_sleep.why-memory-low", "Memory is running low. These have finished and aren't in use.")
         } else {
-            "These have finished and haven't been used for a while. Sleeping frees their memory."
+            crate::i18n::translate("workspace.agent_sleep.why-finished-idle", "These have finished and haven't been used for a while. Sleeping frees their memory.")
         };
         let mut rows = Vec::new();
         for agent in &prompt.agents {
@@ -865,7 +857,7 @@ impl WorkspaceView {
             .with_child(list.finish())
             .with_child(mui::text(
                 ui,
-                "Open an agent's tab when you need it: it starts again on the same conversation.",
+                &crate::i18n::translate("workspace.agent_sleep.open-tab-to-wake", "Open an agent's tab when you need it: it starts again on the same conversation."),
                 12.0,
                 theme.disabled_text(),
             ))
@@ -876,7 +868,7 @@ impl WorkspaceView {
         let free = (count > 0).then(|| {
             mui::text(
                 ui,
-                format!("Frees about {}", size_label(memory)),
+                crate::i18n::translate_fmt("workspace.agent_sleep.frees-about-size", "Frees about {size}", &[("size", &size_label(memory))]),
                 12.0,
                 theme.sub_text(),
             )
@@ -890,7 +882,7 @@ impl WorkspaceView {
                     id,
                     hover("keep".into()),
                     None,
-                    "Keep awake",
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.agent_sleep.keep-awake", "Keep awake")),
                     Variant::Secondary,
                     Size::Md,
                     true,
@@ -903,9 +895,13 @@ impl WorkspaceView {
                     hover("sleep".into()),
                     None,
                     &if count == prompt.agents.len() {
-                        "Put to sleep".to_string()
+                        crate::i18n::translate("workspace.agent_sleep.put-to-sleep", "Put to sleep").to_string()
                     } else {
-                        format!("Put {count} to sleep")
+                        if count == 1 {
+                        crate::i18n::translate_fmt("workspace.agent_sleep.put-count-to-sleep-one", "Put {count} to sleep", &[("count", &format!("{count}"))])
+                    } else {
+                        crate::i18n::translate_fmt("workspace.agent_sleep.put-count-to-sleep-other", "Put {count} to sleep", &[("count", &format!("{count}"))])
+                    }
                     },
                     Variant::Primary,
                     Size::Md,
@@ -915,9 +911,9 @@ impl WorkspaceView {
             ],
         );
         let title = if prompt.agents.len() == 1 {
-            "Put an idle agent to sleep?"
+            crate::i18n::translate("workspace.agent_sleep.put-idle-to-sleep-one", "Put an idle agent to sleep?")
         } else {
-            "Put idle agents to sleep?"
+            crate::i18n::translate("workspace.agent_sleep.put-idle-to-sleep-other", "Put idle agents to sleep?")
         };
         let dialog = mui::dialog::<WorkspaceAction>(
             theme,
@@ -925,7 +921,7 @@ impl WorkspaceView {
             id,
             hover("unused".into()),
             &self.agent_sleep_scroll,
-            mui::dialog_title(theme, ui, crate::icons::AppIcon::Clock, title, None),
+            mui::dialog_title(theme, ui, crate::icons::AppIcon::Clock, &title, None),
             body,
             Some(footer),
             500.0,
@@ -983,7 +979,7 @@ impl WorkspaceView {
             terminal.model.update(terminal_ctx, |model, model_ctx| {
                 model.end_running_command(&theme, model_ctx);
             });
-            terminal.set_host_notice(Some(SLEEPING_NOTICE.to_string()), terminal_ctx);
+            terminal.set_host_notice(Some(crate::i18n::translate("workspace.agent_sleep.sleeping-notice", "Sleeping to save memory. It wakes on the same conversation when you open this tab.")), terminal_ctx);
         });
         // The caller saves the session once for the whole sweep: saving
         // serialises every tab on the main thread.
@@ -1002,7 +998,7 @@ impl WorkspaceView {
         let pane_uuid = pane.read(ctx, |view, _| view.pane_uuid);
         note(pane_uuid, true);
         ctx.update_view(&pane, |terminal, terminal_ctx| {
-            terminal.set_host_notice(Some(SLEEPING_NOTICE.to_string()), terminal_ctx);
+            terminal.set_host_notice(Some(crate::i18n::translate("workspace.agent_sleep.sleeping-notice", "Sleeping to save memory. It wakes on the same conversation when you open this tab.")), terminal_ctx);
         });
     }
 
@@ -1046,16 +1042,13 @@ impl WorkspaceView {
             );
             ctx.update_view(&pane, |terminal, terminal_ctx| {
                 terminal.set_host_notice(
-                    Some(format!(
-                        "{} couldn't be woken: its conversation can't be resumed.",
-                        plan.name
-                    )),
+                    Some(crate::i18n::translate_fmt("workspace.agent_sleep.couldnt-be-woken", "{name} couldn't be woken: its conversation can't be resumed.", &[("name", plan.name.as_str())])),
                     terminal_ctx,
                 );
             });
             return false;
         };
-        let notice = format!("Waking {}…", plan.name);
+        let notice = crate::i18n::translate_fmt("workspace.agent_sleep.waking", "Waking {name}…", &[("name", plan.name.as_str())]);
         ctx.update_view(&pane, |terminal, terminal_ctx| {
             terminal.set_host_notice(Some(notice), terminal_ctx);
         });
@@ -1120,7 +1113,7 @@ impl WorkspaceView {
             dragent_host::agent_sessions::load(pane_uuid).filter(|record| record.active)
         else {
             say(
-                "This agent can't be restarted here: Dragent has no record of its conversation.",
+                &crate::i18n::translate("workspace.agent_sleep.cant-restart-no-record", "This agent can't be restarted here: Dragent has no record of its conversation."),
                 ctx,
             );
             return;
@@ -1132,13 +1125,13 @@ impl WorkspaceView {
             !busy && (!reports_turns || dragent_host::agent_sessions::is_between_turns(pane_uuid));
         if !between_turns {
             say(
-                "Wait until it finishes, then pick again: changing this restarts the agent.",
+                &crate::i18n::translate("workspace.agent_sleep.wait-until-it-finishes", "Wait until it finishes, then pick again: changing this restarts the agent."),
                 ctx,
             );
             return;
         }
         let Some(mut options) = record.resume_options.clone() else {
-            say("This agent can't be restarted here: it wasn't started in a way Dragent can resume.", ctx);
+            say(&crate::i18n::translate("workspace.agent_sleep.cant-restart-not-resumable-way", "This agent can't be restarted here: it wasn't started in a way Dragent can resume."), ctx);
             return;
         };
         let mut what = Vec::new();
@@ -1155,7 +1148,7 @@ impl WorkspaceView {
                 None => return,
             }
             what.push(if model == "default" {
-                "its default model".to_string()
+                crate::i18n::translate("workspace.agent_sleep.its-default-model", "its default model")
             } else {
                 model.to_string()
             });
@@ -1166,9 +1159,9 @@ impl WorkspaceView {
                 None => return,
             }
             what.push(if level == "default" {
-                "its default effort".to_string()
+                crate::i18n::translate("workspace.agent_sleep.its-default-effort", "its default effort")
             } else {
-                format!("{level} effort")
+                crate::i18n::translate_fmt("workspace.agent_sleep.level-effort", "{level} effort", &[("level", level)])
             });
         }
         if what.is_empty() {
@@ -1183,13 +1176,13 @@ impl WorkspaceView {
         };
         let Some(command) = command else {
             say(
-                "This agent can't be restarted here: its conversation can't be resumed.",
+                &crate::i18n::translate("workspace.agent_sleep.cant-restart-cant-resume", "This agent can't be restarted here: its conversation can't be resumed."),
                 ctx,
             );
             return;
         };
         let name = self.host_recovery_plan(&pane, ctx).name;
-        let notice = format!("Restarting {name} with {}…", what.join(" and "));
+        let notice = crate::i18n::translate_fmt("workspace.agent_sleep.restarting-with", "Restarting {name} with {what}…", &[("name", name.as_str()), ("what", &what.join(" and "))]);
         log::info!("[agent-relaunch] {pane_uuid}: {notice}");
         // Stop it as sleep does, then resume it with the new options once
         // the old process is gone (its record must settle first).
@@ -1319,7 +1312,7 @@ impl WorkspaceView {
                 if !woken {
                     log::warn!("[agent-sleep] couldn't wake {pane}: its conversation can't be resumed");
                     view.show_agent_sleep_notice(
-                        "A team's agent couldn't be woken: its conversation can't be resumed.".into(),
+                        crate::i18n::translate("workspace.agent_sleep.a-team-s-agent-couldn-t-be-woken-its-conversatio", "A team's agent couldn't be woken: its conversation can't be resumed.").into(),
                         ctx,
                     );
                 }
@@ -1366,7 +1359,7 @@ impl WorkspaceView {
             .with_padding_right(14.0)
             .with_padding_top(8.0)
             .with_padding_bottom(8.0)
-            .with_background_color(theme.surface_2())
+            .with_background_color(theme.popover_background())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
             .finish();
@@ -1386,9 +1379,7 @@ impl WorkspaceView {
     }
 }
 
-/// What a sleeping agent's pane says.
-const SLEEPING_NOTICE: &str =
-    "Sleeping to save memory. It wakes on the same conversation when you open this tab.";
+/// What a sleeping agent's pane says: workspace.agent_sleep.sleeping-notice.
 
 #[cfg(test)]
 mod tests {

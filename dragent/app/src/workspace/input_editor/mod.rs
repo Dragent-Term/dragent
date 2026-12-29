@@ -3,13 +3,24 @@ pub(crate) mod canvas;
 pub(crate) mod core;
 pub(crate) mod edit;
 pub(crate) mod interact;
+pub(crate) mod chips;
+mod formatting;
+mod comments;
+#[cfg(test)]
+mod comments_tests;
+mod mentions;
 pub(crate) mod mouse;
 pub(crate) mod overlay;
 pub(crate) mod scroll;
 
 pub(crate) mod model;
 pub(crate) mod view;
+mod line_edits;
+mod line_states;
+mod rows;
 mod viewport;
+mod words;
+mod wrapped;
 pub(crate) mod vim;
 
 pub(crate) mod text;
@@ -24,7 +35,7 @@ use text::*;
 // path keeps working; canonical home is now `text`.
 pub(crate) use text::SOURCE_EDITOR_FONT_SIZE;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -62,10 +73,11 @@ use warpui_core::units::IntoPixels;
 
 use dragent_document::{
     capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow,
+    TextStore,
 };
 use dragent_editor::{
-    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldParser, FoldRegion,
-    FoldState, Language, LineChangeKind, ResolvedDiagnostic,
+    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldRegion,
+    FoldState, Language, LineChangeKind, ResolvedDiagnostic, SyntaxTree,
 };
 
 use crate::console::command_intel::{diagnostic_cols_on_line, diagnostics_for};
@@ -113,12 +125,17 @@ pub struct InputEditor {
     /// Set while an agent chat shows this input: `/` then opens the chat's
     /// own menu instead of going to the agent's terminal.
     pub(crate) chat_shown: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    pub(crate) buffer: String,
+    pub(crate) buffer: TextStore,
     /// Per-buffer performance policy. Large files stay editable; this only
     /// gates expensive editor decorations and language intelligence.
     pub(crate) document_capabilities: DocumentCapabilities,
+    /// The document is there to be read, not changed.
+    pub(crate) look_only: bool,
     pub(crate) cursor: usize,
+    /// The hint as it was given; draw [`Self::placeholder_text`].
     pub(crate) placeholder: String,
+    /// The translation the hint came from, so it follows the language.
+    pub(crate) placeholder_origin: Option<dragent_i18n::Origin>,
     pub(crate) ui_font: FamilyId,
     /// Context menus use the application UI face even when the editor buffer
     /// itself uses a monospace face.
@@ -193,19 +210,17 @@ pub struct InputEditor {
     /// compact line indexes must not be invalidated by theme, diagnostics,
     /// font, or viewport updates.
     pub(crate) text_revision: u64,
-    pub(crate) visual_line_cache: RefCell<Option<VisualLineCache>>,
-    pub(crate) lexical_state_cache: RefCell<Option<LexicalStateCache>>,
-    pub(crate) lexical_dirty_line: std::cell::Cell<Option<usize>>,
-    pub(crate) lexical_force_full_rebuild: std::cell::Cell<bool>,
-    /// Content-addressed shaped layouts: line text → shaped layout. An edit
-    /// re-shapes ONLY lines whose text actually changed — rebuilding the whole
-    /// document's text layouts on every keystroke was the primary source of
-    /// multi-second typing freezes in large files. Keying by text (not line
-    /// index) means inserting/removing lines never invalidates the lines
-    /// after the edit, and identical lines (e.g. `}`) share one layout.
+    pub(crate) wrapped: RefCell<Option<wrapped::KeptWrap>>,
+    /// The `buffer_revision` that `wrapped` was last brought up to.
+    pub(crate) wrapped_revision: Cell<Option<u64>>,
+    /// What is wrong with the command as typed, for the text it was read from.
+    pub(crate) command_diagnostics: RefCell<Option<(TextStore, Rc<Vec<crate::console::command_intel::CommandDiagnostic>>)>>,
+    /// Widths and comment states of a source file's lines, following its edits.
+    pub(crate) line_facts: RefCell<Option<rows::LineFacts>>,
+    /// Laid out source lines by their text: the few that were clicked,
+    /// navigated to or measured. Drawing lays out its own rows.
     pub(crate) line_layout_cache:
         RefCell<HashMap<String, std::rc::Rc<warpui_core::text_layout::Line>>>,
-    pub(crate) large_source_line_index: RefCell<Option<LargeSourceLineIndex>>,
     pub(crate) resize_reflow_handle: Option<SpawnedFutureHandle>,
     pub(crate) source_path: Option<PathBuf>,
     pub(crate) source_language: Language,
@@ -216,12 +231,14 @@ pub struct InputEditor {
     /// callback discards stale results and immediately schedules the newest
     /// revision. Tree-sitter work must never run from `render` after typing.
     pub(crate) fold_refresh_handle: Option<SpawnedFutureHandle>,
-    pub(crate) fold_parser: Option<FoldParser>,
+    /// The parsed structure of this text, or of a version shortly before it.
+    pub(crate) syntax_tree: Option<SyntaxTree>,
+    /// A comment to toggle once the structure around it is read.
+    pub(crate) comment_waits: Option<SpawnedFutureHandle>,
     /// Latest tree-sitter highlight snapshot; see `SyntaxHighlightCache`.
     pub(crate) syntax_highlight_cache: RefCell<Option<SyntaxHighlightCache>>,
     /// At most one background highlight parse at a time, like folding.
     pub(crate) syntax_refresh_handle: Option<SpawnedFutureHandle>,
-    pub(crate) fold_visibility_cache: RefCell<Option<FoldVisibilityCache>>,
     pub(crate) fold_state: FoldState,
     /// Shared by every visible folding cell. Entering the folding column on
     /// any row reveals all fold points in the viewport, as in VS Code.
@@ -237,6 +254,12 @@ pub struct InputEditor {
     pub(crate) diff_comment_drag: Option<(usize, bool)>,
     /// The diff line under the pointer, whose gutter shows the comment +.
     pub(crate) diff_comment_hover_line: Option<(usize, bool)>,
+    /// Lines of a plain file can be commented on too, not only its diff's.
+    pub(crate) line_comments: bool,
+    /// First and last line a comment is being written about, in a plain file.
+    pub(crate) commented_lines: Option<(usize, usize)>,
+    /// The height of the card to write in, once it is open.
+    pub(crate) comment_card: f32,
     pub(crate) git_diff_projection: Option<GitDiffProjection>,
     pub(crate) source_diagnostic_lines: std::collections::HashMap<usize, DiagnosticSeverity>,
     pub(crate) source_diagnostics: Vec<ResolvedDiagnostic>,
@@ -244,9 +267,9 @@ pub struct InputEditor {
     pub(crate) diagnostic_mouse_states: Vec<MouseStateHandle>,
     pub(crate) active_diagnostic: Option<usize>,
     /// Undo history: (buffer_snapshot, cursor_snapshot, chip_spans_snapshot), oldest first.
-    pub(crate) undo_stack: Vec<(String, usize, Vec<ChipSpan>)>,
+    pub(crate) undo_stack: Vec<(TextStore, usize, Vec<ChipSpan>)>,
     /// Redo history populated when undoing; cleared on any new edit.
-    pub(crate) redo_stack: Vec<(String, usize, Vec<ChipSpan>)>,
+    pub(crate) redo_stack: Vec<(TextStore, usize, Vec<ChipSpan>)>,
     /// Vim-style modal editing for terminal command input.
     pub(crate) vim_enabled: bool,
     pub(crate) vim_state: VimState,
@@ -263,9 +286,16 @@ pub struct InputEditor {
     /// What opened the live menu: `@` (files, servers) or `/` (commands,
     /// skills; only as the first character of an agent chat's message).
     pub(crate) mention_trigger: char,
+    /// The live menu was opened by the + button, so no trigger is in the
+    /// text: how many characters followed the caret then.
+    pub(crate) mention_untyped: Option<usize>,
     /// `/` opens the menu too (the chat's input; Dragent's has its own
     /// slash palette).
     pub(crate) slash_menu: bool,
+    /// `$` and `#` open the menu too.
+    pub(crate) more_triggers: bool,
+    /// Markdown is drawn as it is typed (see `formatting`).
+    pub(crate) formatting: bool,
     /// Suppress shell syntax highlighting (green commands etc.) WITHOUT the
     /// other agent-mode behaviour (@-mentions, Changed-event gating). Set for
     /// the AI-tool rich input, which is always a plain prompt on dark chrome.
@@ -355,55 +385,6 @@ mod performance_tests {
     }
 
     #[test]
-    fn incremental_lexical_state_matches_a_full_document_scan() {
-        let before = "const first = true;\nconst second = false;\nconst third = true;";
-        let previous =
-            dragent_editor::LexicalHighlighter::line_start_states(Language::TypeScript, before);
-        let after = "const first = \"an open string\nconst second = false;\nconst third = true;\"";
-
-        let incremental = lexical_line_start_states_after_edit(
-            Language::TypeScript,
-            after,
-            Some(&previous),
-            0,
-            false,
-        );
-        let full =
-            dragent_editor::LexicalHighlighter::line_start_states(Language::TypeScript, after);
-
-        assert_eq!(incremental, full);
-    }
-
-    #[test]
-    fn lexical_state_cache_keeps_a_trailing_empty_physical_line() {
-        let states =
-            dragent_editor::LexicalHighlighter::line_start_states(Language::Rust, "let x = 1;\n");
-        assert_eq!(states.len(), 2);
-    }
-
-    #[test]
-    fn large_source_index_keeps_utf8_byte_and_character_offsets_separate() {
-        let text = "fn main() {\n    let emoji = \"😀\";\n}\n";
-        let index = LargeSourceLineIndex::build(text, 1, Language::TypeScript);
-
-        assert_eq!(index.line_count(), 4);
-        assert_eq!(index.line_for_char(12), 1);
-        let (_, _, line_length) = index.line_range(text, 1).unwrap();
-        assert_eq!(line_length, 20);
-        assert_eq!(index.total_chars, text.chars().count());
-    }
-
-    #[test]
-    fn final_source_line_keeps_its_last_character() {
-        let text = "first\nfinal_symbol";
-        let index = LargeSourceLineIndex::build(text, 1, Language::TypeScript);
-        let (byte_start, byte_end, char_length) = index.line_range(text, 1).unwrap();
-
-        assert_eq!(&text[byte_start..byte_end], "final_symbol");
-        assert_eq!(char_length, "final_symbol".chars().count());
-    }
-
-    #[test]
     fn definition_hover_expands_only_identifier_tokens() {
         let line = "  <AcceptInviteForm value={other_value} />";
         assert_eq!(identifier_range_in_line(line, 100, 106), Some(103..119));
@@ -463,19 +444,6 @@ mod performance_tests {
 
         assert_eq!(range.end, 10_000);
         assert!(range.len() >= 36);
-    }
-
-    #[test]
-    fn folded_visual_indices_are_invalidated_by_resize() {
-        let cache = FoldVisibilityCache {
-            revision: 7,
-            fold_revision: 2,
-            available_width: 900.0,
-            visual_indices: Rc::new(vec![0, 1, 2]),
-        };
-
-        assert!(cache.matches(7, 2, 900.0));
-        assert!(!cache.matches(7, 2, 500.0));
     }
 
     #[test]
@@ -934,18 +902,6 @@ mod performance_tests {
     }
 
     #[test]
-    fn cursor_in_a_folded_gap_uses_the_preceding_visible_row() {
-        let rows = vec![
-            ("before fold".to_string(), 0),
-            ("after fold".to_string(), 40),
-        ];
-
-        // A cursor in the hidden source range must not resolve to the later
-        // row, whose starting offset is greater than the cursor position.
-        assert_eq!(InputEditor::cursor_visual_row(20, &rows), 0);
-    }
-
-    #[test]
     fn source_newline_indent_preserves_and_extends_block_indentation() {
         // Hermetic width: the global settings (2 spaces on some machines)
         // must not leak into expectations.
@@ -1052,8 +1008,14 @@ mod performance_tests {
             "\t\t"
         );
         assert_eq!(
-            crate::workspace::smart_indent::newline_indent_with(&go, go.len(), Language::Go, "\t")
-                .indent,
+            crate::workspace::smart_indent::newline_indent(
+                &go.iter().copied().collect(),
+                go.len(),
+                Language::Go,
+                "\t",
+                |_| Default::default(),
+            )
+            .indent,
             "\t\t"
         );
     }
@@ -1260,3 +1222,6 @@ mod empty_caret_tests {
         });
     }
 }
+
+#[cfg(test)]
+mod text_store_tests;

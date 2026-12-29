@@ -43,7 +43,10 @@ pub fn provider_name(provider: &str) -> String {
         "opencode" => "OpenCode".into(),
         "pi" => "Pi".into(),
         "omp" => "Oh My Pi".into(),
-        other => capitalise_words(other),
+        other => match dragent_acp::chat_agent(other) {
+            Some(agent) => agent.name.into(),
+            None => capitalise_words(other),
+        },
     }
 }
 
@@ -226,37 +229,38 @@ pub enum Flow {
     Interactive,
 }
 
-/// One provider's sign-in: what runs and what the person is told.
+/// One agent's sign-in: what runs, and where it goes on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SignIn {
     pub args: &'static [&'static str],
     pub flow: Flow,
-    /// Shown for interactive logins.
-    pub instructions: &'static str,
-    /// The login is a `/login` command inside the running TUI.
-    pub slash_login: bool,
+    /// The login is this command inside the running agent.
+    pub slash: Option<&'static str>,
 }
 
-/// The provider's own login, run in the account's environment.
+/// The agent's own login, run in the account's environment. Every agent a
+/// chat can be with has one, also those that can't hold extra accounts.
 pub fn sign_in(provider: &str) -> Option<SignIn> {
-    let (args, flow, instructions, slash_login): (&'static [&'static str], _, _, _) = match provider {
-        "codex" => (&["login"], Flow::Browser, "Finish signing in through the browser. Dragent verifies the account once you're done.", false),
-        "claude" => (&["auth", "login"], Flow::Browser, "Pick how you want to log in, then finish in the browser, including any Apple or company sign-in screens.", false),
-        "cursor-agent" | "agent" => (&["login"], Flow::Browser, "Complete the Cursor browser sign-in.", false),
-        "devin" => (&["auth", "login"], Flow::Interactive, "Pick your Devin or Windsurf login and go through the browser or enterprise sign-in screens.", false),
-        "agy" => (&[], Flow::Interactive, "Go through Antigravity's sign-in steps. Your browser or the system keychain may ask you to allow access.", false),
-        "grok" => (&["login"], Flow::Browser, "Finish signing in to Grok in the browser, or follow the authorization steps shown below.", false),
-        "droid" => (&[], Flow::Interactive, "Step through Droid's startup questions and its browser sign-in.", false),
-        "opencode" => (&["auth", "login"], Flow::Interactive, "Select a model provider, then set it up with OAuth or an API key.", false),
-        "pi" | "omp" => (&[], Flow::Interactive, "Answer any startup questions, then open Sign-in options, pick a model provider and log in.", true),
+    use Flow::{Browser, Interactive};
+    let (args, flow, slash): (&'static [&'static str], _, _) = match provider {
+        "codex" | "cursor-agent" | "agent" | "grok" | "copilot" | "kimi" | "amp" | "muse" | "agy" => {
+            (&["login"], Browser, None)
+        }
+        "claude" => (&["auth", "login"], Browser, None),
+        "auggie" => (&["login", "--headless"], Browser, None),
+        "autohand" => (&["--login"], Browser, None),
+        "devin" | "opencode" | "kilo" | "mimo" => (&["auth", "login"], Interactive, None),
+        "kiro-cli" | "qodercli" => (&["login"], Interactive, None),
+        "cline" => (&["auth"], Interactive, None),
+        "goose" => (&["configure"], Interactive, None),
+        "vibe" => (&["--setup"], Interactive, None),
+        "hermes" => (&["setup", "--portal"], Interactive, None),
+        "junie" => (&[], Interactive, None),
+        "droid" | "pi" | "omp" | "codebuddy" => (&[], Interactive, Some("/login")),
+        "gemini" | "qwen" => (&[], Interactive, Some("/auth")),
         _ => return None,
     };
-    Some(SignIn {
-        args,
-        flow,
-        instructions,
-        slash_login,
-    })
+    Some(SignIn { args, flow, slash })
 }
 
 /// Drop terminal escape sequences (colours, cursor moves, OSC titles).
@@ -757,7 +761,18 @@ mod tests {
             assert!(sign_in(provider).is_some(), "{provider}");
         }
         assert_eq!(sign_in("claude").unwrap().args, ["auth", "login"]);
-        assert!(sign_in("pi").unwrap().slash_login);
+        assert_eq!(sign_in("pi").unwrap().slash, Some("/login"));
         assert!(sign_in("unknown").is_none());
+    }
+    #[test]
+    fn every_chat_agent_signs_in_with_the_command_the_chat_names() {
+        for agent in dragent_acp::agents::AGENTS {
+            let known = sign_in(agent.id).unwrap_or_else(|| panic!("{}", agent.id));
+            let command: Vec<&str> = std::iter::once(cli(agent.id))
+                .chain(known.args.iter().copied())
+                .collect();
+            assert_eq!(Some(command.join(" ").as_str()), agent.sign_in, "{}", agent.id);
+        }
+        assert_eq!(provider_name("kiro-cli"), "Kiro (AWS)");
     }
 }

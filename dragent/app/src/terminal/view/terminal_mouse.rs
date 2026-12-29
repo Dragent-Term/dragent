@@ -336,10 +336,10 @@ impl TerminalView {
                             self.model.update(ctx, |m, mctx| {
                                 m.clear_alt_selection(mctx);
                             });
-                            if (ui_mods.cmd || ui_mods.ctrl)
-                                && self.open_alt_screen_link_at(row, col, ctx)
-                            {
-                                self.alt_left_gesture = Some(AltLeftGesture::Link);
+                            let opens = self.alt_click_opens(passthrough && app_wants_mouse, ui_mods);
+                            if opens && self.alt_screen_link_at(row, col, ctx).is_some() {
+                                // It opens on release: a drag is still a drag.
+                                self.alt_left_gesture = Some(AltLeftGesture::Link { cell: (row, col), at: position });
                             } else if alt_left_button_goes_to_app(
                                 passthrough,
                                 app_wants_mouse,
@@ -356,6 +356,16 @@ impl TerminalView {
                             ctx.notify();
                         }
                         MouseEventKind::Motion => match self.alt_left_gesture {
+                            Some(AltLeftGesture::Link { cell, at }) if (position - at).length() > 4.0 => {
+                                if alt_left_button_goes_to_app(passthrough, app_wants_mouse, self.remote_read_only) {
+                                    self.alt_left_gesture = Some(AltLeftGesture::App { last_cell: (row, col) });
+                                    self.forward_left_button(MouseEventKind::Press, cell.0, cell.1, ui_mods, ctx);
+                                    self.forward_left_button(kind, row, col, ui_mods, ctx);
+                                } else {
+                                    self.alt_left_gesture = Some(AltLeftGesture::Local);
+                                    self.alt_press = Some((cell.0, cell.1, at));
+                                }
+                            }
                             Some(AltLeftGesture::App { last_cell }) if last_cell != (row, col) => {
                                 self.alt_left_gesture = Some(AltLeftGesture::App {
                                     last_cell: (row, col),
@@ -400,7 +410,10 @@ impl TerminalView {
                                 }
                                 ctx.notify();
                             }
-                            Some(AltLeftGesture::Link) | None => {}
+                            Some(AltLeftGesture::Link { cell, .. }) => {
+                                self.open_alt_screen_link(cell.0, cell.1, ctx)
+                            }
+                            None => {}
                         },
                     }
                 } else if passthrough && app_wants_mouse {
@@ -438,59 +451,6 @@ impl TerminalView {
         if let Some(bytes) = self.model.read(ctx, |m, _| m.encode_terminal_mouse(event)) {
             self.manager.writer().write(&bytes);
         }
-    }
-
-    /// Cmd/Ctrl+Click on the alt-screen grid (full-screen TUIs like vim,
-    /// htop, or `opencode`): if the clicked cell falls inside a detected URL
-    /// or file path, open it and return `true`. Takes priority over both the
-    /// local text-selection gesture and PTY mouse-passthrough so a modified
-    /// click always means "open", matching normal block output.
-    pub(crate) fn open_alt_screen_link_at(
-        &mut self,
-        row: usize,
-        col: usize,
-        ctx: &mut ViewContext<Self>,
-    ) -> bool {
-        use crate::terminal::render::block_output::{
-            grid_link_at, resolve_terminal_path, TerminalLinkKind,
-        };
-
-        // Same detection as the hover underline: a link the app wrapped onto
-        // following rows opens whole, from whichever row was clicked.
-        let (lines, wrapped, cols, cwd) = self.model.read(ctx, |m, _| {
-            m.with_core(|core| {
-                let emu = core.alt_screen_emulator();
-                let styled = emu.alt_screen_all_lines();
-                (
-                    styled
-                        .iter()
-                        .map(|line| line.plain_text())
-                        .collect::<Vec<_>>(),
-                    styled.iter().map(|line| line.wrapped).collect::<Vec<_>>(),
-                    emu.dimensions().1,
-                    core.cwd().clone(),
-                )
-            })
-        });
-        let Some(found) = grid_link_at(&lines, &wrapped, cols, Some(&cwd), row, col) else {
-            return false;
-        };
-
-        match found.kind {
-            TerminalLinkKind::Url(url) => self.open_web_link(url, ctx),
-            TerminalLinkKind::FilePath { raw, line, column } => {
-                let (raw_path, _, _) =
-                    crate::terminal::render::block_output::split_path_suffix(&raw);
-                if raw_path.is_empty() {
-                    return false;
-                }
-                let path = resolve_terminal_path(raw_path, &cwd);
-                ctx.dispatch_typed_action_deferred(
-                    crate::workspace::WorkspaceAction::OpenTerminalPath { path, line, column },
-                );
-            }
-        }
-        true
     }
 
     pub(crate) fn send_terminal_wheel(

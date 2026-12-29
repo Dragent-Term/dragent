@@ -111,9 +111,9 @@ pub(crate) enum MatchNote {
 impl MatchNote {
     pub fn label(&self) -> String {
         match self {
-            Self::Tab { hits, .. } if *hits > 1 => format!("{hits} tab hits"),
-            Self::Tab { .. } => "Tab match".into(),
-            Self::Project => "Project match".into(),
+            Self::Tab { hits, .. } if *hits > 1 => crate::i18n::translate_fmt("workspace.search_palette.tab-hits-count", "{hits} tab hits", &[("hits", &hits.to_string())]),
+            Self::Tab { .. } => crate::i18n::translate("workspace.search_palette.tab-match", "Tab match"),
+            Self::Project => crate::i18n::translate("workspace.search_palette.project-match", "Project match"),
         }
     }
 }
@@ -494,9 +494,9 @@ pub(crate) enum ThemeMode {
 impl ThemeMode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::System => "Switch to system theme",
-            Self::Light => "Switch to light theme",
-            Self::Dark => "Switch to dark theme",
+            Self::System => crate::i18n::intern_label(crate::i18n::translate("workspace.search_palette.switch-to-system-theme", "Switch to system theme")),
+            Self::Light => crate::i18n::intern_label(crate::i18n::translate("workspace.search_palette.switch-to-light-theme", "Switch to light theme")),
+            Self::Dark => crate::i18n::intern_label(crate::i18n::translate("workspace.search_palette.switch-to-dark-theme", "Switch to dark theme")),
         }
     }
 }

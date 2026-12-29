@@ -84,7 +84,7 @@ fn windows(usage: Option<&AccountUsage>) -> (Option<String>, Vec<Value>) {
         return (None, Vec::new());
     };
     let windows = reading
-        .windows
+        .windows_at(crate::settings::agent_accounts::now_secs())
         .iter()
         .map(|window| json!({"label": window.label, "used_percent": window.used_percent.clamp(0.0, 100.0), "resets_at": window.resets_at}))
         .collect();

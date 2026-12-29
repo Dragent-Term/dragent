@@ -41,6 +41,7 @@ use crate::terminal::input::{
     RichInputKeyContext,
 };
 use crate::terminal::manager::TerminalManager;
+use super::paint_index::BlockListPlacement;
 use crate::terminal::model::block_height_tree::BlockHeightIndex;
 use crate::terminal::model::{
     ShellLinkStatus, SizeInfo, SizeReason, SizeUpdate, TerminalEvent, TerminalModel,
@@ -150,6 +151,7 @@ impl TerminalView {
             block_filter_match_index: self.block_filter_match_index,
             block_divider_enabled: self.editor_settings.terminal.block_divider,
             copied_key: self.copy_confirmation.key(),
+            fixing: self.fixing_block(),
         }
     }
 
@@ -206,49 +208,27 @@ impl TerminalView {
         })
     }
 
-    /// Handle a click on a terminal-detected file path (as opposed to a
-    /// `http(s)://` URL, which `TerminalAction::OpenLink`'s handler already
-    /// routes straight to `ctx.open_url`). `raw` is the matched text,
-    /// including any `:line:col` suffix.
-    pub(crate) fn open_terminal_path_link(
-        &mut self,
-        block_id: usize,
-        raw: &str,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        use crate::terminal::render::block_output::{resolve_terminal_path, split_path_suffix};
-
-        let (raw_path, line, column) = split_path_suffix(raw);
-        if raw_path.is_empty() {
-            return;
-        }
-        let cwd = self.block_cwd(block_id, ctx);
-        let path = resolve_terminal_path(raw_path, &cwd);
-        if path.is_dir() {
-            // No editor destination for a folder — open it in the file browser.
-            ctx.open_file_path(&path);
-            return;
-        }
-        ctx.dispatch_typed_action_deferred(crate::workspace::WorkspaceAction::OpenTerminalPath {
-            path,
-            line,
-            column,
-        });
-    }
-
     /// Build the visible-only block column for the Phase 1.5 `BlockListScrollAdapter` path.
-    /// Returns `(child, use_block_list)` where child is a Flex of ONLY visible entries.
+    /// Returns `(child, use_block_list, placement)` where child is a Flex of ONLY visible entries.
+    ///
+    /// `place` picks the visible window. It runs under the same core lock the
+    /// text is read under, on heights that match that text (see
+    /// `paint_height_index`), so output arriving meanwhile cannot leave the
+    /// window pointing past the text.
     pub(crate) fn build_block_list_child(
         &self,
-        visible_entries: &[crate::terminal::viewport::VisibleEntry],
-        first_entry_offset_px: f32,
-        element_viewport_height_px: f32,
+        place: impl FnOnce(&BlockHeightIndex) -> BlockListPlacement,
         reversed: bool,
         app: &AppContext,
-    ) -> (Box<dyn Element>, bool) {
+    ) -> (Box<dyn Element>, bool, BlockListPlacement) {
         let ctx = self.block_render_context(app);
         self.model.read(app, |m, _| {
             m.with_core(|core| {
+                let height_index = self.paint_height_index(core);
+                if !reversed {
+                    self.hold_scrolled_text(core, &height_index);
+                }
+                let placement = place(&height_index);
                 let clear_gap_trigger_block_id = core.active_clear_gap().and_then(|g| g.trigger_block_id);
                 let blocks = core.blocks().blocks();
                 let bootstrap_lines = &core.blocks().bootstrap_lines;
@@ -264,7 +244,8 @@ impl TerminalView {
                 // making every prompt/response invisible in a clean web mirror.
                 let has_agent_blocks = self
                     .agent_controller
-                    .read(app, |controller, _| !controller.agent_blocks().is_empty());
+                    .read(app, |controller, _| !controller.agent_blocks().is_empty())
+                    || self.agent_did_rows().next().is_some();
                 let use_block_list = integration_active
                     || !blocks.is_empty()
                     || !bootstrap_lines.is_empty()
@@ -297,6 +278,7 @@ impl TerminalView {
                             .collect();
                         (agent_blocks, live_checkpoint_ids)
                     });
+                    let turns = self.turns(&agent_blocks, app);
                     let mut heal_states = self.self_heal_store.read(app, |store, _| {
                         store.all_states().clone()
                     });
@@ -311,16 +293,16 @@ impl TerminalView {
                         );
                     }
                     let child = build_visible_block_list_column(
-                        visible_entries,
+                        &placement.viewport.visible_entries,
                         blocks,
                         &agent_blocks,
                         bootstrap_lines,
                         live_prompt,
                         &ctx,
-                        self.block_height_index.clone(),
+                        height_index,
                         app.font_cache(),
-                        element_viewport_height_px,
-                        first_entry_offset_px,
+                        placement.element_height_px,
+                        placement.first_entry_offset_px,
                         self.measured_block_heights.clone(),
                         self.measured_agent_block_heights.clone(),
                         self.heights_tx.clone(),
@@ -330,9 +312,11 @@ impl TerminalView {
                         self.block_filter.as_ref().map(|(id, f)| (*id, f)),
                         clear_gap_trigger_block_id,
                         &live_checkpoint_ids,
+                        &turns,
+                        self.agent_block_elements(&placement.viewport.visible_entries, &ctx, core.is_command_running()),
                         reversed,
                     );
-                    (child, true)
+                    (child, true, placement)
                 } else {
                     let grid = emu.grid();
                     let total_lines = grid.scrollback_len() + grid.rows;
@@ -345,7 +329,7 @@ impl TerminalView {
                         cursor_visible && self.alt_cursor_blink_phase(),
                         self.theme, self.mono_family,
                     );
-                    (child, false)
+                    (child, false, placement)
                 }
             })
         })

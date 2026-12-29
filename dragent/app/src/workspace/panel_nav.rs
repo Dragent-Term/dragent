@@ -189,7 +189,7 @@ pub(crate) fn render_workspace_group_header(
                             ui_font,
                             button,
                             mouse.is_hovered(),
-                            "Delete group and its workspaces…",
+                            &crate::i18n::translate("workspace.panel_nav.delete-group-and-workspaces", "Delete group and its workspaces…"),
                         )
                     })
                     .with_cursor(Cursor::PointingHand)
@@ -255,9 +255,8 @@ pub(crate) fn render_workspace_group_header(
             DispatchEventResult::StopPropagation
         })
         .finish();
-    // Drag the bar onto another subgroup in its project (a folder, a
-    // coordination group, or the ungrouped workspaces) to reorder the
-    // project's blocks; a click still folds it.
+    // Drag the bar onto another subgroup in its project (a folder or the
+    // ungrouped workspaces) to reorder the project's blocks; a click still folds it.
     let header = match drag_state {
         Some(drag_state) => {
             let own_project = project_key.to_string();
@@ -269,13 +268,6 @@ pub(crate) fn render_workspace_group_header(
                 .with_keep_original_visible(true)
                 .with_drop_target_at_pointer()
                 .with_accepted_by_drop_target_fn(move |data, _app| {
-                    if let Some(target) = data.as_any().downcast_ref::<super::panel_coordination::SidebarCoordinationDropTarget>() {
-                        return if target.project_key == own_project {
-                            AcceptedByDropTarget::Yes
-                        } else {
-                            AcceptedByDropTarget::No
-                        };
-                    }
                     match data.as_any().downcast_ref::<SidebarGroupDropTarget>() {
                         Some(target)
                             if target.project_key == own_project
@@ -288,18 +280,11 @@ pub(crate) fn render_workspace_group_header(
                 })
                 .on_drop(move |event_ctx, _app, _rect, data| {
                     let target = data.and_then(|data| {
-                        if let Some(target) =
-                            data.as_any().downcast_ref::<super::panel_coordination::SidebarCoordinationDropTarget>()
-                        {
-                            Some(format!("coord:{}", target.team_id))
-                        } else if let Some(target) = data.as_any().downcast_ref::<SidebarGroupDropTarget>() {
-                            Some(match &target.group {
-                                Some(name) => format!("folder:{name}"),
-                                None => "ungrouped".to_string(),
-                            })
-                        } else {
-                            None
-                        }
+                        let target = data.as_any().downcast_ref::<SidebarGroupDropTarget>()?;
+                        Some(match &target.group {
+                            Some(name) => format!("folder:{name}"),
+                            None => "ungrouped".to_string(),
+                        })
                     });
                     if let Some(target) = target {
                         event_ctx.dispatch_typed_action(LeftPanelAction::CommitSubgroupDrop {
@@ -405,6 +390,9 @@ pub(crate) fn project_badge(
 
 /// Corner radius of a project's picture in its heading.
 const PROJECT_ICON_RADIUS: f32 = 5.0;
+/// The + at the end of a project's heading, and the space above and below it.
+const PROJECT_ADD_ICON: f32 = 13.0;
+const PROJECT_ADD_PADDING: f32 = 7.0;
 
 pub(crate) fn render_project_group_header(
     workspace_id: EntityId,
@@ -560,7 +548,9 @@ pub(crate) fn render_project_group_header(
                     )
                     .finish(),
                 )
-                .with_child(
+                // Adding a workspace shows only while the heading is pointed
+                // at; at rest its height stays, so the row never jumps.
+                .with_child(if state.is_hovered() {
                     Hoverable::new(
                         sidebar_mouse(sidebar_mouse_states, format!("project_add:{project_key}")),
                         move |state| {
@@ -571,12 +561,12 @@ pub(crate) fn render_project_group_header(
                                 } else {
                                     theme.sub_text()
                                 },
-                                13.0,
+                                PROJECT_ADD_ICON,
                             ))
                             .with_padding_left(6.0)
                             .with_padding_right(6.0)
-                            .with_padding_top(7.0)
-                            .with_padding_bottom(7.0)
+                            .with_padding_top(PROJECT_ADD_PADDING)
+                            .with_padding_bottom(PROJECT_ADD_PADDING)
                             .with_background_color(if state.is_hovered() {
                                 theme.surface_2()
                             } else {
@@ -598,8 +588,13 @@ pub(crate) fn render_project_group_header(
                             );
                         }
                     })
-                    .finish(),
-                )
+                    .finish()
+                } else {
+                    ConstrainedBox::new(Empty::new().finish())
+                        .with_width(0.0)
+                        .with_height(PROJECT_ADD_ICON + 2.0 * PROJECT_ADD_PADDING)
+                        .finish()
+                })
                 .finish(),
         )
         .with_background_color(background)
@@ -692,6 +687,7 @@ pub fn render_tab_menu_overlay(
     pinned: bool,
     sidebar_mouse_states: &RefCell<HashMap<String, MouseStateHandle>>,
     panel_width: f32,
+    chat: Option<(uuid::Uuid, bool)>,
 ) -> (Box<dyn Element>, Box<dyn Element>, OffsetPositioning) {
     let tab_id = tab.id;
     let menu = render_tab_menu(
@@ -702,6 +698,7 @@ pub fn render_tab_menu_overlay(
         groups,
         pinned,
         sidebar_mouse_states,
+        chat,
     );
     let menu = ConstrainedBox::new(menu).with_width(panel_width).finish();
     let menu = EventHandler::new(menu)
@@ -829,7 +826,7 @@ pub fn render_sort_menu_overlay(
     };
 
     let mut column = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
-    column = column.with_child(heading("Sort projects", 4.0));
+    column = column.with_child(heading(&crate::i18n::translate("workspace.panel_nav.sort-projects", "Sort projects"), 4.0));
     for mode in ProjectSortMode::ALL {
         column = column.with_child(row(
             format!("project-{}", mode.label()),
@@ -838,7 +835,7 @@ pub fn render_sort_menu_overlay(
             LeftPanelAction::SetProjectSort(mode),
         ));
     }
-    column = column.with_child(heading("Sort workspaces", 10.0));
+    column = column.with_child(heading(&crate::i18n::translate("workspace.panel_nav.sort-workspaces", "Sort workspaces"), 10.0));
     for mode in SidebarSortMode::ALL {
         column = column.with_child(row(
             format!("workspace-{}", mode.label()),
@@ -901,7 +898,7 @@ pub fn render_sort_menu_overlay(
     });
     column = column.with_child(row(
         "working-on-top".to_string(),
-        "Working agents on top",
+        crate::i18n::intern_label(crate::i18n::translate("workspace.panel_nav.working-agents-on-top", "Working agents on top")),
         switch,
         LeftPanelAction::ToggleWorkingOnTop,
     ));
@@ -1021,7 +1018,7 @@ pub fn render_workspace_group_menu_overlay(
     column = column.with_child(row(
         "rename",
         AppIcon::Edit,
-        "Rename group",
+        crate::i18n::intern_label(crate::i18n::translate("workspace.panel_nav.rename-group", "Rename group")),
         false,
         false,
         WorkspaceAction::StartRenameWorkspaceGroup {
@@ -1032,7 +1029,7 @@ pub fn render_workspace_group_menu_overlay(
     column = column.with_child(row(
         "color",
         AppIcon::Palette,
-        "Set group color",
+        crate::i18n::intern_label(crate::i18n::translate("workspace.panel_nav.set-group-color", "Set group color")),
         false,
         true,
         WorkspaceAction::ToggleWorkspaceGroupColorMenu,
@@ -1136,7 +1133,7 @@ pub fn render_workspace_group_menu_overlay(
     column = column.with_child(row(
         "hide",
         AppIcon::EyeOff,
-        "Hide folder",
+        crate::i18n::intern_label(crate::i18n::translate("workspace.panel_nav.hide-folder", "Hide folder")),
         false,
         false,
         WorkspaceAction::HideWorkspaceGroup {
@@ -1160,7 +1157,7 @@ pub fn render_workspace_group_menu_overlay(
     column = column.with_child(row(
         "delete",
         AppIcon::Trash,
-        "Delete group",
+        crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.delete-group", "Delete group")),
         true,
         false,
         WorkspaceAction::RemoveProjectGroup {

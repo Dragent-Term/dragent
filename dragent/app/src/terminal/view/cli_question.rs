@@ -106,6 +106,25 @@ impl Form {
         }
     }
 
+    /// Localized leave-form button label.
+    pub(crate) fn leave_label_localized(self) -> Option<String> {
+        match self {
+            Form::Claude => Some(crate::i18n::translate(
+                crate::terminal::ids::FORM_LEAVE_CHAT,
+                "Chat about this",
+            )),
+            Form::OpenCode | Form::Qwen => Some(crate::i18n::translate(
+                crate::terminal::ids::FORM_LEAVE_DISMISS,
+                "Dismiss",
+            )),
+            Form::Codex => Some(crate::i18n::translate(
+                crate::terminal::ids::FORM_LEAVE_STOP,
+                "Stop",
+            )),
+            Form::Gemini => None,
+        }
+    }
+
     /// Whether it takes several choices on one question.
     pub(crate) fn takes_several(self) -> bool {
         self != Form::Codex
@@ -159,7 +178,12 @@ fn number_key(form: Form, index: usize) -> Option<String> {
 }
 
 /// The keys answering one question.
-fn question_keys(form: Form, question: &AskQuestion, answer: &Answer, keys: &mut Vec<Key>) -> Option<()> {
+fn question_keys(
+    form: Form,
+    question: &AskQuestion,
+    answer: &Answer,
+    keys: &mut Vec<Key>,
+) -> Option<()> {
     let count = question.options.len();
     match answer {
         Answer::Words(text) => {
@@ -176,7 +200,7 @@ fn question_keys(form: Form, question: &AskQuestion, answer: &Answer, keys: &mut
                 // The number opened the field; after ↓ it takes an Enter.
                 Form::OpenCode if count >= 9 => keys.push(key(ENTER, BETWEEN_KEYS_MS)),
                 Form::OpenCode => {}
-                Form::Codex => keys.push(key(TAB, BETWEEN_KEYS_MS)),      // its notes
+                Form::Codex => keys.push(key(TAB, BETWEEN_KEYS_MS)), // its notes
                 Form::Claude | Form::Gemini | Form::Qwen => {}
             }
             // Typed in one go, Enter apart from it (a burst with the Enter
@@ -234,7 +258,9 @@ fn question_keys(form: Form, question: &AskQuestion, answer: &Answer, keys: &mut
                     Form::Codex => return None,
                 }
             } else {
-                let [pick] = chosen.as_slice() else { return None };
+                let [pick] = chosen.as_slice() else {
+                    return None;
+                };
                 match number_key(form, *pick) {
                     Some(n) => keys.push((n, OPENCODE_KEY_MS, None)),
                     None => {
@@ -272,7 +298,14 @@ pub(crate) fn answer_keys(form: Form, ask: &AgentAsk, answers: &[Answer]) -> Opt
         _ => false,
     };
     if confirm_tab {
-        keys.push(key(ENTER, if form == Form::OpenCode { OPENCODE_KEY_MS } else { AFTER_QUESTION_MS }));
+        keys.push(key(
+            ENTER,
+            if form == Form::OpenCode {
+                OPENCODE_KEY_MS
+            } else {
+                AFTER_QUESTION_MS
+            },
+        ));
     }
     Some(keys)
 }
@@ -290,10 +323,18 @@ pub(crate) fn finish(form: Form, ask: &AgentAsk) -> Finish {
 /// Whether the agent's review screen (after `marker`) lists exactly these
 /// answers: every chosen option there, no other option of that question,
 /// and the person's own words. `None` while the review isn't showing.
-pub(crate) fn review_matches(screen: &str, marker: &str, ask: &AgentAsk, answers: &[Answer]) -> Option<bool> {
+pub(crate) fn review_matches(
+    screen: &str,
+    marker: &str,
+    ask: &AgentAsk,
+    answers: &[Answer],
+) -> Option<bool> {
     let at = screen.rfind(marker)?;
     // The review's text as one line (the agent may wrap it anywhere).
-    let review: String = screen[at + marker.len()..].split_whitespace().collect::<Vec<_>>().join(" ");
+    let review: String = screen[at + marker.len()..]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     let has = |label: &str| {
         let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
         review.match_indices(&label).any(|(i, _)| {
@@ -325,7 +366,12 @@ pub(crate) fn review_matches(screen: &str, marker: &str, ask: &AgentAsk, answers
 /// The keys leaving the form at question `current`: Claude's "Chat about
 /// this" (the questions before it answered first, as in the form), or the
 /// others' Esc. `None` where the form has no way out.
-pub(crate) fn leave_keys(form: Form, ask: &AgentAsk, answers: &[Answer], current: usize) -> Option<Vec<Key>> {
+pub(crate) fn leave_keys(
+    form: Form,
+    ask: &AgentAsk,
+    answers: &[Answer],
+    current: usize,
+) -> Option<Vec<Key>> {
     let question = ask.questions.get(current)?;
     form.leave_label()?;
     match form {
@@ -353,8 +399,13 @@ pub(crate) fn tick_state(screen: &str, label: &str) -> Option<bool> {
     for line in screen.lines() {
         let Some(at) = line.find(label) else { continue };
         let before = &line[..at];
-        let Some(open) = before.rfind('[') else { continue };
-        let mark: String = before[open..].chars().filter(|c| !c.is_whitespace()).collect();
+        let Some(open) = before.rfind('[') else {
+            continue;
+        };
+        let mark: String = before[open..]
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
         match mark.as_str() {
             "[✔]" | "[✓]" | "[x]" | "[X]" => return Some(true),
             "[]" => return Some(false),
@@ -364,20 +415,30 @@ pub(crate) fn tick_state(screen: &str, label: &str) -> Option<bool> {
     None
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use dragent_host::agent_transcript::AskOption;
 
-    const ALL: [Form; 5] = [Form::Claude, Form::OpenCode, Form::Codex, Form::Gemini, Form::Qwen];
+    const ALL: [Form; 5] = [
+        Form::Claude,
+        Form::OpenCode,
+        Form::Codex,
+        Form::Gemini,
+        Form::Qwen,
+    ];
 
     fn question(options: &[&str], multi: bool) -> AskQuestion {
         AskQuestion {
             header: String::new(),
             question: "?".into(),
-            options: options.iter().map(|l| AskOption { label: l.to_string(), description: String::new() }).collect(),
+            options: options
+                .iter()
+                .map(|l| AskOption {
+                    label: l.to_string(),
+                    description: String::new(),
+                })
+                .collect(),
             multi_select: multi,
             custom: true,
         }
@@ -392,15 +453,30 @@ mod tests {
     }
 
     fn two() -> AgentAsk {
-        AgentAsk { questions: vec![question(&["Red", "Blue"], false), question(&["Small", "Large"], false)] }
+        AgentAsk {
+            questions: vec![
+                question(&["Red", "Blue"], false),
+                question(&["Small", "Large"], false),
+            ],
+        }
     }
 
     #[test]
     fn one_question_is_down_to_the_choice_and_enter_for_every_agent() {
-        let ask = AgentAsk { questions: vec![question(&["Apple", "Pear"], false)] };
+        let ask = AgentAsk {
+            questions: vec![question(&["Apple", "Pear"], false)],
+        };
         for form in ALL {
-            let expected = if form == Form::OpenCode { vec!["2"] } else { vec![DOWN, ENTER] };
-            assert_eq!(keys_of(&answer_keys(form, &ask, &[pick(1)]).unwrap()), expected, "{form:?}");
+            let expected = if form == Form::OpenCode {
+                vec!["2"]
+            } else {
+                vec![DOWN, ENTER]
+            };
+            assert_eq!(
+                keys_of(&answer_keys(form, &ask, &[pick(1)]).unwrap()),
+                expected,
+                "{form:?}"
+            );
             assert_eq!(finish(form, &ask), Finish::Sent, "{form:?}: sent at once");
         }
     }
@@ -410,33 +486,70 @@ mod tests {
         let answers = [pick(1), pick(0)];
         // Claude, Codex, Gemini: each answer moves on; Claude and Gemini then review.
         for form in [Form::Claude, Form::Codex, Form::Gemini] {
-            assert_eq!(keys_of(&answer_keys(form, &two(), &answers).unwrap()), vec![DOWN, ENTER, ENTER], "{form:?}");
+            assert_eq!(
+                keys_of(&answer_keys(form, &two(), &answers).unwrap()),
+                vec![DOWN, ENTER, ENTER],
+                "{form:?}"
+            );
         }
-        assert_eq!(finish(Form::Claude, &two()), Finish::Review("Review your answers"));
-        assert_eq!(finish(Form::Gemini, &two()), Finish::Review("Review your answers"));
-        assert_eq!(finish(Form::Codex, &two()), Finish::Sent, "Codex sends after the last answer");
+        assert_eq!(
+            finish(Form::Claude, &two()),
+            Finish::Review("Review your answers")
+        );
+        assert_eq!(
+            finish(Form::Gemini, &two()),
+            Finish::Review("Review your answers")
+        );
+        assert_eq!(
+            finish(Form::Codex, &two()),
+            Finish::Sent,
+            "Codex sends after the last answer"
+        );
         // OpenCode and Qwen: their confirm / Submit tab, Enter.
-        assert_eq!(keys_of(&answer_keys(Form::Qwen, &two(), &answers).unwrap()), vec![DOWN, ENTER, ENTER, ENTER]);
-        assert_eq!(keys_of(&answer_keys(Form::OpenCode, &two(), &answers).unwrap()), vec!["2", "1", ENTER], "numbers, then its confirm tab");
+        assert_eq!(
+            keys_of(&answer_keys(Form::Qwen, &two(), &answers).unwrap()),
+            vec![DOWN, ENTER, ENTER, ENTER]
+        );
+        assert_eq!(
+            keys_of(&answer_keys(Form::OpenCode, &two(), &answers).unwrap()),
+            vec!["2", "1", ENTER],
+            "numbers, then its confirm tab"
+        );
         assert_eq!(finish(Form::Qwen, &two()), Finish::Sent);
         assert_eq!(finish(Form::OpenCode, &two()), Finish::Sent);
         let keys = answer_keys(Form::Claude, &two(), &answers).unwrap();
-        assert_eq!(keys[1].1, AFTER_QUESTION_MS, "the form redraws before the next question");
+        assert_eq!(
+            keys[1].1, AFTER_QUESTION_MS,
+            "the form redraws before the next question"
+        );
     }
 
     #[test]
     fn several_choices_toggle_and_finish_each_agents_way() {
         // Hammer, Saw, Drill; picking Drill and Hammer.
-        let ask = AgentAsk { questions: vec![question(&["Hammer", "Saw", "Drill"], true)] };
+        let ask = AgentAsk {
+            questions: vec![question(&["Hammer", "Saw", "Drill"], true)],
+        };
         let answer = [Answer::Options(vec![2, 0])];
-        let keys = |form| keys_of(&answer_keys(form, &ask, &answer).unwrap()).into_iter().map(str::to_string).collect::<Vec<_>>();
+        let keys = |form| {
+            keys_of(&answer_keys(form, &ask, &answer).unwrap())
+                .into_iter()
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
         // Claude: toggle, toggle, down past "Type something" (3) to "Submit" (4).
-        assert_eq!(keys(Form::Claude), [ENTER, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER]);
+        assert_eq!(
+            keys(Form::Claude),
+            [ENTER, DOWN, DOWN, ENTER, DOWN, DOWN, ENTER]
+        );
         // OpenCode: the numbers toggle them (seen live: 1, 3, 4 at 250 ms
         // ticked exactly those), Tab to its confirm tab, Enter.
         assert_eq!(keys(Form::OpenCode), ["1", "3", TAB, ENTER]);
         // Gemini: past "All of the above" (3) and the own-words row (4) to "Done" (5).
-        assert_eq!(keys(Form::Gemini), [ENTER, DOWN, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]);
+        assert_eq!(
+            keys(Form::Gemini),
+            [ENTER, DOWN, DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]
+        );
         // Qwen: Space toggles; the row after the options (3) submits it.
         assert_eq!(keys(Form::Qwen), [SPACE, DOWN, DOWN, SPACE, DOWN, ENTER]);
         // Codex takes one choice only.
@@ -445,29 +558,57 @@ mod tests {
 
     #[test]
     fn opencodes_number_presses_are_spaced_well_apart() {
-        let ask = AgentAsk { questions: vec![question(&["Git", "Docker", "Make", "npm"], true)] };
+        let ask = AgentAsk {
+            questions: vec![question(&["Git", "Docker", "Make", "npm"], true)],
+        };
         let keys = answer_keys(Form::OpenCode, &ask, &[Answer::Options(vec![0, 2, 3])]).unwrap();
         assert_eq!(keys_of(&keys), vec!["1", "3", "4", TAB, ENTER]);
-        assert!(keys.iter().all(|(_, wait, _)| *wait >= OPENCODE_KEY_MS), "{keys:?}");
+        assert!(
+            keys.iter().all(|(_, wait, _)| *wait >= OPENCODE_KEY_MS),
+            "{keys:?}"
+        );
     }
 
     #[test]
     fn own_words_go_in_each_agents_own_field() {
-        let ask = AgentAsk { questions: vec![question(&["Apple", "Pear"], false)] };
+        let ask = AgentAsk {
+            questions: vec![question(&["Apple", "Pear"], false)],
+        };
         let words = [Answer::Words("Mango".into())];
-        let keys = |form| keys_of(&answer_keys(form, &ask, &words).unwrap()).into_iter().map(str::to_string).collect::<Vec<_>>();
+        let keys = |form| {
+            keys_of(&answer_keys(form, &ask, &words).unwrap())
+                .into_iter()
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(keys(Form::Claude), [DOWN, DOWN, "Mango", ENTER]);
-        assert_eq!(keys(Form::OpenCode), ["3", "Mango", ENTER], "the number of 'Type your own answer'");
+        assert_eq!(
+            keys(Form::OpenCode),
+            ["3", "Mango", ENTER],
+            "the number of 'Type your own answer'"
+        );
         assert_eq!(keys(Form::Codex), [DOWN, DOWN, TAB, "Mango", ENTER]);
         assert_eq!(keys(Form::Gemini), [DOWN, DOWN, "Mango", ENTER]);
         assert_eq!(keys(Form::Qwen), [DOWN, DOWN, "Mango", ENTER]);
         // A words-only question: just type.
-        let words_only = AgentAsk { questions: vec![question(&[], false)] };
-        assert_eq!(keys_of(&answer_keys(Form::Gemini, &words_only, &words).unwrap()), vec!["Mango", ENTER]);
+        let words_only = AgentAsk {
+            questions: vec![question(&[], false)],
+        };
+        assert_eq!(
+            keys_of(&answer_keys(Form::Gemini, &words_only, &words).unwrap()),
+            vec!["Mango", ENTER]
+        );
         // Not where the agent takes none.
         let mut strict = question(&["Apple"], false);
         strict.custom = false;
-        assert!(answer_keys(Form::Claude, &AgentAsk { questions: vec![strict] }, &words).is_none());
+        assert!(answer_keys(
+            Form::Claude,
+            &AgentAsk {
+                questions: vec![strict]
+            },
+            &words
+        )
+        .is_none());
     }
 
     #[test]
@@ -475,21 +616,47 @@ mod tests {
         let answers = [pick(1), Answer::Options(vec![])];
         // Claude: question 1 answered (Blue), then on question 2 down past its
         // 2 options and "Type something." to "Chat about this".
-        assert_eq!(keys_of(&leave_keys(Form::Claude, &two(), &answers, 1).unwrap()), vec![DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]);
+        assert_eq!(
+            keys_of(&leave_keys(Form::Claude, &two(), &answers, 1).unwrap()),
+            vec![DOWN, ENTER, DOWN, DOWN, DOWN, ENTER]
+        );
         for form in [Form::OpenCode, Form::Codex, Form::Qwen] {
-            assert_eq!(keys_of(&leave_keys(form, &two(), &answers, 1).unwrap()), vec![ESC], "{form:?}");
+            assert_eq!(
+                keys_of(&leave_keys(form, &two(), &answers, 1).unwrap()),
+                vec![ESC],
+                "{form:?}"
+            );
         }
-        assert!(leave_keys(Form::Gemini, &two(), &answers, 1).is_none(), "Gemini has no way out to offer");
+        assert!(
+            leave_keys(Form::Gemini, &two(), &answers, 1).is_none(),
+            "Gemini has no way out to offer"
+        );
     }
 
     #[test]
     fn answers_that_dont_fit_the_form_send_nothing() {
         let ask = two();
-        assert!(answer_keys(Form::Claude, &ask, &[pick(0)]).is_none(), "a question unanswered");
-        assert!(answer_keys(Form::Claude, &ask, &[pick(0), pick(5)]).is_none(), "no such option");
-        assert!(answer_keys(Form::Claude, &ask, &[Answer::Options(vec![0, 1]), pick(0)]).is_none(), "two choices on a one-choice question");
-        assert!(answer_keys(Form::Claude, &ask, &[pick(0), Answer::Options(vec![])]).is_none(), "nothing chosen");
-        assert_eq!(Form::of("cursor-agent"), None, "no form: it asks in plain text");
+        assert!(
+            answer_keys(Form::Claude, &ask, &[pick(0)]).is_none(),
+            "a question unanswered"
+        );
+        assert!(
+            answer_keys(Form::Claude, &ask, &[pick(0), pick(5)]).is_none(),
+            "no such option"
+        );
+        assert!(
+            answer_keys(Form::Claude, &ask, &[Answer::Options(vec![0, 1]), pick(0)]).is_none(),
+            "two choices on a one-choice question"
+        );
+        assert!(
+            answer_keys(Form::Claude, &ask, &[pick(0), Answer::Options(vec![])]).is_none(),
+            "nothing chosen"
+        );
+        assert_eq!(
+            Form::of("cursor-agent"),
+            None,
+            "no form: it asks in plain text"
+        );
     }
 
     #[test]
@@ -497,8 +664,14 @@ mod tests {
         let screen = "Which tools do you use?\n❯ 1. [ ] Git\n  2. [✔] Docker\n  3. [ ] Make";
         assert_eq!(tick_state(screen, "Docker"), Some(true));
         assert_eq!(tick_state(screen, "Make"), Some(false));
-        assert_eq!(tick_state(screen, "npm"), None, "not on screen: nothing is pressed again");
-        let ask = AgentAsk { questions: vec![question(&["Git", "Docker", "Make"], true)] };
+        assert_eq!(
+            tick_state(screen, "npm"),
+            None,
+            "not on screen: nothing is pressed again"
+        );
+        let ask = AgentAsk {
+            questions: vec![question(&["Git", "Docker", "Make"], true)],
+        };
         let keys = answer_keys(Form::Claude, &ask, &[Answer::Options(vec![1, 2])]).unwrap();
         let ticks: Vec<_> = keys.iter().filter_map(|(_, _, t)| t.as_deref()).collect();
         assert_eq!(ticks, vec!["Docker", "Make"]);
@@ -512,11 +685,17 @@ mod tests {
 
     #[test]
     fn nothing_is_submitted_unless_the_review_shows_exactly_the_picks() {
-        let ask = AgentAsk { questions: vec![question(&["Git", "Docker", "Make", "npm"], true)] };
+        let ask = AgentAsk {
+            questions: vec![question(&["Git", "Docker", "Make", "npm"], true)],
+        };
         let picks = [Answer::Options(vec![0, 2, 3])];
         // OpenCode's review, as seen live (wrapped anywhere).
         let opencode = "options Git, Docker, Make and npm\nTools Confirm\nReview\nTools:\nGit,\nMake, npm\nenter submit";
-        assert_eq!(review_matches(opencode, "Review", &ask, &picks), Some(true), "the prompt above the review doesn't count");
+        assert_eq!(
+            review_matches(opencode, "Review", &ask, &picks),
+            Some(true),
+            "the prompt above the review doesn't count"
+        );
         // One extra (Docker) or one missing (npm): not submitted.
         let extra = "Review\nTools: Git, Docker, Make, npm";
         assert_eq!(review_matches(extra, "Review", &ask, &picks), Some(false));
@@ -524,11 +703,32 @@ mod tests {
         assert_eq!(review_matches(missing, "Review", &ask, &picks), Some(false));
         // Claude's review.
         let claude = "Review your answers\n● Which tools do you use?\n → Git, Make, npm\n❯ 1. Submit answers\n2. Cancel";
-        assert_eq!(review_matches(claude, "Review your answers", &ask, &picks), Some(true));
+        assert_eq!(
+            review_matches(claude, "Review your answers", &ask, &picks),
+            Some(true)
+        );
         // Not showing yet.
-        assert_eq!(review_matches("Which tools do you use?\n[ ] Git", "Review your answers", &ask, &picks), None);
+        assert_eq!(
+            review_matches(
+                "Which tools do you use?\n[ ] Git",
+                "Review your answers",
+                &ask,
+                &picks
+            ),
+            None
+        );
         // Whole words: "Git" isn't found inside "GitHub".
-        let ask2 = AgentAsk { questions: vec![question(&["Git", "GitHub"], true)] };
-        assert_eq!(review_matches("Review\nTools: GitHub", "Review", &ask2, &[Answer::Options(vec![1])]), Some(true));
+        let ask2 = AgentAsk {
+            questions: vec![question(&["Git", "GitHub"], true)],
+        };
+        assert_eq!(
+            review_matches(
+                "Review\nTools: GitHub",
+                "Review",
+                &ask2,
+                &[Answer::Options(vec![1])]
+            ),
+            Some(true)
+        );
     }
 }

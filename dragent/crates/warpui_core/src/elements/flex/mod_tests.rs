@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use super::*;
 use crate::elements::{Align, ConstrainedBox, ParentElement, Rect, SavePosition, Stack};
+use crate::color::ColorU;
 use crate::geometry::rect::RectF;
 use crate::platform::WindowStyle;
 use crate::{App, Entity, Presenter, TypedActionView, WindowId, WindowInvalidation};
@@ -711,5 +712,33 @@ fn test_flex_keeps_min_size_room_after_children_by_default() {
         });
         test_view.update(app, |_, ctx| ctx.notify());
         assert_bounds_of_rects(app, window_id, [RectF::new(vec2f(0., 0.), vec2f(40., 30.))]);
+    })
+}
+
+/// A cell as tall as its words, with a background that shows its bounds.
+fn cell(height: f32) -> Box<dyn Element> {
+    let words = Flex::column().with_child(
+        ConstrainedBox::new(crate::elements::Empty::new().finish()).with_height(height).with_width(50.).finish(),
+    );
+    let cell = crate::elements::Container::new(words.finish()).with_background_color(ColorU::white());
+    ConstrainedBox::new(cell.finish()).with_width(50.).finish()
+}
+
+#[test]
+fn cells_of_their_own_width_stretch_in_a_row_without_a_bound_across() {
+    App::test((), |mut app| async move {
+        let app = &mut app;
+        let (window_id, test_view) = app.add_window(WindowStyle::NotStealFocus, |_| {
+            TestDynamicView::new(|_| {
+                let row = Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                    .with_children([cell(20.), cell(30.)]);
+                // A column lets its children be as tall as they want.
+                Flex::column().with_child(row.finish()).finish()
+            })
+        });
+        test_view.update(app, |_, ctx| ctx.notify());
+        let all = [RectF::new(vec2f(0., 0.), vec2f(50., 30.)), RectF::new(vec2f(50., 0.), vec2f(50., 30.))];
+        assert_bounds_of_rects(app, window_id, all);
     })
 }

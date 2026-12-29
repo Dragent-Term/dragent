@@ -5,12 +5,18 @@
 //! person (`cli::team`).
 
 mod board;
+pub(crate) mod crew;
+pub(crate) mod efforts;
 pub(crate) mod live_models;
+pub(crate) mod model_news;
+pub(crate) mod usual_model;
 pub(crate) mod models;
 mod page;
+pub(crate) mod prompts;
 pub(crate) mod sidebar;
 mod summary;
 mod view;
+pub(crate) mod workers;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -41,6 +47,8 @@ pub(crate) enum WorkerState {
     Working,
     /// Waiting at an approval prompt: the person's to answer.
     NeedsApproval,
+    /// Waiting at an approval prompt its lead answers.
+    AsksLead,
     /// Its turn ended.
     Idle,
     /// Its agent doesn't report, or isn't running.
@@ -71,6 +79,8 @@ pub enum TeamsAction {
     Send,
     /// Start or stop dictating into the message box.
     ToggleVoice,
+    /// The dictation shortcut.
+    Dictate,
     /// Fold the coordinations list away, or bring it back.
     ToggleList,
     /// A one-click answer to the lead that isn't a reply to a message
@@ -96,6 +106,7 @@ pub enum TeamsAction {
     ChooseTaskModel(String),
     SetTaskModel {
         task: String,
+        agent: crate::workspace::PromptAgent,
         model: Option<String>,
     },
     CloseModelPicker,
@@ -314,7 +325,7 @@ fn load(selected: Option<String>) -> Result<Loaded, String> {
         crate::team_source::client(id)?;
         if !teams.iter().any(|team| team.id == id) {
             return Err(
-                "Couldn't refresh the selected SSH team. Reconnect its machine to continue.".into(),
+                crate::i18n::translate("teams.load.ssh-refresh-failed", "Couldn't refresh the selected SSH team. Reconnect its machine to continue.").into(),
             );
         }
     }
@@ -351,6 +362,12 @@ fn load(selected: Option<String>) -> Result<Loaded, String> {
     let (workers, lead) = if let (Some(machine), Some(team)) = (&machine, &team) {
         remote_states(&client, team, machine)?
     } else {
+        let lead = team
+            .as_ref()
+            .map(|team| lead_state(&client, team))
+            .unwrap_or_default();
+        let led = team.as_ref().is_some_and(|team| leads_prompts(team, &lead));
+        let now = now_ms();
         let workers = team
             .as_ref()
             .map(|team| {
@@ -358,17 +375,12 @@ fn load(selected: Option<String>) -> Result<Loaded, String> {
                     .iter()
                     .filter(|task| matches!(task.status, TaskStatus::Running | TaskStatus::Blocked))
                     .filter_map(|task| {
-                        Some((
-                            task.id.clone(),
-                            worker_state(task.worker.as_ref()?.pane.as_deref()?),
-                        ))
+                        let (state, since) =
+                            worker_report(task.worker.as_ref()?.pane.as_deref()?);
+                        Some((task.id.clone(), prompts::seen(state, since, led, now)))
                     })
                     .collect()
             })
-            .unwrap_or_default();
-        let lead = team
-            .as_ref()
-            .map(|team| lead_state(&client, team))
             .unwrap_or_default();
         (workers, lead)
     };
@@ -471,22 +483,21 @@ fn remote_states(
         {
             continue;
         }
-        let state = match row["activity"]["event"].as_str() {
-            Some("Start") => WorkerState::Working,
-            Some("PermissionRequest") => WorkerState::NeedsApproval,
-            Some(_) => WorkerState::Idle,
-            None => WorkerState::Unknown,
-        };
-        states.insert(pane.to_string(), state);
+        let state = state_of(row["activity"]["event"].as_str());
+        let since = row["activity"]["at_ms"].as_i64().unwrap_or_default();
+        states.insert(pane.to_string(), (state, since));
     }
     let lead = LeadState {
         state: team
             .lead
             .as_ref()
-            .and_then(|lead| states.get(lead.pane.as_deref()?).copied()),
+            .and_then(|lead| states.get(lead.pane.as_deref()?))
+            .map(|(state, _)| *state),
         cwd,
         asleep: None,
     };
+    let led = leads_prompts(team, &lead);
+    let now = now_ms();
     let workers = team
         .tasks
         .iter()
@@ -495,7 +506,7 @@ fn remote_states(
                 task.id.clone(),
                 states
                     .get(task.worker.as_ref()?.pane.as_deref()?)
-                    .copied()
+                    .map(|(state, since)| prompts::seen(*state, *since, led, now))
                     .unwrap_or(WorkerState::Unknown),
             ))
         })
@@ -518,6 +529,13 @@ fn lead_state(client: &HostClient, team: &Team) -> LeadState {
                 seen.map(|(_, cwd)| cwd)
                     .unwrap_or_else(|| PathBuf::from(&team.project_root)),
             ),
+            asleep: None,
+        };
+    }
+    if let Some(chat) = lead.pane.as_deref().and_then(dragent_host::chat_seat::find) {
+        return LeadState {
+            state: dragent_host::chat_seat::alive(&chat).then(|| worker_state(&chat.id.to_string())),
+            cwd: Some(chat.folder),
             asleep: None,
         };
     }
@@ -709,10 +727,51 @@ fn uncommitted(path: &std::path::Path) -> bool {
 }
 
 fn worker_state(pane: &str) -> WorkerState {
-    let activity = uuid::Uuid::parse_str(pane)
-        .ok()
-        .and_then(dragent_host::agent_sessions::load_activity);
-    match activity.as_ref().map(|activity| activity.event.as_str()) {
+    worker_report(pane).0
+}
+
+/// Allow what the worker on `task` asks, or not.
+pub(crate) fn answer_worker(team: &str, task: &str, allow: bool) -> Result<(), String> {
+    let key = if allow { "enter" } else { "esc" };
+    let asked = json!({"team": team, "task": task, "keys": [key]});
+    crate::team_source::call("task_keys", &asked, &crate::cli::team::Caller::person()).map(|_| ())
+}
+
+/// The person's answer to what the lead of `team` asked in message `asked`.
+pub(crate) fn answer_lead(team: &str, asked: u64, text: &str) -> Result<(), String> {
+    let said = json!({"team": team, "to": "lead", "text": text, "kind": "answer", "reply_to": asked});
+    crate::team_source::call("msg_send", &said, &crate::cli::team::Caller::person()).map(|_| ())
+}
+
+/// What session `pane` last said it's doing, and when.
+fn worker_report(pane: &str) -> (WorkerState, i64) {
+    let report = match dragent_host::chat_seat::find(pane) {
+        Some(chat) => Some(dragent_host::chat_seat::activity(&chat)),
+        None => uuid::Uuid::parse_str(pane)
+            .ok()
+            .and_then(dragent_host::agent_sessions::load_activity)
+            .map(|activity| (activity.event, activity.at_ms as i64)),
+    };
+    let (event, at) = report.unzip();
+    (state_of(event.as_deref()), at.unwrap_or_default())
+}
+
+/// Whether workers' prompts go to the lead first: it answers them in this
+/// team, and it runs without waiting at a prompt itself.
+fn leads_prompts(team: &Team, lead: &LeadState) -> bool {
+    team.lead_answers_prompts
+        && lead.state.is_some_and(|state| state != WorkerState::NeedsApproval)
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn state_of(event: Option<&str>) -> WorkerState {
+    match event {
         Some("Start") => WorkerState::Working,
         Some("PermissionRequest") => WorkerState::NeedsApproval,
         Some(_) => WorkerState::Idle,
@@ -724,48 +783,78 @@ fn worker_state(pane: &str) -> WorkerState {
 /// many), for the sidebar badge and alerts (off the main thread). Also
 /// notes which sessions are teams' workers (see [`is_worker`]).
 pub fn overview() -> Overview {
+    let noted = workers::teams();
     match crate::team_source::list() {
         Ok(teams) => {
+            workers::keep_only(noted, |id| teams.iter().any(|team| team.id == id));
             if let Ok(mut workers) = worker_panes().write() {
                 *workers = teams
                     .iter()
                     .flat_map(|team| team.worker_panes.iter().cloned())
                     .collect();
             }
+            note_leads(&teams);
             // Work on this computer whose next tasks are due: the window
             // starts them (a remote machine starts its own).
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|elapsed| elapsed.as_millis() as i64)
-                .unwrap_or(0);
-            let due: Vec<(String, Vec<String>)> = HostClient::connect_existing()
-                .map(|client| {
-                    teams
-                        .iter()
-                        .filter(|team| team.status == dragent_host::team::TeamStatus::Running)
-                        .filter(|team| crate::team_source::split(&team.id).0.is_none())
-                        .filter_map(|summary| {
-                            let TeamResponse::Team(team) = client
-                                .team(TeamRequest::Get {
-                                    team: summary.id.clone(),
-                                })
-                                .ok()?
-                            else {
-                                return None;
-                            };
-                            let due = dragent_host::team_commands::due_to_start(
-                                &team,
-                                now,
-                                &dragent_host::team_commands::session_activity,
-                            );
-                            (!due.is_empty()).then(|| (team.id.clone(), due))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
+            let now = now_ms();
+            let mut led = HashMap::new();
+            let mut crews = crew::Crews::new();
+            let mut due = Vec::new();
+            let mut groups = Vec::new();
+            let client = HostClient::connect_existing().ok();
+            for (team, needs_you) in sidebar::load(&teams) {
+                let here = crate::team_source::split(&team.id).0.is_none();
+                let running = here && team.status == dragent_host::team::TeamStatus::Running;
+                let leads = running
+                    && client
+                        .as_ref()
+                        .is_some_and(|client| leads_prompts(&team, &lead_state(client, &team)));
+                groups.push(sidebar::group_of(&team, crew::waits(&team, needs_you), |task| {
+                    running && crew::asks_person(task, leads, now, worker_report)
+                }));
+                if !here {
+                    continue;
+                }
+                let lead = team.lead.as_ref().and_then(|lead| lead.pane.as_deref());
+                if let Some(chat) = lead.and_then(dragent_host::chat_seat::find) {
+                    let asked = |pane: &str| {
+                        dragent_host::chat_seat::asks(client.as_ref()?, pane)
+                    };
+                    let crew = crew::of(&team, leads, now, worker_report, asked);
+                    crews.entry(chat.id).or_default().push(crew);
+                }
+                if !running {
+                    continue;
+                }
+                if leads {
+                    led.extend(team.tasks.iter().filter(|task| task.under_way()).filter_map(|task| {
+                        let worker = prompts::Worker {
+                            agent: task.agent.clone().unwrap_or_default(),
+                            task: format!("{} · {}", task.id, task.title),
+                        };
+                        Some((task.worker.as_ref()?.pane.clone()?, worker))
+                    }));
+                }
+                let next = dragent_host::team_commands::due_to_start(
+                    &team,
+                    now,
+                    &dragent_host::team_commands::session_activity,
+                );
+                if !next.is_empty() {
+                    due.push((team.id.clone(), next));
+                }
+            }
+            prompts::note_led(led);
             Overview {
                 listed: true,
-                groups: sidebar::groups(&teams),
+                unanswered: prompts::overdue(),
+                crews,
+                groups,
+                working: teams
+                    .iter()
+                    .filter(|team| team.status == dragent_host::team::TeamStatus::Running)
+                    .map(|team| team.running)
+                    .sum(),
                 due,
                 dragent_leads: teams
                     .iter()
@@ -794,10 +883,17 @@ pub struct Overview {
     /// Teams Dragent's own agent leads: (id, its session). The window
     /// showing that agent brings it its news.
     pub dragent_leads: Vec<(String, String)>,
+    /// Workers' permission prompts their lead left unanswered: (session,
+    /// who). The person is told now.
+    pub unanswered: Vec<(String, prompts::Worker)>,
+    /// The teams chats lead, by the chat.
+    pub crews: crew::Crews,
     /// Teams on this computer whose next tasks start now: (id, tasks).
     pub due: Vec<(String, Vec<String>)>,
     /// Each coordination's lead and task checkouts, for the sidebar groups.
     pub groups: Vec<sidebar::CoordinationGroup>,
+    /// Workers at work across every coordination (the sidebar's loader).
+    pub working: usize,
 }
 
 /// How long what a window saw a lead doing counts: it looks every few
@@ -857,6 +953,41 @@ pub fn is_worker(pane: &str) -> bool {
         .is_ok_and(|workers| workers.contains(pane))
 }
 
+/// The teams' leads (session by team), and the teams with a worker at work.
+#[derive(Default)]
+struct Leads {
+    of: HashMap<String, String>,
+    at_work: std::collections::HashSet<String>,
+}
+
+fn leads() -> &'static std::sync::RwLock<Leads> {
+    static LEADS: std::sync::OnceLock<std::sync::RwLock<Leads>> = std::sync::OnceLock::new();
+    LEADS.get_or_init(Default::default)
+}
+
+fn note_leads(teams: &[TeamSummary]) {
+    if let Ok(mut leads) = leads().write() {
+        let lead = |team: &TeamSummary| Some((team.id.clone(), team.lead_pane.clone()?));
+        leads.of = teams.iter().filter_map(lead).collect();
+        leads.at_work = teams.iter().filter(|team| team.running > 0).map(|team| team.id.clone()).collect();
+    }
+}
+
+/// A worker of `team` just started, known before the next look at the teams.
+pub(crate) fn note_at_work(team: &str) {
+    if let Ok(mut leads) = leads().write() {
+        leads.at_work.insert(team.to_string());
+    }
+}
+
+/// Whether a turn of `pane` ending is no news for the person: a worker's
+/// (its lead reports on it), or that of a lead whose workers are at work,
+/// which only rests until they report.
+pub fn ends_quietly(pane: &str) -> bool {
+    let rests = |leads: &Leads| leads.at_work.iter().any(|team| leads.of.get(team).is_some_and(|lead| lead == pane));
+    is_worker(pane) || leads().read().is_ok_and(|leads| rests(&leads))
+}
+
 /// Data a team alert carries back when it's clicked.
 pub const ALERT_PREFIX: &str = "dragent-team:";
 
@@ -873,6 +1004,15 @@ impl View for TeamsView {
 
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
         page::render(self, app)
+    }
+}
+
+impl TeamsView {
+    /// The coordination shown, when `pane` is one of its workers.
+    pub(crate) fn team_with_worker(&self, pane: &str) -> Option<String> {
+        let team = self.team.as_ref()?;
+        let mut workers = team.tasks.iter().filter_map(|task| task.worker.as_ref()?.pane.as_deref());
+        workers.any(|worker| worker == pane).then(|| team.id.clone())
     }
 }
 
@@ -932,9 +1072,9 @@ impl TypedActionView for TeamsView {
                     ctx.focus_self();
                 });
             }
-            TeamsAction::SetTaskModel { task, model } => {
+            TeamsAction::SetTaskModel { task, agent, model } => {
                 if let Some(team) = team {
-                    self.act("task_model", json!({"team": team, "task": task, "model": model.as_deref().unwrap_or("none")}), ctx);
+                    self.act("task_model", json!({"team": team, "task": task, "agent": agent.command_key(), "model": model.as_deref().unwrap_or("none")}), ctx);
                 }
                 self.model_task = None;
             }
@@ -1041,6 +1181,11 @@ impl TypedActionView for TeamsView {
                 }
             }
             TeamsAction::ToggleVoice => self.toggle_voice(ctx),
+            TeamsAction::Dictate => {
+                if crate::voice::keys::pressed() {
+                    self.toggle_voice(ctx);
+                }
+            }
             TeamsAction::Say(text) => {
                 if let Some(team) = team {
                     self.answer(

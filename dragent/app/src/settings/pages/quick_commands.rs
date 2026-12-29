@@ -15,7 +15,7 @@ use crate::theme::Theme;
 use super::super::action::SettingsAction;
 use super::super::settings_view::SettingsView;
 use super::super::widgets::{
-    card_rows, danger_button, group_label, page_header, primary_button, row_field,
+    card_rows, danger_button, first_group_label, group_label, page_header, primary_button, row_field,
     secondary_button, segmented_control, setting_row, SegmentOption,
 };
 use super::super::SettingsEvent;
@@ -47,8 +47,8 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         ui,
         id,
         [
-            (Kind::TerminalCommand, "Terminal command"),
-            (Kind::AgentPrompt, "Agent prompt"),
+            (Kind::TerminalCommand, crate::i18n::translate("settings.quick_commands.terminal-command", "Terminal command")),
+            (Kind::AgentPrompt, crate::i18n::translate("settings.quick_commands.agent-prompt", "Agent prompt")),
         ]
         .into_iter()
         .map(|(kind, label)| SegmentOption {
@@ -67,13 +67,13 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         id,
         vec![
             SegmentOption {
-                label: "Global".to_string(),
+                label: crate::i18n::translate("settings.quick_commands.global", "Global").to_string(),
                 selected: is_global,
                 hover: view.hover("quick_scope_global"),
                 action: act(QuickCommandAction::SetScopeGlobal),
             },
             SegmentOption {
-                label: "Project".to_string(),
+                label: crate::i18n::translate("settings.quick_commands.project", "Project").to_string(),
                 selected: !is_global,
                 hover: view.hover("quick_scope_project"),
                 action: act(QuickCommandAction::SetScopeProject(
@@ -88,8 +88,8 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         form_rows.push(setting_row(
             theme,
             ui,
-            "Label",
-            Some("Name shown in the terminal palette."),
+            &crate::i18n::translate("settings.quick_commands.label", "Label"),
+            Some(&crate::i18n::translate("settings.quick_commands.name-shown-in-the-terminal-palette", "Name shown in the terminal palette.")),
             row_field(theme, editor),
         ));
     }
@@ -97,25 +97,25 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         form_rows.push(setting_row(
             theme,
             ui,
-            "Command",
-            Some("Shell text to run, or the prompt text for an agent prompt."),
+            &crate::i18n::translate("machines.detail.command", "Command"),
+            Some(&crate::i18n::translate("settings.quick_commands.shell-text-to-run-or-the-prompt-text-for-an-agen", "Shell text to run, or the prompt text for an agent prompt.")),
             row_field(theme, editor),
         ));
     }
-    form_rows.push(setting_row(theme, ui, "When chosen", None, kind_control));
+    form_rows.push(setting_row(theme, ui, &crate::i18n::translate("settings.quick_commands.when-chosen", "When chosen"), None, kind_control));
     form_rows.push(setting_row(
         theme,
         ui,
-        "Scope",
-        Some("Global runs everywhere; a project runs only in that project's panes."),
+        &crate::i18n::translate("settings.quick_commands.scope", "Scope"),
+        Some(&crate::i18n::translate("settings.quick_commands.global-runs-everywhere-a-project-runs-only-in-th", "Global runs everywhere; a project runs only in that project's panes.")),
         scope_control,
     ));
     if let Some(editor) = &view.quick_scope_editor {
         form_rows.push(setting_row(
             theme,
             ui,
-            "Project root",
-            Some("Empty for Global. Pick a project below or type its root path."),
+            &crate::i18n::translate("settings.quick_commands.project-root", "Project root"),
+            Some(&crate::i18n::translate("settings.quick_commands.empty-for-global-pick-a-project-below-or-type-it", "Empty for Global. Pick a project below or type its root path.")),
             row_field(theme, editor),
         ));
     }
@@ -146,13 +146,13 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
             ui,
             id,
             view.hover("quick_project_current"),
-            "Current project",
+            &crate::i18n::translate("settings.quick_commands.current-project", "Current project"),
             act(QuickCommandAction::SetScopeProject(
                 view.project_root.to_string_lossy().into_owned(),
             )),
         ));
     }
-    form_rows.push(setting_row(theme, ui, "Use project", None, picker.finish()));
+    form_rows.push(setting_row(theme, ui, &crate::i18n::translate("settings.quick_commands.use-project", "Use project"), None, picker.finish()));
 
     let mut buttons = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -162,10 +162,10 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         ui,
         id,
         view.hover("quick_save"),
-        if editing {
-            "Save changes"
+        &if editing {
+            crate::i18n::translate("settings.agent-commands.save", "Save changes")
         } else {
-            "Add quick command"
+            crate::i18n::translate("settings.quick_commands.add-quick-command", "Add quick command").to_string()
         },
         act(QuickCommandAction::Save),
     ));
@@ -175,14 +175,14 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
             ui,
             id,
             view.hover("quick_cancel"),
-            "Cancel",
+            &crate::i18n::translate("settings.quick_commands.cancel", "Cancel"),
             act(QuickCommandAction::CancelEdit),
         ));
     }
     form_rows.push(setting_row(
         theme,
         ui,
-        if editing { "Editing" } else { "New command" },
+        &if editing { crate::i18n::translate("settings.editor.editing", "Editing") } else { crate::i18n::translate("settings.quick_commands.new-command", "New command").to_string() },
         None,
         buttons.finish(),
     ));
@@ -191,7 +191,7 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         form_rows.push(setting_row(
             theme,
             ui,
-            "Check the form",
+            &crate::i18n::translate("settings.quick_commands.check-the-form", "Check the form"),
             None,
             Container::new(crate::machine_ui::text(ui, error, 12.0, theme.ui_red())).finish(),
         ));
@@ -203,11 +203,11 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         .with_child(page_header(
             theme,
             ui,
-            "Quick commands",
-            "Reusable terminal snippets. Choose one from a terminal pane with the workflow palette \
-             (Ctrl/Cmd+Shift+P): terminal commands run in the pane, agent prompts go to its agent.",
+            &crate::i18n::translate("settings.quick_commands.quick-commands", "Quick commands"),
+            &crate::i18n::translate("settings.quick_commands.reusable-terminal-snippets-choose-one-from-a-ter", "Reusable terminal snippets. Choose one from a terminal pane with the workflow palette \
+             (Ctrl/Cmd+Shift+P): terminal commands run in the pane, agent prompts go to its agent."),
         ))
-        .with_child(group_label(theme, ui, if editing { "Edit quick command" } else { "Add quick command" }))
+        .with_child(first_group_label(theme, ui, if editing { crate::i18n::intern_label(crate::i18n::translate("settings.quick_commands.edit-quick-command", "Edit quick command")) } else { crate::i18n::intern_label(crate::i18n::translate("settings.quick_commands.add-quick-command", "Add quick command")) }))
         .with_child(card_rows(theme, form_rows));
 
     // Grouped list: Global first, then per project root.
@@ -232,7 +232,7 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 ui,
                 id,
                 view.hover(&format!("quick_edit_{}", cmd.id)),
-                "Edit",
+                &crate::i18n::translate("settings.quick_commands.edit", "Edit"),
                 act(QuickCommandAction::Edit(cmd.id.clone())),
             ))
             .with_child(danger_button(
@@ -240,10 +240,10 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 ui,
                 id,
                 view.hover(&format!("quick_delete_{}", cmd.id)),
-                if confirming {
-                    "Confirm delete"
+                &if confirming {
+                    crate::i18n::translate("settings.org.confirm-delete-team", "Confirm delete")
                 } else {
-                    "Delete"
+                    crate::i18n::translate("settings.quick_commands.delete", "Delete").to_string()
                 },
                 act(QuickCommandAction::Delete(cmd.id.clone())),
             ))
@@ -271,16 +271,16 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         col = col.with_child(
             Container::new(crate::machine_ui::text(
                 ui,
-                "No quick commands yet. Add one above.",
-                12.0,
-                theme.disabled_text(),
+                crate::i18n::translate("settings.quick_commands.no-quick-commands-yet-add-one-above", "No quick commands yet. Add one above."),
+                11.5,
+                theme.sub_text(),
             ))
             .with_padding_top(12.0)
             .finish(),
         );
     } else {
         if !global.is_empty() {
-            col = col.with_child(group("Global", &global));
+            col = col.with_child(group(&crate::i18n::translate("settings.quick_commands.global", "Global"), &global));
         }
         for (root, cmds) in &by_project {
             let name = view
@@ -289,7 +289,7 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 .find(|p| &p.root == root)
                 .map(|p| p.name.clone())
                 .unwrap_or_else(|| root.display().to_string());
-            col = col.with_child(group(&format!("Project · {name}"), cmds));
+            col = col.with_child(group(&crate::i18n::translate_fmt("settings.quick_commands.project-name", "Project · {name}", &[("name", name.to_string().as_str())]), cmds));
         }
     }
 
@@ -301,7 +301,7 @@ impl SettingsView {
         if self.quick_label_editor.is_none() {
             let initial = self.quick_draft_label.clone();
             self.quick_label_editor =
-                Some(self.make_text_editor(ctx, "Git status", "quick_label", &initial, false));
+                Some(self.make_text_editor(ctx, &crate::i18n::translate("settings.quick_commands.git-status", "Git status"), "quick_label", &initial, false));
         }
         if self.quick_command_editor.is_none() {
             let initial = self.quick_draft_command.clone();
@@ -421,7 +421,7 @@ impl SettingsView {
                 let label = self.quick_draft_label.trim().to_string();
                 let command = self.quick_draft_command.trim().to_string();
                 if label.is_empty() || command.is_empty() {
-                    self.quick_error = Some("Label and command are both required.".to_string());
+                    self.quick_error = Some(crate::i18n::translate("settings.quick_commands.label-and-command-are-both-required", "Label and command are both required.").to_string());
                     ctx.notify();
                     return;
                 }
@@ -453,7 +453,7 @@ impl SettingsView {
                     },
                 };
                 if !cmd.is_valid() {
-                    self.quick_error = Some("Label and command are both required.".to_string());
+                    self.quick_error = Some(crate::i18n::translate("settings.quick_commands.label-and-command-are-both-required", "Label and command are both required.").to_string());
                     ctx.notify();
                     return;
                 }

@@ -26,9 +26,12 @@ fn api_err(e: crate::api::ApiError) -> AgentError {
         crate::api::ApiError::LocalMode => {
             AgentError::BackendUnavailable(crate::api::NEEDS_ACCOUNT.to_string())
         }
-        crate::api::ApiError::NotAuthenticated => AgentError::BackendUnavailable(
-            "Sign in required to perform self-healing diagnostics".to_string(),
-        ),
+        crate::api::ApiError::NotAuthenticated => {
+            AgentError::BackendUnavailable(crate::i18n::translate(
+                crate::agent::ids::GRAPHQL_SIGNIN_REQUIRED,
+                "Sign in required to perform self-healing diagnostics",
+            ))
+        }
         other => AgentError::BackendUnavailable(other.to_string()),
     }
 }
@@ -236,11 +239,21 @@ impl AgentApi for GraphqlAgentApi {
         let data: ReportData =
             serde_json::from_value(body.get("data").cloned().unwrap_or(serde_json::Value::Null))
                 .map_err(|e| {
-                    AgentError::Internal(format!("Failed to parse analysis response: {e}"))
+                    AgentError::Internal({
+                        let e_s = e.to_string();
+                        crate::i18n::translate_fmt(
+                            crate::agent::ids::GRAPHQL_PARSE_FAILED,
+                            "Failed to parse analysis response: {e}",
+                            &[("e", e_s.as_str())],
+                        )
+                    })
                 })?;
 
         let analysis = data.report_block_completed.ok_or_else(|| {
-            AgentError::Internal("GraphQL response contains empty analysis data".to_string())
+            AgentError::Internal(crate::i18n::translate(
+                crate::agent::ids::GRAPHQL_EMPTY_ANALYSIS,
+                "GraphQL response contains empty analysis data",
+            ))
         })?;
 
         Ok(BlockAnalysis {
@@ -264,7 +277,12 @@ fn first_graphql_message(errs: &serde_json::Value) -> String {
         .and_then(|e| e.get("message"))
         .and_then(|m| m.as_str())
         .map(|s| s.to_string())
-        .unwrap_or_else(|| "The request failed. Please try again.".to_string())
+        .unwrap_or_else(|| {
+            crate::i18n::translate(
+                crate::agent::ids::GRAPHQL_REQUEST_FAILED,
+                "The request failed. Please try again.",
+            )
+        })
 }
 
 /// `request` straight to the provider when the user has their own key for

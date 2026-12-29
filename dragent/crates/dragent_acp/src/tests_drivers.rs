@@ -191,8 +191,8 @@ fn fake_claude() -> Claude {
             let ok = |response: Value| json!({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": response}});
             match m["request"]["subtype"].as_str() {
                 Some("initialize") => vec![ok(json!({"models": [
-                    {"value": "default", "displayName": "Default (recommended)", "description": "Opus"},
-                    {"value": "sonnet", "displayName": "Sonnet", "description": "Fast"}
+                    {"value": "default", "displayName": "Default (recommended)", "description": "Opus", "resolvedModel": "claude-sonnet-9"},
+                    {"value": "sonnet", "displayName": "Sonnet", "description": "Fast", "resolvedModel": "claude-sonnet-9"}
                 ]}))],
                 Some("set_model") => vec![ok(json!({}))],
                 Some("interrupt") => vec![
@@ -235,6 +235,7 @@ fn claude_lists_its_models_and_switches_them() {
     assert_eq!(session.id.len(), 36, "a fresh session id is a UUID");
     let model = session.options.model.unwrap();
     assert_eq!(model.current, "default");
+    assert_eq!(claude.usual_model().as_deref(), Some("sonnet"), "the listed model that default stands for");
     assert_eq!(model.choices.len(), 2);
     let options = claude.set_option(&session.id, &SetVia::Model, "sonnet").unwrap().unwrap();
     assert_eq!(options.model.unwrap().current, "sonnet");
@@ -281,12 +282,18 @@ fn claude_stop_interrupts_the_running_turn() {
 
 #[test]
 fn every_chat_agent_has_a_driver() {
-    for provider in ["claude", "codex", "opencode", "gemini", "qwen", "cursor-agent", "copilot"] {
-        assert!(driver_for(provider).is_some(), "{provider}");
+    for agent in crate::agents::AGENTS {
+        assert!(driver_for(agent.id).is_some(), "{}", agent.id);
+        assert_eq!(driver_for(agent.id).unwrap().1, agent.program, "{}", agent.id);
     }
     assert_eq!(driver_for("codex").unwrap().0, DriverKind::Codex);
     assert_eq!(driver_for("claude").unwrap().0, DriverKind::Claude);
     assert!(launch("claude").is_none(), "Claude isn't an ACP agent");
+    // Adapters start their own binary, never a fetched package.
+    assert_eq!(launch("amp"), Some(("amp-acp", &[][..])));
+    assert_eq!(launch("pi"), Some(("pi-acp", &[][..])));
+    assert_eq!(launch("junie").unwrap().1, &["--acp=true"]);
+    assert_eq!(launch("droid").unwrap().1, &["exec", "--output-format", "acp"]);
 }
 
 // ── Live, against the CLIs on this machine ──────────────────────────────
@@ -379,5 +386,25 @@ done
     let seen = drain(&events);
     assert!(!seen.iter().any(|e| matches!(e, Event::Exited)), "the refused attempt's exit is old news");
     claude.shutdown();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// An ACP agent that exits at once, saying why on its error output: opening
+/// fails promptly (no hang) and keeps what it said.
+#[test]
+#[cfg(unix)]
+fn an_agent_that_exits_at_once_says_why_on_its_error_output() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("fake-acp-exit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("grok");
+    std::fs::write(&script, "#!/bin/sh\necho 'boom: set up needed first' >&2\nexit 3\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let driver: Arc<dyn ChatDriver> = start_chat("grok", &script, &[], &dir, &[], Vec::new()).unwrap();
+    let error = driver.open(&dir, None).unwrap_err();
+    assert_eq!(error.code, -1, "{error}");
+    let why = driver.error_output().expect("its error output is kept").to_string();
+    assert!(why.contains("boom: set up needed first"), "{why}");
+    driver.shutdown();
     std::fs::remove_dir_all(&dir).ok();
 }

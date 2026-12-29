@@ -4,6 +4,7 @@
 //! and the team/new-work tab openers. Moved verbatim from
 //! `action_workspace_tabs.rs` (pure move; private methods raised to
 //! `pub(super)`, `super::` paths repointed one level up).
+use crate::workspace::ErrorNotice;
 
 use super::*;
 
@@ -66,7 +67,6 @@ impl WorkspaceView {
                 remote_line,
                 project_root,
                 definition_id,
-                extras,
                 ctx,
             );
             return;
@@ -86,8 +86,6 @@ impl WorkspaceView {
                 tab_id,
                 terminal,
                 &remote_line,
-                &extras,
-                &provider_key,
                 Some(&env),
                 ctx,
             );
@@ -119,8 +117,7 @@ impl WorkspaceView {
                             if lower.contains("windows") || lower == "win32" {
                                 return Err((
                                     true,
-                                    "Saved accounts aren't supported on Windows machines yet"
-                                        .to_string(),
+                                    crate::i18n::translate("workspace.action_workspace_tabs.launch.saved-accounts-windows", "Saved accounts aren't supported on Windows machines yet"),
                                 ));
                             }
                         }
@@ -137,14 +134,14 @@ impl WorkspaceView {
                             Ok(env)
                         }
                         Ok(other) => {
-                            Err((false, format!("unexpected development response: {other:?}")))
+                            Err((false, crate::i18n::translate_fmt("workspace.past_sessions.unexpected-development-response", "unexpected development response: {response}", &[("response", &format!("{other:?}"))])))
                         }
                         Err(error) => Err((false, error)),
                     }
                 })
                 .await
                 .unwrap_or_else(|error| {
-                    Err((false, format!("launch environment task failed: {error}")))
+                    Err((false, crate::i18n::translate_fmt("workspace.action_workspace_tabs.launch.env-task-failed", "launch environment task failed: {error}", &[("error", &error.to_string())])))
                 })
             },
             move |view, result, ctx| {
@@ -160,8 +157,6 @@ impl WorkspaceView {
                             tab_id,
                             terminal,
                             &remote_line,
-                            &extras,
-                            &provider_key,
                             Some(&env),
                             ctx,
                         );
@@ -172,8 +167,6 @@ impl WorkspaceView {
                                 tab_id,
                                 terminal,
                                 &remote_line,
-                                &extras,
-                                &provider_key,
                                 None,
                                 ctx,
                             );
@@ -204,7 +197,8 @@ impl WorkspaceView {
         let terminal = match &new_tab.pane {
             super::super::pane::WorkspacePane::Terminal(terminal) => terminal.clone(),
             super::super::pane::WorkspacePane::Settings(_)
-            | super::super::pane::WorkspacePane::Browser(_) => return None,
+            | super::super::pane::WorkspacePane::Browser(_)
+            | super::super::pane::WorkspacePane::Chat(_) => return None,
         };
         self.tabs.push(new_tab);
         self.active_tab_id = new_tab_id;
@@ -213,15 +207,13 @@ impl WorkspaceView {
     }
 
     /// Type a remote agent's launch line into the tab opened for it and run
-    /// the picker's after-launch steps. `env` (when known) carries the
+    /// it. `env` (when known) carries the
     /// account's environment as a prefix.
     fn submit_remote_agent_line(
         &mut self,
         tab_id: usize,
         terminal: warpui::ViewHandle<crate::terminal::TerminalView>,
         remote_line: &str,
-        extras: &AgentLaunchExtras,
-        provider_key: &str,
         env: Option<&dragent_host::agent_accounts::LaunchEnv>,
         ctx: &mut ViewContext<Self>,
     ) {
@@ -234,11 +226,9 @@ impl WorkspaceView {
             Some(env) => prefix_remote_launch_line(remote_line, env),
             None => remote_line.to_string(),
         };
-        let handle = terminal.clone();
         ctx.update_view(&terminal, |terminal, terminal_ctx| {
             terminal.submit_shell_command(&command, terminal_ctx);
         });
-        self.apply_picker_after_launch(handle, extras, provider_key, ctx);
     }
 
     /// Whether the agent tab is still open, active or parked.
@@ -265,7 +255,7 @@ impl WorkspaceView {
                 terminal.set_host_error_notice(message.clone(), terminal_ctx);
             });
         }
-        self.show_error_notice("Provider accounts", message, ctx);
+        self.show_error_notice(ErrorNotice::ProviderAccounts, message, ctx);
     }
 
     /// Create the tab for a remote agent launch and submit its (already
@@ -277,14 +267,8 @@ impl WorkspaceView {
         command: String,
         project_root: Option<std::path::PathBuf>,
         definition_id: String,
-        extras: AgentLaunchExtras,
         ctx: &mut ViewContext<Self>,
     ) {
-        let provider_key = definition_id
-            .rsplit(':')
-            .next()
-            .unwrap_or(&definition_id)
-            .to_string();
         let Some((tab_id, terminal)) =
             self.open_remote_agent_tab(label, project_root, definition_id, ctx)
         else {
@@ -294,8 +278,6 @@ impl WorkspaceView {
             tab_id,
             terminal,
             &command,
-            &extras,
-            &provider_key,
             None,
             ctx,
         );
@@ -330,7 +312,7 @@ impl WorkspaceView {
                 .entry(machine_id)
                 .or_insert_with(MachineAccountCache::default);
             entry.loading = false;
-            entry.error = Some("not connected".to_string());
+            entry.error = Some(crate::i18n::translate("workspace.action_workspace_tabs.launch.not-connected", "not connected"));
             entry.machine_name = machine_name;
             ctx.notify();
             return;
@@ -343,7 +325,7 @@ impl WorkspaceView {
                         defaults,
                         ..
                     })) => Ok((profiles, defaults)),
-                    Ok(other) => Err(format!("unexpected development response: {other:?}")),
+                    Ok(other) => Err(crate::i18n::translate_fmt("workspace.past_sessions.unexpected-development-response", "unexpected development response: {response}", &[("response", &format!("{other:?}"))])),
                     Err(error) => Err(error),
                 }
             },
@@ -628,7 +610,7 @@ impl WorkspaceView {
                             view.save_session(ctx);
                             if let Some(warning) = recipe_warning {
                                 view.show_error_notice(
-                                    "Environment recipe warning",
+                                    ErrorNotice::EnvironmentRecipeWarning,
                                     format!("{}\n{warning}", removed_project.display()),
                                     ctx,
                                 );
@@ -637,7 +619,7 @@ impl WorkspaceView {
                         }
                         Err(error) => {
                             view.show_error_notice(
-                                "Couldn’t delete workspace folder",
+                                ErrorNotice::CouldntDeleteWorkspaceFolder,
                                 format!("{}\n{error}", removed_project.display()),
                                 ctx,
                             );
@@ -719,7 +701,7 @@ impl WorkspaceView {
                             view.save_session(ctx);
                             if let Some(warning) = recipe_warning {
                                 view.show_error_notice(
-                                    "Environment recipe warning",
+                                    ErrorNotice::EnvironmentRecipeWarning,
                                     format!("{}\n{warning}", removed_project.display()),
                                     ctx,
                                 );
@@ -730,7 +712,7 @@ impl WorkspaceView {
                             // The workspace has already left the window, so
                             // nothing else would say its folder is still there.
                             view.show_error_notice(
-                                "Couldn’t delete workspace folder",
+                                ErrorNotice::CouldntDeleteWorkspaceFolder,
                                 format!("{}\n{error}", removed_project.display()),
                                 ctx,
                             );
@@ -780,17 +762,53 @@ pub(crate) fn agent_launch_line(
     }
 }
 
-/// Append the picker's model/effort launch flags to a launch line, before
-/// a trailing `--` separator when the line has one (Codex's default args
-/// end with it; flags after it would become prompt text, not flags).
-/// Claude's effort has no flag here — it is typed at its prompt after
-/// boot (see `apply_picker_after_launch`).
+/// Add the picker's model and effort to a launch line, before a trailing
+/// `--` separator when the line has one (Codex's default args end with it;
+/// flags after it would become prompt text, not flags).
 pub(crate) fn apply_picker_launch_flags(
     command: &str,
     provider_key: &str,
     extras: &AgentLaunchExtras,
 ) -> String {
-    pub(super) fn quote(token: &str) -> String {
+    let command = with_flags(command, &picker_launch_flags(provider_key, extras));
+    // PowerShell has no way to set one for a single command.
+    match picker_launch_variable(provider_key, extras).filter(|_| !cfg!(windows)) {
+        Some((name, value)) => format!("{name}='{value}' {command}"),
+        None => command,
+    }
+}
+
+/// [`apply_picker_launch_flags`] for a line that names its model already.
+pub(crate) fn apply_picker_effort(command: &str, provider_key: &str, extras: &AgentLaunchExtras) -> String {
+    let effort = AgentLaunchExtras { model: None, ..extras.clone() };
+    // Some lines end in the flag that takes the prompt.
+    let command = crate::terminal::view::agent_launch_choices::after_program(
+        command,
+        &picker_launch_flags(provider_key, &effort),
+    );
+    match picker_launch_variable(provider_key, extras).filter(|_| !cfg!(windows)) {
+        Some((name, value)) => format!("{name}='{value}' {command}"),
+        None => command,
+    }
+}
+
+/// OpenCode takes an effort only from its configuration, and there only
+/// beside the model it is for. The value holds no quote.
+pub(crate) fn picker_launch_variable(
+    provider_key: &str,
+    extras: &AgentLaunchExtras,
+) -> Option<(&'static str, String)> {
+    let picked = |value: &Option<String>| value.clone().filter(|value| !value.is_empty() && value != "default");
+    // The screen named the model it uses by itself; the effort is for that one.
+    let model = picked(&extras.model).or_else(|| crate::teams::usual_model::of(provider_key));
+    let (model, variant) = (model?, picked(&extras.effort)?);
+    let value = serde_json::json!({"agent": {"build": {"model": model, "variant": variant}}}).to_string();
+    (provider_key == "opencode" && !value.contains('\'')).then_some(("OPENCODE_CONFIG_CONTENT", value))
+}
+
+/// The flags for the picker's model and effort.
+pub(crate) fn picker_launch_flags(provider_key: &str, extras: &AgentLaunchExtras) -> String {
+    fn quote(token: &str) -> String {
         if token.is_empty()
             || token
                 .chars()
@@ -809,7 +827,7 @@ pub(crate) fn apply_picker_launch_flags(
     {
         if matches!(
             provider_key,
-            "claude" | "codex" | "gemini" | "qwen" | "opencode" | "cursor-agent" | "copilot"
+            "claude" | "codex" | "gemini" | "qwen" | "opencode" | "cursor-agent" | "copilot" | "agy"
         ) {
             flags.push("--model".to_string());
             flags.push(quote(model));
@@ -820,33 +838,66 @@ pub(crate) fn apply_picker_launch_flags(
         .as_deref()
         .filter(|l| !l.is_empty() && *l != "default")
     {
-        match provider_key {
-            "codex" => {
-                flags.push("-c".to_string());
-                flags.push(quote(&format!("model_reasoning_effort={level}")));
-            }
-            "copilot" => {
-                flags.push("--reasoning-effort".to_string());
-                flags.push(quote(level));
-            }
-            "opencode" => {
-                flags.push("--variant".to_string());
-                flags.push(quote(level));
-            }
-            _ => {}
+        let flag = match provider_key {
+            "claude" | "agy" => "--effort",
+            "codex" => "-c",
+            "copilot" => "--reasoning-effort",
+            _ => "",
+        };
+        if !flag.is_empty() {
+            flags.push(flag.to_string());
+            flags.push(match provider_key {
+                "codex" => quote(&format!("model_reasoning_effort={level}")),
+                _ => quote(level),
+            });
         }
     }
+    flags.join(" ")
+}
+
+fn with_flags(command: &str, flags: &str) -> String {
     if flags.is_empty() {
         return command.to_string();
     }
-    let joined = flags.join(" ");
     let trimmed = command.trim_end();
     if trimmed == "--" {
-        format!("{joined} --")
+        format!("{flags} --")
     } else if let Some(prefix) = trimmed.strip_suffix(" --") {
-        format!("{prefix} {joined} --")
+        format!("{prefix} {flags} --")
+    } else if let Some(prefix) = trimmed.strip_suffix(" -i") {
+        // The prompt follows it.
+        format!("{prefix} {flags} -i")
     } else {
-        format!("{trimmed} {joined}")
+        format!("{trimmed} {flags}").trim_start().to_string()
+    }
+}
+
+#[cfg(test)]
+mod picked_launch_tests {
+    use super::*;
+
+    #[test]
+    fn every_agent_is_told_its_effort_the_way_it_takes_it() {
+        let extras = AgentLaunchExtras { model: Some("acme/m1".into()), effort: Some("high".into()) };
+        let line = |command: &str, agent: &str| apply_picker_launch_flags(command, agent, &extras);
+        assert_eq!(line("claude", "claude"), "claude --model acme/m1 --effort high");
+        assert_eq!(line("codex --", "codex"), "codex --model acme/m1 -c 'model_reasoning_effort=high' --");
+        assert_eq!(line("copilot", "copilot"), "copilot --model acme/m1 --reasoning-effort high");
+        assert_eq!(
+            line("agy --mode accept-edits -i", "agy"),
+            "agy --mode accept-edits --model acme/m1 --effort high -i"
+        );
+        // It has no such flag: with one it prints its help and quits.
+        #[cfg(not(windows))]
+        assert_eq!(
+            line("opencode", "opencode"),
+            r#"OPENCODE_CONFIG_CONTENT='{"agent":{"build":{"model":"acme/m1","variant":"high"}}}' opencode --model acme/m1"#
+        );
+        assert_eq!(line("gemini", "gemini"), "gemini --model acme/m1");
+        assert_eq!(apply_picker_effort("claude --model acme/m1", "claude", &extras), "claude --effort high --model acme/m1");
+        // Without its model OpenCode wouldn't apply it, and it isn't known here.
+        let bare = AgentLaunchExtras { model: None, ..extras };
+        assert_eq!(apply_picker_launch_flags("opencode", "opencode", &bare), "opencode");
     }
 }
 
@@ -898,7 +949,8 @@ impl WorkspaceView {
         let project_root = self
             .active_project_root()
             .or_else(|| self.selected_project_root())
-            .filter(|root| root.is_dir());
+            .filter(|root| root.is_dir())
+            .filter(|_| self.project_start_visible || !self.home_in_front());
         let Some(cwd) = self.begin_fresh_surface(ctx) else {
             return;
         };

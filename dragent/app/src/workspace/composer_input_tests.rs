@@ -607,6 +607,19 @@ fn isolated_composer_input() {
             2,
             "nothing typed: nothing to send, with a coding agent either"
         );
+        // The agent menu stays after a pick, and each agent keeps its own.
+        workspace.update(&mut app, |view, ctx| {
+            use super::action::PromptAgent::{Claude, Codex};
+            view.handle_action(&WorkspaceAction::SelectPromptAgent { agent: Claude }, ctx);
+            view.prompt_menu = Some(super::action::PromptMenu::Agent);
+            view.handle_action(&WorkspaceAction::SetPromptModel { model: Some("sonnet".into()) }, ctx);
+            assert!(view.prompt_menu.is_some(), "only a click outside closes it");
+            view.handle_action(&WorkspaceAction::SelectPromptAgent { agent: Codex }, ctx);
+            assert_ne!(view.prompt_model.as_deref(), Some("sonnet"), "that is Claude's");
+            view.handle_action(&WorkspaceAction::SelectPromptAgent { agent: Claude }, ctx);
+            assert_eq!(view.prompt_model.as_deref(), Some("sonnet"));
+            view.prompt_menu = None;
+        });
         workspace.update(&mut app, |view, ctx| {
             view.prompt_agent = super::action::PromptAgent::Claude;
             view.prompt_text = "  ".into();

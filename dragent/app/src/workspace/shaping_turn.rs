@@ -111,16 +111,11 @@ pub(crate) fn run_shape_turn_blocking(
             {
                 Ok(mut events) if events.len() == 1 => events.remove(0),
                 Ok(events) => {
-                    let _ = tx.send_blocking(ShapeTurnEvent::PrincipalAccepted(Err(format!(
-                    "Local workspace authority returned {} events for CreateWorkItem; expected one",
-                    events.len()
-                ))));
+                    let _ = tx.send_blocking(ShapeTurnEvent::PrincipalAccepted(Err(crate::i18n::translate_fmt("workspace.shaping_turn.authority-returned-create-events", "Local workspace authority returned {count} events for CreateWorkItem; expected one", &[("count", &events.len().to_string())]))));
                     return;
                 }
                 Err(error) => {
-                    let _ = tx.send_blocking(ShapeTurnEvent::PrincipalAccepted(Err(format!(
-                        "Could not create the work item: {error:#}"
-                    ))));
+                    let _ = tx.send_blocking(ShapeTurnEvent::PrincipalAccepted(Err(crate::i18n::translate_fmt("workspace.shaping_turn.could-not-create-work-item", "Could not create the work item: {error}", &[("error", &format!("{error:#}"))]))));
                     return;
                 }
             };
@@ -165,16 +160,11 @@ pub(crate) fn run_shape_turn_blocking(
         let accepted = match params.persistence_writer.accept_workspace_command(command) {
             Ok(mut events) if events.len() == 1 => events.remove(0),
             Ok(events) => {
-                let _ = tx.send_blocking(ShapeTurnEvent::PrincipalAccepted(Err(format!(
-                    "Local workspace authority returned {} events for PostMessage; expected one",
-                    events.len()
-                ))));
+                let _ = tx.send_blocking(ShapeTurnEvent::PrincipalAccepted(Err(crate::i18n::translate_fmt("workspace.shaping_turn.authority-returned-postmessage-events", "Local workspace authority returned {count} events for PostMessage; expected one", &[("count", &events.len().to_string())]))));
                 return;
             }
             Err(error) => {
-                let _ = tx.send_blocking(ShapeTurnEvent::PrincipalAccepted(Err(format!(
-                    "Could not save the message: {error:#}"
-                ))));
+                let _ = tx.send_blocking(ShapeTurnEvent::PrincipalAccepted(Err(crate::i18n::translate_fmt("workspace.shaping_turn.could-not-save-message", "Could not save the message: {error}", &[("error", &format!("{error:#}"))]))));
                 return;
             }
         };
@@ -223,15 +213,12 @@ pub(crate) fn run_shape_turn_blocking(
         };
         let result = params.persistence_writer
                         .accept_workspace_command(reply_command)
-                        .map_err(|error| format!("Could not save the Principal reply: {error:#}"))
+                        .map_err(|error| crate::i18n::translate_fmt("workspace.shaping_turn.could-not-save-reply", "Could not save the Principal reply: {error}", &[("error", &format!("{error:#}"))]))
                         .and_then(|mut events| {
                             if events.len() == 1 {
                                 Ok(events.remove(0))
                             } else {
-                                Err(format!(
-                                    "Local workspace authority returned {} Principal reply events; expected one",
-                                    events.len()
-                                ))
+                                Err(crate::i18n::translate_fmt("workspace.shaping_turn.authority-returned-reply-events", "Local workspace authority returned {count} Principal reply events; expected one", &[("count", &events.len().to_string())]))
                             }
                         });
         let _ = tx.send_blocking(match result {
@@ -243,9 +230,10 @@ pub(crate) fn run_shape_turn_blocking(
         });
         return;
     }
-    let _ = tx.send_blocking(ShapeTurnEvent::PrincipalActivity(
-        "Reading and searching the project for relevant context…".into(),
-    ));
+    let _ = tx.send_blocking(ShapeTurnEvent::PrincipalActivity(crate::i18n::translate(
+        "workspace.shaping_turn.reading-and-searching-the-project-for-relevant-c",
+        "Reading and searching the project for relevant context…",
+    )));
     let mut repository_context = crate::agent::context_builder::ProjectContext::build(
         &params.shaping_project_root,
         &params.background_body,
@@ -257,9 +245,10 @@ pub(crate) fn run_shape_turn_blocking(
                     );
         repository_context.push_str(&params.shared_project_memory);
     }
-    let _ = tx.send_blocking(ShapeTurnEvent::PrincipalActivity(
-        "Structuring requirements, acceptance criteria, roles, and tasks…".into(),
-    ));
+    let _ = tx.send_blocking(ShapeTurnEvent::PrincipalActivity(crate::i18n::translate(
+        "workspace.shaping_turn.structuring-requirements-acceptance-criteria-rol",
+        "Structuring requirements, acceptance criteria, roles, and tasks…",
+    )));
     // Latches once the model acts (tool call, todos, or question) in
     // ANY pass of this turn — drives the bounded auto-continue below.
     let turn_acted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -379,9 +368,10 @@ pub(crate) fn run_shape_turn_blocking(
         && params.primary_model != crate::settings::FREE_TIER_MODEL_ID
     {
         log::warn!("[workspace-shape] primary Principal route failed; retrying free-tier route");
-        let _ = tx.send_blocking(ShapeTurnEvent::PrincipalActivity(
-            "The selected model failed; retrying with the fallback route…".into(),
-        ));
+        let _ = tx.send_blocking(ShapeTurnEvent::PrincipalActivity(crate::i18n::translate(
+            "workspace.shaping_turn.the-selected-model-failed-retrying-with-the-fall",
+            "The selected model failed; retrying with the fallback route…",
+        )));
         result_model = crate::settings::FREE_TIER_MODEL_ID.to_string();
         result = super::shape_principal::generate_streaming(
             crate::settings::FREE_TIER_MODEL_ID,
@@ -424,9 +414,10 @@ pub(crate) fn run_shape_turn_blocking(
         log::warn!(
                         "[workspace-shape] Principal returned an inconsistent proposal; retrying one corrected turn: {validation_error}"
                     );
-        let _ = tx.send_blocking(ShapeTurnEvent::PrincipalActivity(
-            "Validating the proposed plan and correcting an inconsistent response…".into(),
-        ));
+        let _ = tx.send_blocking(ShapeTurnEvent::PrincipalActivity(crate::i18n::translate(
+            "workspace.shaping_turn.validating-the-proposed-plan-and-correcting-an-i",
+            "Validating the proposed plan and correcting an inconsistent response…",
+        )));
         let repair_message = format!(
                         "The user's original message is: {}\n\nThis is an internal response-repair instruction, not additional user intent and not approval to create work. Reclassify the turn using only the original message and prior conversation. The previous response was rejected by validation: {validation_error}. If the correct turn is conversation, return an inert conversation response. If it is proposal, return one corrected complete proposal; every plan task acceptance_criteria entry must copy the exact full text of an item in the top-level acceptance_criteria array, never a key, slug, summary, or paraphrase. The repair must preserve the prior approved roles, resolved decisions, and unaffected tasks — fix only what validation rejected.",
                         serde_json::to_string(&params.background_body).unwrap_or_else(|_| "\"\"".to_string())
@@ -470,9 +461,10 @@ pub(crate) fn run_shape_turn_blocking(
         && !acted
         && super::shape_principal::conversational_reply(&params.background_body).is_none()
     {
-        let _ = tx.send_blocking(ShapeTurnEvent::PrincipalActivity(
-            "Continuing the research with tools…".into(),
-        ));
+        let _ = tx.send_blocking(ShapeTurnEvent::PrincipalActivity(crate::i18n::translate(
+            "workspace.shaping_turn.continuing-the-research-with-tools",
+            "Continuing the research with tools…",
+        )));
         // New agent pass: keep the previous response visible and let
         // this pass stream as its own segment beneath it.
         let mut cont_history = params.principal_conversation_history.clone();
@@ -516,9 +508,10 @@ pub(crate) fn run_shape_turn_blocking(
         })
     {
         force_left -= 1;
-        let _ = tx.send_blocking(ShapeTurnEvent::PrincipalActivity(
-            "Creating the shape from the confirmed requirements…".into(),
-        ));
+        let _ = tx.send_blocking(ShapeTurnEvent::PrincipalActivity(crate::i18n::translate(
+            "workspace.shaping_turn.creating-the-shape-from-the-confirmed-requiremen",
+            "Creating the shape from the confirmed requirements…",
+        )));
         // New agent pass: keep the previous response visible and let
         // this pass stream as its own segment beneath it.
         let mut force_history = params.principal_conversation_history.clone();
@@ -584,7 +577,10 @@ pub(crate) fn run_shape_turn_blocking(
             } = &accepted.payload
             else {
                 let _ = tx.send_blocking(ShapeTurnEvent::PrincipalAccepted(Err(
-                    "Local workspace authority returned the wrong event".into(),
+                    crate::i18n::translate(
+                        "workspace.shaping_turn.local-workspace-authority-returned-the-wrong-eve",
+                        "Local workspace authority returned the wrong event",
+                    ),
                 )));
                 return;
             };
@@ -620,15 +616,12 @@ pub(crate) fn run_shape_turn_blocking(
             };
             let reply = params.persistence_writer
                             .accept_workspace_command(reply_command)
-                            .map_err(|error| format!("Could not save the Principal reply: {error:#}"))
+                            .map_err(|error| crate::i18n::translate_fmt("workspace.shaping_turn.could-not-save-reply", "Could not save the Principal reply: {error}", &[("error", &format!("{error:#}"))]))
                             .and_then(|mut events| {
                                 if events.len() == 1 {
                                     Ok(events.remove(0))
                                 } else {
-                                    Err(format!(
-                                        "Local workspace authority returned {} Principal reply events; expected one",
-                                        events.len()
-                                    ))
+                                    Err(crate::i18n::translate_fmt("workspace.shaping_turn.authority-returned-reply-events", "Local workspace authority returned {count} Principal reply events; expected one", &[("count", &events.len().to_string())]))
                                 }
                             });
             match reply {
@@ -684,16 +677,11 @@ pub(crate) fn run_shape_turn_blocking(
         {
             Ok(mut events) if events.len() == 1 => events.remove(0),
             Ok(events) => {
-                let _ = tx.send_blocking(ShapeTurnEvent::PrincipalAccepted(Err(format!(
-                    "Local workspace authority returned {} events for TransitionWork; expected one",
-                    events.len()
-                ))));
+                let _ = tx.send_blocking(ShapeTurnEvent::PrincipalAccepted(Err(crate::i18n::translate_fmt("workspace.shaping_turn.authority-returned-transition-events", "Local workspace authority returned {count} events for TransitionWork; expected one", &[("count", &events.len().to_string())]))));
                 return;
             }
             Err(error) => {
-                let _ = tx.send_blocking(ShapeTurnEvent::PrincipalAccepted(Err(format!(
-                    "Could not begin shaping the work item: {error:#}"
-                ))));
+                let _ = tx.send_blocking(ShapeTurnEvent::PrincipalAccepted(Err(crate::i18n::translate_fmt("workspace.shaping_turn.could-not-begin-shaping", "Could not begin shaping the work item: {error}", &[("error", &format!("{error:#}"))]))));
                 return;
             }
         };
@@ -741,7 +729,7 @@ pub(crate) fn run_shape_turn_blocking(
                         ..
                     } = &accepted.payload
                     else {
-                        return Err("Local workspace authority returned the wrong event".into());
+                        return Err(crate::i18n::translate("workspace.shaping_turn.local-workspace-authority-returned-the-wrong-eve", "Local workspace authority returned the wrong event"));
                     };
                     let completed_at = chrono::Utc::now().timestamp_millis();
                     let principal_message_id = AgentMessageId::new();
@@ -855,7 +843,7 @@ pub(crate) fn run_shape_turn_blocking(
                     };
                     let mut events = params.persistence_writer
                         .accept_workspace_command(principal_command)
-                        .map_err(|error| format!("Could not save the Principal response: {error:#}"))?;
+                        .map_err(|error| crate::i18n::translate_fmt("workspace.shaping_turn.could-not-save-response", "Could not save the Principal response: {error}", &[("error", &format!("{error:#}"))]))?;
                     authority_revision = events
                         .last()
                         .map(|event| event.sequence)
@@ -885,16 +873,11 @@ pub(crate) fn run_shape_turn_blocking(
                             }
                             Ok(status_events) => (
                                 None,
-                                Some(format!(
-                                    "The plan was saved, but authority returned {} planning events; expected one",
-                                    status_events.len()
-                                )),
+                                Some(crate::i18n::translate_fmt("workspace.shaping_turn.plan-saved-planning-events", "The plan was saved, but authority returned {count} planning events; expected one", &[("count", &status_events.len().to_string())])),
                             ),
                             Err(error) => (
                                 None,
-                                Some(format!(
-                                    "The plan was saved, but its lifecycle could not enter Planning: {error:#}"
-                                )),
+                                Some(crate::i18n::translate_fmt("workspace.shaping_turn.plan-saved-could-not-enter-planning", "The plan was saved, but its lifecycle could not enter Planning: {error}", &[("error", &format!("{error:#}"))])),
                             ),
                         }
                     } else {

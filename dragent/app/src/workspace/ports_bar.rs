@@ -197,9 +197,9 @@ pub fn render_ports_bar(
             button,
             state.is_hovered(),
             if ports_open {
-                "Hide Port Forwarding"
+                crate::i18n::translate("workspace.ports_bar.hide-port-forwarding", "Hide Port Forwarding")
             } else {
-                "Open Port Forwarding"
+                crate::i18n::translate("workspace.ports_bar.open-port-forwarding", "Open Port Forwarding")
             },
             theme,
             ui,
@@ -241,13 +241,13 @@ pub fn render_ports_bar(
         if behind > 0 || pulling {
             rail = rail.with_child(git_sync_chip(
                 if pulling {
-                    "↓ pulling…".to_string()
+                    crate::i18n::translate("workspace.ports_bar.pulling", "↓ pulling…").to_string()
                 } else {
                     format!("↓{behind}")
                 },
                 pulling,
                 WorkspaceAction::PullActiveGitBranch,
-                "Pull from origin",
+                crate::i18n::translate("workspace.ports_bar.pull-from-origin", "Pull from origin"),
                 theme,
                 mono,
                 id,
@@ -258,13 +258,13 @@ pub fn render_ports_bar(
         if ahead > 0 || pushing {
             rail = rail.with_child(git_sync_chip(
                 if pushing {
-                    "↑ pushing…".to_string()
+                    crate::i18n::translate("workspace.ports_bar.pushing", "↑ pushing…").to_string()
                 } else {
                     format!("↑{ahead}")
                 },
                 pushing,
                 WorkspaceAction::PushActiveGitBranch,
-                "Push to origin",
+                crate::i18n::translate("workspace.ports_bar.push-to-origin", "Push to origin"),
                 theme,
                 mono,
                 id,
@@ -304,7 +304,7 @@ fn git_sync_chip(
     label: String,
     busy: bool,
     action: WorkspaceAction,
-    tooltip: &'static str,
+    tooltip: String,
     theme: &Theme,
     mono: FamilyId,
     id: EntityId,
@@ -342,7 +342,7 @@ fn git_sync_chip(
         .with_border(Border::all(1.0).with_border_color(theme.outline()))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
         .finish();
-        tooltip_above(chip, state.is_hovered(), tooltip, theme, mono)
+        tooltip_above(chip, state.is_hovered(), &tooltip, theme, mono)
     })
     .with_cursor(if busy {
         Cursor::Arrow
@@ -489,7 +489,7 @@ fn render_panel(
             })
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
             .finish();
-        tooltip_above(button, state.is_hovered(), "Close Ports tray", theme, ui)
+        tooltip_above(button, state.is_hovered(), crate::i18n::translate("workspace.ports_bar.close-ports-tray", "Close Ports tray"), theme, ui)
     })
     .on_click(move |ectx, _, _| {
         ectx.dispatch_typed_action_for(id, WorkspaceAction::TogglePortsPanel)
@@ -509,13 +509,13 @@ fn render_panel(
             Flex::column()
                 .with_spacing(1.0)
                 .with_child(
-                    Text::new("Port forwarding", ui, crate::theme::type_scale::body())
+                    Text::new(crate::i18n::translate("workspace.ports_bar.port-forwarding", "Port forwarding"), ui, crate::theme::type_scale::body())
                         .with_color(theme.main_text())
                         .finish(),
                 )
                 .with_child(
                     Text::new(
-                        "Expose local services through secure workspace URLs",
+                        crate::i18n::translate("workspace.ports_bar.expose-local-services-through-secure-workspace-u", "Expose local services through secure workspace URLs"),
                         ui,
                         crate::theme::type_scale::caption(),
                     )
@@ -571,10 +571,10 @@ fn render_panel(
                 .with_child(Expanded::new(1.0, input).finish())
                 .with_child(action_button(
                     AppIcon::Plus,
-                    if snap.busy {
-                        "Adding…"
+                    &if snap.busy {
+                        crate::i18n::translate("workspace.ports_bar.adding", "Adding…")
                     } else {
-                        "Forward a Port"
+                        crate::i18n::translate("workspace.ports_bar.forward-a-port", "Forward a Port").to_string()
                     },
                     "ports_add",
                     WorkspaceAction::CreatePortForward,
@@ -607,7 +607,7 @@ fn render_panel(
         list = list.with_child(
             Container::new(
                 Text::new(
-                    "No forwarded ports. Enter a local port above to expose it securely.",
+                    crate::i18n::translate("workspace.ports_bar.no-forwarded-ports-enter-a-local-port-above-to-e", "No forwarded ports. Enter a local port above to expose it securely."),
                     ui,
                     crate::theme::type_scale::small(),
                 )
@@ -727,7 +727,7 @@ fn status_item(
                     crate::fonts::ui_role(mono),
                     crate::theme::type_scale::tiny(),
                 )
-                .with_color(theme.accent)
+                .with_color(theme.accent_ink())
                 .finish(),
             );
         }
@@ -745,18 +745,18 @@ fn table_header(theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
     Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(8.0)
-        .with_child(width_text("Port", 64.0, theme.disabled_text(), ui))
+        .with_child(width_text(&crate::i18n::translate("workspace.ports_bar.port", "Port"), 64.0, theme.disabled_text(), ui))
         .with_child(
             Expanded::new(
                 1.0,
-                Text::new("Forwarded Address", ui, crate::theme::type_scale::caption())
+                Text::new(crate::i18n::translate("workspace.ports_bar.forwarded-address", "Forwarded Address"), ui, crate::theme::type_scale::caption())
                     .with_color(theme.disabled_text())
                     .finish(),
             )
             .finish(),
         )
-        .with_child(width_text("Status", 68.0, theme.disabled_text(), ui))
-        .with_child(width_text("Actions", 150.0, theme.disabled_text(), ui))
+        .with_child(width_text(&crate::i18n::translate("workspace.ports_bar.status", "Status"), 68.0, theme.disabled_text(), ui))
+        .with_child(width_text(&crate::i18n::translate("workspace.ports_bar.actions", "Actions"), 150.0, theme.disabled_text(), ui))
         .finish()
 }
 
@@ -804,7 +804,7 @@ fn port_row(
             )
             .with_child(
                 ConstrainedBox::new(
-                    Text::new("Forwarded", ui, crate::theme::type_scale::caption())
+                    Text::new(crate::i18n::translate("workspace.ports_bar.forwarded", "Forwarded"), ui, crate::theme::type_scale::caption())
                         .with_color(theme.ui_green())
                         .finish(),
                 )
@@ -813,7 +813,7 @@ fn port_row(
             )
             .with_child(icon_button(
                 AppIcon::Globe,
-                "Open forwarded address",
+                &crate::i18n::translate("workspace.ports_bar.open-forwarded-address", "Open forwarded address"),
                 false,
                 &format!("ports_open_{index}"),
                 WorkspaceAction::OpenPortForward { url: open_url },
@@ -824,7 +824,7 @@ fn port_row(
             ))
             .with_child(icon_button(
                 AppIcon::Copy,
-                "Copy forwarded address",
+                &crate::i18n::translate("workspace.ports_bar.copy-forwarded-address", "Copy forwarded address"),
                 false,
                 &format!("ports_copy_{index}"),
                 WorkspaceAction::CopyPortForwardValue {
@@ -838,7 +838,7 @@ fn port_row(
             ))
             .with_child(icon_button(
                 AppIcon::XClose,
-                "Stop forwarding",
+                &crate::i18n::translate("workspace.ports_bar.stop-forwarding", "Stop forwarding"),
                 false,
                 &format!("ports_stop_{index}"),
                 WorkspaceAction::ClosePortForward {
@@ -890,7 +890,7 @@ fn local_ports_button(
                     12.0,
                 ))
                 .with_child(
-                    Text::new("Local ports", ui, crate::theme::type_scale::caption())
+                    Text::new(crate::i18n::translate("workspace.ports_bar.local-ports", "Local ports"), ui, crate::theme::type_scale::caption())
                         .with_color(if hot {
                             theme.main_text()
                         } else {
@@ -925,7 +925,7 @@ fn local_ports_button(
         tooltip_above(
             button,
             state.is_hovered() && !open,
-            "Ports listening on this computer",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.ports_bar.ports-listening-here", "Ports listening on this computer")),
             theme,
             ui,
         )
@@ -1008,7 +1008,7 @@ fn running_here(
             .with_child(
                 Expanded::new(
                     1.0,
-                    Text::new("Running here", ui, crate::theme::type_scale::small())
+                    Text::new(crate::i18n::translate("workspace.ports_bar.running-here", "Running here"), ui, crate::theme::type_scale::small())
                         .with_color(theme.main_text())
                         .finish(),
                 )
@@ -1016,10 +1016,10 @@ fn running_here(
             )
             .with_child(
                 Text::new(
-                    format!(
-                        "{} workspace · {} external",
-                        rows.len(),
-                        snap.external.len()
+                    crate::i18n::translate_fmt(
+                        "workspace.ports_bar.workspaces-workspace-externals-external",
+                        "{workspaces} workspace · {externals} external",
+                        &[("workspaces", &rows.len().to_string()), ("externals", &snap.external.len().to_string())],
                     ),
                     ui,
                     crate::theme::type_scale::caption(),
@@ -1033,7 +1033,7 @@ fn running_here(
         section = section.with_child(
             Container::new(
                 Text::new(
-                    "Nothing listening in your workspaces. Start a dev server and it shows here.",
+                    crate::i18n::translate("workspace.ports_bar.nothing-listening-in-your-workspaces-start-a-dev", "Nothing listening in your workspaces. Start a dev server and it shows here."),
                     ui,
                     crate::theme::type_scale::caption(),
                 )
@@ -1097,7 +1097,7 @@ fn running_here(
                     .with_child(
                         Expanded::new(
                             1.0,
-                            Text::new("External ports", ui, crate::theme::type_scale::caption())
+                            Text::new(crate::i18n::translate("workspace.ports_bar.external-ports", "External ports"), ui, crate::theme::type_scale::caption())
                                 .with_color(if state.is_hovered() {
                                     theme.main_text()
                                 } else {
@@ -1138,7 +1138,7 @@ fn running_here(
             if snap.external.len() > MAX_EXTERNAL {
                 section = section.with_child(
                     Text::new(
-                        format!("and {} more", snap.external.len() - MAX_EXTERNAL),
+                        crate::i18n::translate_fmt("workspace.ports_bar.and-count-more", "and {count} more", &[("count", &(snap.external.len() - MAX_EXTERNAL).to_string())]),
                         ui,
                         crate::theme::type_scale::caption(),
                     )
@@ -1171,7 +1171,7 @@ fn listening_row(
     actions = actions
         .with_child(icon_button(
             AppIcon::Globe,
-            "Open in browser",
+            &crate::i18n::translate("workspace.ports_bar.open-in-browser", "Open in browser"),
             false,
             &format!("listen_open_{port}"),
             WorkspaceAction::NewBrowserTab {
@@ -1184,7 +1184,7 @@ fn listening_row(
         ))
         .with_child(icon_button(
             AppIcon::Copy,
-            "Copy address",
+            &crate::i18n::translate("workspace.ports_bar.copy-address", "Copy address"),
             false,
             &format!("listen_copy_{port}"),
             WorkspaceAction::CopyPortForwardValue {
@@ -1199,7 +1199,7 @@ fn listening_row(
     if row.stoppable && !row.shared && !row.workspace.is_empty() {
         actions = actions.with_child(icon_button(
             AppIcon::Share,
-            "Share (forward this port)",
+            &crate::i18n::translate("workspace.ports_bar.share-forward-this-port", "Share (forward this port)"),
             false,
             &format!("listen_share_{port}"),
             WorkspaceAction::SharePort { port },
@@ -1213,9 +1213,9 @@ fn listening_row(
         actions = actions.with_child(icon_button(
             AppIcon::XClose,
             if row.stop_armed {
-                "Click again to stop it"
+                crate::i18n::intern_label(crate::i18n::translate("workspace.ports_bar.click-again-to-stop-it", "Click again to stop it"))
             } else {
-                "Stop"
+                crate::i18n::intern_label(crate::i18n::translate("workspace.common.stop", "Stop"))
             },
             row.stop_armed,
             &format!("listen_stop_{port}"),

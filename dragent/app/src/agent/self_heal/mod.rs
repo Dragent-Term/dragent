@@ -146,7 +146,10 @@ impl SelfHealStore {
                 self.states.insert(
                     block_id,
                     BlockHealState::Error {
-                        message: "Analysis failed unexpectedly.".to_string(),
+                        message: crate::i18n::translate(
+                            crate::agent::ids::SELFHEAL_ANALYSIS_FAILED,
+                            "Analysis failed unexpectedly.",
+                        ),
                     },
                 );
                 ctx.emit(SelfHealEvent::BlocksChanged);
@@ -176,7 +179,10 @@ impl SelfHealStore {
                 self.states.insert(
                     block_id,
                     BlockHealState::Error {
-                        message: "Analysis not applicable for this block.".to_string(),
+                        message: crate::i18n::translate(
+                            crate::agent::ids::SELFHEAL_NOT_APPLICABLE,
+                            "Analysis not applicable for this block.",
+                        ),
                     },
                 );
                 ctx.emit(SelfHealEvent::BlocksChanged);
@@ -243,9 +249,16 @@ impl SelfHealStore {
         ctx: &mut ModelContext<Self>,
     ) {
         if round >= MAX_SELF_HEAL_TOOL_ROUNDS {
-            self.states.insert(block_id, BlockHealState::Error {
-                message: format!("Agent loop hit maximum rounds ({MAX_SELF_HEAL_TOOL_ROUNDS}) without a final answer."),
-            });
+            self.states.insert(
+                block_id,
+                BlockHealState::Error {
+                    message: crate::i18n::translate_fmt(
+                        crate::agent::ids::SELFHEAL_ROUNDS_EXCEEDED,
+                        "Agent loop hit maximum rounds ({max}) without a final answer.",
+                        &[("max", &MAX_SELF_HEAL_TOOL_ROUNDS.to_string())],
+                    ),
+                },
+            );
             ctx.emit(SelfHealEvent::BlocksChanged);
             return;
         }
@@ -299,9 +312,10 @@ impl SelfHealStore {
                     self.states.insert(
                         block_id,
                         BlockHealState::Error {
-                            message: format!(
-                                "The fix agent's request timed out after {}s. Try again.",
-                                AGENT_STEP_TIMEOUT.as_secs()
+                            message: crate::i18n::translate_fmt(
+                                crate::agent::ids::SELFHEAL_FIX_TIMED_OUT,
+                                "The fix agent's request timed out after {secs}s. Try again.",
+                                &[("secs", &AGENT_STEP_TIMEOUT.as_secs().to_string())],
                             ),
                         },
                     );
@@ -323,7 +337,10 @@ impl SelfHealStore {
                 self.states.insert(
                     block_id,
                     BlockHealState::Error {
-                        message: "Agent loop thread disconnected.".to_string(),
+                        message: crate::i18n::translate(
+                            crate::agent::ids::SELFHEAL_THREAD_GONE,
+                            "Agent loop thread disconnected.",
+                        ),
                     },
                 );
                 ctx.emit(SelfHealEvent::BlocksChanged);

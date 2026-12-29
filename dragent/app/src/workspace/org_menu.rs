@@ -82,9 +82,9 @@ impl OrgSummary {
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| {
                 if signed_in {
-                    "Organisation".into()
+                    crate::i18n::translate("workspace.org_menu.organisation", "Organisation")
                 } else {
-                    "Not signed in".into()
+                    crate::i18n::translate("workspace.org_menu.not-signed-in", "Not signed in")
                 }
             });
         let plan = store
@@ -168,7 +168,7 @@ pub(crate) fn render_org_footer(
 ) -> Box<dyn Element> {
     let theme_owned = *theme;
     let name = if summary.switching {
-        "Switching…".to_string()
+        crate::i18n::translate("workspace.org_menu.switching", "Switching…")
     } else {
         summary.name.clone()
     };
@@ -264,7 +264,7 @@ pub(crate) fn render_org_footer(
             theme,
             ui,
             mouse(states, "org-footer-signin"),
-            "Sign in",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.header.sign-in", "Sign in")),
             WorkspaceAction::SignInFromHeader,
             workspace_id,
         )
@@ -317,7 +317,7 @@ pub(crate) fn render_demo_org_footer(
 ) -> Box<dyn Element> {
     let summary = OrgSummary {
         signed_in: true,
-        name: "Acme".into(),
+        name: crate::i18n::translate("workspace.org_menu.acme", "Acme"),
         plan: Some("PRO".into()),
         email: "you@acme.dev".into(),
         organisations: Vec::new(),
@@ -565,7 +565,7 @@ fn menu_card(theme: &Theme, rows: Vec<Box<dyn Element>>) -> Box<dyn Element> {
         column = column.with_child(row);
     }
     let card = Container::new(column.finish())
-        .with_background_color(theme.surface_2())
+        .with_background_color(theme.popover_background())
         .with_border(Border::all(1.0).with_border_color(theme.outline()))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
         .with_uniform_padding(4.0)
@@ -592,7 +592,7 @@ fn local_mode_card(
     let button = Hoverable::new(hover, move |st| {
         Container::new(
             Align::new(
-                Text::new("Sign in".to_string(), ui, crate::theme::type_scale::body())
+                Text::new(crate::i18n::translate("workspace.header.sign-in", "Sign in"), ui, crate::theme::type_scale::body())
                     .with_color(t.solid_button_text())
                     .finish(),
             )
@@ -619,7 +619,7 @@ fn local_mode_card(
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(
             Text::new(
-                "You\u{2019}re in local mode".to_string(),
+                crate::i18n::translate("workspace.org_menu.local-mode", "You’re in local mode"),
                 ui,
                 crate::theme::type_scale::body(),
             )
@@ -629,7 +629,7 @@ fn local_mode_card(
         .with_child(
             Container::new(
                 Text::new(
-                    "Sign in to sync your profile and workspace across devices.".to_string(),
+                    crate::i18n::translate("workspace.org_menu.local-mode-detail", "Sign in to sync your profile and workspace across devices."),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -695,7 +695,7 @@ pub(crate) fn org_menu_overlays(
     let mut settings = Row::new(
         "settings",
         AppIcon::Settings,
-        "Settings",
+        &crate::i18n::translate("workspace.panel_tabs.settings", "Settings"),
         WorkspaceAction::OpenSettings,
     );
     settings.trailing = Trailing::Shortcut(shortcut(","));
@@ -710,7 +710,7 @@ pub(crate) fn org_menu_overlays(
             ..Row::new(
                 "switch",
                 AppIcon::Asset("icons/arrow-left-right.svg"),
-                "Switch organisation",
+                &crate::i18n::translate("settings.org.switch-organisation", "Switch organisation"),
                 WorkspaceAction::CloseOrgMenu,
             )
         };
@@ -720,7 +720,7 @@ pub(crate) fn org_menu_overlays(
     let mut new_window = Row::new(
         "new-window",
         AppIcon::Asset("icons/app-window.svg"),
-        "New window",
+        &crate::i18n::translate("workspace.org_menu.new-window", "New window"),
         WorkspaceAction::NewWindow,
     );
     new_window.trailing = Trailing::Shortcut(shortcut("N"));
@@ -729,7 +729,7 @@ pub(crate) fn org_menu_overlays(
     rows.push(row(Row::new(
         "feedback",
         AppIcon::Asset("icons/message-square-share.svg"),
-        "Give feedback",
+        &crate::i18n::translate("workspace.org_menu.give-feedback", "Give feedback"),
         WorkspaceAction::OpenFeedback,
     )));
 
@@ -741,7 +741,7 @@ pub(crate) fn org_menu_overlays(
         ..Row::new(
             "contact",
             AppIcon::Asset("icons/messages-square.svg"),
-            "Contact us",
+            &crate::i18n::translate("workspace.org_menu.contact-us", "Contact us"),
             WorkspaceAction::CloseOrgMenu,
         )
     };
@@ -764,9 +764,9 @@ pub(crate) fn org_menu_overlays(
                 "icons/star.svg"
             }),
             if star.starring {
-                "Starring…"
+                crate::i18n::intern_label(crate::i18n::translate("community.star.starring", "Starring…"))
             } else {
-                "Star on GitHub"
+                crate::i18n::intern_label(crate::i18n::translate("community.star.unstarred", "Star on GitHub"))
             },
             WorkspaceAction::StarOnGitHub,
         )));
@@ -778,7 +778,7 @@ pub(crate) fn org_menu_overlays(
         rows.push(row(Row::new(
             "upgrade",
             AppIcon::ArrowUp,
-            "Upgrade to Pro",
+            &crate::i18n::translate("automations.form.upgrade-pro", "Upgrade to Pro"),
             WorkspaceAction::OpenBillingFromHeader,
         )));
     }
@@ -787,7 +787,7 @@ pub(crate) fn org_menu_overlays(
         rows.push(row(Row::new(
             "sign-out",
             AppIcon::Asset("icons/log-out.svg"),
-            "Sign out",
+            &crate::i18n::translate("settings.account.sign-out", "Sign out"),
             WorkspaceAction::SignOutFromHeader,
         )));
     }
@@ -856,7 +856,7 @@ fn switch_submenu(
     let mut create = Row::new(
         "create-org",
         AppIcon::Plus,
-        "Create organisation",
+        &crate::i18n::translate("settings.org.create-organisation", "Create organisation"),
         WorkspaceAction::CreateOrganisation,
     );
     create.hover = None;
@@ -887,7 +887,7 @@ fn contact_submenu(
             link(
                 "contact-email",
                 AppIcon::Asset("icons/mail.svg"),
-                "Email support",
+                &crate::i18n::translate("workspace.org_menu.email-support", "Email support"),
                 format!("mailto:{SUPPORT_EMAIL}"),
             ),
         ],
@@ -910,7 +910,7 @@ pub(crate) fn help_menu_overlay(
             row(Row::new(
                 "help-docs",
                 AppIcon::Asset("icons/book-open.svg"),
-                "Documentation",
+                &crate::i18n::translate("settings.about.documentation", "Documentation"),
                 WorkspaceAction::OpenDocumentation,
             )),
             row(Row {
@@ -925,13 +925,13 @@ pub(crate) fn help_menu_overlay(
             row(Row::new(
                 "help-shortcuts",
                 AppIcon::Keyboard,
-                "Keyboard shortcuts",
+                &crate::i18n::translate("settings.nav.keyboard-shortcuts", "Keyboard shortcuts"),
                 WorkspaceAction::OpenSettingsSection(SettingsSection::KeyboardShortcuts),
             )),
             row(Row::new(
                 "help-issue",
                 AppIcon::Asset("icons/bug.svg"),
-                "Report an issue",
+                &crate::i18n::translate("workspace.org_menu.report-an-issue", "Report an issue"),
                 WorkspaceAction::OpenExternalUrl {
                     url: REPORT_ISSUE_URL.into(),
                 },
@@ -951,21 +951,21 @@ fn help_update_row(state: &crate::autoupdate::UpdateState) -> (String, Option<Wo
     use crate::autoupdate::{short_version, UpdateState};
     let click = Some(WorkspaceAction::UpdateAppFromHeader);
     match state {
-        UpdateState::Idle | UpdateState::Updated(_) => ("Check for updates".to_string(), click),
-        UpdateState::Checking => ("Checking for updates…".to_string(), None),
+        UpdateState::Idle | UpdateState::Updated(_) => (crate::i18n::translate("workspace.header_menus.check-for-updates", "Check for updates").to_string(), click),
+        UpdateState::Checking => (crate::i18n::translate("workspace.org_menu.checking-for-updates", "Checking for updates…"), None),
         UpdateState::Downloading { version, percent } => {
             let progress = percent.map_or(String::new(), |p| format!(" {p}%"));
             (
-                format!("Downloading v{}{progress}", short_version(version)),
+                crate::i18n::translate_fmt("workspace.org_menu.downloading-version", "Downloading v{version}{progress}", &[("version", &short_version(version)), ("progress", progress.as_str())]),
                 None,
             )
         }
         UpdateState::Ready(version) => (
-            format!("Restart to update (v{})", short_version(version)),
+            crate::i18n::translate_fmt("workspace.org_menu.restart-to-update-version", "Restart to update (v{version})", &[("version", &short_version(version))]),
             click,
         ),
-        UpdateState::Installing(_) => ("Installing update…".to_string(), None),
-        UpdateState::Error(_) => ("Retry update".to_string(), click),
+        UpdateState::Installing(_) => (crate::i18n::translate("workspace.org_menu.installing-update", "Installing update…"), None),
+        UpdateState::Error(_) => (crate::i18n::translate("workspace.org_menu.retry-update", "Retry update"), click),
     }
 }
 

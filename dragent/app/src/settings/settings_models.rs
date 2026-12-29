@@ -86,15 +86,23 @@ impl SettingsView {
                     ctx.notify();
                 } else if key.starts_with("skill_") && key != "skill_search_query" {
                     ctx.notify();
-                } else if matches!(key.as_str(), "agent_command" | "agent_base_command" | "agent_prompt_suffix") {
-                    if let Some(config) = self.agent_configs.get_mut(self.command_agent.command_key()) {
+                } else if matches!(
+                    key.as_str(),
+                    "agent_command" | "agent_base_command" | "agent_prompt_suffix"
+                ) {
+                    if let Some(config) =
+                        self.agent_configs.get_mut(self.command_agent.command_key())
+                    {
                         match key.as_str() {
                             "agent_command" => config.prompt_command = value.clone(),
                             "agent_base_command" => config.command = value.clone(),
                             _ => config.prompt_suffix = value.clone(),
                         }
                     }
-                    self.agent_command_status = Some("Unsaved changes".into());
+                    self.agent_command_status = Some(crate::i18n::translate(
+                        "settings.models-keys.unsaved-changes",
+                        &crate::i18n::translate("settings.misc.unsaved-changes", "Unsaved changes"),
+                    ));
                     ctx.notify();
                 } else if key == "search_query" {
                     self.search_query = value.clone();
@@ -137,7 +145,11 @@ impl SettingsView {
                         key,
                         value.clone(),
                     );
-                    self.watch_keychain_write(super::credentials::account_for_slot(key), outcome, ctx);
+                    self.watch_keychain_write(
+                        super::credentials::account_for_slot(key),
+                        outcome,
+                        ctx,
+                    );
                     self.app_settings.save();
                     ctx.emit(SettingsEvent::AppSettingsChanged);
                 }
@@ -295,18 +307,21 @@ impl SettingsView {
         let Some(outcome) = outcome else {
             return;
         };
-        ctx.spawn(async move { outcome.recv().await.ok() }, move |view, outcome, ctx| {
-            let changed = match outcome {
-                None => false,
-                Some(Ok(())) => view.keychain_errors.remove(&account).is_some(),
-                Some(Err(message)) => {
-                    view.keychain_errors.insert(account, message);
-                    true
+        ctx.spawn(
+            async move { outcome.recv().await.ok() },
+            move |view, outcome, ctx| {
+                let changed = match outcome {
+                    None => false,
+                    Some(Ok(())) => view.keychain_errors.remove(&account).is_some(),
+                    Some(Err(message)) => {
+                        view.keychain_errors.insert(account, message);
+                        true
+                    }
+                };
+                if changed {
+                    ctx.notify();
                 }
-            };
-            if changed {
-                ctx.notify();
-            }
-        });
+            },
+        );
     }
 }

@@ -284,7 +284,7 @@ pub(crate) fn render_explorer_header(
     for (icon, label, key, action) in [
         (
             AppIcon::FilePlus,
-            "New file",
+            crate::i18n::translate("workspace.view_overlays.new-file", "New file"),
             "explorer_new_file",
             WorkspaceAction::ExplorerStartCreate {
                 relative_parent: parent.clone(),
@@ -293,7 +293,7 @@ pub(crate) fn render_explorer_header(
         ),
         (
             AppIcon::FolderPlus,
-            "New folder",
+            crate::i18n::translate("workspace.view_overlays.new-folder", "New folder"),
             "explorer_new_folder",
             WorkspaceAction::ExplorerStartCreate {
                 relative_parent: parent.clone(),
@@ -302,30 +302,28 @@ pub(crate) fn render_explorer_header(
         ),
         (
             AppIcon::RefreshCw,
-            "Refresh explorer",
+            crate::i18n::translate("workspace.project_sidebar.sidebar_explorer.refresh-explorer", "Refresh explorer").to_string(),
             "explorer_refresh",
             WorkspaceAction::ExplorerRefresh,
         ),
     ] {
         actions = actions.with_child(buffer_search_icon_button(
-            icon, label, key, action, theme, view,
+            icon, &label, key, action, theme, view,
         ));
     }
-    Container::new(
+    // The same bar as the file tabs beside it, so both bottom lines meet.
+    crate::workspace::ide_chrome::nav_header_bar(
         Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_child(Expanded::new(1.0, section_title_inline("Files", ui, theme)).finish())
+            .with_child(Expanded::new(1.0, section_title_inline(&crate::i18n::translate("workspace.project_sidebar.tab-files", "Files"), ui, theme)).finish())
             .with_child(actions.finish())
             .finish(),
+        theme,
+        13.0,
+        8.0,
+        crate::theme::PANEL_HEADER_HEIGHT,
     )
-    .with_padding_left(13.0)
-    .with_padding_right(8.0)
-    .with_padding_top(5.0)
-    .with_padding_bottom(5.0)
-    .with_background_color(theme.content_background())
-    .with_border(Border::bottom(1.0).with_border_color(theme.border()))
-    .finish()
 }
 
 fn render_inline_creation(
@@ -362,7 +360,7 @@ fn render_inline_creation(
         )
         .with_child(buffer_search_icon_button(
             AppIcon::Check,
-            "Create (Enter)",
+            &crate::i18n::translate("workspace.project_sidebar.sidebar_explorer.create-enter", "Create (Enter)"),
             "explorer_create_confirm",
             WorkspaceAction::ExplorerCommitPrompt,
             theme,
@@ -370,7 +368,7 @@ fn render_inline_creation(
         ))
         .with_child(buffer_search_icon_button(
             AppIcon::XClose,
-            "Cancel (Escape)",
+            &crate::i18n::translate("workspace.project_sidebar.sidebar_explorer.cancel-escape", "Cancel (Escape)"),
             "explorer_create_cancel",
             WorkspaceAction::ExplorerCancelPrompt,
             theme,
@@ -413,7 +411,7 @@ pub(crate) fn render_explorer_context_menu(
 
     if !target.directory {
         menu = menu.with_child(explorer_menu_item(
-            "Open",
+            &crate::i18n::translate("workspace.common.open", "Open"),
             None,
             AppIcon::File,
             false,
@@ -427,12 +425,12 @@ pub(crate) fn render_explorer_context_menu(
             ui,
             theme,
             mouse_states,
-            "open",
+            &crate::i18n::translate("tasks.link.state-open", "open"),
         ));
     }
     menu = menu
         .with_child(explorer_menu_item(
-            "New File…",
+            &crate::i18n::translate("workspace.project_sidebar.sidebar_explorer.new-file-menu", "New File…"),
             None,
             AppIcon::File,
             false,
@@ -449,7 +447,7 @@ pub(crate) fn render_explorer_context_menu(
             "new_file",
         ))
         .with_child(explorer_menu_item(
-            "New Folder…",
+            &crate::i18n::translate("workspace.project_sidebar.sidebar_explorer.new-folder-menu", "New Folder…"),
             None,
             AppIcon::Folder,
             false,
@@ -467,7 +465,7 @@ pub(crate) fn render_explorer_context_menu(
         ))
         .with_child(explorer_menu_separator(theme))
         .with_child(explorer_menu_item(
-            "Cut",
+            &crate::i18n::translate("workspace.project_sidebar.sidebar_explorer.cut", "Cut"),
             Some(if cfg!(target_os = "macos") {
                 "⌘X"
             } else {
@@ -487,7 +485,7 @@ pub(crate) fn render_explorer_context_menu(
             "cut",
         ))
         .with_child(explorer_menu_item(
-            "Copy",
+            &crate::i18n::translate("workspace.common.copy", "Copy"),
             Some(if cfg!(target_os = "macos") {
                 "⌘C"
             } else {
@@ -507,7 +505,7 @@ pub(crate) fn render_explorer_context_menu(
             "copy",
         ))
         .with_child(explorer_menu_item(
-            "Paste",
+            &crate::i18n::translate("workspace.project_sidebar.sidebar_explorer.paste", "Paste"),
             Some(if cfg!(target_os = "macos") {
                 "⌘V"
             } else {
@@ -527,7 +525,7 @@ pub(crate) fn render_explorer_context_menu(
             "paste",
         ))
         .with_child(explorer_menu_item(
-            "Duplicate",
+            &crate::i18n::translate("workspace.project_sidebar.sidebar_explorer.duplicate", "Duplicate"),
             None,
             AppIcon::Copy,
             false,
@@ -544,7 +542,7 @@ pub(crate) fn render_explorer_context_menu(
         ))
         .with_child(explorer_menu_separator(theme))
         .with_child(explorer_menu_item(
-            "Copy Path",
+            &crate::i18n::translate("terminal.block-menu.copy-path", "Copy Path"),
             None,
             AppIcon::Copy,
             false,
@@ -561,7 +559,7 @@ pub(crate) fn render_explorer_context_menu(
             "copy_path",
         ))
         .with_child(explorer_menu_item(
-            "Copy Relative Path",
+            &crate::i18n::translate("workspace.project_sidebar.sidebar_explorer.copy-relative-path", "Copy Relative Path"),
             None,
             AppIcon::Copy,
             false,
@@ -579,7 +577,7 @@ pub(crate) fn render_explorer_context_menu(
         ))
         .with_child(explorer_menu_separator(theme))
         .with_child(explorer_menu_item(
-            "Rename…",
+            &crate::i18n::translate("workspace.project_sidebar.sidebar_explorer.rename", "Rename…"),
             Some("F2"),
             AppIcon::Edit,
             false,
@@ -595,7 +593,7 @@ pub(crate) fn render_explorer_context_menu(
             "rename",
         ))
         .with_child(explorer_menu_item(
-            "Delete…",
+            &crate::i18n::translate("settings.projects-page.delete", "Delete…"),
             None,
             AppIcon::XClose,
             true,
@@ -613,7 +611,7 @@ pub(crate) fn render_explorer_context_menu(
         ))
         .with_child(explorer_menu_separator(theme))
         .with_child(explorer_menu_item(
-            "Refresh Explorer",
+            &crate::i18n::translate("workspace.project_sidebar.sidebar_explorer.refresh-explorer-menu", "Refresh Explorer"),
             None,
             AppIcon::History,
             false,
@@ -1009,14 +1007,12 @@ pub(crate) fn toggle_project_search_file(
 pub(crate) fn project_search_hit_range(
     hit: &crate::workspace::search_panel::SearchHit,
 ) -> dragent_editor::TextRange {
-    let (start_character, end_character) = hit.match_range.map_or(
-        (hit.col.saturating_sub(1), hit.col.saturating_sub(1)),
-        |(start, end)| {
-            let start_character = hit.line_text[..start].encode_utf16().count();
-            let matched = hit.line_text[start..end].encode_utf16().count();
-            (start_character, start_character + matched)
-        },
-    );
+    let start_character = hit.col.saturating_sub(1);
+    let matched = hit
+        .range_in_text()
+        .and_then(|(start, end)| hit.line_text.get(start..end))
+        .map_or(0, |text| text.encode_utf16().count());
+    let end_character = start_character + matched;
     dragent_editor::TextRange {
         start: dragent_editor::TextPosition {
             line: hit.line.saturating_sub(1) as u32,

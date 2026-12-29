@@ -167,9 +167,52 @@ pub fn from_replacement(path: &str, old_block: &str, new_block: &str) -> FileDif
     }
 }
 
+/// A file's change from its unified diff.
+pub fn from_unified(path: &str, diff: &str) -> FileDiff {
+    let mut lines = Vec::new();
+    let (mut added, mut removed) = (0, 0);
+    let mut in_hunk = false;
+    for line in diff.lines() {
+        if line.starts_with("@@") {
+            in_hunk = true;
+            continue;
+        }
+        if !in_hunk || line.starts_with('\\') {
+            continue;
+        }
+        let kind = match line.chars().next() {
+            Some('+') => {
+                added += 1;
+                DiffLineKind::Add
+            }
+            Some('-') => {
+                removed += 1;
+                DiffLineKind::Remove
+            }
+            _ => DiffLineKind::Context,
+        };
+        if lines.len() <= MAX_LINES_PER_FILE {
+            lines.push(DiffLine { kind, text: line.get(1..).unwrap_or_default().to_string() });
+        }
+    }
+    let truncated = lines.len() > MAX_LINES_PER_FILE;
+    lines.truncate(MAX_LINES_PER_FILE);
+    FileDiff { path: path.to_string(), added, removed, lines, truncated }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_unified_diff_is_counted_whole_and_clipped() {
+        let fd = from_unified("a.rs", "--- a/a.rs\n+++ b/a.rs\n@@ -1,2 +1,2 @@\n one\n-two\n+2\n\\ No newline at end of file\n");
+        assert_eq!((fd.added, fd.removed, fd.lines.len(), fd.truncated), (1, 1, 3, false));
+        assert_eq!(fd.lines[2].text, "2");
+        let long = format!("@@ -0,0 +1,90 @@\n{}", "+x\n".repeat(90));
+        let fd = from_unified("b.rs", &long);
+        assert_eq!((fd.added, fd.lines.len(), fd.truncated), (90, MAX_LINES_PER_FILE, true));
+    }
 
     #[test]
     fn replacement_isolates_the_changed_span() {

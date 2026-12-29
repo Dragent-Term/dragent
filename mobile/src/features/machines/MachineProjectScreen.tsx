@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
+import { useLingui } from "@lingui/react";
 import { router } from "expo-router";
 import { AppText, Button, EmptyState, IconButton, LoadingState, SearchField } from "../../components";
 import { Screen } from "../../layout";
@@ -33,6 +34,9 @@ export function MachineProjectScreen({
   projectId: string;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const machine = useMachine();
   const { catalog } = machine;
   const [query, setQuery] = useState("");
@@ -40,18 +44,18 @@ export function MachineProjectScreen({
   if (catalog.status === "loading") {
     return (
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
-        <MachineHeader title="Project" onBack={() => router.back()} backLabel="Back" online={null} />
-        <LoadingState label="Loading this project's workspaces…" />
+        <MachineHeader title={t("machines.project.title", "Project")} onBack={() => router.back()} backLabel={t("machines.common.back", "Back")} online={null} />
+        <LoadingState label={t("machines.project.loading", "Loading this project's workspaces…")} />
       </View>
     );
   }
   if (catalog.status === "unavailable") {
     return (
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
-        <MachineHeader title="Project" onBack={() => router.back()} backLabel="Back" online={null} />
+        <MachineHeader title={t("machines.project.title", "Project")} onBack={() => router.back()} backLabel={t("machines.common.back", "Back")} online={null} />
         <View style={styles.padded}>
           <Feedback message={catalog.reason} />
-          <Button label="Retry" size="sm" variant="ghost" onPress={machine.reconnect} />
+          <Button label={t("machines.common.retry", "Retry")} size="sm" variant="ghost" onPress={machine.reconnect} />
         </View>
       </View>
     );
@@ -59,11 +63,11 @@ export function MachineProjectScreen({
   if (!catalog.machine.online) {
     return (
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
-        <MachineHeader title="Project" onBack={() => router.back()} backLabel="Back" online={false} />
+        <MachineHeader title={t("machines.project.title", "Project")} onBack={() => router.back()} backLabel={t("machines.common.back", "Back")} online={false} />
         <EmptyState
-          title="This machine is offline"
-          message="Workspaces resume when the desktop reconnects."
-          actionLabel="Retry"
+          title={t("machines.common.offline-title", "This machine is offline")}
+          message={t("machines.project.offline-message", "Workspaces resume when the desktop reconnects.")}
+          actionLabel={t("machines.common.retry", "Retry")}
           onAction={machine.reconnect}
         />
       </View>
@@ -75,15 +79,15 @@ export function MachineProjectScreen({
     return (
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
         <MachineHeader
-          title="Project unavailable"
+          title={t("machines.project.unavailable-title", "Project unavailable")}
           onBack={() => router.replace({ pathname: "/machine/[deviceId]", params: { deviceId } })}
-          backLabel="Back to machine"
+          backLabel={t("machines.project.back-to-machine", "Back to machine")}
           online
         />
         <EmptyState
-          title="Project not found"
-          message="This live project is not part of that machine's catalog."
-          actionLabel="Back to machine"
+          title={t("machines.project.not-found-title", "Project not found")}
+          message={t("machines.project.not-found-message", "This live project is not part of that machine's catalog.")}
+          actionLabel={t("machines.project.back-to-machine", "Back to machine")}
           onAction={() => router.replace({ pathname: "/machine/[deviceId]", params: { deviceId } })}
         />
       </View>
@@ -102,18 +106,18 @@ export function MachineProjectScreen({
         title={project.name}
         subtitle={catalog.machine.name}
         onBack={() => router.navigate({ pathname: "/machine/[deviceId]", params: { deviceId } })}
-        backLabel={`Back to ${catalog.machine.name}`}
+        backLabel={t("machines.project.back-to", "Back to {name}", { name: catalog.machine.name })}
         online
         actions={
           <>
           <IconButton
             name="history"
-            label={`Past sessions in ${project.name}`}
+            label={t("machines.project.past-sessions-in", "Past sessions in {name}", { name: project.name })}
             onPress={() => router.push(machineHistoryPath(deviceId, project.path, project.name))}
           />
           <IconButton
             name="plus"
-            label={`New agent session in ${project.name}`}
+            label={t("machines.project.new-session-in", "New agent session in {name}", { name: project.name })}
             onPress={() => router.push(machineNewSessionPath(deviceId, { project: project.path }))}
           />
           </>
@@ -127,7 +131,7 @@ export function MachineProjectScreen({
           renderItem={({ item: workspace }) => (
             <LiveWorkspaceRow
               name={workspace.name}
-              branch={workspace.branch ?? "No branch"}
+              branch={workspace.branch ?? t("machines.project.no-branch", "No branch")}
               tabCount={tabsForWorkspace(catalog.catalog, workspace).length}
                     needs={countNeeds(tabsForWorkspace(catalog.catalog, workspace))}
               onOpen={() => router.push(machineWorkspacePath(deviceId, workspaceKey(workspace)))}
@@ -139,17 +143,17 @@ export function MachineProjectScreen({
             <View style={styles.listHeader}>
               {legacy ? (
                 <AppText variant="caption" tone="textMuted">
-                  This machine shares a legacy catalog without project links, so workspaces are not grouped here.
+                  {t("machines.project.legacy-note", "This machine shares a legacy catalog without project links, so workspaces are not grouped here.")}
                 </AppText>
               ) : (
-                <AppText variant="caption" tone="textMuted">Workspaces</AppText>
+                <AppText variant="caption" tone="textMuted">{t("machines.project.workspaces", "Workspaces")}</AppText>
               )}
               {workspaces.length > 0 || searching ? (
                 <SearchField
-                  label="Search workspaces"
+                  label={t("machines.project.search-label", "Search workspaces")}
                   value={query}
                   onChangeText={setQuery}
-                  placeholder="Search name or branch…"
+                  placeholder={t("machines.project.search-placeholder", "Search name or branch…")}
                 />
               ) : null}
             </View>
@@ -157,17 +161,17 @@ export function MachineProjectScreen({
           ListEmptyComponent={
             searching ? (
               <EmptyState
-                title="No matching workspaces"
-                message="Try another name or branch."
-                actionLabel="Clear search"
+                title={t("machines.project.no-matching-title", "No matching workspaces")}
+                message={t("machines.project.no-matching-message", "Try another name or branch.")}
+                actionLabel={t("machines.project.clear-search", "Clear search")}
                 onAction={() => setQuery("")}
               />
             ) : (
               <EmptyState
-                title="No workspaces yet"
+                title={t("machines.project.empty-title", "No workspaces yet")}
                 message={legacy
-                  ? "This legacy catalog carries no project links."
-                  : "Workspaces in this project appear here."}
+                  ? t("machines.project.empty-legacy", "This legacy catalog carries no project links.")
+                  : t("machines.project.empty-message", "Workspaces in this project appear here.")}
               />
             )
           }

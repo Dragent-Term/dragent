@@ -108,6 +108,18 @@ pub fn unwrapped_line_layout(
     )
 }
 
+/// One unwrapped line whose parts are shaped differently: bold, italic. The
+/// parts are ranges of characters.
+pub fn styled_line_layout(
+    text: &str,
+    font: FamilyId,
+    font_size: f32,
+    parts: &[(std::ops::Range<usize>, StyleAndFont)],
+    font_cache: &FontCache,
+) -> Line {
+    layout_line_uncached(text, font, font_size, 1_000_000.0, parts, font_cache)
+}
+
 /// Return the layout engine's character offset for an unwrapped line.
 /// `CaretPosition::start_offset` is already a character index (not a UTF-8
 /// byte offset), including for non-ASCII text.

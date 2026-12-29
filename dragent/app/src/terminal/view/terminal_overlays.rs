@@ -106,10 +106,10 @@ use web_time::Instant;
 /// What the cover over a phone-sized terminal says.
 pub(crate) struct PhoneCover {
     pub title: String,
-    pub detail: &'static str,
+    pub detail: String,
     /// The phone's grid, shown as a small chip ("40 × 20").
     pub size: String,
-    pub button: &'static str,
+    pub button: String,
 }
 
 pub(crate) fn phone_cover_copy(
@@ -118,16 +118,35 @@ pub(crate) fn phone_cover_copy(
     use crate::realtime::phone_control::Control;
     match control {
         Control::Phone { phone_name, cols, rows } => Some(PhoneCover {
-            title: format!("In use on {phone_name}"),
-            detail: "This terminal is fitted to your phone's screen. Take it back to use it here at full size. Your phone returns to its list of tabs.",
+            title: crate::i18n::translate_fmt(
+                crate::terminal::ids::PHONE_IN_USE,
+                "In use on {phone}",
+                &[("phone", phone_name)],
+            ),
+            detail: crate::i18n::translate(
+                crate::terminal::ids::PHONE_FITTED,
+                "This terminal is fitted to your phone's screen. Take it back to use it here at full size. Your phone returns to its list of tabs.",
+            ),
             size: format!("{cols} \u{00d7} {rows}"),
-            button: "Take back control",
+            button: crate::i18n::translate(
+                crate::terminal::ids::PHONE_TAKE_BACK,
+                "Take back control",
+            ),
         }),
         Control::Held { cols, rows } => Some(PhoneCover {
-            title: "Still sized for your phone".to_string(),
-            detail: "Your phone left this terminal at its own screen size. Restore it to use it here at full size.",
+            title: crate::i18n::translate(
+                crate::terminal::ids::PHONE_SIZED_TITLE,
+                "Still sized for your phone",
+            ),
+            detail: crate::i18n::translate(
+                crate::terminal::ids::PHONE_SIZED_DETAIL,
+                "Your phone left this terminal at its own screen size. Restore it to use it here at full size.",
+            ),
             size: format!("{cols} \u{00d7} {rows}"),
-            button: "Restore full size",
+            button: crate::i18n::translate(
+                crate::terminal::ids::PHONE_RESTORE_FULL,
+                "Restore full size",
+            ),
         }),
         Control::Desktop => None,
     }
@@ -136,10 +155,20 @@ pub(crate) fn phone_cover_copy(
 /// The cover over a browser tab a phone is using.
 pub(crate) fn browser_cover_copy(phone_name: &str) -> PhoneCover {
     PhoneCover {
-        title: format!("In use on {phone_name}"),
-        detail: "This browser tab is being used from your phone. Take it back to use it here. Your phone returns to its list of tabs.",
+        title: crate::i18n::translate_fmt(
+            crate::terminal::ids::PHONE_IN_USE,
+            "In use on {phone}",
+            &[("phone", phone_name)],
+        ),
+        detail: crate::i18n::translate(
+            crate::terminal::ids::PHONE_BROWSER_IN_USE,
+            "This browser tab is being used from your phone. Take it back to use it here. Your phone returns to its list of tabs.",
+        ),
         size: String::new(),
-        button: "Take back control",
+        button: crate::i18n::translate(
+            crate::terminal::ids::PHONE_TAKE_BACK,
+            "Take back control",
+        ),
     }
 }
 
@@ -208,7 +237,7 @@ pub(crate) fn render_phone_cover(
 
     let button_label = cover.button;
     let button = Hoverable::new(hover, move |state| {
-        let mut bg = theme.accent;
+        let mut bg = theme.solid_button_background();
         if state.is_hovered() {
             bg.r = bg.r.saturating_add(16);
             bg.g = bg.g.saturating_add(16);
@@ -221,7 +250,7 @@ pub(crate) fn render_phone_cover(
                     ui,
                     crate::theme::type_scale::body(),
                 )
-                .with_color(theme.accent_text())
+                .with_color(theme.solid_button_text())
                 .with_style(Properties::default().weight(Weight::Medium))
                 .finish(),
             )
@@ -230,7 +259,7 @@ pub(crate) fn render_phone_cover(
         .with_padding_top(10.0)
         .with_padding_bottom(10.0)
         .with_background_color(bg)
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(19.0)))
+        .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
         .finish()
     })
     .with_cursor(Cursor::PointingHand)
@@ -251,9 +280,13 @@ pub(crate) fn render_phone_cover(
             })
             .with_child(
                 Container::new(
+                    // A minimum height: the label measures with the fixed
+                    // width's bound and wraps, so a long translation must
+                    // grow the button instead of clipping vertically.
+                    // Single-line English keeps its height.
                     ConstrainedBox::new(button)
                         .with_width(292.0)
-                        .with_height(38.0)
+                        .with_min_height(38.0)
                         .finish(),
                 )
                 .with_padding_top(20.0)
@@ -681,7 +714,7 @@ impl TerminalView {
             } else if chat {
                 self.render_chat_composer(app)
             } else if let Some(ai_tool) = active_ai {
-                ai_toolbar::render_ai_input_panel(
+                let panel = ai_toolbar::render_ai_input_panel(
                     &self.rich_input_editor,
                     &theme,
                     chrome,
@@ -698,7 +731,8 @@ impl TerminalView {
                     self.session_agent_image(theme.is_dark),
                     &self.ai_panel_actions_with_view(app),
                     None,
-                )
+                );
+                crate::voice::place(self.pane_view_id, panel)
             } else {
                 warpui::elements::Empty::new().finish()
             };

@@ -25,7 +25,13 @@ use uuid::Uuid;
 pub(crate) fn exec_sleep(args: &serde_json::Value) -> (String, bool) {
     let ms = args["ms"].as_u64().unwrap_or(1000).clamp(1, 300_000);
     std::thread::sleep(std::time::Duration::from_millis(ms));
-    (format!("Slept {ms}ms."), false)
+    (
+        {
+            let ms_s = ms.to_string();
+            format!("Slept {ms}ms.", ms = ms_s.as_str())
+        },
+        false,
+    )
 }
 
 // ── mcp_auth ──────────────────────────────────────────────────────────────────
@@ -63,15 +69,24 @@ pub fn exec_mcp_auth(args: &serde_json::Value) -> (String, bool) {
     let listener = match std::net::TcpListener::bind("127.0.0.1:0") {
         Ok(l) => l,
         Err(e) => {
+            let e_s = e.to_string();
             return (
-                format!("mcp_auth: could not bind callback listener: {e}"),
+                format!("mcp_auth: could not bind callback listener: {error}", error = e_s.as_str()),
                 true,
-            )
+            );
         }
     };
     let port = match listener.local_addr() {
         Ok(addr) => addr.port(),
-        Err(e) => return (format!("mcp_auth: could not get local port: {e}"), true),
+        Err(e) => {
+            return (
+                {
+                    let e_s = e.to_string();
+                    format!("mcp_auth: could not get local port: {error}", error = e_s.as_str())
+                },
+                true,
+            )
+        }
     };
     let redirect_uri = format!("http://127.0.0.1:{port}/callback");
 
@@ -97,20 +112,35 @@ pub fn exec_mcp_auth(args: &serde_json::Value) -> (String, bool) {
     // 4. Wait for the callback (2-minute timeout)
     let code = match wait_for_oauth_code(listener, 120) {
         Ok(c) => c,
-        Err(e) => return (format!("mcp_auth: OAuth callback failed: {e}"), true),
+        Err(e) => {
+            return (
+                format!("mcp_auth: OAuth callback failed: {error}", error = e.as_str()),
+                true,
+            )
+        }
     };
 
     // 5. Exchange code for tokens
     let token_resp =
         match exchange_oauth_code(token_url, &code, &verifier, &redirect_uri, client_id) {
             Ok(v) => v,
-            Err(e) => return (format!("mcp_auth: token exchange failed: {e}"), true),
+            Err(e) => {
+                return (
+                    format!("mcp_auth: token exchange failed: {error}", error = e.as_str()),
+                    true,
+                )
+            }
         };
 
     // 6. Store tokens
     let token_path = match store_oauth_token(server_name, &token_resp) {
         Ok(p) => p,
-        Err(e) => return (format!("mcp_auth: token storage failed: {e}"), true),
+        Err(e) => {
+            return (
+                format!("mcp_auth: token storage failed: {error}", error = e.as_str()),
+                true,
+            )
+        }
     };
 
     // 7. Reconnect the server immediately so the agent can use tools without a restart.
@@ -122,12 +152,7 @@ pub fn exec_mcp_auth(args: &serde_json::Value) -> (String, bool) {
         .unwrap_or_else(|| "(none)".to_string());
 
     (
-        format!(
-            "MCP authentication succeeded for '{server_name}'.\n\
-             Token stored at: {token_path}\n\
-             Access token: {access_token_preview}\n\
-             You can now use tools from this MCP server."
-        ),
+        format!("MCP authentication succeeded for '{server}'.\nToken stored at: {path}\nAccess token: {preview}\nYou can now use tools from this MCP server.", server = server_name, path = token_path.as_str(), preview = access_token_preview.as_str()),
         false,
     )
 }
@@ -166,18 +191,17 @@ pub(crate) fn wait_for_oauth_code(
     timeout_secs: u64,
 ) -> Result<String, String> {
     // Non-blocking poll so we can check the deadline without platform-specific socket options.
-    listener
-        .set_nonblocking(true)
-        .map_err(|e| format!("Could not set listener to non-blocking: {e}"))?;
+    listener.set_nonblocking(true).map_err(|e| {
+        let e_s = e.to_string();
+        format!("Could not set listener to non-blocking: {error}", error = e_s.as_str())
+    })?;
 
     let deadline = web_time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
 
     loop {
         if web_time::Instant::now() >= deadline {
-            return Err(format!(
-                "OAuth timeout: no browser callback received within {timeout_secs}s. \
-                 Make sure you approved the authorization in the browser."
-            ));
+            let secs_s = timeout_secs.to_string();
+            return Err(format!("OAuth timeout: no browser callback received within {secs}s. Make sure you approved the authorization in the browser.", secs = secs_s.as_str()));
         }
 
         match listener.accept() {
@@ -204,8 +228,17 @@ pub(crate) fn wait_for_oauth_code(
                 }
 
                 // Immediately return a success page so the browser doesn't hang.
-                let body = b"<html><body><h2>Authentication complete.</h2>\
-                      <p>You may close this tab and return to Dragent.</p></body></html>";
+                let done_title = crate::i18n::translate(
+                    crate::agent::ids::AUTH_PAGE_DONE,
+                    "Authentication complete.",
+                );
+                let done_close = crate::i18n::translate(
+                    crate::agent::ids::AUTH_PAGE_CLOSE,
+                    "You may close this tab and return to Dragent.",
+                );
+                let body =
+                    format!("<html><body><h2>{done_title}</h2><p>{done_close}</p></body></html>");
+                let body = body.as_bytes();
                 let header = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\
                      Content-Length: {}\r\nConnection: close\r\n\r\n",
@@ -221,14 +254,17 @@ pub(crate) fn wait_for_oauth_code(
                 if let Some(err) = extract_query_param(&request_line, "error") {
                     let desc =
                         extract_query_param(&request_line, "error_description").unwrap_or_default();
-                    return Err(format!("OAuth error from server: {err} — {desc}"));
+                    return Err(format!("OAuth error from server: {error} — {detail}", error = err.as_str(), detail = desc.as_str()));
                 }
                 // Browser may make additional requests (favicon, etc.) — keep listening.
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            Err(e) => return Err(format!("Listener accept error: {e}")),
+            Err(e) => {
+                let e_s = e.to_string();
+                return Err(format!("Listener accept error: {error}", error = e_s.as_str()));
+            }
         }
     }
 }
@@ -278,10 +314,15 @@ pub(crate) fn exchange_oauth_code(
         .timeout(std::time::Duration::from_secs(30))
         .set("Content-Type", "application/x-www-form-urlencoded")
         .send_string(&body)
-        .map_err(|e| format!("HTTP error: {e}"))?;
+        .map_err(|e| {
+            let e_s = e.to_string();
+            format!("HTTP error: {error}", error = e_s.as_str())
+        })?;
 
-    resp.into_json::<serde_json::Value>()
-        .map_err(|e| format!("JSON parse error: {e}"))
+    resp.into_json::<serde_json::Value>().map_err(|e| {
+        let e_s = e.to_string();
+        format!("JSON parse error: {error}", error = e_s.as_str())
+    })
 }
 
 // ── MCP token storage ─────────────────────────────────────────────────────────
@@ -313,7 +354,10 @@ pub(crate) fn mcp_token_path(server_name: &str) -> Option<std::path::PathBuf> {
 
 pub(crate) fn mcp_file_save(path: &std::path::Path, json: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("create mcp-tokens dir: {e}"))?;
+        std::fs::create_dir_all(parent).map_err(|e| {
+            let e_s = e.to_string();
+            format!("create mcp-tokens dir: {error}", error = e_s.as_str())
+        })?;
 
         #[cfg(target_family = "unix")]
         {
@@ -337,11 +381,17 @@ pub(crate) fn mcp_file_save(path: &std::path::Path, json: &str) -> Result<(), St
             .mode(0o600)
             .open(path)
             .and_then(|mut f| f.write_all(json.as_bytes()))
-            .map_err(|e| format!("write mcp token file: {e}"))
+            .map_err(|e| {
+                let e_s = e.to_string();
+                format!("write mcp token file: {error}", error = e_s.as_str())
+            })
     }
 
     #[cfg(not(target_family = "unix"))]
-    std::fs::write(path, json).map_err(|e| format!("write mcp token file: {e}"))
+    std::fs::write(path, json).map_err(|e| {
+        let e_s = e.to_string();
+        format!("write mcp token file: {error}", error = e_s.as_str())
+    })
 }
 
 // OS-keychain copy is native-only (no `keyring` backend on wasm). MCP itself is
@@ -385,8 +435,9 @@ pub(crate) fn store_oauth_token(
     server_name: &str,
     token: &serde_json::Value,
 ) -> Result<String, String> {
-    let path = mcp_token_path(server_name)
-        .ok_or_else(|| "cannot determine config directory".to_string())?;
+    let path = mcp_token_path(server_name).ok_or_else(|| {
+        "cannot determine config directory".to_string()
+    })?;
     let json = serde_json::to_string_pretty(token).unwrap_or_else(|_| token.to_string());
 
     mcp_file_save(&path, &json)?;

@@ -37,6 +37,9 @@ impl TypedActionView for PullRequestsView {
                 }
                 if self.form.is_some() || self.confirmation.is_some() {
                     self.handle_action(&Action::Cancel, ctx);
+                } else if self.tab == Tab::Files && self.clear_file_filter(ctx) {
+                    ctx.notify();
+                    return;
                 }
                 self.picker = None;
                 ctx.focus_self();

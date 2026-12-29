@@ -371,7 +371,10 @@ impl HostPtyBinding {
                 }
                 HostPtyOp::WriteConfirmed(bytes, reply) => {
                     let result = if !accepting || !pending_out.is_empty() {
-                        Err("Agent terminal is not ready. Try again after it reconnects.".into())
+                        Err(crate::i18n::translate(
+                            crate::terminal::ids::ERR_PTY_NOT_READY,
+                            "Agent terminal is not ready. Try again after it reconnects.",
+                        ).into())
                     } else if let Some((workspace_id, session_id)) = &binding {
                         if ensure_client(&authority, &mut client) {
                             client.as_ref().unwrap().send_terminal_input(
@@ -380,10 +383,16 @@ impl HostPtyBinding {
                                 &bytes,
                             )
                         } else {
-                            Err("Couldn't connect to the terminal host".into())
+                            Err(crate::i18n::translate(
+                                crate::terminal::ids::ERR_HOST_CONNECT,
+                                "Couldn't connect to the terminal host",
+                            ).into())
                         }
                     } else {
-                        Err("Agent terminal is not connected".into())
+                        Err(crate::i18n::translate(
+                            crate::terminal::ids::ERR_HOST_NOT_CONNECTED,
+                            "Agent terminal is not connected",
+                        ).into())
                     };
                     let _ = reply.send(result);
                 }
@@ -558,7 +567,10 @@ impl PtyWriter {
         match &self.inner {
             WriterInner::Local(handle) => handle.write(bytes).map_err(|error| error.to_string()),
             WriterInner::Remote(_) => {
-                Err("Comment delivery requires a terminal on the workspace's machine".into())
+                Err(crate::i18n::translate(
+                crate::terminal::ids::ERR_COMMENT_DELIVERY,
+                "Comment delivery requires a terminal on the workspace's machine",
+            ).into())
             }
             WriterInner::Host(binding) => {
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -567,7 +579,10 @@ impl PtyWriter {
                     .send(HostPtyOp::WriteConfirmed(bytes.to_vec(), tx))
                     .map_err(|_| "Terminal host disconnected".to_string())?;
                 rx.recv()
-                    .map_err(|_| "Terminal host did not acknowledge the comment".to_string())?
+                    .map_err(|_| crate::i18n::translate(
+                        crate::terminal::ids::ERR_HOST_NO_ACK,
+                        "Terminal host did not acknowledge the comment",
+                    ).to_string())?
             }
         }
     }

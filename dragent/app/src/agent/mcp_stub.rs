@@ -61,15 +61,33 @@ pub fn is_mcp_oauth_callback(_url: &str) -> bool {
 pub fn handle_mcp_oauth_callback(_url: &str) {}
 
 pub fn call_tool(_prefixed_name: &str, _args_json: &str) -> (String, bool) {
-    ("MCP is unavailable in the web viewer".to_string(), false)
+    (
+        crate::i18n::translate(
+            crate::agent::ids::MCP_WEB_UNAVAILABLE,
+            "MCP is unavailable in the web viewer",
+        ),
+        false,
+    )
 }
 
 pub fn call_prompt(_prefixed_name: &str, _args_json: &str) -> (String, bool) {
-    ("MCP is unavailable in the web viewer".to_string(), false)
+    (
+        crate::i18n::translate(
+            crate::agent::ids::MCP_WEB_UNAVAILABLE,
+            "MCP is unavailable in the web viewer",
+        ),
+        false,
+    )
 }
 
 pub fn call_resource(_prefixed_name: &str) -> (String, bool) {
-    ("MCP is unavailable in the web viewer".to_string(), false)
+    (
+        crate::i18n::translate(
+            crate::agent::ids::MCP_WEB_UNAVAILABLE,
+            "MCP is unavailable in the web viewer",
+        ),
+        false,
+    )
 }
 
 pub fn tool_count_for(_server_name: &str) -> usize {

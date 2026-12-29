@@ -52,11 +52,11 @@ pub enum MachineStatus {
 impl MachineStatus {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Connected => "Connected",
-            Self::Connecting => "Connecting…",
-            Self::Reconnecting => "Reconnecting…",
-            Self::Error => "Connection issue",
-            Self::Idle => "Not connected",
+            Self::Connected => crate::i18n::intern_label(crate::i18n::translate("settings.machines_store.connected", "Connected")),
+            Self::Connecting => crate::i18n::intern_label(crate::i18n::translate("settings.machines_store.connecting", "Connecting…")),
+            Self::Reconnecting => crate::i18n::intern_label(crate::i18n::translate("settings.machines_store.reconnecting", "Reconnecting…")),
+            Self::Error => crate::i18n::intern_label(crate::i18n::translate("settings.machines_store.connection-issue", "Connection issue")),
+            Self::Idle => crate::i18n::intern_label(crate::i18n::translate("settings.machines_store.not-connected", "Not connected")),
         }
     }
 }
@@ -419,8 +419,10 @@ impl MachinesStore {
                     // A host key to confirm is permanent: the ladder stops
                     // until the person trusts it and connects again.
                     connection.ssh = SshState::Failed;
-                    connection.error = Some(format!(
-                        "{name} hasn't been confirmed yet. Check its host key and trust it to connect."
+                    connection.error = Some(crate::i18n::translate_fmt(
+                        "settings.machines_store.hasn-t-been-confirmed-yet",
+                        "{name} hasn't been confirmed yet. Check its host key and trust it to connect.",
+                        &[("name", name.as_str())],
                     ));
                     connection.error_detail = None;
                     connection.host_key = Some(key);
@@ -506,7 +508,7 @@ impl MachinesStore {
                                 Ok(_) => {
                                     connection.runtime = RuntimeState::Failed;
                                     connection.error =
-                                        Some("The workspace runtime returned an invalid environment.".into());
+                                        Some(crate::i18n::translate("machines.store.the-workspace-runtime-returned-an-invalid-enviro", "The workspace runtime returned an invalid environment.").into());
                                     connection.error_detail = None;
                                     connection.stop_ladder();
                                 }
@@ -591,7 +593,7 @@ impl MachinesStore {
                     if let Some(connection) = store.connections.get_mut(&id) {
                         connection.ssh = SshState::Failed;
                         connection.error =
-                            Some(format!("Couldn't save the machine's host key: {e}"));
+                            Some(crate::i18n::translate_fmt("machines.store.couldn-t-save-the-machine-s-host-key-e", "Couldn't save the machine's host key: {e}", &[("e", e.to_string().as_str())]));
                         ctx.emit(MachinesEvent::Changed);
                     }
                 }
@@ -644,7 +646,7 @@ impl MachinesStore {
                 let remote = client
                     .remote_connection()
                     .cloned()
-                    .ok_or("Not an SSH connection")?;
+                    .ok_or(crate::i18n::translate("settings.machines_store.not-an-ssh-connection", "Not an SSH connection"))?;
                 remote.resume();
                 if command != RuntimeCommand::Start && client.ping() {
                     client.shutdown()?;
@@ -787,7 +789,7 @@ impl MachinesStore {
                 match client.development(Request::PinTool { name: tool.clone(), pin }) {
                     Ok(_) => Ok(probe_tools(&client, &[tool], Vec::new()).1),
                     Err(error) if error.contains("read:") || error.contains("unexpected") => Err(
-                        "This machine's workspace runtime is too old to choose copies. Update it from the Workspace runtime menu."
+                        crate::i18n::translate("settings.machines_store.runtime-too-old", "This machine's workspace runtime is too old to choose copies. Update it from the Workspace runtime menu.")
                             .to_string(),
                     ),
                     Err(error) => Err(error),
@@ -1173,11 +1175,9 @@ pub(crate) fn reach(host: &SshHost, secret: Option<String>) -> Result<String, Un
                 Ok(resolved) => resolved.hostname,
                 Err(_) => host.host.clone(),
             };
-            Err(Unreached::Failed(format!(
-                "The machine's host key isn't the one you trusted before. That happens when it's \
+            Err(Unreached::Failed(crate::i18n::translate_fmt("settings.machines_store.the-machine-s-host-key-isn-t-the-one-you-trusted", "The machine's host key isn't the one you trusted before. That happens when it's \
                  reinstalled, but it can also mean someone is intercepting the connection. If you \
-                 expected it, remove the old key with `ssh-keygen -R {target}`, then connect again."
-            )))
+                 expected it, remove the old key with `ssh-keygen -R {target}`, then connect again.", &[("target", target.as_str())])))
         }
         None => Err(Unreached::Failed(error)),
     }

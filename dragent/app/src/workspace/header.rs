@@ -86,7 +86,7 @@ fn nav_cluster(
         .with_child(button(
             "sidebar",
             AppIcon::LayoutLeft,
-            "Toggle sidebar",
+            &crate::i18n::translate("workspace.header.toggle-sidebar", "Toggle sidebar"),
             "toggle-left-panel",
             true,
             WorkspaceAction::ToggleLeftPanel,
@@ -94,7 +94,7 @@ fn nav_cluster(
         .with_child(button(
             "nav_search",
             AppIcon::Search,
-            "Search",
+            &crate::i18n::translate("automations.search.placeholder", "Search"),
             "open-search",
             true,
             WorkspaceAction::OpenSearch,
@@ -102,7 +102,7 @@ fn nav_cluster(
         .with_child(button(
             "nav_back",
             AppIcon::ArrowLeft,
-            "Back",
+            &crate::i18n::translate("workspace.header.back", "Back"),
             "nav-back",
             nav.can_back,
             WorkspaceAction::NavBack,
@@ -110,7 +110,7 @@ fn nav_cluster(
         .with_child(button(
             "nav_forward",
             AppIcon::ArrowRight,
-            "Forward",
+            &crate::i18n::translate("workspace.header.forward", "Forward"),
             "nav-forward",
             nav.can_forward,
             WorkspaceAction::NavForward,
@@ -484,7 +484,7 @@ pub(crate) fn render_dev_badge(ui_font: FamilyId, theme: &Theme) -> Option<Box<d
                 ui_font,
                 crate::theme::type_scale::caption(),
             )
-            .with_color(theme.accent)
+            .with_color(theme.accent_ink())
             .finish(),
         )
         .with_border(Border::all(1.0).with_border_color(theme.accent))
@@ -565,7 +565,7 @@ fn render_sign_in_button(
         };
         Container::new(Box::new(
             Text::new(
-                "Sign in".to_string(),
+                crate::i18n::translate("workspace.header.sign-in", "Sign in"),
                 ui_font,
                 crate::theme::type_scale::body(),
             )
@@ -615,7 +615,7 @@ fn new_workspace_tab_button(
                     .with_border(Border::all(1.0).with_border_color(if hovered {
                         theme.accent
                     } else {
-                        theme.outline()
+                        theme.button_border()
                     }))
                     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
                     .finish(),
@@ -632,6 +632,9 @@ fn new_workspace_tab_button(
         }),
     )
 }
+
+/// Where the right sidebar's show/hide button was drawn.
+pub(crate) const DOCK_TOGGLE_POSITION: &str = "dock_sidebar_toggle";
 
 /// The right sidebar's own header, in the top bar above it: expand (with a
 /// file open) and show/hide for the whole sidebar. The top bar is cut in
@@ -682,12 +685,13 @@ pub(crate) fn render_dock_segment(
     }
     // Only the sidebar toggle lives here: the Environment overlay toggle
     // sits in the center segment after the bell while the sidebar is open.
-    row = row.with_child(right_sidebar_toggle(
-        theme,
-        workspace_view_id,
-        header_mouse_state,
-        true,
-    ));
+    row = row.with_child(
+        SavePosition::new(
+            right_sidebar_toggle(theme, workspace_view_id, header_mouse_state, true),
+            DOCK_TOGGLE_POSITION,
+        )
+        .finish(),
+    );
     #[cfg(windows)]
     {
         row = row.with_child(render_caption_cluster(

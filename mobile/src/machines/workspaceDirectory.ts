@@ -5,6 +5,7 @@
  * project or tab title. Pure: built from the catalog alone.
  */
 import type { RelayCatalog, RelayTab, RelayWorkspace, RelayWorkspaceTeam } from "../transport/relayCatalog";
+import { shownAgent } from "../transport/relayCatalog";
 import { countNeeds, mostUrgent, tabNeed, type Need, type NeedCounts } from "./attention";
 import {
   knownProjectKeys,
@@ -153,12 +154,12 @@ function hasStatus(workspace: DirectoryWorkspace, status: StatusFilter): boolean
 
 /** The agent kinds running in a workspace's tabs. */
 export function workspaceAgents(workspace: DirectoryWorkspace): string[] {
-  return [...new Set(workspace.tabs.map((tab) => tab.agent_kind ?? "").filter(Boolean))];
+  return [...new Set(workspace.tabs.map((tab) => shownAgent(tab) ?? "").filter(Boolean))];
 }
 
 /** Every agent kind running on the desktop, for the agent filter. */
 export function directoryAgents(catalog: RelayCatalog): string[] {
-  return [...new Set(catalog.tabs.map((tab) => tab.agent_kind ?? "").filter(Boolean))].sort();
+  return [...new Set(catalog.tabs.map((tab) => shownAgent(tab) ?? "").filter(Boolean))].sort();
 }
 
 /** How busy a workspace is: tabs waiting on you, then agents at work. */
@@ -318,7 +319,7 @@ export function directoryTeams(catalog: RelayCatalog, pinned: readonly string[] 
       projectKey: sorted[0]?.project ?? "",
       workspaces,
       needs: countNeeds(tabs),
-      agents: [...new Set(tabs.map((tab) => (tab.agent_kind ?? "").toLowerCase()).filter(Boolean))],
+      agents: [...new Set(tabs.map((tab) => (shownAgent(tab) ?? "").toLowerCase()).filter(Boolean))],
     };
   });
   return teams

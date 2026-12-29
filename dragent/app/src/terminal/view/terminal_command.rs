@@ -109,10 +109,12 @@ impl TerminalView {
         ctx: &mut ViewContext<Self>,
     ) {
         self.last_submit_was_agent = false;
+        self.command_starts_beside_suggestion();
         if self.command_history.last().map(String::as_str) != Some(command.as_str()) {
             self.command_history.push(command.clone());
         }
         crate::console::shell_history::record(&command);
+        crate::console::next_command::note(self.previous_command.as_deref(), &command);
         self.previous_command = Some(command.clone());
         self.command_history_idx = None;
         self.history_recall_prefix = None;
@@ -191,8 +193,21 @@ impl TerminalView {
     pub(crate) fn sync_input_placeholder(&mut self, ctx: &mut ViewContext<Self>) {
         let input_type = self.input_config.input_type;
         let placeholder = match input_type {
-            DetectedInputType::Agent => "Ask Dragent\u{2026}",
-            DetectedInputType::Shell => "Run a command",
+            DetectedInputType::Agent => match self.agent_speaker(ctx) {
+                "Dragent" => crate::i18n::translate(
+                    crate::terminal::ids::INPUT_PLACEHOLDER_AGENT,
+                    "Ask Dragent\u{2026}",
+                ),
+                name => crate::i18n::translate_fmt(
+                    "terminal.input.ask-agent",
+                    "Ask {agent}\u{2026}",
+                    &[("agent", name)],
+                ),
+            },
+            DetectedInputType::Shell => crate::i18n::translate(
+                crate::terminal::ids::INPUT_PLACEHOLDER_SHELL,
+                "Run a command",
+            ),
         };
         let is_agent = input_type == DetectedInputType::Agent;
         // Dragent's own agent tab is a chat: its cursor is always a bar.
@@ -200,7 +215,7 @@ impl TerminalView {
             .is_builtin_agent_tab()
             .then_some(crate::console::editor_settings::CursorStyle::Bar);
         ctx.update_view(&self.command_editor, |editor, ectx| {
-            editor.set_placeholder(placeholder, ectx);
+            editor.set_placeholder(&placeholder, ectx);
             editor.set_agent_mode(is_agent, ectx);
             editor.cursor_style_override = bar;
             // Dragent's own tab: `@` opens the chat's file menu.
@@ -301,7 +316,7 @@ impl TerminalView {
                 // desktop reflects it (no-op unless this is a controlling mirror).
                 self.forward_control_surface(
                     dragent_session_protocol::ControlSurface {
-                        ai_input: Some(text.clone()),
+                        ai_input: Some(text.to_string()),
                         ai_cursor: Some(*cursor),
                         ..Default::default()
                     },
@@ -415,7 +430,7 @@ impl TerminalView {
                 // this is a controlling mirror).
                 self.forward_control_surface(
                     dragent_session_protocol::ControlSurface {
-                        command_input: Some(text.clone()),
+                        command_input: Some(text.to_string()),
                         command_cursor: Some(*cursor),
                         ..Default::default()
                     },

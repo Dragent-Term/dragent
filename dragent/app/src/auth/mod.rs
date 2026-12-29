@@ -35,3 +35,22 @@ pub use session_store::{
     save_refresh_token,
 };
 pub use types::{AuthManagerEvent, AuthStatus, AuthUser};
+
+/// Stable catalog IDs for auth surfaces (`auth.*`).
+/// English fallbacks are the current UI copy (the bundled `en` catalog).
+pub mod ids {
+    pub const SIGN_IN_EXPIRED: &str = "auth.signin.expired";
+    pub const NO_PROGRESS: &str = "auth.signin.no-progress";
+    pub const LINK_EXPIRED: &str = "auth.signin.link-expired";
+    pub const PASTE_BEFORE_START: &str = "auth.signin.paste-before-start";
+    pub const SAVE_FAILED: &str = "auth.signin.save-failed";
+    pub const PASTE_PARSE: &str = "auth.signin.paste-parse";
+    pub const EMPTY_DATA: &str = "auth.signin.empty-data";
+    pub const UNKNOWN_URL: &str = "auth.signin.unknown-url";
+    pub const PASTE_HINT: &str = "auth.signin.paste-hint";
+    pub const HANDOFF_UNAVAILABLE: &str = "auth.signin.handoff-unavailable";
+    pub const LINK_USED: &str = "auth.signin.link-used";
+    pub const NETWORK: &str = "auth.signin.network-unavailable";
+    pub const BAD_RESPONSE: &str = "auth.signin.bad-response";
+    pub const NO_SESSION: &str = "auth.signin.no-session";
+}

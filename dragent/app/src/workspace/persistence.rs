@@ -37,6 +37,22 @@ pub fn clear_agent_blocks(
     project_root: Option<std::path::PathBuf>,
 ) {
     writer.clear_agent_blocks(pane_uuid, project_root);
+    #[cfg(not(target_family = "wasm"))]
+    {
+        crate::terminal::suggestion::settled::forget(pane_uuid);
+        crate::bg::detach(move || crate::chat::tab::drafts::forget(pane_uuid));
+    }
+}
+
+/// A command as it is written to the disk: without the passwords in it.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn saved_command(command: &str) -> String {
+    crate::agent::terminal_helper::typed::hidden(command)
+}
+
+#[cfg(target_family = "wasm")]
+pub(crate) fn saved_command(command: &str) -> String {
+    command.to_string()
 }
 
 pub fn block_to_persisted(block: &Block) -> PersistedBlock {
@@ -51,7 +67,7 @@ pub fn block_to_persisted(block: &Block) -> PersistedBlock {
         now_unix_ms - elapsed_ms
     };
     PersistedBlock {
-        command: block.command.clone(),
+        command: saved_command(&block.command),
         cwd: block.cwd.clone(),
         lines: block
             .finished
@@ -116,6 +132,7 @@ pub fn persisted_block_to_block(block: PersistedBlock, id: usize) -> Block {
         },
         emulator: None,
         live_line_count: 0,
+        cut_rows: 0,
         completion: None,
         // Restored blocks re-derive their listing locally.
         dir_entries: None,

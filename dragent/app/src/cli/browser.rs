@@ -101,7 +101,10 @@ pub(crate) fn call_tool(tool: &str, mut arguments: Value) -> Result<String, Stri
 
 fn invalid(code: &str, message: impl Into<String>) -> String {
     Failure::new(Status::InvalidInput, code, message)
-        .next("`dragent browser help` shows the commands.")
+        .next(crate::i18n::translate(
+            "cli.browser.dragent-browser-help-shows-the-commands",
+            "`dragent browser help` shows the commands.",
+        ))
         .encode()
 }
 
@@ -130,7 +133,11 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
         } else if VALUES.contains(&arg) {
             let value = rest
                 .next()
-                .ok_or_else(|| invalid("missing_value", format!("{arg} needs a value")))?;
+                .ok_or_else(|| invalid("missing_value", crate::i18n::translate_fmt(
+                        "cli.browser.arg-needs-a-value",
+                        "{arg} needs a value",
+                        &[("arg", arg)],
+                    )))?;
             values.push((arg, value.to_string()));
         } else {
             words.push(arg);
@@ -153,7 +160,14 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
         if text.trim().is_empty() {
             Err(invalid(
                 "missing_argument",
-                format!("`dragent browser {command}` needs {what}"),
+                crate::i18n::translate_fmt(
+                    "cli.browser-dragent-browser-command-needs-what",
+                    "`dragent browser {command}` needs {what}",
+                    &[
+                        ("command", command),
+                        ("what", what),
+                    ],
+                ),
             ))
         } else {
             Ok(text)
@@ -201,7 +215,10 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
                 other => reference(Some(other)).map_err(|_| {
                     invalid(
                         "invalid_scroll",
-                        "scroll takes down, up, top, bottom or an element (e3)",
+                        crate::i18n::translate(
+                            "cli.browser.scroll-takes-down-up-top-bottom-or-an-element-e3",
+                            "scroll takes down, up, top, bottom or an element (e3)",
+                        ),
                     )
                 })?,
             };
@@ -226,7 +243,11 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
                 let seconds: f64 = seconds.parse().map_err(|_| {
                     invalid(
                         "invalid_timeout",
-                        format!("--timeout takes seconds, not “{seconds}”"),
+                        crate::i18n::translate_fmt(
+                            "cli.browser.timeout-takes-seconds-not-seconds",
+                            "--timeout takes seconds, not “{seconds}”",
+                            &[("seconds", seconds.as_str())],
+                        ),
                     )
                 })?;
                 arguments["timeout"] = json!(seconds);
@@ -242,7 +263,10 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
             _ => {
                 return Err(invalid(
                     "missing_argument",
-                    "dialog takes accept [TEXT] or dismiss",
+                    crate::i18n::translate(
+                        "cli.browser.dialog-takes-accept-text-or-dismiss",
+                        "dialog takes accept [TEXT] or dismiss",
+                    ),
                 ))
             }
         },
@@ -270,7 +294,11 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
         other => {
             return Err(invalid(
                 "unknown_browser_command",
-                format!("unknown browser command “{other}”. Run `dragent browser help`."),
+                crate::i18n::translate_fmt(
+                    "cli.browser.unknown-browser-command-other",
+                    "unknown browser command “{other}”. Run `dragent browser help`.",
+                    &[("other", other)],
+                ),
             ))
         }
     };
@@ -278,7 +306,11 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
         let pane: u64 = pane.parse().map_err(|_| {
             invalid(
                 "invalid_pane",
-                format!("--pane takes a browser's id from `dragent browser list`, not “{pane}”"),
+                crate::i18n::translate_fmt(
+                    "cli.browser.pane-takes-a-browsers-id",
+                    "--pane takes a browser's id from `dragent browser list`, not “{pane}”",
+                    &[("pane", &pane)],
+                ),
             )
         })?;
         arguments["pane"] = json!(pane);
@@ -294,7 +326,10 @@ fn reference(word: Option<&str>) -> Result<String, String> {
         .ok_or_else(|| {
             invalid(
                 "missing_ref",
-                "name an element from `dragent browser snapshot`, such as e3",
+                crate::i18n::translate(
+                    "cli.browser.name-an-element-from-snapshot",
+                    "name an element from `dragent browser snapshot`, such as e3",
+                ),
             )
         })?;
     let number = word.strip_prefix('e').unwrap_or(word);
@@ -303,7 +338,11 @@ fn reference(word: Option<&str>) -> Result<String, String> {
     } else {
         Err(invalid(
             "invalid_ref",
-            format!("“{word}” isn't an element reference; use one like e3 from `snapshot`"),
+            crate::i18n::translate_fmt(
+                "cli.browser.word-isnt-an-element-reference",
+                "“{word}” isn't an element reference; use one like e3 from `snapshot`",
+                &[("word", word)],
+            ),
         ))
     }
 }

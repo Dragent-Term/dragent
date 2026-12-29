@@ -53,7 +53,7 @@ use crate::terminal::render::{
     CellGlyphCache, CellMetrics, DiagramCanvasState, StickyBlockHeader, TerminalSizeElement,
     BLOCK_HEADER_HEIGHT, BLOCK_LIST_BOTTOM_POSITION_ID,
 };
-use crate::terminal::view::actions::{EntryHint, LinkHint, TerminalAction};
+use crate::terminal::view::actions::{SuggestAct, EntryHint, LinkHint, TerminalAction};
 use crate::terminal::viewport::{
     is_block_list_virtualization_enabled, ScrollMode, ScrollPosition, ViewportState,
 };
@@ -203,7 +203,7 @@ impl TerminalView {
                 } else {
                     self.command_editor.clone()
                 };
-                ctx.update_view(&editor, |editor, ectx| editor.open_mention_menu(ectx));
+                ctx.update_view(&editor, |editor, ectx| editor.toggle_mention_menu(ectx));
                 ctx.notify();
             }
             TerminalAction::UseSuggestion { text } => {
@@ -252,8 +252,7 @@ impl TerminalView {
                 if *index < self.pending_attachments.len() {
                     self.pending_attachments.remove(*index);
                     // Indices shifted — the viewer's ordinal may now be wrong.
-                    self.image_viewer = None;
-                    ctx.notify();
+                    self.close_pictures(ctx);
                 }
             }
             TerminalAction::ClearInputEditorSelection => {
@@ -361,6 +360,8 @@ impl TerminalView {
                     ctx.notify();
                 } else if self.copy_selected_output(ctx) {
                     ctx.notify();
+                } else if self.suggestion_shown().is_some() {
+                    self.act_on_suggestion(SuggestAct::Close, ctx);
                 } else {
                     self.manager.writer().write(&[0x03]);
                     ctx.notify();
@@ -434,7 +435,10 @@ impl TerminalView {
                     // Typed into a half-started agent it would be lost or
                     // misread: keep it in the box until the agent is back.
                     self.show_chat_notice(
-                        "Still restarting — send it again in a moment.".into(),
+                        crate::i18n::translate(
+                            crate::terminal::ids::CHAT_RESTARTING,
+                            "Still restarting — send it again in a moment.",
+                        ).into(),
                         ctx,
                     );
                     return;
@@ -504,6 +508,11 @@ impl TerminalView {
             }
             TerminalAction::ToggleVoiceInput => {
                 self.toggle_voice_input(ctx);
+            }
+            TerminalAction::Dictate => {
+                if crate::voice::keys::pressed() {
+                    self.toggle_voice_input(ctx);
+                }
             }
             TerminalAction::OpenFilePicker => {
                 self.attach_context_files(ctx);
@@ -602,6 +611,7 @@ impl TerminalView {
                 ctx.notify();
             }
             TerminalAction::UserScrollInteraction => {
+                self.quote_bar = None;
                 self.schedule_sync_auto_scroll(ctx);
                 self.schedule_sync_sticky_header(ctx);
             }

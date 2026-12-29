@@ -64,10 +64,10 @@ fn sample_tasks() -> Vec<Task> {
     let ada = person("u1", "Ada Lovelace");
     let grace = person("u2", "Grace Hopper");
     let mut redirect = task(12, "Fix the login redirect loop after SSO", Status::InProgress, Priority::Urgent, Some(ada.clone()), &["bug", "auth"], 14);
-    redirect.links.push(link(LinkKind::Workspace, "dra-12-fix-the-login-redirect", "working"));
+    redirect.links.push(link(LinkKind::Workspace, "dra-12-fix-the-login-redirect", &crate::i18n::translate("automations.run-state.working", &crate::i18n::translate("teams.lead-state.working", &crate::i18n::translate("automations.run-state.working", "working")))));
     let mut export = task(9, "Export a project's tasks as CSV", Status::InReview, Priority::Medium, Some(grace.clone()), &["feature"], 95);
-    export.links.push(link(LinkKind::Workspace, "dra-9-export-tasks", "idle"));
-    export.links.push(link(LinkKind::PullRequest, "#88 Export tasks as CSV", "open"));
+    export.links.push(link(LinkKind::Workspace, "dra-9-export-tasks", &crate::i18n::translate("teams.lead-state.idle", &crate::i18n::translate("teams.task.idle", &crate::i18n::translate("teams.lead-state.idle", &crate::i18n::translate("teams.task.idle", "idle"))))));
+    export.links.push(link(LinkKind::PullRequest, "#88 Export tasks as CSV", &crate::i18n::translate("tasks.link.state-open", "open")));
     vec![
         redirect,
         task(14, "Show who is viewing a shared session", Status::Todo, Priority::High, Some(grace.clone()), &["sharing"], 40),

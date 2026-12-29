@@ -84,6 +84,9 @@ pub(crate) struct Shared {
     /// a missing authority.
     #[cfg(not(target_family = "wasm"))]
     pub(crate) pty: Arc<super::pty_supervisor::PtySupervisor>,
+    /// The process running agent chats, started with the first of them.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) chats: Arc<super::chat_service::supervisor::ChatSupervisor>,
     /// Project file watcher (git-porcelain polling). Infallible by
     /// construction; per-watch errors surface per-RPC.
     #[cfg(not(target_family = "wasm"))]
@@ -110,6 +113,20 @@ pub(crate) fn reply(stream: &Stream, result: Result<Response, String>) {
     };
     let mut out = stream;
     let _ = super::protocol::write_message(&mut out, &env);
+}
+
+/// A request this build doesn't have, from a newer app: say so instead of
+/// hanging up.
+pub(crate) fn refuse_unknown(stream: &Stream, shared: &Shared, payload: &[u8]) {
+    #[derive(serde::Deserialize)]
+    struct Envelope {
+        token: String,
+    }
+    let known = super::protocol::decode_message::<Envelope>(payload)
+        .is_ok_and(|envelope| super::protocol::tokens_equal(&envelope.token, &shared.token));
+    if known {
+        reply(stream, Err(super::protocol::TOO_OLD.to_string()));
+    }
 }
 
 /// Run the host service loop on an ephemeral loopback port. Blocks until a

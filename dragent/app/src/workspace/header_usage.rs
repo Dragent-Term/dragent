@@ -21,6 +21,8 @@ use warpui_core::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, Radius};
 
 use super::action::PromptAgent;
+use super::rail_usage_card::{limit_row, ordered_windows, spread};
+use super::usage_ring::{ring_mark, RailUsage, UsageRings};
 use super::WorkspaceAction;
 use crate::icons::{render_icon, AppIcon};
 use crate::theme::{text_size, Theme};
@@ -92,7 +94,7 @@ pub fn render_usage_button(
             ))
             .with_child(
                 Text::new(
-                    "Usage".to_string(),
+                    crate::i18n::translate("workspace.header_usage.usage", "Usage").to_string(),
                     ui_font,
                     crate::theme::type_scale::small(),
                 )
@@ -102,7 +104,7 @@ pub fn render_usage_button(
         if let Some(percent) = warn {
             row = row.with_child(
                 Text::new(
-                    format!("{percent:.0}%"),
+                    crate::i18n::translate_fmt("workspace.header_usage.percent", "{percent}%", &[("percent", &format!("{percent:.0}"))]),
                     ui_font,
                     crate::theme::type_scale::small(),
                 )
@@ -139,6 +141,12 @@ pub fn render_usage_button(
 type States = RefCell<HashMap<String, MouseStateHandle>>;
 
 const POPOVER_WIDTH: f32 = 384.0;
+/// The chosen agent's accounts scroll past this height.
+const ACCOUNTS_MAX_HEIGHT: f32 = 460.0;
+/// An agent tab: room for the larger (double) ring, over its underline.
+const TAB_MARK: f32 = 34.0;
+const TAB_WIDTH: f32 = 42.0;
+const TAB_HEIGHT: f32 = 44.0;
 
 fn state(states: &States, key: &str) -> MouseStateHandle {
     states
@@ -171,7 +179,7 @@ pub fn popover_agents(
 ) -> Vec<PromptAgent> {
     PromptAgent::ALL
         .into_iter()
-        .filter(|agent| *agent != PromptAgent::Dragent)
+        .filter(|agent| *agent != PromptAgent::Dragent && crate::agent_offer::is_on(agent.command_key()))
         .filter(|agent| {
             installed.contains(agent)
                 || accounts
@@ -228,38 +236,6 @@ fn divider(theme: &Theme) -> Box<dyn Element> {
     .finish()
 }
 
-/// A slim rounded meter.
-fn meter(theme: &Theme, fraction: f32, color: ColorU) -> Box<dyn Element> {
-    const HEIGHT: f32 = 5.0;
-    let fraction = fraction.clamp(0.0, 1.0);
-    ConstrainedBox::new(
-        Container::new(
-            Flex::row()
-                .with_child(
-                    Expanded::new(
-                        fraction.max(0.0001),
-                        Container::new(Empty::new().finish())
-                            .with_background_color(color)
-                            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
-                                HEIGHT / 2.0,
-                            )))
-                            .finish(),
-                    )
-                    .finish(),
-                )
-                .with_child(
-                    Expanded::new((1.0 - fraction).max(0.0001), Empty::new().finish()).finish(),
-                )
-                .finish(),
-        )
-        .with_background_color(theme.surface_3())
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(HEIGHT / 2.0)))
-        .finish(),
-    )
-    .with_height(HEIGHT)
-    .finish()
-}
-
 /// A small rounded label ("Default", "Max").
 fn pill(
     value: impl Into<String>,
@@ -281,9 +257,11 @@ fn tinted(color: ColorU, alpha: u8) -> ColorU {
     ColorU::new(color.r, color.g, color.b, alpha)
 }
 
-/// The agent icon row along the top, like a tab strip.
+/// The agent icon row along the top, like a tab strip: each icon inside its
+/// usage ring, when the agent reports limits.
 fn agent_tabs(
     agents: &[PromptAgent],
+    rings: &UsageRings,
     selected: Option<PromptAgent>,
     theme: &Theme,
     view_id: EntityId,
@@ -296,16 +274,20 @@ fn agent_tabs(
     for agent in agents.iter().copied() {
         let is_selected = selected == Some(agent);
         let theme = *theme;
+        let ring = rings.of(agent).cloned();
         let tab = Hoverable::new(
             state(states, &format!("usage_tab_{}", agent.command_key())),
             move |hover| {
                 let hovered = hover.is_hovered();
-                let icon = super::project_prompt::agent_image(
-                    agent,
-                    &theme,
-                    19.0,
-                    if is_selected || hovered { 1.0 } else { 0.62 },
-                );
+                let alpha = if is_selected || hovered { 1.0 } else { 0.62 };
+                let icon = match &ring {
+                    Some(ring) => ring_mark(ring, &theme, alpha),
+                    None => super::project_prompt::agent_image(agent, &theme, 19.0, alpha),
+                };
+                let icon = ConstrainedBox::new(warpui::elements::Align::new(icon).finish())
+                    .with_width(TAB_MARK)
+                    .with_height(TAB_MARK)
+                    .finish();
                 let underline = ConstrainedBox::new(
                     Container::new(Empty::new().finish())
                         .with_background_color(if is_selected {
@@ -323,12 +305,12 @@ fn agent_tabs(
                     Container::new(
                         Flex::column()
                             .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                            .with_spacing(7.0)
+                            .with_spacing(4.0)
                             .with_child(icon)
                             .with_child(underline)
                             .finish(),
                     )
-                    .with_padding_top(8.0)
+                    .with_padding_top(4.0)
                     .with_background_color(if hovered && !is_selected {
                         theme.surface_2()
                     } else {
@@ -337,8 +319,8 @@ fn agent_tabs(
                     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.0)))
                     .finish(),
                 )
-                .with_width(38.0)
-                .with_height(38.0)
+                .with_width(TAB_WIDTH)
+                .with_height(TAB_HEIGHT)
                 .finish()
             },
         )
@@ -369,22 +351,35 @@ fn agent_tabs(
         .finish()
 }
 
-/// One account: name, "Default", and each plan window as a meter.
-fn account_block(account: &AccountUsage, theme: &Theme, font: FamilyId) -> Box<dyn Element> {
+/// One account: its ring, name and plan, "Default", then what is left of
+/// each plan window.
+fn account_block(
+    account: &AccountUsage,
+    ring: Option<&RailUsage>,
+    theme: &Theme,
+    font: FamilyId,
+) -> Box<dyn Element> {
     let now = now();
-    let mut head = Flex::row()
+    let usage = account.usage.as_ref();
+    let mark = match ring {
+        Some(ring) => ring_mark(ring, theme, 1.0),
+        None => render_icon(AppIcon::User, theme.sub_text(), 13.0),
+    };
+    let mut name = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(8.0)
-        .with_child(render_icon(AppIcon::User, theme.sub_text(), 13.0))
         .with_child(
             Shrinkable::new(
                 1.0,
-                strong(account.label.clone(), font, 12.5, theme.main_text()),
+                strong(
+                    super::usage_words::account_name(&account.label),
+                    font,
+                    12.5, theme.main_text()),
             )
             .finish(),
         );
-    if let Some(plan) = account.usage.as_ref().and_then(|usage| usage.plan.clone()) {
-        head = head.with_child(pill(
+    if let Some(plan) = usage.and_then(|usage| usage.plan.clone()) {
+        name = name.with_child(pill(
             plan,
             font,
             theme.sub_text(),
@@ -392,10 +387,14 @@ fn account_block(account: &AccountUsage, theme: &Theme, font: FamilyId) -> Box<d
             theme.outline(),
         ));
     }
-    head = head.with_child(Expanded::new(1.0, Empty::new().finish()).finish());
+    let mut head = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_spacing(10.0)
+        .with_child(mark)
+        .with_child(Expanded::new(1.0, name.finish()).finish());
     if account.default {
         head = head.with_child(pill(
-            "Default",
+            &crate::i18n::translate("workspace.render_overlays.default", "Default"),
             font,
             theme.accent,
             tinted(theme.accent, 28),
@@ -407,78 +406,30 @@ fn account_block(account: &AccountUsage, theme: &Theme, font: FamilyId) -> Box<d
         .with_spacing(10.0)
         .with_child(head.finish());
 
-    let windows: Vec<_> = account
-        .usage
-        .iter()
-        .flat_map(|usage| usage.windows.iter())
-        .filter(|window| window.resets_at.is_none_or(|at| at > now))
-        .collect();
-    let note = account.usage.as_ref().and_then(|usage| usage.note.clone());
-    let windows_empty = windows.is_empty();
-    if windows_empty {
+    let windows = usage.map_or_else(Vec::new, |usage| usage.windows_at(now));
+    let note = usage.and_then(|usage| usage.note.clone());
+    if windows.is_empty() {
         let pending = dragent_host::agent_usage::pending_text(&account.provider);
         block = block.with_child(text(
-            note.clone().unwrap_or_else(|| pending.to_string()),
+            note.unwrap_or_else(|| pending.to_string()),
             font,
             11.0,
             theme.disabled_text(),
         ));
-    }
-    for window in windows {
-        let color = level_color(theme, window.used_percent);
-        let resets = window
-            .resets_at
-            .map(|at| format!("Resets {}", crate::settings::usage::resets_in(at, now)))
-            .unwrap_or_default();
-        let percent_color = if window.used_percent >= WARN_PERCENT {
-            color
-        } else {
-            theme.main_text()
-        };
-        block = block.with_child(
-            Flex::column()
-                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                .with_spacing(6.0)
-                .with_child(
-                    Flex::row()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_child(
-                            Shrinkable::new(
-                                1.0,
-                                text(window.label.clone(), font, 11.5, theme.sub_text()),
-                            )
-                            .finish(),
-                        )
-                        .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-                        .with_child(strong(
-                            format!("{:.0}%", window.used_percent),
-                            font,
-                            11.5,
-                            percent_color,
-                        ))
-                        .finish(),
-                )
-                .with_child(meter(theme, (window.used_percent / 100.0) as f32, color))
-                .with_child(text(resets, font, 10.5, theme.disabled_text()))
-                .finish(),
-        );
-    }
-    if !windows_empty {
-        for line in account.usage.iter().flat_map(|usage| usage.lines.iter()) {
-            block = block.with_child(
-                Flex::row()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_child(
-                        Shrinkable::new(
-                            1.0,
-                            text(line.label.clone(), font, 11.5, theme.sub_text()),
-                        )
-                        .finish(),
-                    )
-                    .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-                    .with_child(text(line.value.clone(), font, 11.5, theme.main_text()))
-                    .finish(),
-            );
+    } else {
+        for window in ordered_windows(&windows) {
+            block = block.with_child(limit_row(window, now, theme, font));
+        }
+        for line in usage.iter().flat_map(|usage| &usage.lines) {
+            block = block.with_child(spread(
+                text(
+                    super::usage_words::window_name(&line.label),
+                    font,
+                    11.5,
+                    theme.sub_text(),
+                ),
+                text(line.value.clone(), font, 11.5, theme.main_text()),
+            ));
         }
         if let Some(note) = note {
             block = block.with_child(text(note, font, 10.5, theme.disabled_text()));
@@ -504,13 +455,40 @@ fn no_limits_block(agent: PromptAgent, theme: &Theme, font: FamilyId) -> Box<dyn
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(8.0)
                     .with_child(render_icon(AppIcon::User, theme.sub_text(), 13.0))
-                    .with_child(Shrinkable::new(1.0, strong("System login", font, 12.5, theme.main_text())).finish())
+                    .with_child(
+                        Shrinkable::new(
+                            1.0,
+                            strong(
+                                &crate::i18n::translate(
+                                    "workspace.render_overlays.system-login",
+                                    "System login",
+                                ),
+                                font,
+                                12.5,
+                                theme.main_text(),
+                            ),
+                        )
+                        .finish(),
+                    )
                     .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-                    .with_child(pill("Default", font, theme.accent, tinted(theme.accent, 28), tinted(theme.accent, 70)))
+                    .with_child(pill(
+                        &crate::i18n::translate(
+                            "workspace.render_overlays.default",
+                            "Default",
+                        ),
+                        font,
+                        theme.accent,
+                        tinted(theme.accent, 28),
+                        tinted(theme.accent, 70),
+                    ))
                     .finish(),
             )
             .with_child(text(
-                format!("Signed in through {name}'s own CLI on this computer."),
+                crate::i18n::translate_fmt(
+                    "workspace.header_usage.signed-in-through",
+                    "Signed in through {name}'s own CLI on this computer.",
+                    &[("name", name)],
+                ),
                 font,
                 11.0,
                 theme.sub_text(),
@@ -524,7 +502,11 @@ fn no_limits_block(agent: PromptAgent, theme: &Theme, font: FamilyId) -> Box<dyn
                         Shrinkable::new(
                             1.0,
                             text(
-                                format!("{name} doesn't report plan limits. Its token use is in Detailed usage."),
+                                crate::i18n::translate_fmt(
+                                    "workspace.header_usage.no-plan-limits",
+                                    "{name} doesn't report plan limits. Its token use is in Detailed usage.",
+                                    &[("name", name)],
+                                ),
                                 font,
                                 10.5,
                                 theme.disabled_text(),
@@ -545,7 +527,7 @@ fn no_limits_block(agent: PromptAgent, theme: &Theme, font: FamilyId) -> Box<dyn
 
 #[allow(clippy::too_many_arguments)]
 fn footer_button(
-    label: &'static str,
+    label: impl Into<String>,
     icon: AppIcon,
     primary: bool,
     action: WorkspaceAction,
@@ -555,6 +537,7 @@ fn footer_button(
     mouse: MouseStateHandle,
 ) -> Box<dyn Element> {
     let theme = *theme;
+    let label: String = label.into();
     Hoverable::new(mouse, move |hover| {
         let hovered = hover.is_hovered();
         let (fg, bg, border) = if primary {
@@ -581,11 +564,26 @@ fn footer_button(
         Container::new(
             warpui::elements::Align::new(
                 Flex::row()
-                    .with_main_axis_size(MainAxisSize::Min)
+                    // Max (not Min): fill the Expanded share so the label gets
+                    // a bounded width and soft-wraps instead of overflowing.
+                    // Long translations (de/fr, pseudo-locale) wrap to two
+                    // centered lines rather than painting past the button.
+                    .with_main_axis_size(MainAxisSize::Max)
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(6.0)
                     .with_child(render_icon(icon, fg, 12.0))
-                    .with_child(strong(label, font, 11.5, fg))
+                    .with_child(
+                        Expanded::new(
+                            1.0,
+                            Text::new(label, font, text_size(11.5))
+                                .with_color(fg)
+                                .with_style(
+                                    Properties::default().weight(Weight::Semibold),
+                                )
+                                .finish(),
+                        )
+                        .finish(),
+                    )
                     .finish(),
             )
             .finish(),
@@ -613,12 +611,14 @@ pub fn usage_menu_overlay(
     agents: &[PromptAgent],
     selected: Option<PromptAgent>,
     accounts: &[AccountUsage],
+    rings: &UsageRings,
     loading: bool,
     theme: &Theme,
     font: FamilyId,
     view_id: EntityId,
     states: &States,
     tabs_scroll: &ClippedScrollStateHandle,
+    accounts_scroll: &ClippedScrollStateHandle,
 ) -> (Box<dyn Element>, Box<dyn Element>, OffsetPositioning) {
     let selected = selected
         .filter(|agent| agents.contains(agent))
@@ -631,9 +631,20 @@ pub fn usage_menu_overlay(
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                     .with_spacing(6.0)
-                    .with_child(strong("No coding agents found", font, 13.0, theme.main_text()))
+                    .with_child(strong(
+                        &crate::i18n::translate(
+                            "settings.agent.no-agents",
+                            "No coding agents found",
+                        ),
+                        font,
+                        13.0,
+                        theme.main_text(),
+                    ))
                     .with_child(text(
-                        "Install Claude Code, Codex or another agent CLI and its accounts and limits show here.",
+                        &crate::i18n::translate(
+                            "workspace.header_usage.install-agents-hint",
+                            "Install Claude Code, Codex or another agent CLI and its accounts and limits show here.",
+                        ),
                         font,
                         11.5,
                         theme.sub_text(),
@@ -647,6 +658,7 @@ pub fn usage_menu_overlay(
         body = body
             .with_child(agent_tabs(
                 agents,
+                rings,
                 selected,
                 theme,
                 view_id,
@@ -668,9 +680,10 @@ pub fn usage_menu_overlay(
                             .with_spacing(2.0)
                             .with_child(strong(agent.label(), font, 14.0, theme.main_text()))
                             .with_child(text(
-                                format!(
-                                    "{count} account{} connected",
-                                    if count == 1 { "" } else { "s" }
+                                crate::i18n::translate_fmt(
+                                    "workspace.header_usage.accounts-connected",
+                                    "{count} account(s) connected",
+                                    &[("count", &count.to_string())],
                                 ),
                                 font,
                                 11.0,
@@ -682,7 +695,12 @@ pub fn usage_menu_overlay(
                 )
                 .with_child(Expanded::new(1.0, Empty::new().finish()).finish());
             if loading {
-                title = title.with_child(text("Updating…", font, 10.5, theme.disabled_text()));
+                title = title.with_child(text(
+                    &crate::i18n::translate("workspace.view_overlays.updating", "Updating…"),
+                    font,
+                    10.5,
+                    theme.disabled_text(),
+                ));
             }
             let mut section = Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -692,19 +710,29 @@ pub fn usage_menu_overlay(
                 section = section.with_child(no_limits_block(agent, theme, font));
             } else {
                 for account in rows {
-                    section = section.with_child(account_block(account, theme, font));
+                    let ring = rings
+                        .all
+                        .iter()
+                        .find(|ring| ring.agent == agent && ring.account == account.account);
+                    section = section.with_child(account_block(account, ring, theme, font));
                 }
             }
             body = body.with_child(
                 ConstrainedBox::new(
-                    Container::new(section.finish())
-                        .with_padding_left(14.0)
-                        .with_padding_right(14.0)
-                        .with_padding_top(14.0)
-                        .with_padding_bottom(14.0)
-                        .finish(),
+                    ClippedScrollable::vertical(
+                        accounts_scroll.clone(),
+                        Container::new(section.finish())
+                            .with_uniform_padding(14.0)
+                            .finish(),
+                        ScrollbarWidth::Custom(3.0),
+                        theme.surface_3().into(),
+                        theme.sub_text().into(),
+                        ColorU::transparent_black().into(),
+                    )
+                    .with_overlayed_scrollbar()
+                    .finish(),
                 )
-                .with_max_height(460.0)
+                .with_max_height(ACCOUNTS_MAX_HEIGHT)
                 .finish(),
             );
         }
@@ -718,7 +746,10 @@ pub fn usage_menu_overlay(
                     Expanded::new(
                         1.0,
                         footer_button(
-                            "Detailed usage",
+                            &crate::i18n::translate(
+                                "workspace.header_usage.detailed-usage",
+                                "Detailed usage",
+                            ),
                             AppIcon::Activity,
                             true,
                             WorkspaceAction::OpenSettingsSection(
@@ -736,7 +767,7 @@ pub fn usage_menu_overlay(
                     Expanded::new(
                         1.0,
                         footer_button(
-                            "Manage accounts",
+                            crate::i18n::translate("workspace.render_overlays.manage-accounts", "Manage accounts"),
                             AppIcon::Key,
                             false,
                             WorkspaceAction::OpenSettingsSection(
@@ -847,21 +878,15 @@ pub(crate) fn usage_popover_preview(
             "System login",
             true,
             "Max",
-            &[
-                ("Current session", 34.0, 8_040),
-                ("Weekly · all models", 82.0, 266_400),
-            ],
+            &[("5-hour", 34.0, 8_040), ("Weekly", 82.0, 266_400)],
         ),
         account(
             "claude",
             "work",
-            "Work",
+            &crate::i18n::translate("workspace.view_render.kind-work", "Work"),
             false,
             "Pro",
-            &[
-                ("Current session", 96.0, 1_500),
-                ("Weekly · all models", 41.0, 400_000),
-            ],
+            &[("5-hour", 96.0, 1_500), ("Weekly", 41.0, 400_000)],
         ),
         account(
             "codex",
@@ -869,7 +894,23 @@ pub(crate) fn usage_popover_preview(
             "System login",
             true,
             "Plus",
-            &[("5 hours", 12.0, 12_000), ("Weekly", 58.0, 300_000)],
+            &[("5-hour", 12.0, 12_000), ("Weekly", 58.0, 300_000)],
+        ),
+        account(
+            "copilot",
+            "system",
+            "System login",
+            true,
+            "Free",
+            &[("Chat", 30.0, 800_000), ("Completions", 70.0, 800_000)],
+        ),
+        account(
+            "cursor-agent",
+            "system",
+            "System login",
+            true,
+            "Free",
+            &[("Monthly", 6.0, 1_200_000)],
         ),
     ];
     // More agents than fit across, so the row overflows and scrolls.
@@ -885,11 +926,13 @@ pub(crate) fn usage_popover_preview(
         &agents,
         Some(selected),
         &accounts,
+        &UsageRings::sample_of(&accounts, now),
         false,
         theme,
         font,
         view_id,
         &states,
+        &ClippedScrollStateHandle::new(),
         &ClippedScrollStateHandle::new(),
     );
     Container::new(
@@ -963,7 +1006,7 @@ mod tests {
     }
 
     #[test]
-    fn the_popover_lists_every_installed_agent_in_app_order() {
+    fn the_popover_lists_the_installed_agents_that_are_on_in_app_order() {
         let installed: std::collections::HashSet<PromptAgent> = [
             PromptAgent::OpenCode,
             PromptAgent::Claude,
@@ -974,15 +1017,11 @@ mod tests {
         .collect();
         // Codex isn't marked installed yet but has a reading, so it shows too.
         let agents = popover_agents(&installed, &[reading("codex", 10.0)]);
-        assert_eq!(
-            agents,
-            vec![
-                PromptAgent::Claude,
-                PromptAgent::Codex,
-                PromptAgent::Gemini,
-                PromptAgent::OpenCode
-            ]
-        );
+        assert!(agents.starts_with(&[PromptAgent::Claude, PromptAgent::Codex]), "{agents:?}");
+        // The others only once they are switched on (another test may have).
+        let others = [PromptAgent::Gemini, PromptAgent::OpenCode];
+        let on = others.into_iter().filter(|agent| crate::agent_offer::is_on(agent.command_key()));
+        assert_eq!(agents[2..].to_vec(), on.collect::<Vec<_>>());
     }
 
     #[test]

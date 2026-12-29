@@ -177,7 +177,7 @@ impl WorkspaceView {
                 .filter_map(|event| match &event.kind {
                     WorkspaceEventKind::UserMessagePosted { body } => {
                         Some(super::shape_workspace::ConversationMessage {
-                            actor: "You".to_string(),
+                            actor: crate::i18n::translate("teams.party.you", "You").to_string(),
                             time: chrono::DateTime::from_timestamp_millis(event.timestamp_unix_ms)
                                 .map(|time| time.format("%-I:%M %p").to_string())
                                 .unwrap_or_default(),
@@ -189,7 +189,7 @@ impl WorkspaceView {
                     }
                     WorkspaceEventKind::PrincipalMessagePosted { body } => {
                         Some(super::shape_workspace::ConversationMessage {
-                            actor: "Principal Agent".to_string(),
+                            actor: crate::i18n::translate("workspace.render_editor.principal-agent", "Principal Agent").to_string(),
                             time: chrono::DateTime::from_timestamp_millis(event.timestamp_unix_ms)
                                 .map(|time| time.format("%-I:%M %p").to_string())
                                 .unwrap_or_default(),
@@ -217,32 +217,35 @@ impl WorkspaceView {
                     WorkStatus::Planning | WorkStatus::ReadyToExecute
                 );
             let coordination_summary = if active_work_title.is_none() {
-                "Create work to begin coordination review".to_string()
+                crate::i18n::translate("workspace.view_render.create-work-to-begin-coordination-review", "Create work to begin coordination review").to_string()
             } else if coordination_readiness.role_count == 0 {
-                "Waiting for a proposed team".to_string()
+                crate::i18n::translate("workspace.view_render.waiting-for-a-proposed-team", "Waiting for a proposed team").to_string()
             } else if !coordination_readiness.plan_present {
-                "Waiting for a structured dependency plan".to_string()
+                crate::i18n::translate("workspace.view_render.waiting-for-a-structured-dependency-plan", "Waiting for a structured dependency plan").to_string()
             } else if coordination_readiness.issues.iter().any(|issue| {
                 matches!(
                     issue,
                     dragent_workspace_model::CoordinationReadinessIssue::OpenDecisionsRemain(_)
                 )
             }) {
-                "Waiting for an important shaping decision".to_string()
+                crate::i18n::translate("workspace.view_render.waiting-for-an-important-shaping-decision", "Waiting for an important shaping decision").to_string()
             } else if coordination_readiness.is_ready() {
-                format!(
-                    "Team ready · {}/{} role contracts approved · no agents running",
-                    coordination_readiness.approved_role_count, coordination_readiness.role_count
+                crate::i18n::translate_fmt(
+                    "workspace.view_render.team-ready",
+                    "Team ready · {approved}/{total} role contracts approved · no agents running",
+                    &[("approved", &coordination_readiness.approved_role_count.to_string()), ("total", &coordination_readiness.role_count.to_string())],
                 )
             } else if coordination_readiness.is_approvable() {
-                format!(
-                    "Plan ready for approval · {}/{} role contracts approved",
-                    coordination_readiness.approved_role_count, coordination_readiness.role_count
+                crate::i18n::translate_fmt(
+                    "workspace.view_render.plan-ready",
+                    "Plan ready for approval · {approved}/{total} role contracts approved",
+                    &[("approved", &coordination_readiness.approved_role_count.to_string()), ("total", &coordination_readiness.role_count.to_string())],
                 )
             } else {
-                format!(
-                    "Team review · {}/{} role contracts approved",
-                    coordination_readiness.approved_role_count, coordination_readiness.role_count
+                crate::i18n::translate_fmt(
+                    "workspace.view_render.team-review",
+                    "Team review · {approved}/{total} role contracts approved",
+                    &[("approved", &coordination_readiness.approved_role_count.to_string()), ("total", &coordination_readiness.role_count.to_string())],
                 )
             };
             let local_workspace_actor_id =
@@ -259,78 +262,82 @@ impl WorkspaceView {
                         .unwrap_or_default();
                     let (actor, summary, kind, tone) = match &event.kind {
                         WorkspaceEventKind::WorkCreated { title } => (
-                            "You",
-                            format!("created {title}"),
-                            "Work",
+                            crate::i18n::translate("workspace.view_render.actor-you", "You"),
+                            crate::i18n::translate_fmt("workspace.view_render.created-work", "created {title}", &[("title", &format!("{title}"))]),
+                            crate::i18n::translate("workspace.view_render.kind-work", "Work"),
                             ActivityTone::User,
                         ),
                         WorkspaceEventKind::WorkStatusChanged { status } => (
-                            "Workspace",
-                            format!("moved work to {status:?}"),
-                            "Lifecycle",
+                            crate::i18n::translate("workspace.view_render.actor-workspace", "Workspace"),
+                            crate::i18n::translate_fmt("workspace.view_render.moved-work", "moved work to {status}", &[("status", &format!("{status:?}"))]),
+                            crate::i18n::translate("workspace.view_render.kind-lifecycle", "Lifecycle"),
                             ActivityTone::Work,
                         ),
                         WorkspaceEventKind::UserMessagePosted { .. } => (
-                            "You",
-                            "added shaping context".into(),
-                            "Message",
+                            crate::i18n::translate("workspace.view_render.actor-you", "You"),
+                            crate::i18n::translate("workspace.view_render.added-context", "added shaping context").into(),
+                            crate::i18n::translate("workspace.view_render.kind-message", "Message"),
                             ActivityTone::User,
                         ),
                         WorkspaceEventKind::PrincipalMessagePosted { .. } => (
-                            "Principal Agent",
-                            "responded to the shaping thread".into(),
-                            "Message",
+                            crate::i18n::translate("workspace.view_render.actor-principal", "Principal Agent"),
+                            crate::i18n::translate("workspace.view_render.responded-thread", "responded to the shaping thread").into(),
+                            crate::i18n::translate("workspace.view_render.kind-message", "Message"),
                             ActivityTone::Principal,
                         ),
                         WorkspaceEventKind::ShapingProposalUpdated { .. } => (
-                            "Principal Agent",
-                            "updated the proposed plan".into(),
-                            "Plan",
+                            crate::i18n::translate("workspace.view_render.actor-principal", "Principal Agent"),
+                            crate::i18n::translate("workspace.view_render.updated-plan", "updated the proposed plan").into(),
+                            crate::i18n::translate("teams.plan.title", &crate::i18n::translate("workspace.view_render.kind-plan", "Plan")).to_string(),
                             ActivityTone::Principal,
                         ),
                         WorkspaceEventKind::ShapingRecordsUpdated { records } => (
-                            "Principal Agent",
-                            format!(
-                                "structured {} requirements, {} decisions, and {} criteria",
-                                records.requirements.len(),
-                                records.decisions.len(),
-                                records.acceptance_criteria.len(),
+                            crate::i18n::translate("workspace.view_render.actor-principal", "Principal Agent"),
+                            crate::i18n::translate_fmt(
+                                "workspace.view_render.structured-records",
+                                "structured {requirements} requirements, {decisions} decisions, and {criteria} criteria",
+                                &[
+                                    ("requirements", &records.requirements.len().to_string()),
+                                    ("decisions", &records.decisions.len().to_string()),
+                                    ("criteria", &records.acceptance_criteria.len().to_string()),
+                                ],
                             ),
-                            "Work brief",
+                            crate::i18n::translate("workspace.view_render.kind-work-brief", "Work brief"),
                             ActivityTone::Principal,
                         ),
                         WorkspaceEventKind::RoleDefinitionUpdated { role_definition } => (
-                            "Principal Agent",
-                            format!("proposed the {} role", role_definition.name),
-                            "Role draft",
+                            crate::i18n::translate("workspace.view_render.actor-principal", "Principal Agent"),
+                            crate::i18n::translate_fmt("workspace.view_render.proposed-role", "proposed the {name} role", &[("name", role_definition.name.as_str())]),
+                            crate::i18n::translate("workspace.view_render.kind-role-draft", "Role draft"),
                             ActivityTone::Team,
                         ),
                         WorkspaceEventKind::ProposedTeamUpdated { proposed_team } => (
-                            "Principal Agent",
-                            format!("assembled {} draft roles", proposed_team.roles.len()),
-                            "Team draft",
+                            crate::i18n::translate("workspace.view_render.actor-principal", "Principal Agent"),
+                            if proposed_team.roles.len() == 1 { crate::i18n::translate_fmt("workspace.view_render.assembled-roles-one", "assembled {count} draft role", &[("count", &proposed_team.roles.len().to_string())]) } else { crate::i18n::translate_fmt("workspace.view_render.assembled-roles-other", "assembled {count} draft roles", &[("count", &proposed_team.roles.len().to_string())]) },
+                            crate::i18n::translate("workspace.view_render.kind-team-draft", "Team draft"),
                             ActivityTone::Team,
                         ),
                         WorkspaceEventKind::WorkContractUpdated { work_contract } => (
                             if work_contract.updated_by == local_workspace_actor_id {
-                                "You"
+                                crate::i18n::translate("workspace.view_render.actor-you", "You")
                             } else {
-                                "Principal Agent"
+                                crate::i18n::translate("workspace.view_render.actor-principal", "Principal Agent")
                             },
-                            format!(
-                                "updated a role contract to {:?} (v{})",
-                                work_contract.status, work_contract.version
+                            crate::i18n::translate_fmt(
+                                "workspace.view_render.updated-contract",
+                                "updated a role contract to {status} (v{version})",
+                                &[("status", &format!("{:?}", work_contract.status)), ("version", &work_contract.version.to_string())],
                             ),
-                            "Role contract",
+                            crate::i18n::translate("workspace.view_render.kind-role-contract", "Role contract"),
                             ActivityTone::Team,
                         ),
                         WorkspaceEventKind::WorkBriefUpdated { .. }
                         | WorkspaceEventKind::RequirementUpdated { .. }
                         | WorkspaceEventKind::DecisionUpdated { .. }
                         | WorkspaceEventKind::AcceptanceCriterionUpdated { .. } => (
-                            "You",
-                            "updated a shaping record".into(),
-                            "Edit",
+                            crate::i18n::translate("workspace.view_render.actor-you", "You"),
+                            crate::i18n::translate("workspace.view_render.updated-record", "updated a shaping record").into(),
+                            crate::i18n::translate("automations.row-menu.edit", "Edit").to_string(),
                             ActivityTone::User,
                         ),
                         _ => return None,

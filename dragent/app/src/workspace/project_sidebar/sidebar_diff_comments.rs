@@ -4,7 +4,8 @@
 //! across lines) opens a composer card under the selection. The card sends
 //! the comment, with the file and line range, to an agent already running in
 //! this workspace, or starts a new agent session in this workspace: beside
-//! the diff or in a new tab.
+//! the diff or in a new tab. An open chat takes the comment into its message
+//! box instead. Lines of a plain open file are in `sidebar_line_comments`.
 
 use super::view::{ProjectSidebarView, SidebarAction};
 use crate::git_status::diff_head::GitDiffTarget;
@@ -33,7 +34,9 @@ use warpui_core::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DiffCommentAnchor {
     pub path: PathBuf,
-    pub target: GitDiffTarget,
+    /// The diff the lines are in; `None` for the file itself, open in the
+    /// editor.
+    pub target: Option<GitDiffTarget>,
     pub start: usize,
     pub end: usize,
     pub start_deleted: bool,
@@ -75,15 +78,15 @@ impl Placement {
 
     fn label(self) -> &'static str {
         match self {
-            Placement::Split => "Split pane",
-            Placement::Tab => "New tab",
+            Placement::Split => crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.sidebar_diff_comments.split-pane", "Split pane")),
+            Placement::Tab => crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.sidebar_diff_comments.new-tab", "New tab")),
         }
     }
 
     fn detail(self) -> &'static str {
         match self {
-            Placement::Split => "Opens beside this diff",
-            Placement::Tab => "Opens as another tab in this workspace",
+            Placement::Split => crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.sidebar_diff_comments.opens-beside-diff", "Opens beside this diff")),
+            Placement::Tab => crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.sidebar_diff_comments.opens-as-tab", "Opens as another tab in this workspace")),
         }
     }
 
@@ -106,8 +109,12 @@ pub(crate) struct DiffComment {
     pub anchor: DiffCommentAnchor,
     pub workspace: Option<(String, usize)>,
     pub context_hunk: Option<dragent_document::DiffHunk>,
+    /// The lines as they were when the comment began.
+    pub code: String,
     pub root: PathBuf,
     pub text: String,
+    /// The lines `text` has room for in the card.
+    pub lines: usize,
     pub agents: Vec<DiffCommentAgent>,
     pub selected: Option<String>,
     pub selection_override: bool,
@@ -121,17 +128,37 @@ pub(crate) struct DiffComment {
     pub scroll: ClippedScrollStateHandle,
 }
 
-/// Fixed card metrics: the diff lists reserve exactly this much room.
-const CARD_MARGIN: f32 = 6.0;
-const CARD_PADDING: f32 = 12.0;
-const HEADER_HEIGHT: f32 = 16.0;
-const EDITOR_HEIGHT: f32 = 88.0;
+/// Card metrics: the diff lists reserve exactly this much room.
+pub(super) const CARD_WIDTH: f32 = 440.0;
+const CARD_MARGIN: f32 = 4.0;
+const CARD_PADDING: f32 = 8.0;
+const HEADER_HEIGHT: f32 = 18.0;
 const ROW_HEIGHT: f32 = 28.0;
-const GAP: f32 = 8.0;
+const GAP: f32 = 6.0;
+/// One written line, and how many show before the field scrolls.
+const TEXT_LINE: f32 = 20.0;
+const TEXT_LINES: usize = 4;
+
+/// The lines `text` is given room for in a field `width` wide: one to begin
+/// with, more as it grows. A guess from the size of the letters; a wrong one
+/// costs a line of room, or a scroll, never text.
+pub(super) fn text_lines(text: &str, width: f32) -> usize {
+    let widest = crate::theme::scaled(CARD_WIDTH - CARD_PADDING * 2.0 - 16.0);
+    let letter = crate::theme::type_scale::body() * 0.48;
+    let columns = ((width.min(widest) / letter) as usize).max(1);
+    text.split('\n')
+        .map(|line| line.chars().count().div_ceil(columns).max(1))
+        .sum::<usize>()
+        .clamp(1, TEXT_LINES)
+}
 
 impl DiffComment {
     pub fn matches(&self, path: &Path, target: GitDiffTarget) -> bool {
-        self.anchor.path == path && self.anchor.target == target
+        self.anchor.path == path && self.anchor.target == Some(target)
+    }
+
+    fn field_height(&self) -> f32 {
+        TEXT_LINE * self.lines as f32
     }
 
     /// The height the card takes in the diff, margins included.
@@ -140,9 +167,9 @@ impl DiffComment {
             CARD_MARGIN * 2.0
                 + CARD_PADDING * 2.0
                 + HEADER_HEIGHT
-                + EDITOR_HEIGHT
-                + ROW_HEIGHT * 2.0
-                + GAP * 3.0,
+                + self.field_height()
+                + ROW_HEIGHT
+                + GAP * 2.0,
         )
     }
 
@@ -151,13 +178,20 @@ impl DiffComment {
         self.agents.iter().find(|agent| agent.key == *key)
     }
 
-    fn range_label(&self) -> String {
+    /// "a.rs:3–7".
+    fn place(&self) -> String {
+        self.for_chat(self.anchor.path.display().to_string()).place()
+    }
+
+    /// The comment as a chat's message box takes it, about the file `path`.
+    pub fn for_chat(&self, path: String) -> crate::chat::line_comment::LineComment {
         let a = &self.anchor;
-        let (first, last) = (a.start.min(a.end), a.start.max(a.end));
-        if first == last {
-            format!("Line {first}")
-        } else {
-            format!("Lines {first}–{last}")
+        crate::chat::line_comment::LineComment {
+            path,
+            lines: Some((a.start.min(a.end), a.start.max(a.end))),
+            removed: a.start_deleted && a.end_deleted,
+            code: self.code.clone(),
+            text: self.text.trim().to_string(),
         }
     }
 
@@ -186,23 +220,15 @@ impl DiffComment {
         .collect()
     }
 
-    /// One line under the controls saying what Send will do.
-    fn outcome(&self) -> String {
+    fn send_label(&self) -> String {
         if self.sending {
-            return match self.chosen() {
-                Some(agent) if !agent.existing => format!("Starting {}…", agent.name),
-                _ => "Delivering…".into(),
-            };
+            return crate::i18n::translate("workspace.project_sidebar.sidebar_diff_comments.sending", "Sending");
         }
         match self.chosen() {
-            None => "Pick who should get this comment".into(),
-            Some(agent) if agent.existing => {
-                format!("Goes to {} as your next message", agent.title)
+            Some(agent) if crate::workspace::line_comments::goes_to_chat(&agent.key) => {
+                crate::i18n::translate("workspace.project_sidebar.sidebar_diff_comments.add-to-chat", "Add to chat")
             }
-            Some(agent) => match self.placement {
-                Placement::Split => format!("Starts a new {} session beside this diff", agent.name),
-                Placement::Tab => format!("Starts a new {} session in a new tab", agent.name),
-            },
+            _ => crate::i18n::translate("workspace.project_sidebar.sidebar_diff_comments.send", "Send"),
         }
     }
 
@@ -231,7 +257,7 @@ impl ProjectSidebarView {
     pub(crate) fn begin_diff_comment(
         &mut self,
         path: PathBuf,
-        target: GitDiffTarget,
+        target: Option<GitDiffTarget>,
         start: usize,
         end: usize,
         start_deleted: bool,
@@ -252,7 +278,7 @@ impl ProjectSidebarView {
             let file = model
                 .git_file_diff
                 .as_ref()
-                .filter(|f| f.relative_path == path && f.target == target)?;
+                .filter(|f| f.relative_path == path && Some(f.target) == target)?;
             let regions = file.diff.unchanged_regions(
                 file.old_text.lines().count(),
                 file.new_text.lines().count(),
@@ -300,9 +326,12 @@ impl ProjectSidebarView {
             })
         });
         let settings = crate::setup::UiSettings::load();
-        self.git_multi_collapsed.remove(&(path.clone(), target));
-        self.git_multi_hunks_collapsed
-            .retain(|(p, t, _)| *p != path || *t != target);
+        if let Some(target) = target {
+            self.git_multi_collapsed.remove(&(path.clone(), target));
+            self.git_multi_hunks_collapsed
+                .retain(|(p, t, _)| *p != path || *t != target);
+        }
+        let code = self.commented_code(&path, target, (start, start_deleted), (end, end_deleted), ctx);
         self.diff_comment = Some(DiffComment {
             anchor: DiffCommentAnchor {
                 path,
@@ -314,6 +343,7 @@ impl ProjectSidebarView {
             },
             workspace: None,
             context_hunk,
+            code,
             root,
             text: String::new(),
             agents: vec![],
@@ -325,6 +355,7 @@ impl ProjectSidebarView {
             placement: Placement::from_settings(&settings),
             sending: false,
             error: None,
+            lines: 1,
             generation: uuid::Uuid::new_v4(),
             scroll: ClippedScrollStateHandle::default(),
         });
@@ -336,6 +367,7 @@ impl ProjectSidebarView {
             editor.set_text("", ec)
         });
         ctx.dispatch_typed_action_deferred(WorkspaceAction::RefreshDiffCommentAgents);
+        self.sync_commented_lines(ctx);
         let generation = self.diff_comment.as_ref().unwrap().generation;
         self.refresh_diff_comment_while_open(generation, ctx);
         Self::diff_comment_changed(ctx);
@@ -382,7 +414,7 @@ impl ProjectSidebarView {
             } => {
                 self.diff_comment_drag = Some(DiffCommentAnchor {
                     path: path.clone(),
-                    target: *target,
+                    target: Some(*target),
                     start: *line,
                     end: *line,
                     start_deleted: *deleted,
@@ -396,7 +428,7 @@ impl ProjectSidebarView {
                 deleted,
             } => {
                 if let Some(a) = &mut self.diff_comment_drag {
-                    if a.path == *path && a.target == *target {
+                    if a.path == *path && a.target == Some(*target) {
                         a.end = *line;
                         a.end_deleted = *deleted;
                     }
@@ -432,6 +464,7 @@ impl ProjectSidebarView {
                 }
                 self.diff_comment = None;
                 self.diff_comment_drag = None;
+                self.sync_commented_lines(ctx);
             }
             SidebarAction::DiffCommentMenu(menu) => {
                 if let Some(c) = &mut self.diff_comment {
@@ -548,13 +581,18 @@ impl ProjectSidebarView {
                 };
                 self.diff_comment_drag = Some(DiffCommentAnchor {
                     path: path.into(),
-                    target: GitDiffTarget::Unstaged,
+                    target: Some(GitDiffTarget::Unstaged),
                     start: line.parse().unwrap_or(1),
                     end: line.parse().unwrap_or(1),
                     start_deleted: false,
                     end_deleted: false,
                 });
                 self.handle_action(&SidebarAction::DiffCommentFinish, ctx);
+            }
+            // A line of the file itself, open in the editor.
+            "line" => {
+                let line = rest.parse().unwrap_or(1);
+                self.begin_file_comment(line, line, ctx);
             }
             "text" => {
                 let text = rest.to_string();
@@ -806,7 +844,7 @@ impl ProjectSidebarView {
         let panel = ConstrainedBox::new(
             Container::new(content)
                 .with_uniform_padding(6.0)
-                .with_background_color(self.theme.surface_1())
+                .with_background_color(self.theme.float_surface())
                 .with_border(Border::all(1.0).with_border_color(self.theme.outline()))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
                 .with_drop_shadow(DropShadow::new_with_standard_offset_and_spread(
@@ -875,7 +913,7 @@ impl ProjectSidebarView {
         let mut list = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min)
-            .with_child(self.menu_heading("Open the new session in"));
+            .with_child(self.menu_heading(&crate::i18n::translate("workspace.project_sidebar.sidebar_diff_comments.open-new-session-in", "Open the new session in")));
         for (index, placement) in Placement::ALL.into_iter().enumerate() {
             list = list.with_child(self.menu_row(
                 &format!("diff_comment_place_{}", placement.key()),
@@ -909,15 +947,8 @@ impl ProjectSidebarView {
             .finish()
     }
 
-    fn render_composer(&self, c: &DiffComment) -> Box<dyn Element> {
+    pub(super) fn render_composer(&self, c: &DiffComment) -> Box<dyn Element> {
         let (theme, ui, id) = (self.theme, self.ui_font, self.view_id);
-        let file = c
-            .anchor
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-
         let close = Hoverable::new(self.comment_mouse("diff_comment_close"), move |state| {
             Container::new(render_icon(
                 AppIcon::XClose,
@@ -944,16 +975,10 @@ impl ProjectSidebarView {
                 .with_child(
                     Expanded::new(
                         1.0,
-                        one_line(
-                            format!("{} · {file}", c.range_label()),
-                            ui,
-                            11.5,
-                            theme.sub_text(),
-                        ),
+                        one_line(c.place(), self.mono_font, 11.5, theme.sub_text()),
                     )
                     .finish(),
                 )
-                .with_child(one_line("Esc".into(), ui, 10.0, theme.disabled_text()))
                 .with_child(close)
                 .finish(),
         )
@@ -961,20 +986,14 @@ impl ProjectSidebarView {
         .finish();
 
         let editor = ConstrainedBox::new(ChildView::new(&self.diff_comment_editor).finish())
-            .with_height(crate::theme::scaled(EDITOR_HEIGHT))
+            .with_height(crate::theme::scaled(c.field_height()))
             .finish();
 
         // Who gets it, and (for a new agent) where it opens.
         let chosen = c.chosen();
         let agent_label = chosen
-            .map(|agent| {
-                if agent.existing {
-                    agent.title.clone()
-                } else {
-                    format!("New {}", agent.name)
-                }
-            })
-            .unwrap_or_else(|| "Pick an agent".into());
+            .map(DiffCommentAgent::chip_label)
+            .unwrap_or_else(|| crate::i18n::translate("workspace.project_sidebar.sidebar_diff_comments.pick-an-agent", "Pick an agent").into());
         let agent_chip_icon = match chosen {
             Some(agent) => agent_icon(agent, &theme, crate::theme::scaled(14.0)),
             None => render_icon(AppIcon::Agent, theme.sub_text(), crate::theme::scaled(14.0)),
@@ -1014,27 +1033,15 @@ impl ProjectSidebarView {
             }
             choices = choices.with_child(placement_chip);
         }
-        let choices = ConstrainedBox::new(choices.finish())
-            .with_height(crate::theme::scaled(ROW_HEIGHT))
-            .finish();
-
-        let actions = ConstrainedBox::new(
+        let send = c.send_label();
+        let footer = ConstrainedBox::new(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(6.0)
-                .with_child(
-                    Expanded::new(1.0, one_line(c.outcome(), ui, 11.0, theme.sub_text())).finish(),
-                )
-                .with_child(self.composer_button(
-                    "diff_comment_cancel",
-                    "Cancel",
-                    false,
-                    !c.sending,
-                    SidebarAction::DiffCommentCancel,
-                ))
+                .with_child(Expanded::new(1.0, choices.finish()).finish())
                 .with_child(self.composer_button(
                     "diff_comment_send",
-                    if c.sending { "Sending" } else { "Send" },
+                    &send,
                     true,
                     c.can_send(),
                     SidebarAction::DiffCommentSend,
@@ -1044,17 +1051,16 @@ impl ProjectSidebarView {
         .with_height(crate::theme::scaled(ROW_HEIGHT))
         .finish();
 
-        let mut body = Flex::column()
+        let body = Flex::column()
             .with_main_axis_size(MainAxisSize::Min)
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(crate::theme::scaled(GAP))
             .with_child(header)
             .with_child(editor)
-            .with_child(choices)
-            .with_child(actions);
+            .with_child(footer);
         let card = Container::new(body.finish())
             .with_uniform_padding(crate::theme::scaled(CARD_PADDING))
-            .with_background_color(theme.surface_1())
+            .with_background_color(theme.float_surface())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
             .with_drop_shadow(DropShadow::new_with_standard_offset_and_spread(
@@ -1069,6 +1075,7 @@ impl ProjectSidebarView {
                 .with_padding_bottom(crate::theme::scaled(CARD_MARGIN))
                 .finish(),
         )
+        .with_max_width(crate::theme::scaled(CARD_WIDTH))
         .with_height(c.height())
         .finish();
         EventHandler::new(card)
@@ -1200,7 +1207,7 @@ impl ProjectSidebarView {
             .or_else(|| self.diff_comment.as_ref().map(|c| &c.anchor));
         let selected = anchor.is_some_and(|a| {
             a.path == path
-                && a.target == target
+                && a.target == Some(target)
                 && line >= a.start.min(a.end)
                 && line <= a.start.max(a.end)
                 && (a.start_deleted != a.end_deleted || deleted == a.start_deleted)
@@ -1269,7 +1276,7 @@ impl ProjectSidebarView {
             super::sidebar_explorer::buffer_search_tooltip(
                 button,
                 state.is_hovered(),
-                "Comment for an agent · drag to cover more lines",
+                &crate::i18n::translate("workspace.project_sidebar.sidebar_diff_comments.comment-tooltip", "Comment for an agent · drag to cover more lines"),
                 &theme,
                 font,
             )
@@ -1306,273 +1313,8 @@ impl ProjectSidebarView {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn agent(key: &str, title: &str, existing: bool) -> DiffCommentAgent {
-        DiffCommentAgent {
-            key: key.into(),
-            name: "Claude Code".into(),
-            title: title.into(),
-            detail: if existing {
-                "Claude Code · running".into()
-            } else {
-                "New session".into()
-            },
-            agent: "claude".into(),
-            existing,
-            image: None,
-        }
-    }
-
-    #[test]
-    fn placement_follows_saved_choice_and_old_setting() {
-        let mut settings = crate::setup::UiSettings::default();
-        assert_eq!(Placement::from_settings(&settings), Placement::Split);
-        settings.diff_comment_new_tab = true;
-        assert_eq!(Placement::from_settings(&settings), Placement::Tab);
-        settings.diff_comment_placement = Some("split".into());
-        assert_eq!(Placement::from_settings(&settings), Placement::Split);
-    }
-
-    #[test]
-    fn running_sessions_list_before_new_agents_and_search_narrows() {
-        let comment = DiffComment {
-            anchor: DiffCommentAnchor {
-                path: "src/a.rs".into(),
-                target: GitDiffTarget::Unstaged,
-                start: 3,
-                end: 7,
-                start_deleted: false,
-                end_deleted: false,
-            },
-            workspace: None,
-            context_hunk: None,
-            root: "/repo".into(),
-            text: "Rename this".into(),
-            agents: vec![
-                agent("new:claude", "Claude Code", false),
-                agent("existing:1", "fix-login", true),
-            ],
-            selected: Some("new:claude".into()),
-            selection_override: false,
-            menu: None,
-            menu_active: 0,
-            search: String::new(),
-            placement: Placement::Tab,
-            sending: false,
-            error: None,
-            generation: uuid::Uuid::new_v4(),
-            scroll: ClippedScrollStateHandle::default(),
-        };
-        let order: Vec<_> = ProjectSidebarView::visible_agents(&comment)
-            .iter()
-            .map(|a| a.key.as_str())
-            .collect();
-        assert_eq!(order, ["existing:1", "new:claude"]);
-        assert_eq!(comment.prompt(), "In src/a.rs:L3-L7: Rename this");
-        assert_eq!(
-            comment.outcome(),
-            "Starts a new Claude Code session in a new tab"
-        );
-        assert!(comment.can_send());
-
-        let narrowed = DiffComment {
-            search: "login".into(),
-            ..comment
-        };
-        assert_eq!(ProjectSidebarView::visible_agents(&narrowed).len(), 1);
-    }
-}
-
+#[path = "sidebar_diff_comments_tests.rs"]
+mod tests;
 #[cfg(test)]
-mod layout_tests {
-    use std::collections::HashSet;
-
-    use warpui::geometry::vector::Vector2F;
-    use warpui::{AppContext, View, ViewHandle};
-    use warpui_core::platform::WindowStyle;
-    use warpui_core::{App, Presenter, TypedActionView, WindowInvalidation};
-
-    use super::*;
-    use crate::workspace::project_sidebar::model::ProjectSidebarModel;
-
-    /// Draws the real sidebar view's composer card at a given width.
-    struct Harness {
-        sidebar: ViewHandle<ProjectSidebarView>,
-        width: f32,
-    }
-
-    impl Entity for Harness {
-        type Event = ();
-    }
-
-    impl View for Harness {
-        fn ui_name() -> &'static str {
-            "DiffCommentHarness"
-        }
-
-        fn render(&self, app: &AppContext) -> Box<dyn Element> {
-            let sidebar = self.sidebar.as_ref(app);
-            let Some(comment) = sidebar.diff_comment.as_ref() else {
-                return Empty::new().finish();
-            };
-            ConstrainedBox::new(sidebar.render_composer(comment))
-                .with_width(self.width)
-                .finish()
-        }
-    }
-
-    impl TypedActionView for Harness {
-        type Action = ();
-    }
-
-    fn agent(key: &str, existing: bool) -> DiffCommentAgent {
-        DiffCommentAgent {
-            key: key.into(),
-            name: "Claude Code".into(),
-            title: if existing {
-                "fix-login-flow-for-sso-users".into()
-            } else {
-                "Claude Code".into()
-            },
-            detail: if existing {
-                "Claude Code · running here".into()
-            } else {
-                "Start a new session".into()
-            },
-            agent: "claude".into(),
-            existing,
-            image: None,
-        }
-    }
-
-    fn comment(selected: Option<&str>, menu: Option<ComposerMenu>, error: bool) -> DiffComment {
-        DiffComment {
-            anchor: DiffCommentAnchor {
-                path: "src/very/long/path/to/a/module_with_a_long_name.rs".into(),
-                target: GitDiffTarget::Unstaged,
-                start: 12,
-                end: 18,
-                start_deleted: false,
-                end_deleted: false,
-            },
-            workspace: None,
-            context_hunk: None,
-            root: "/repo".into(),
-            text: "Please rename this and add a test".into(),
-            agents: vec![agent("existing:1", true), agent("new:claude", false)],
-            selected: selected.map(str::to_string),
-            selection_override: false,
-            menu,
-            menu_active: 0,
-            search: String::new(),
-            placement: Placement::Split,
-            sending: false,
-            error: error.then(|| "That session has ended; pick another".into()),
-            generation: uuid::Uuid::new_v4(),
-            scroll: ClippedScrollStateHandle::default(),
-        }
-    }
-
-    /// Lay the card out in every state; a layout mistake (such as an
-    /// unbounded flexible child) panics here instead of in the app.
-    #[test]
-    fn the_card_lays_out_in_every_state_and_width() {
-        let states = [
-            comment(None, None, false),
-            comment(Some("new:claude"), None, false),
-            comment(Some("new:claude"), Some(ComposerMenu::Placement), false),
-            comment(Some("existing:1"), Some(ComposerMenu::Agents), true),
-        ];
-        for width in [420.0_f32, 240.0] {
-            for state in states.clone() {
-                App::test((), move |mut app| async move {
-                    let app = &mut app;
-                    let (window_id, harness) =
-                        app.add_window(WindowStyle::NotStealFocus, move |ctx| {
-                            let model = ctx.add_model(|_| ProjectSidebarModel::new());
-                            let view_id = ctx.view_id();
-                            let sidebar = ctx.add_typed_action_view(|c| {
-                                ProjectSidebarView::new(
-                                    model,
-                                    view_id,
-                                    Theme::dark(),
-                                    FamilyId(0),
-                                    FamilyId(0),
-                                    Default::default(),
-                                    c,
-                                )
-                            });
-                            Harness { sidebar, width }
-                        });
-                    let sidebar = harness.read(app, |h, _| h.sidebar.clone());
-                    sidebar.update(app, |view, _| view.diff_comment = Some(state));
-                    let mut presenter = Presenter::new(window_id);
-                    let invalidation = WindowInvalidation {
-                        updated: HashSet::from([app.root_view_id(window_id).unwrap()]),
-                        ..Default::default()
-                    };
-                    app.update(move |ctx| {
-                        presenter.invalidate(invalidation, ctx);
-                        presenter.build_scene(Vector2F::new(800.0, 600.0), 1.0, None, ctx);
-                    });
-                });
-            }
-        }
-    }
-
-    /// The workspace draws the code editor's diff (and the card in it) from
-    /// this view's state, so opening a comment must tell it to repaint.
-    #[test]
-    fn opening_a_comment_signals_views_that_draw_it() {
-        App::test((), |mut app| async move {
-            let app = &mut app;
-            let (_, harness) = app.add_window(WindowStyle::NotStealFocus, |ctx| {
-                let model = ctx.add_model(|_| ProjectSidebarModel::new());
-                let view_id = ctx.view_id();
-                let sidebar = ctx.add_typed_action_view(|c| {
-                    ProjectSidebarView::new(
-                        model,
-                        view_id,
-                        Theme::dark(),
-                        FamilyId(0),
-                        FamilyId(0),
-                        Default::default(),
-                        c,
-                    )
-                });
-                Harness {
-                    sidebar,
-                    width: 420.0,
-                }
-            });
-            let signals = std::rc::Rc::new(std::cell::Cell::new(0));
-            let sidebar = harness.read(app, |h, _| h.sidebar.clone());
-            harness.update(app, |_, ctx| {
-                let signals = signals.clone();
-                ctx.subscribe_to_view(&sidebar, move |_, _, _, _| signals.set(signals.get() + 1));
-            });
-            sidebar.update(app, |view, ctx| {
-                view.begin_diff_comment(
-                    "src/lib.rs".into(),
-                    GitDiffTarget::Unstaged,
-                    3,
-                    5,
-                    false,
-                    false,
-                    ctx,
-                )
-            });
-            assert!(signals.get() > 0, "opening the card didn't signal");
-            let before = signals.get();
-            sidebar.update(app, |view, ctx| {
-                view.handle_diff_comment_sidebar_action(
-                    &SidebarAction::DiffCommentMenu(ComposerMenu::Placement),
-                    ctx,
-                );
-            });
-            assert!(signals.get() > before, "opening a menu didn't signal");
-        });
-    }
-}
+#[path = "sidebar_diff_comments_layout_tests.rs"]
+mod layout_tests;

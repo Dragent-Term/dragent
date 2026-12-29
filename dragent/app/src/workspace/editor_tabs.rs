@@ -158,7 +158,10 @@ pub fn render(
         let label = tab.label.unwrap_or_else(|| {
             path.file_name()
                 .and_then(|name| name.to_str())
-                .unwrap_or("Untitled")
+                .unwrap_or(&crate::i18n::translate(
+                    "workspace.editor_tabs.untitled",
+                    "Untitled",
+                ))
                 .to_string()
         });
         let asset = FileKind::from_path(&path).icon_asset();
@@ -304,7 +307,7 @@ pub fn render(
                 body
             };
             ConstrainedBox::new(body.finish())
-                .with_height(IdeMetrics::TAB_CHIP_HEIGHT)
+                .with_height(IdeMetrics::PANEL_TAB_CHIP_HEIGHT)
                 .finish()
         })
         .with_cursor(Cursor::PointingHand)
@@ -378,7 +381,7 @@ pub fn render(
             .finish(),
         )
         .with_width(IdeMetrics::TAB_WIDTH)
-        .with_height(IdeMetrics::TAB_CHIP_HEIGHT)
+        .with_height(IdeMetrics::PANEL_TAB_CHIP_HEIGHT)
         .finish();
 
         let draggable = Draggable::new(drag_state, Box::new(tab_element))
@@ -436,8 +439,9 @@ pub fn render(
             Container::new(row.finish())
                 .with_padding_left(IdeMetrics::TAB_STRIP_INSET)
                 .with_padding_right(IdeMetrics::TAB_STRIP_INSET)
-                .with_padding_top(0.5)
-                .with_padding_bottom(0.5)
+                // With the bar's 1px bottom line, 34px in all.
+                .with_padding_top(IdeMetrics::TAB_CHIP_INSET_Y)
+                .with_padding_bottom(IdeMetrics::TAB_CHIP_INSET_Y - 1.0)
                 .finish(),
             ScrollbarWidth::None,
             transparent.into(),

@@ -316,7 +316,7 @@ impl TerminalView {
         let filter_active = matches!(self.block_filter, Some((id, _)) if id == block_id);
 
         let render_ctx = self.block_render_context(app);
-        let menu = build_block_options_menu(block_id, command, filter_active, running, &render_ctx);
+        let menu = build_block_options_menu(block_id, command, filter_active, running, self.suggests(), &render_ctx);
 
         let dismissible: Box<dyn Element> = Box::new(
             Dismiss::new(menu)
@@ -613,13 +613,13 @@ impl TerminalView {
             .with_main_axis_alignment(warpui::elements::MainAxisAlignment::End)
             .with_spacing(8.0)
             .with_child(button(
-                "Cancel".to_string(),
+                crate::i18n::translate(crate::terminal::ids::BLOCK_CHECKPOINT_CANCEL, "Cancel"),
                 theme.sub_text(),
                 "cancel",
                 TerminalAction::CloseCheckpointPreview,
             ))
             .with_child(button(
-                "Restore".to_string(),
+                crate::i18n::translate("terminal.blocks.restore", "Restore"),
                 theme.ui_red(),
                 "restore",
                 TerminalAction::RestoreToMessageConfirmed { block_id },
@@ -632,7 +632,10 @@ impl TerminalView {
                 .with_spacing(6.0)
                 .with_child(
                     Text::new(
-                        "Restore this checkpoint?".to_string(),
+                        crate::i18n::translate(
+                            crate::terminal::ids::BLOCK_RESTORE,
+                            "Restore this checkpoint?",
+                        ).to_string(),
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::large(),
                     )
@@ -852,6 +855,8 @@ impl TerminalView {
             if self.auto_scroll {
                 self.scroll_to_bottom();
             }
+            // This frame was laid out for the old height.
+            ctx.notify();
         }
 
         let alt_active = self.model.read(ctx, |m, _| m.alt_screen_active());
@@ -942,5 +947,26 @@ impl TerminalView {
             let (rows, cols) = dims;
             ctx.read_model(&sm, |m, _| m.send_resize(rows, cols));
         }
+    }
+
+    /// Take the size of a place of `width` by `height` that it isn't in yet,
+    /// so what runs meanwhile is laid out for it. Being drawn settles it.
+    pub(crate) fn size_for(&mut self, width: f32, height: f32, ctx: &mut ViewContext<Self>) {
+        let size = SizeInfo::from_pane(
+            width,
+            height,
+            self.cell_metrics.width,
+            self.cell_metrics.height,
+            RESIZE_PADDING_X,
+            RESIZE_PADDING_Y,
+        );
+        let writer = self.manager.writer().clone();
+        self.model.update(ctx, |m, ctx| {
+            m.apply_size_update(
+                SizeUpdate::new(size, SizeReason::WindowResize),
+                |rows, cols| writer.resize(rows, cols),
+                ctx,
+            );
+        });
     }
 }

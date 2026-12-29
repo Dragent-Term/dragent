@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) fn detail_pane(view: &TeamsView, theme: &Theme) -> Box<dyn Element> {
     let Some(team) = &view.team else {
-        return centered(view, "Choose one on the left.", theme.sub_text());
+        return centered(view, &crate::i18n::translate("teams.detail.choose-one", "Choose one on the left."), theme.sub_text());
     };
     if view.tab == DetailTab::Board {
         return board_pane(view, theme, team);
@@ -93,9 +93,9 @@ pub(super) fn top_bar(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn E
     let ui = view.ui_font;
     let messages = team.messages.len();
     let activity = if messages > 0 {
-        format!("Activity · {messages}")
+        crate::i18n::translate_fmt("teams.tabs.activity-count", "Activity · {count}", &[("count", &messages.to_string())])
     } else {
-        "Activity".into()
+        crate::i18n::translate("reviews.tabs.activity", &crate::i18n::translate("teams.tabs.activity", "Activity")).into()
     };
     let tabs = Flex::row()
         .with_spacing(2.0)
@@ -103,7 +103,7 @@ pub(super) fn top_bar(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn E
             view,
             theme,
             DetailTab::Overview,
-            "Overview".into(),
+            crate::i18n::translate("reviews.tabs.overview", &crate::i18n::translate("teams.tabs.overview", "Overview")).into(),
             lead_messages(view, team),
         ))
         .with_child(tab_button(
@@ -129,7 +129,7 @@ pub(super) fn top_bar(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn E
             view.view_id,
             view.mouse("open-lead"),
             Some(AppIcon::Terminal),
-            "Open lead",
+            &crate::i18n::translate("teams.actions.open-lead", "Open lead"),
             ButtonKind::Secondary,
             Some(TeamsAction::OpenLead),
         ));
@@ -141,7 +141,7 @@ pub(super) fn top_bar(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn E
             view.view_id,
             view.mouse("wake-lead"),
             None,
-            "Wake lead",
+            &crate::i18n::translate("teams.actions.wake-lead", "Wake lead"),
             ButtonKind::Secondary,
             Some(TeamsAction::Wake(pane)),
         ));
@@ -153,7 +153,7 @@ pub(super) fn top_bar(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn E
             view.view_id,
             view.mouse("stop-team"),
             None,
-            "Stop",
+            &crate::i18n::translate("teams.actions.stop", "Stop"),
             ButtonKind::Danger,
             Some(TeamsAction::AskStop),
         ));
@@ -165,7 +165,7 @@ pub(super) fn top_bar(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn E
                 view.view_id,
                 view.mouse("clean-up"),
                 None,
-                "Clean up",
+                &crate::i18n::translate("teams.actions.clean-up", "Clean up"),
                 ButtonKind::Secondary,
                 Some(TeamsAction::AskCleanUp),
             ));
@@ -176,7 +176,7 @@ pub(super) fn top_bar(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn E
             view.view_id,
             view.mouse("forget"),
             Some(AppIcon::Trash),
-            "Delete coordination",
+            &crate::i18n::translate("teams.delete.confirm", &crate::i18n::translate("teams.actions.delete", &crate::i18n::translate("teams.delete.confirm", &crate::i18n::translate("teams.actions.delete", "Delete coordination")))),
             ButtonKind::Ghost,
             Some(TeamsAction::AskDelete),
         ));
@@ -279,9 +279,10 @@ pub(super) fn tab_button(
 pub(super) fn header(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn Element> {
     let ui = view.ui_font;
     let (icon, color, word) = if needs_lead(view, team) {
-        (AppIcon::TriangleAlert, theme.ui_yellow(), "Needs a lead")
+        (AppIcon::TriangleAlert, theme.ui_yellow(), crate::i18n::translate("teams.header.needs-lead", "Needs a lead"))
     } else {
-        team_style(theme, team.status)
+        let (icon, color, word) = team_style(theme, team.status);
+        (icon, color, word.to_string())
     };
     let top = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -293,7 +294,7 @@ pub(super) fn header(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn El
             } else {
                 state_mark(icon, color, team.status, 12.0)
             },
-            word,
+            &word,
             color,
         ))
         .with_child(label(
@@ -311,10 +312,10 @@ pub(super) fn header(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn El
             .with_child(agent_icon(theme, lead, 13.0))
             .with_child(medium(
                 ui,
-                format!(
-                    "Led by {} · {}",
-                    agent_label(lead),
-                    team.lead_model.as_deref().unwrap_or("Agent default")
+                crate::i18n::translate_fmt(
+                    "teams.header.led-by",
+                    "Led by {agent} · {model}",
+                    &[("agent", &agent_label(lead)), ("model", team.lead_model.as_deref().unwrap_or(&crate::i18n::translate("teams.header.agent-default", "Agent default")))],
                 ),
                 12.0,
                 theme.main_text(),
@@ -324,14 +325,14 @@ pub(super) fn header(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn El
     meta = meta
         .with_child(label(
             ui,
-            &format!("started {}", ago(team.created_at_ms)),
+            &crate::i18n::translate_fmt("teams.header.started", "started {ago}", &[("ago", &ago(team.created_at_ms))]),
             12.0,
             theme.sub_text(),
         ))
         .with_child(separator(view, theme))
         .with_child(label(
             ui,
-            &format!("updated {}", ago(team.updated_at_ms)),
+            &crate::i18n::translate_fmt("teams.header.updated", "updated {ago}", &[("ago", &ago(team.updated_at_ms))]),
             12.0,
             theme.sub_text(),
         ));
@@ -346,11 +347,11 @@ pub(super) fn header(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn El
 
 pub(super) fn lead_word(theme: &Theme, state: Option<WorkerState>) -> (&'static str, ColorU) {
     match state {
-        Some(WorkerState::Working) => ("working", theme.ui_green()),
-        Some(WorkerState::NeedsApproval) => ("waiting for your approval", theme.ui_yellow()),
-        Some(WorkerState::Idle) => ("idle", theme.sub_text()),
-        Some(WorkerState::Unknown) => ("running", theme.sub_text()),
-        None => ("not running", theme.ui_red()),
+        Some(WorkerState::Working | WorkerState::AsksLead) => (crate::i18n::intern_label(crate::i18n::translate("teams.lead-state.working", "working")), theme.ui_green()),
+        Some(WorkerState::NeedsApproval) => (crate::i18n::intern_label(crate::i18n::translate("teams.lead-state.waiting-approval", "waiting for your approval")), theme.ui_yellow()),
+        Some(WorkerState::Idle) => (crate::i18n::intern_label(crate::i18n::translate("teams.lead-state.idle", "idle")), theme.sub_text()),
+        Some(WorkerState::Unknown) => (crate::i18n::intern_label(crate::i18n::translate("teams.lead-state.running", "running")), theme.sub_text()),
+        None => (crate::i18n::intern_label(crate::i18n::translate("teams.lead-state.not-running", "not running")), theme.ui_red()),
     }
 }
 
@@ -363,10 +364,10 @@ pub(super) fn notices(view: &TeamsView, theme: &Theme, team: &Team) -> Vec<Box<d
             theme,
             theme.ui_red(),
             AppIcon::CircleX,
-            "Stop it? Unfinished tasks are cancelled. Work already done stays in its branches, and the agents' tabs stay open.",
+            &crate::i18n::translate("teams.stop.confirm", "Stop it? Unfinished tasks are cancelled. Work already done stays in its branches, and the agents' tabs stay open."),
             vec![
-                button(theme, ui, view.view_id, view.mouse("stop-yes"), None, "Stop", ButtonKind::Danger, Some(TeamsAction::ConfirmStop)),
-                button(theme, ui, view.view_id, view.mouse("stop-no"), None, "Keep going", ButtonKind::Secondary, Some(TeamsAction::CancelStop)),
+                button(theme, ui, view.view_id, view.mouse("stop-yes"), None, &crate::i18n::translate("teams.actions.stop", "Stop"), ButtonKind::Danger, Some(TeamsAction::ConfirmStop)),
+                button(theme, ui, view.view_id, view.mouse("stop-no"), None, &crate::i18n::translate("teams.stop.keep-going", "Keep going"), ButtonKind::Secondary, Some(TeamsAction::CancelStop)),
             ],
         ));
     }
@@ -382,23 +383,16 @@ pub(super) fn notices(view: &TeamsView, theme: &Theme, team: &Team) -> Vec<Box<d
         let list = |items: &[(String, std::path::PathBuf)]| {
             items.iter().map(name).collect::<Vec<_>>().join(", ")
         };
-        let mut text = format!(
-            "Closes and removes {} worktree{}: {}. Their branches stay, with all the work.",
-            plan.remove.len(),
-            if plan.remove.len() == 1 { "" } else { "s" },
-            list(&plan.remove)
-        );
+        let mut text = if plan.remove.len() == 1 {
+            crate::i18n::translate_fmt("teams.cleanup.remove-one", "Closes and removes 1 worktree: {list}. Their branches stay, with all the work.", &[("list", &list(&plan.remove))])
+        } else {
+            crate::i18n::translate_fmt("teams.cleanup.remove-other", "Closes and removes {count} worktrees: {list}. Their branches stay, with all the work.", &[("count", &plan.remove.len().to_string()), ("list", &list(&plan.remove))])
+        };
         if !plan.keep.is_empty() {
-            text.push_str(&format!(
-                " Kept, to look at the result: {}.",
-                list(&plan.keep)
-            ));
+            text.push_str(&crate::i18n::translate_fmt("teams.cleanup.kept", " Kept, to look at the result: {list}.", &[("list", &list(&plan.keep))]));
         }
         if !plan.dirty.is_empty() {
-            text.push_str(&format!(
-                " Left alone, with changes not committed: {}.",
-                list(&plan.dirty)
-            ));
+            text.push_str(&crate::i18n::translate_fmt("teams.cleanup.dirty", " Left alone, with changes not committed: {list}.", &[("list", &list(&plan.dirty))]));
         }
         notices.push(callout(
             view,
@@ -413,7 +407,7 @@ pub(super) fn notices(view: &TeamsView, theme: &Theme, team: &Team) -> Vec<Box<d
                     view.view_id,
                     view.mouse("cleanup-yes"),
                     None,
-                    "Clean up",
+                    &crate::i18n::translate("teams.actions.clean-up", "Clean up"),
                     ButtonKind::Primary,
                     Some(TeamsAction::ConfirmCleanUp),
                 ),
@@ -423,7 +417,7 @@ pub(super) fn notices(view: &TeamsView, theme: &Theme, team: &Team) -> Vec<Box<d
                     view.view_id,
                     view.mouse("cleanup-no"),
                     None,
-                    "Cancel",
+                    &crate::i18n::translate("tasks.form.cancel", "Cancel"),
                     ButtonKind::Secondary,
                     Some(TeamsAction::CancelCleanUp),
                 ),
@@ -432,16 +426,16 @@ pub(super) fn notices(view: &TeamsView, theme: &Theme, team: &Team) -> Vec<Box<d
     }
     if needs_lead(view, team) {
         let text = if team.tasks.is_empty() {
-            "The lead stopped before it made a plan. A new lead starts again from your request."
+            crate::i18n::translate("teams.lead-missing.no-plan", "The lead stopped before it made a plan. A new lead starts again from your request.")
         } else {
-            "The lead isn't running, so nobody follows the workers or answers them. A new lead picks up from the plan and the messages."
+            crate::i18n::translate("teams.lead-missing.no-runner", "The lead isn't running, so nobody follows the workers or answers them. A new lead picks up from the plan and the messages.")
         };
         notices.push(callout(
             view,
             theme,
             theme.ui_yellow(),
             AppIcon::TriangleAlert,
-            text,
+            &text,
             vec![match view.starting_lead {
                 Some(_) => starting_lead(view, theme, ui),
                 None => button(
@@ -450,7 +444,7 @@ pub(super) fn notices(view: &TeamsView, theme: &Theme, team: &Team) -> Vec<Box<d
                     view.view_id,
                     view.mouse("new-lead"),
                     None,
-                    "Start a new lead",
+                    &crate::i18n::translate("teams.lead-missing.start", "Start a new lead"),
                     ButtonKind::Primary,
                     Some(TeamsAction::StartNewLead),
                 ),
@@ -481,7 +475,7 @@ pub(super) fn starting_lead(view: &TeamsView, theme: &Theme, ui: FamilyId) -> Bo
                 theme.accent,
                 14.0,
             ))
-            .with_child(medium(ui, "Starting the lead…", 12.5, theme.main_text()))
+            .with_child(medium(ui, crate::i18n::translate("teams.lead-missing.starting", "Starting the lead…"), 12.5, theme.main_text()))
             .finish(),
     )
     .with_padding_left(10.0)

@@ -278,7 +278,7 @@ pub enum KeyError {
 impl fmt::Display for KeyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            KeyError::NoSecureStore(_) => f.write_str(NO_SECURE_STORE_MESSAGE),
+            KeyError::NoSecureStore(_) => f.write_str(&crate::i18n::translate_static("realtime.e2e.no-secure-store", NO_SECURE_STORE_MESSAGE)),
             KeyError::Random => f.write_str("the system random number generator failed"),
         }
     }

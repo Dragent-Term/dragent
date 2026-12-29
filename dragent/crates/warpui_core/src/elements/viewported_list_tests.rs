@@ -684,3 +684,96 @@ fn test_scroll_position_clamp() {
         });
     });
 }
+
+/// Keeps the last row at the bottom of the view.
+struct BottomAnchor {
+    splices: RefCell<Vec<(std::ops::Range<usize>, usize)>>,
+    /// The row count and first row of the last layout.
+    placed: std::cell::Cell<(usize, usize)>,
+}
+
+impl ListAnchor for BottomAnchor {
+    fn splices(&self) -> Vec<(std::ops::Range<usize>, usize)> {
+        self.splices.take()
+    }
+
+    fn place(
+        &self,
+        viewport: Pixels,
+        count: usize,
+        height: &mut dyn FnMut(usize) -> Pixels,
+    ) -> (usize, Pixels) {
+        let mut index = count;
+        let mut filled = Pixels::zero();
+        while index > 0 && filled < viewport {
+            index -= 1;
+            filled += height(index);
+        }
+        let offset = (filled - viewport).max(Pixels::zero());
+        self.placed.set((count, index));
+        (index, offset)
+    }
+
+    fn scrolled(&self, _: Pixels) {}
+}
+
+#[test]
+fn an_anchored_list_measures_only_the_rows_it_draws() {
+    App::test((), |mut app| async move {
+        let app = &mut app;
+        let built = Rc::new(RefCell::new(HashSet::new()));
+        let anchor = Rc::new(BottomAnchor {
+            splices: RefCell::new(vec![(0..0, 5_000)]),
+            placed: Default::default(),
+        });
+        let counter = built.clone();
+        let list_state = ListState::anchored(
+            move |index, _, _| {
+                counter.borrow_mut().insert(index);
+                ConstrainedBox::new(Rect::new().finish())
+                    .with_height(50.)
+                    .with_width(200.)
+                    .finish()
+            },
+            anchor.clone(),
+        );
+        let state = list_state.clone();
+        let (window_id, view) = app.add_window(WindowStyle::NotStealFocus, |_| TestView {
+            list_state: state,
+            heights: Vec::new(),
+        });
+        let root_view_id = app.root_view_id(window_id).unwrap();
+        let lay_out = move |app: &mut App| {
+            app.update(move |ctx| {
+                let mut presenter = Presenter::new(window_id);
+                let invalidation = WindowInvalidation {
+                    updated: HashSet::from([root_view_id]),
+                    ..Default::default()
+                };
+                presenter.invalidate(invalidation, ctx);
+                presenter.build_scene(vec2f(200., 300.), 1., None, ctx);
+            });
+        };
+
+        lay_out(app);
+        // The window's own size and ours: a screenful of the last rows each.
+        let drawn = built.borrow().len();
+        assert!((1..40).contains(&drawn), "built {drawn} of 5000");
+        let (_, first) = anchor.placed.get();
+        assert_eq!(list_state.get_scroll_index(), first);
+        assert!(first > 4_900);
+
+        // Rows added above and replaced keep the list the right length.
+        anchor
+            .splices
+            .borrow_mut()
+            .extend([(0..0, 10), (5_009..5_010, 3)]);
+        built.borrow_mut().clear();
+        view.update(app, |_, ctx| ctx.notify());
+        lay_out(app);
+        assert!(built.borrow().len() < 40);
+        let (count, first) = anchor.placed.get();
+        assert_eq!(count, 5_012);
+        assert!(first > 4_900);
+    });
+}

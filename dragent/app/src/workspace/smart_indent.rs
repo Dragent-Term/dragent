@@ -20,8 +20,13 @@
 //! `dragent_editor::comment_style_at`, which asks the real parsed tree
 //! instead. See that function's doc comment for why.)
 //!
-//! All functions are pure over `&[char]` so they are unit-testable headlessly.
+//! What a line begins with (`LineStart`) comes from the line above it. The
+//! editor keeps those through edits, so Enter reads the lines around the
+//! cursor and not the file from its top.
 
+use std::rc::Rc;
+
+use dragent_document::TextStore;
 use dragent_editor::Language;
 
 /// One indentation level from settings (Editor → Tab size): spaces, or a tab
@@ -51,8 +56,9 @@ pub struct NewlineIndent {
     pub closer_line: Option<String>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Context {
+    #[default]
     Code,
     LineComment,
     BlockComment,
@@ -91,323 +97,269 @@ fn matching_closer(open: char) -> Option<char> {
     }
 }
 
-fn line_start(chars: &[char], index: usize) -> usize {
-    chars[..index.min(chars.len())]
-        .iter()
-        .rposition(|&ch| ch == '\n')
-        .map_or(0, |position| position + 1)
+fn leading_blanks(line: &str) -> &str {
+    &line[..line.len() - line.trim_start().len()]
 }
 
-fn line_end(chars: &[char], index: usize) -> usize {
-    let index = index.min(chars.len());
-    chars[index..]
-        .iter()
-        .position(|&ch| ch == '\n')
-        .map_or(chars.len(), |position| index + position)
+/// An opening delimiter in code that nothing closed yet, and the ones around
+/// it. `'<'` is a JSX opening tag.
+#[derive(Debug)]
+struct Opener {
+    delimiter: char,
+    /// Indentation of the line it is on.
+    indent: Rc<str>,
+    depth: usize,
+    around: Option<Rc<Opener>>,
 }
 
-fn line_is_blank(chars: &[char], start: usize, end: usize) -> bool {
-    chars[start..end.min(chars.len())]
-        .iter()
-        .all(|ch| ch.is_whitespace())
-}
-
-/// Scan `chars[..end]` and return the stack of unclosed opening delimiters
-/// in code context as `(opener, index)`. `'<'` entries are JSX opening tags.
-/// Also returns the last non-whitespace CODE character at or before `end`.
-fn scan(chars: &[char], end: usize, language: Language) -> (Vec<(char, usize)>, Option<char>) {
-    let mut stack: Vec<(char, usize)> = Vec::new();
-    let mut context = Context::Code;
-    let mut last_code_char: Option<char> = None;
-    let mut index = 0usize;
-    let end = end.min(chars.len());
-
-    while index < end {
-        let ch = chars[index];
-        match context {
-            Context::Code => match ch {
-                '#' if hash_line_comments(language) => context = Context::LineComment,
-                '/' if chars.get(index + 1) == Some(&'/') => {
-                    context = Context::LineComment;
-                    index += 1;
-                }
-                '/' if chars.get(index + 1) == Some(&'*') => {
-                    context = Context::BlockComment;
-                    index += 1;
-                }
-                '"' | '\'' | '`' => context = Context::StringLit(ch),
-                '{' | '[' | '(' => {
-                    stack.push((ch, index));
-                    last_code_char = Some(ch);
-                }
-                '}' | ']' | ')' => {
-                    stack.pop();
-                    last_code_char = Some(ch);
-                }
-                '<' if jsx_tags(language) => {
-                    index = scan_jsx_tag(chars, index, &mut stack);
-                    last_code_char = Some('>');
-                }
-                '\\' => {
-                    index += 1; // skip escaped character
-                }
-                ch if !ch.is_whitespace() => last_code_char = Some(ch),
-                _ => {}
-            },
-            Context::LineComment => {
-                if ch == '\n' {
-                    context = Context::Code;
-                }
-            }
-            Context::BlockComment => {
-                if ch == '*' && chars.get(index + 1) == Some(&'/') {
-                    context = Context::Code;
-                    index += 1;
-                }
-            }
-            Context::StringLit(quote) => {
-                if ch == '\\' {
-                    index += 1;
-                } else if ch == quote {
-                    context = Context::Code;
-                }
-            }
+impl Drop for Opener {
+    /// One by one: a page of unclosed tags nests far deeper than calls may.
+    fn drop(&mut self) {
+        let mut around = self.around.take();
+        while let Some(mut opener) = around.and_then(|opener| Rc::try_unwrap(opener).ok()) {
+            around = opener.around.take();
         }
-        index += 1;
-    }
-    (stack, last_code_char)
-}
-
-/// Handle `<` in code context for JSX languages. Pushes a `'<'` stack entry
-/// for an opening tag, pops one for a closing tag, and returns the index of
-/// the closing `>` (or `index` unchanged when this is not a tag — e.g.
-/// generics like `Array<T>`, comparisons).
-fn scan_jsx_tag(chars: &[char], open_index: usize, stack: &mut Vec<(char, usize)>) -> usize {
-    let end = line_end(chars, open_index);
-    let next = chars.get(open_index + 1).copied();
-
-    // A `<` directly after an identifier or `>` is a generic parameter
-    // (`Array<T>`, `Map<K, V>`), not JSX.
-    let prev = open_index
-        .checked_sub(1)
-        .and_then(|index| chars.get(index))
-        .copied();
-    if prev.is_some_and(|ch| ch.is_alphanumeric() || ch == '_' || ch == '>') {
-        return open_index;
-    }
-
-    match next {
-        Some('/') => {
-            // Closing tag `</name>` (also `</>`): pop the innermost JSX tag.
-            let Some(gt) = (open_index..end).find(|&index| chars[index] == '>') else {
-                return open_index;
-            };
-            while matches!(stack.last(), Some(('<', _))) {
-                stack.pop();
-            }
-            gt
-        }
-        Some(ch) if ch.is_alphanumeric() || ch == '_' || ch == '>' => {
-            // Opening tag `<name …>` — must close on the same line to count.
-            let Some(gt_rel) = chars[open_index..end].iter().position(|&ch| ch == '>') else {
-                return open_index;
-            };
-            let gt = open_index + gt_rel;
-            let self_closing = gt > 0 && chars[gt - 1] == '/';
-            if !self_closing {
-                stack.push(('<', open_index));
-            }
-            gt
-        }
-        _ => open_index,
     }
 }
 
-/// Indentation (whitespace prefix) of the line containing `index`.
-fn line_indent(chars: &[char], index: usize) -> String {
-    let start = line_start(chars, index);
-    chars[start..index.min(chars.len())]
+/// How a line begins: inside of what, after what.
+#[derive(Clone, Debug, Default)]
+pub struct LineStart {
+    context: Context,
+    open: Option<Rc<Opener>>,
+    /// The last code character above that is not blank.
+    last_code_char: Option<char>,
+}
+
+impl PartialEq for LineStart {
+    fn eq(&self, other: &Self) -> bool {
+        if self.context != other.context || self.last_code_char != other.last_code_char {
+            return false;
+        }
+        let (mut a, mut b) = (&self.open, &other.open);
+        loop {
+            match (a, b) {
+                (None, None) => return true,
+                (Some(x), Some(y)) if Rc::ptr_eq(x, y) => return true,
+                (Some(x), Some(y))
+                    if x.delimiter == y.delimiter && x.depth == y.depth && x.indent == y.indent =>
+                {
+                    (a, b) = (&x.around, &y.around);
+                }
+                _ => return false,
+            }
+        }
+    }
+}
+
+impl LineStart {
+    fn depth(&self) -> usize {
+        self.open.as_ref().map_or(0, |opener| opener.depth)
+    }
+
+    fn opened(&mut self, delimiter: char, line: &[char]) {
+        let depth = self.depth() + 1;
+        let indent: String = line.iter().take_while(|ch| ch.is_whitespace()).collect();
+        self.open = Some(Rc::new(Opener {
+            delimiter,
+            indent: indent.into(),
+            depth,
+            around: self.open.take(),
+        }));
+    }
+
+    fn closed(&mut self) {
+        self.open = self.open.take().and_then(|opener| opener.around.clone());
+    }
+
+    /// Pass over a line, without its `\n`, to the start of the next one.
+    pub fn read_line(&mut self, line: &str, language: Language) {
+        let chars: Vec<char> = line.chars().collect();
+        self.read(&chars, chars.len(), language);
+        if self.context == Context::LineComment {
+            self.context = Context::Code;
+        }
+    }
+
+    /// Read `line[..end]`, looking ahead in the rest of the line.
+    fn read(&mut self, line: &[char], end: usize, language: Language) {
+        let mut index = 0usize;
+        while index < end {
+            let ch = line[index];
+            match self.context {
+                Context::Code => match ch {
+                    '#' if hash_line_comments(language) => self.context = Context::LineComment,
+                    '/' if line.get(index + 1) == Some(&'/') => {
+                        self.context = Context::LineComment;
+                        index += 1;
+                    }
+                    '/' if line.get(index + 1) == Some(&'*') => {
+                        self.context = Context::BlockComment;
+                        index += 1;
+                    }
+                    '"' | '\'' | '`' => self.context = Context::StringLit(ch),
+                    '{' | '[' | '(' => {
+                        self.opened(ch, line);
+                        self.last_code_char = Some(ch);
+                    }
+                    '}' | ']' | ')' => {
+                        self.closed();
+                        self.last_code_char = Some(ch);
+                    }
+                    '<' if jsx_tags(language) => {
+                        index = self.read_jsx_tag(line, index);
+                        self.last_code_char = Some('>');
+                    }
+                    '\\' => {
+                        index += 1; // skip escaped character
+                    }
+                    ch if !ch.is_whitespace() => self.last_code_char = Some(ch),
+                    _ => {}
+                },
+                Context::LineComment => return,
+                Context::BlockComment => {
+                    if ch == '*' && line.get(index + 1) == Some(&'/') {
+                        self.context = Context::Code;
+                        index += 1;
+                    }
+                }
+                Context::StringLit(quote) => {
+                    if ch == '\\' {
+                        index += 1;
+                    } else if ch == quote {
+                        self.context = Context::Code;
+                    }
+                }
+            }
+            index += 1;
+        }
+    }
+
+    /// Handle `<` in code context for JSX languages. Opens a `'<'` for an
+    /// opening tag, closes them for a closing tag, and returns the index of
+    /// the closing `>` (or `index` unchanged when this is not a tag — e.g.
+    /// generics like `Array<T>`, comparisons).
+    fn read_jsx_tag(&mut self, line: &[char], index: usize) -> usize {
+        // A `<` directly after an identifier or `>` is a generic parameter
+        // (`Array<T>`, `Map<K, V>`), not JSX.
+        let prev = index.checked_sub(1).map(|before| line[before]);
+        if prev.is_some_and(|ch| ch.is_alphanumeric() || ch == '_' || ch == '>') {
+            return index;
+        }
+        // The tag must close on the same line to count.
+        let end = line[index..].iter().position(|&ch| ch == '>');
+        match (line.get(index + 1), end) {
+            (Some('/'), Some(end)) => {
+                // Closing tag `</name>` (also `</>`): close the innermost
+                // JSX tags.
+                while matches!(&self.open, Some(opener) if opener.delimiter == '<') {
+                    self.closed();
+                }
+                index + end
+            }
+            (Some(ch), Some(end)) if ch.is_alphanumeric() || matches!(ch, '_' | '>') => {
+                let self_closing = line[index + end - 1] == '/';
+                if !self_closing {
+                    self.opened('<', line);
+                }
+                index + end
+            }
+            _ => index,
+        }
+    }
+}
+
+/// What pressing Enter at `cursor` inserts, with `unit` as one level of
+/// indentation. `start_of` says how a line, from 0, begins.
+pub fn newline_indent(
+    text: &TextStore,
+    cursor: usize,
+    language: Language,
+    unit: &str,
+    mut start_of: impl FnMut(usize) -> LineStart,
+) -> NewlineIndent {
+    let cursor = cursor.min(text.len_chars());
+    let own = text.line_of_char(cursor);
+    let own_line: Vec<char> = text.line(own).chars().collect();
+    let column = cursor - text.line_start(own);
+    let before_cursor = &own_line[..column];
+    let own_indent: String = before_cursor
         .iter()
         .take_while(|ch| ch.is_whitespace())
-        .collect()
-}
-
-/// Enter pressed with the cursor directly between a delimiter pair
-/// (`{|}`, `(|)`, `[|]`): move the closer to its own line at the opener's
-/// indentation and indent the inner line one level.
-fn between_delimiters(
-    chars: &[char],
-    cursor: usize,
-    language: Language,
-    unit: &str,
-) -> Option<NewlineIndent> {
-    if cursor == 0 || cursor >= chars.len() {
-        return None;
-    }
-    let open = chars[cursor - 1];
-    let Some(close) = matching_closer(open) else {
-        return None;
-    };
-    if chars[cursor] != close {
-        return None;
-    }
-    // The opener must be in code context (top of the unclosed stack).
-    let (stack, _) = scan(chars, cursor, language);
-    if !stack.last().is_some_and(|(ch, _)| *ch == open) {
-        return None;
-    }
-    let opener_line_indent = line_indent(chars, cursor - 1);
-    Some(NewlineIndent {
-        indent: format!("{opener_line_indent}{unit}"),
-        closer_line: Some(format!("\n{opener_line_indent}")),
-    })
-}
-
-/// Compute the indentation for a new line at `cursor`, using the live
-/// settings indent width.
-pub fn newline_indent(chars: &[char], cursor: usize, language: Language) -> NewlineIndent {
-    newline_indent_with(chars, cursor, language, &indent_unit())
-}
-
-/// Pure variant with an explicit indent unit (hermetic tests, previews).
-pub fn newline_indent_with(
-    chars: &[char],
-    cursor: usize,
-    language: Language,
-    unit: &str,
-) -> NewlineIndent {
-    let cursor = cursor.min(chars.len());
+        .collect();
     if !is_block_language(language) {
         return NewlineIndent {
-            indent: line_indent(chars, cursor),
+            indent: own_indent,
             closer_line: None,
         };
     }
-    if let Some(expansion) = between_delimiters(chars, cursor, language, unit) {
-        return expansion;
+
+    // The cursor directly between a delimiter pair (`{|}`, `(|)`, `[|]`):
+    // move the closer to its own line at the opener's indentation and indent
+    // the inner line one level.
+    let between = before_cursor.last().copied().filter(|open| {
+        matching_closer(*open).is_some_and(|close| own_line.get(column) == Some(&close))
+    });
+    if let Some(open) = between {
+        let mut state = start_of(own);
+        state.read(&own_line, column, language);
+        // The opener must be in code, not in a string or comment.
+        if state.open.is_some_and(|opener| opener.delimiter == open) {
+            return NewlineIndent {
+                indent: format!("{own_indent}{unit}"),
+                closer_line: Some(format!("\n{own_indent}")),
+            };
+        }
     }
 
     // Reference line: the cursor's own line when it already has code before
     // the cursor (line split), otherwise the nearest previous non-blank line
     // — blank lines inside a block keep the structural indentation.
-    let own_line_start = line_start(chars, cursor);
-    let own_line_end = line_end(chars, cursor);
-    let own_has_code = chars[own_line_start..cursor]
-        .iter()
-        .any(|ch| !ch.is_whitespace());
-
-    let (ref_line_start, ref_line_end) = if own_has_code {
-        (own_line_start, own_line_end)
+    let own_has_code = before_cursor.iter().any(|ch| !ch.is_whitespace());
+    let (reference, base) = if own_has_code {
+        (own, own_indent)
     } else {
-        let mut start = own_line_start;
-        while start > 0 {
-            let previous_start = line_start(chars, start - 1);
-            if !line_is_blank(chars, previous_start, start - 1) {
-                start = previous_start;
+        let mut line = own;
+        while line > 0 {
+            line -= 1;
+            if !text.line(line).trim().is_empty() {
                 break;
             }
-            start = previous_start;
         }
-        (start, line_end(chars, start))
+        if line == own {
+            (own, own_indent)
+        } else {
+            (line, leading_blanks(&text.line(line)).to_string())
+        }
     };
 
-    // One scan to the end of the reference line, snapshotting the depth where
-    // that line starts so the line's own delta can be applied to its literal
-    // indentation (respects the file's existing indent style).
-    let mut stack: Vec<(char, usize)> = Vec::new();
-    let mut context = Context::Code;
-    let mut last_code_char: Option<char> = None;
-    let mut depth_at_ref_start = 0usize;
-    let mut index = 0usize;
-    let scan_end = ref_line_end.min(cursor.max(ref_line_end));
-    while index < scan_end {
-        if index == ref_line_start {
-            depth_at_ref_start = stack.len();
-        }
-        let ch = chars[index];
-        match context {
-            Context::Code => match ch {
-                '#' if hash_line_comments(language) => context = Context::LineComment,
-                '/' if chars.get(index + 1) == Some(&'/') => {
-                    context = Context::LineComment;
-                    index += 1;
-                }
-                '/' if chars.get(index + 1) == Some(&'*') => {
-                    context = Context::BlockComment;
-                    index += 1;
-                }
-                '"' | '\'' | '`' => context = Context::StringLit(ch),
-                '{' | '[' | '(' => {
-                    stack.push((ch, index));
-                    last_code_char = Some(ch);
-                }
-                '}' | ']' | ')' => {
-                    stack.pop();
-                    last_code_char = Some(ch);
-                }
-                '<' if jsx_tags(language) => {
-                    index = scan_jsx_tag(chars, index, &mut stack);
-                    last_code_char = Some('>');
-                }
-                '\\' => {
-                    index += 1;
-                }
-                ch if !ch.is_whitespace() => last_code_char = Some(ch),
-                _ => {}
-            },
-            Context::LineComment => {
-                if ch == '\n' {
-                    context = Context::Code;
-                }
-            }
-            Context::BlockComment => {
-                if ch == '*' && chars.get(index + 1) == Some(&'/') {
-                    context = Context::Code;
-                    index += 1;
-                }
-            }
-            Context::StringLit(quote) => {
-                if ch == '\\' {
-                    index += 1;
-                } else if ch == quote {
-                    context = Context::Code;
-                }
-            }
-        }
-        index += 1;
-    }
-
-    let mut level = stack.len();
+    // The depth that line changes is applied to its literal indentation,
+    // which respects the file's existing indent style.
+    let mut state = start_of(reference);
+    let depth_before = state.depth();
+    let line: Vec<char> = text.line(reference).chars().collect();
+    state.read(&line, line.len(), language);
+    let mut level = state.depth();
     // Python: a trailing colon opens a block (dict/slice colons are rare and
     // the same limitation a lexical fallback has).
-    if colon_blocks(language) && last_code_char == Some(':') {
+    if colon_blocks(language) && state.last_code_char == Some(':') {
         level += 1;
     }
 
-    let base = chars[ref_line_start..ref_line_end.min(cursor.max(ref_line_start))]
-        .iter()
-        .take_while(|ch| ch.is_whitespace())
-        .collect::<String>();
-    let delta = level as isize - depth_at_ref_start as isize;
-    let indent = if delta > 0 {
-        format!("{base}{}", unit.repeat(delta as usize))
-    } else if delta < 0 {
-        // Drop trailing indent units; keep whatever literal prefix remains.
-        let mut indent = base.clone();
-        for _ in 0..(-delta) {
-            if !unit.is_empty() && indent.ends_with(&unit) {
-                indent.truncate(indent.len() - unit.len());
-            } else if indent.ends_with('\t') {
-                indent.truncate(indent.len() - 1);
-            } else {
-                break;
-            }
+    let mut indent = base;
+    if level >= depth_before {
+        indent.push_str(&unit.repeat(level - depth_before));
+    }
+    // Drop trailing indent units; keep whatever literal prefix remains.
+    for _ in level..depth_before {
+        if !unit.is_empty() && indent.ends_with(unit) {
+            indent.truncate(indent.len() - unit.len());
+        } else if indent.ends_with('\t') {
+            indent.truncate(indent.len() - 1);
+        } else {
+            break;
         }
-        indent
-    } else {
-        base
-    };
-
+    }
     NewlineIndent {
         indent,
         closer_line: None,
@@ -418,10 +370,11 @@ pub fn newline_indent_with(
 /// (`}`, `)`, `]`) on a blank line: the indentation of the line containing
 /// the matching opener. Returns `None` when there is no open delimiter.
 pub fn closer_line_indent(
-    chars: &[char],
+    text: &TextStore,
     cursor: usize,
     closer: char,
     language: Language,
+    start_of: impl FnOnce(usize) -> LineStart,
 ) -> Option<String> {
     let open = match closer {
         '}' => '{',
@@ -429,266 +382,59 @@ pub fn closer_line_indent(
         ']' => '[',
         _ => return None,
     };
-    let (stack, _) = scan(chars, cursor.min(chars.len()), language);
-    let &(_, opener_index) = stack.iter().rev().find(|(ch, _)| *ch == open)?;
-    let start = line_start(chars, opener_index);
-    Some(
-        chars[start..opener_index]
-            .iter()
-            .take_while(|ch| ch.is_whitespace())
-            .collect(),
-    )
+    let own = text.line_of_char(cursor);
+    let line: Vec<char> = text.line(own).chars().collect();
+    let column = cursor.min(text.len_chars()) - text.line_start(own);
+    let mut state = start_of(own);
+    state.read(&line, column, language);
+    let mut opener = state.open.as_ref();
+    while let Some(found) = opener {
+        if found.delimiter == open {
+            return Some(found.indent.to_string());
+        }
+        opener = found.around.as_ref();
+    }
+    None
 }
 
 /// Indentation for a JSX closing tag (`</div>`) typed on a blank line:
 /// the indentation of the line holding the matching opening tag.
-pub fn jsx_closing_tag_indent(chars: &[char], cursor: usize) -> Option<String> {
-    let cursor = cursor.min(chars.len());
-    let row_start = line_start(chars, cursor);
-    let prefix: Vec<char> = chars[row_start..cursor].to_vec();
-    let content_start = prefix.iter().take_while(|ch| ch.is_whitespace()).count();
-    let tag_name: String = prefix[content_start..]
-        .iter()
-        .skip(2) // `</`
-        .take_while(|ch| ch.is_alphanumeric() || **ch == '_' || **ch == '-' || **ch == '.')
+pub fn jsx_closing_tag_indent(text: &TextStore, cursor: usize) -> Option<String> {
+    let cursor = cursor.min(text.len_chars());
+    let own = text.line_of_char(cursor);
+    let prefix = text.slice(text.line_start(own)..cursor);
+    let tag_name: String = prefix
+        .trim_start()
+        .strip_prefix("</")?
+        .chars()
+        .take_while(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.'))
         .collect();
-    if prefix.get(content_start) != Some(&'<')
-        || prefix.get(content_start + 1) != Some(&'/')
-        || tag_name.is_empty()
-    {
+    if tag_name.is_empty() {
         return None;
     }
 
     // Walk upward counting same-tag nesting until the matching opener.
+    let opening = format!("<{tag_name}");
+    let closing = format!("</{tag_name}");
     let mut needed = 1usize;
-    let mut boundary = row_start;
-    while boundary > 0 {
-        let start = line_start(chars, boundary - 1);
-        let content: String = chars[start..boundary - 1].iter().collect();
+    for line in (0..own).rev() {
+        let content = text.line(line);
         let trimmed = content.trim();
-
-        let opens = trimmed.starts_with(&format!("<{tag_name}"))
-            && trimmed[tag_name.len() + 1..]
-                .chars()
-                .next()
-                .is_some_and(|ch| matches!(ch, ' ' | '>' | '/'))
-            && !trimmed.starts_with("</");
-        let closes = trimmed.starts_with(&format!("</{tag_name}"));
+        let opens = trimmed
+            .strip_prefix(&opening)
+            .is_some_and(|rest| rest.starts_with([' ', '>', '/']));
         if opens {
             needed -= 1;
             if needed == 0 {
-                let indent: String = content
-                    .chars()
-                    .take_while(|ch| ch.is_whitespace())
-                    .collect();
-                return Some(indent);
+                return Some(leading_blanks(&content).to_string());
             }
-        } else if closes {
+        } else if trimmed.starts_with(&closing) {
             needed += 1;
         }
-        boundary = start;
     }
     None
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const TS: Language = Language::TypeScript;
-    const RUST: Language = Language::Rust;
-    const PY: Language = Language::Python;
-
-    /// Hermetic indent width: tests must not depend on the machine's
-    /// personal settings (the global `indent_unit()` reads the live
-    /// user config, which is 2 spaces on some machines and 4 on others).
-    const UNIT: &str = "    ";
-
-    fn indent_after(text: &str, language: Language) -> String {
-        let chars: Vec<char> = text.chars().collect();
-        newline_indent_with(&chars, chars.len(), language, UNIT).indent
-    }
-
-    fn vc(s: &str) -> Vec<char> {
-        s.chars().collect()
-    }
-
-    fn enter(text: &str, language: Language) -> String {
-        // Simulate Enter at the end of `text` and return the resulting buffer.
-        let chars = vc(text);
-        let result = newline_indent_with(&chars, chars.len(), language, UNIT);
-        let closer = result.closer_line.unwrap_or_default();
-        format!("{text}\n{}{closer}", result.indent)
-    }
-
-    #[test]
-    fn same_level_indent_is_preserved() {
-        let text = "function run() {\n    const first = 1;";
-        assert_eq!(indent_after(text, TS), "    ");
-    }
-
-    #[test]
-    fn opening_brace_increases_indentation() {
-        assert_eq!(indent_after("if (ready) {", TS), "    ");
-        assert_eq!(indent_after("fn main() {", RUST), "    ");
-    }
-
-    #[test]
-    fn nested_blocks_accumulate() {
-        let text = "function run() {\n    if (ready) {";
-        assert_eq!(indent_after(text, TS), "        ");
-    }
-
-    #[test]
-    fn brace_in_string_does_not_increase() {
-        let text = "const value = \"{\";";
-        assert_eq!(indent_after(text, TS), "");
-    }
-
-    #[test]
-    fn brace_in_comment_does_not_increase() {
-        let text = "// start block {";
-        assert_eq!(indent_after(text, TS), "");
-    }
-
-    #[test]
-    fn brace_in_template_literal_does_not_increase() {
-        let text = "const message = `\nhello {";
-        assert_eq!(indent_after(text, TS), "");
-    }
-
-    #[test]
-    fn blank_lines_keep_block_indentation() {
-        let text = "function run() {\n    const x = 1;\n\n";
-        assert_eq!(indent_after(text, TS), "    ");
-    }
-
-    #[test]
-    fn between_braces_expands_block() {
-        let result = newline_indent_with(&vc("function run() {}"), 16, TS, UNIT);
-        assert_eq!(result.indent, "    ");
-        assert_eq!(result.closer_line.as_deref(), Some("\n"));
-    }
-
-    #[test]
-    fn between_brackets_expands() {
-        let result = newline_indent_with(&vc("const users = []"), 15, TS, UNIT);
-        assert_eq!(result.indent, "    ");
-        assert_eq!(result.closer_line.as_deref(), Some("\n"));
-    }
-
-    #[test]
-    fn rust_match_and_impl_use_brace_rules() {
-        assert_eq!(indent_after("match result {", RUST), "    ");
-        assert_eq!(indent_after("impl Editor {", RUST), "    ");
-    }
-
-    #[test]
-    fn python_colon_increases_indentation() {
-        assert_eq!(indent_after("if ready:", PY), "    ");
-        assert_eq!(indent_after("def calculate_total():", PY), "    ");
-    }
-
-    #[test]
-    fn python_dict_opener_still_indents_as_continuation() {
-        // A `{` opens a dict — the continuation line indents one level even
-        // though Python has no brace-block rule.
-        assert_eq!(indent_after("data = {", PY), "    ");
-    }
-
-    #[test]
-    fn jsx_tag_increases_indentation() {
-        assert_eq!(indent_after("return (", TS), "    ");
-        assert_eq!(indent_after("<div>", TS), "    ");
-        assert_eq!(indent_after("const x = <Dialog>", TS), "    ");
-    }
-
-    #[test]
-    fn jsx_closing_tag_does_not_increase() {
-        let text = "<div>\n    content\n    </div>";
-        assert_eq!(indent_after(text, TS), "");
-    }
-
-    #[test]
-    fn generics_do_not_count_as_jsx() {
-        let text = "const items: Array<string> = [];";
-        assert_eq!(indent_after(text, TS), "");
-    }
-
-    #[test]
-    fn arrow_functions_do_not_count_as_jsx() {
-        assert_eq!(indent_after("const f = () =>", TS), "");
-    }
-
-    #[test]
-    fn closer_line_indent_matches_opener_line() {
-        let text = "function run() {\n    if (ready) {\n        performWork();\n";
-        let chars: Vec<char> = text.chars().collect();
-        assert_eq!(
-            closer_line_indent(&chars, chars.len(), '}', TS),
-            Some("    ".to_string())
-        );
-    }
-
-    #[test]
-    fn closer_line_indent_none_at_top_level() {
-        let chars = vc("fn main() {}");
-        assert_eq!(closer_line_indent(&chars, chars.len(), '}', RUST), None);
-    }
-
-    #[test]
-    fn jsx_closing_tag_indent_matches_opener() {
-        let text = "<div>\n    <section>\n        content\n        </section";
-        let chars: Vec<char> = text.chars().collect();
-        assert_eq!(
-            jsx_closing_tag_indent(&chars, chars.len()),
-            Some("    ".to_string())
-        );
-    }
-
-    #[test]
-    fn full_enter_between_braces_produces_block() {
-        let chars = vc("function run() {}");
-        let result = newline_indent_with(&chars, 16, TS, UNIT);
-        assert_eq!(result.indent, "    ");
-        assert_eq!(result.closer_line.as_deref(), Some("\n"));
-    }
-
-    #[test]
-    fn markdown_stays_plain() {
-        let chars = vc("# Heading {");
-        let result = newline_indent_with(&chars, chars.len(), Language::Markdown, UNIT);
-        assert_eq!(result.indent, "");
-        assert!(result.closer_line.is_none());
-    }
-
-    #[test]
-    fn indent_width_flows_from_settings() {
-        // The Editor → Tab size setting reaches every construct: 2-space,
-        // 4-space, and tab units all shape the same code identically.
-        let chars = vc("function run() {}");
-        let two = newline_indent_with(&chars, 16, TS, "  ");
-        assert_eq!(two.indent, "  ");
-        assert_eq!(two.closer_line.as_deref(), Some("\n"));
-        let tab = newline_indent_with(&chars, 16, TS, "\t");
-        assert_eq!(tab.indent, "\t");
-
-        // The reference line's literal base ("    ") is preserved; the
-        // configured unit appends exactly one level on top of it.
-        let nested = vc("if (ready) {\n    if (set) {");
-        let deep_two = newline_indent_with(&nested, nested.len(), TS, "  ");
-        assert_eq!(deep_two.indent, "      ");
-        let deep_tab = newline_indent_with(&nested, nested.len(), TS, "\t");
-        assert_eq!(deep_tab.indent, "    \t");
-    }
-
-    #[test]
-    fn indent_unit_for_builds_widths() {
-        assert_eq!(indent_unit_for(4, true), "    ");
-        assert_eq!(indent_unit_for(2, true), "  ");
-        assert_eq!(indent_unit_for(4, false), "\t");
-        // Clamped, never empty.
-        assert_eq!(indent_unit_for(0, true), " ");
-        assert_eq!(indent_unit_for(99, true), "        ");
-    }
-}
+#[path = "smart_indent_tests.rs"]
+mod tests;

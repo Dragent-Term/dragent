@@ -112,8 +112,24 @@ impl SuggestEngine {
     /// `history` is the shell command history (oldest-first), used as a
     /// fallback provider.
     pub fn suggest(&self, buffer: &str, history: &[String], cwd: &Path) -> Option<String> {
+        self.suggest_after(None, buffer, history, cwd)
+    }
+
+    /// [`Self::suggest`], knowing the command that `ended` last: what comes
+    /// after it is likelier than anything else.
+    pub fn suggest_after(
+        &self,
+        ended: Option<&crate::console::next_command::Ended>,
+        buffer: &str,
+        history: &[String],
+        cwd: &Path,
+    ) -> Option<String> {
+        if let Some(next) = ended.and_then(|ended| crate::console::next_command::after(ended, buffer, cwd)) {
+            return Some(next[buffer.len()..].to_string());
+        }
         if buffer.is_empty() {
-            return self.suggest_empty(cwd);
+            let last = ended.map(|ended| ended.command.as_str());
+            return self.suggest_empty(cwd).filter(|next| Some(next.trim()) != last);
         }
 
         // 0. Slash-command provider
@@ -187,10 +203,7 @@ impl SuggestEngine {
     // ── Provider 2: cd directories ───────────────────────────────────────────
 
     fn suggest_cd(&self, buffer: &str, cwd: &Path) -> Option<String> {
-        use dragent_parser::lite_parse;
-
-        let (group, _) = lite_parse(buffer);
-        let cmd = group.pipelines.first()?.commands.first()?;
+        let cmd = dragent_parser::first_command(buffer)?;
         let parts = &cmd.parts;
 
         if parts.first().map(|p| p.item.as_str()) != Some("cd") {
@@ -426,7 +439,7 @@ impl SuggestEngine {
 }
 
 /// `cd DIR` from history is only worth suggesting while DIR exists from here.
-fn history_cd_target_exists(entry: &str, cwd: &Path) -> bool {
+pub(super) fn history_cd_target_exists(entry: &str, cwd: &Path) -> bool {
     let Some(target) = entry.strip_prefix("cd ") else {
         return true;
     };

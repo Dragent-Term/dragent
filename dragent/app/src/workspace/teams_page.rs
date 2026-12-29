@@ -1,6 +1,7 @@
 //! The Teams page in the window: opening and closing it, showing the agents
 //! it points at, and the sidebar badge (with a desktop alert) for messages
 //! a team's lead left for the person.
+use crate::workspace::ErrorNotice;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -13,6 +14,7 @@ use super::WorkspaceAction;
 
 /// How often the badge looks for messages left for the person.
 const BADGE_POLL: Duration = Duration::from_secs(5);
+const LEADING_POLL: Duration = Duration::from_secs(2);
 /// How soon to ask again while the host has not answered yet.
 const FIRST_LIST_RETRY: Duration = Duration::from_millis(500);
 
@@ -32,9 +34,19 @@ impl WorkspaceView {
         ctx.notify();
     }
 
-    /// Straight to a just-started team's Board, where its lead's planning
-    /// shows.
+    /// A just-started team: its lead's chat, where its plan and its workers
+    /// show, or the Board when the lead works in a terminal.
     pub(crate) fn open_team_board(&mut self, team: String, ctx: &mut ViewContext<Self>) {
+        let front = self.tabs.iter().find(|tab| tab.id == self.active_tab_id);
+        let in_front = !self.full_window_screen() && !self.project_start_visible;
+        if in_front && matches!(front.map(|tab| &tab.pane), Some(super::pane::WorkspacePane::Chat(_))) {
+            return;
+        }
+        self.show_team_board(team, ctx);
+    }
+
+    /// The Agent Coordination page on this team's Board.
+    pub(crate) fn show_team_board(&mut self, team: String, ctx: &mut ViewContext<Self>) {
         self.open_teams(None, ctx);
         let theme = self.theme;
         let page = self.teams_view.clone();
@@ -51,13 +63,16 @@ impl WorkspaceView {
         self.teams_open = false;
         let page = self.teams_view.clone();
         ctx.update_view(&page, |page, _| page.hide());
-        if let Some(tab) = self.tabs.iter().find(|tab| tab.id == self.active_tab_id) {
-            tab.pane.focus(ctx);
-        } else {
-            ctx.focus_self();
-        }
+        self.focus_active_pane(ctx);
         self.sync_left_panel(ctx);
         ctx.notify();
+    }
+
+    pub(crate) fn focus_active_pane(&mut self, ctx: &mut ViewContext<Self>) {
+        match self.tabs.iter().find(|tab| tab.id == self.active_tab_id) {
+            Some(tab) => tab.pane.focus(ctx),
+            None => ctx.focus_self(),
+        }
     }
 
     /// Show the agent in `pane` (a team's lead or worker): its tab, else its
@@ -104,7 +119,7 @@ impl WorkspaceView {
                         view.close_teams(ctx);
                         view.attach_remote_session_at_project(&machine, terminal, project, ctx);
                     }
-                    Err(error) => view.show_error_notice("Couldn't open remote agent", error, ctx),
+                    Err(error) => view.show_error_notice(ErrorNotice::CouldntOpenRemoteAgent, error, ctx),
                 },
             );
             return;
@@ -143,7 +158,7 @@ impl WorkspaceView {
                 }).await.map_err(|e|e.to_string())?
             }, |view,result,ctx|match result {
                 Ok((pane,cwd))=>view.open_team_pane(&pane,Some(cwd),ctx),
-                Err(error)=>view.show_error_notice("Couldn't restart remote lead",error,ctx),
+                Err(error)=>view.show_error_notice(ErrorNotice::CouldntRestartRemoteLead,error,ctx),
             });
             return;
         }
@@ -162,12 +177,13 @@ impl WorkspaceView {
                 agent,
                 first,
                 cli_model,
+                false,
                 &dragent_host::agent_accounts::Selection::Inherit,
                 ctx,
             ),
             None => self.open_agent_surface(
                 cwd.clone(),
-                "Lead".into(),
+                crate::i18n::translate("teams.facts.lead", &crate::i18n::translate("workspace.panel_coordination.lead", "Lead")).into(),
                 Some(agent),
                 first,
                 cli_model,
@@ -189,7 +205,7 @@ impl WorkspaceView {
                         move |view, registered, ctx| {
                             if let Err(error) = registered {
                                 view.show_error_notice(
-                                    "Couldn't start coordination lead",
+                                    ErrorNotice::CouldntStartCoordinationLead,
                                     error,
                                     ctx,
                                 );
@@ -343,6 +359,38 @@ impl WorkspaceView {
             })
     }
 
+    /// Each chat that leads a team shows the team's workers, and so does each
+    /// terminal whose agent leads one.
+    fn show_crews(&mut self, mut crews: crate::teams::crew::Crews, ctx: &mut ViewContext<Self>) {
+        for terminal in self.every_terminal() {
+            terminal.update(ctx, |terminal, ctx| terminal.show_crews(&crews, ctx));
+        }
+        for chat in self.every_chat() {
+            let id = chat.read(ctx, |chat, _| chat.chat_id());
+            let held = id.and_then(|id| crews.remove(&id)).unwrap_or_default();
+            chat.update(ctx, |chat, ctx| chat.show_crews(held, ctx));
+        }
+    }
+
+    /// A worker waits at a permission prompt its lead didn't answer: the
+    /// person's to answer now.
+    fn tell_unanswered(
+        &mut self,
+        pane: &str,
+        worker: &crate::teams::prompts::Worker,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        use crate::notifications::{agent_alert, notify_for_pane, pane_alert_data, Kind};
+        let Ok(session) = uuid::Uuid::parse_str(pane) else {
+            return;
+        };
+        let pane = super::chat_tabs::pane_of(session);
+        let agent = crate::teams::prompts::agent_name(&worker.agent);
+        let (title, body) = agent_alert(&agent, &worker.task, Kind::AgentNeedsYou, None);
+        let data = Some(pane_alert_data(pane));
+        notify_for_pane(ctx, Kind::AgentNeedsYou, &title, &body, data, Some(pane), false);
+    }
+
     /// Look for messages left for the person, now and every few seconds:
     /// the sidebar shows how many, and a new one rings. Dragent's own
     /// agents that lead teams get their news on the same beat.
@@ -359,12 +407,20 @@ impl WorkspaceView {
                 let saved = view.coordination_groups.clone();
                 crate::bg::detach(move || crate::teams::sidebar::save_cached(&saved));
                 view.sync_left_panel(ctx);
+                // The Environment card shows a team too.
+                ctx.notify();
             }
             if listed {
                 view.teams_listed_once = true;
             }
             for (team, due) in overview.due {
                 crate::cli::team::start_due_in_background(team, due);
+            }
+            if listed {
+                view.show_crews(overview.crews, ctx);
+            }
+            for (pane, worker) in overview.unanswered {
+                view.tell_unanswered(&pane, &worker, ctx);
             }
             let waiting = overview.waiting;
             // The first look only counts: what waited before the app
@@ -376,8 +432,8 @@ impl WorkspaceView {
                     crate::notifications::notify(
                         ctx,
                         crate::notifications::Kind::AgentNeedsYou,
-                        &format!("Coordination · {title}"),
-                        "The lead has a question for you",
+                        &crate::i18n::translate_fmt("workspace.teams_page.coordination-title", "Coordination · {title}", &[("title", title.as_str())]),
+                        &crate::i18n::translate("workspace.teams_page.lead-has-a-question", "The lead has a question for you"),
                         Some(format!("{}{team}", crate::teams::ALERT_PREFIX)),
                     );
                 }
@@ -393,7 +449,10 @@ impl WorkspaceView {
             }
             // Until the host has answered once (it starts beside the
             // window), ask again quickly instead of waiting a full beat.
-            let next = if view.teams_listed_once {
+            // An agent of Dragent's own that leads gets its news from here.
+            let next = if view.teams_listed_once && !overview.dragent_leads.is_empty() {
+                LEADING_POLL
+            } else if view.teams_listed_once {
                 BADGE_POLL
             } else {
                 FIRST_LIST_RETRY

@@ -13,12 +13,19 @@ pub(crate) fn agent_chip(
         Some(agent) => agent_image(agent, theme, 16.0, 1.0),
         None => render_icon(AppIcon::Agent, theme.sub_text(), 16.0),
     };
-    let label = agent.map_or("Choose an agent", PromptAgent::label);
+    let label = agent
+        .map(|agent| agent.label().to_string())
+        .unwrap_or_else(|| {
+            crate::i18n::translate(
+                "workspace.project_prompt.choose-an-agent",
+                "Choose an agent",
+            )
+        });
     labelled_agent_chip(
         theme,
         mono,
         icon,
-        label.to_string(),
+        label,
         None,
         None,
         mouse,
@@ -34,7 +41,7 @@ pub(crate) fn agent_target_chip(
     mouse: MouseStateHandle,
     on_click: impl Fn(&mut EventContext) + 'static,
 ) -> Box<dyn Element> {
-    let label = target.map_or_else(|| "Choose an agent".to_string(), AgentTarget::chip_label);
+    let label = target.map_or_else(|| crate::i18n::translate("workspace.project_prompt.choose-an-agent", "Choose an agent"), AgentTarget::chip_label);
     labelled_agent_chip(
         theme,
         mono,
@@ -73,15 +80,16 @@ pub(crate) fn labelled_agent_chip(
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(6.0)
                 .with_child(icon)
-                .with_child(
+                // Without words (a narrow box) the icon stands alone.
+                .with_children((!label.is_empty()).then(|| {
                     Text::new(
                         label,
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::small(),
                     )
                     .with_color(label_color.unwrap_or(theme.accent))
-                    .finish(),
-                )
+                    .finish()
+                }))
                 .with_children(suffix.into_iter().map(|level| {
                     Text::new(
                         level,
@@ -134,7 +142,7 @@ pub(crate) fn render_review_setup(
     let reference = format!("{}{}", if review.gitlab { "!" } else { "#" }, review.number);
     let machine = crate::remote_fs::resolve(&review.target.root)
         .map(|m| format!("SSH · {}", m.machine_id))
-        .unwrap_or_else(|| "This computer".into());
+        .unwrap_or_else(|| crate::i18n::translate("workspace.project_prompt.this-computer", "This computer"));
     let choose_agent = SavePosition::new(
         agent_chip(
             theme,
@@ -180,29 +188,29 @@ pub(crate) fn render_review_setup(
     };
     let mut body=Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(12.0)
         .with_child(Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(8.0)
-            .with_child(Expanded::new(1.0,crate::machine_ui::semibold(ui,if review.launch_agent{"Review with agent"}else{"Open review workspace"},20.0,theme.main_text())).finish())
+            .with_child(Expanded::new(1.0,crate::machine_ui::semibold(ui,if review.launch_agent{crate::i18n::translate("reviews.detail.review_with_agent", &crate::i18n::translate("workspace.project_prompt.review-with-agent", "Review with agent"))}else{crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.open-review-workspace", "Open review workspace")).to_string()},20.0,theme.main_text())).finish())
             .with_child(button(theme,ui,id,mouse_state(states,"review_provider_link"),Some(AppIcon::Asset("icons/external-link.svg")),
-                if review.gitlab{"Open merge request"}else{"Open pull request"},ButtonKind::Ghost,
+                if review.gitlab{crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.open-merge-request", "Open merge request"))}else{crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.open-pull-request", "Open pull request"))},ButtonKind::Ghost,
                 Some(WorkspaceAction::OpenExternalUrl{url:review.url.clone()}))).finish())
         .with_child(crate::machine_ui::semibold(ui,&format!("{reference} · {}",review.title),14.0,theme.main_text()))
         .with_child(label(ui,&format!("{}  →  {}",review.source,review.base),12.0,theme.sub_text()))
         .with_child(label(ui,&format!("{} · {machine}",review.target.label),12.0,theme.sub_text()))
-        .with_child(label(ui,&format!("Pinned commit: {}",review.head),11.0,theme.sub_text()))
+        .with_child(label(ui,&crate::i18n::translate_fmt("workspace.project_prompt.pinned-commit", "Pinned commit: {head}", &[("head", review.head.as_str())]),11.0,theme.sub_text()))
         .with_child(label(ui,if review.launch_agent {
-            "An isolated review worktree keeps your current checkout untouched. Findings stay local until you choose to publish them."
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.isolated-worktree-note", "An isolated review worktree keeps your current checkout untouched. Findings stay local until you choose to publish them."))
         } else {
-            "Open an existing review snapshot or create an isolated checkout at this commit. Your current checkout stays untouched. No agent will be started."
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.open-snapshot-note", "Open an existing review snapshot or create an isolated checkout at this commit. Your current checkout stays untouched. No agent will be started."))
         },12.0,theme.sub_text()));
     if review.launch_agent {
         body = body
-            .with_child(label(ui, "Review instructions", 12.0, theme.main_text()))
+            .with_child(label(ui, &crate::i18n::translate("workspace.project_prompt.review-instructions", "Review instructions"), 12.0, theme.main_text()))
             .with_child(field(theme, editor, 160.0))
             .with_child(choices);
     }
     body=body.with_child(label(ui,if review.launch_agent {
-        "A clean snapshot may be reused. New commits get a separate snapshot; previous work is preserved."
+        crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.clean-snapshot-note", "A clean snapshot may be reused. New commits get a separate snapshot; previous work is preserved."))
     } else {
-        "Existing local edits are preserved. A newer commit gets a separate snapshot. Nothing is fetched or created until you confirm."
+        crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.existing-edits-note", "Existing local edits are preserved. A newer commit gets a separate snapshot. Nothing is fetched or created until you confirm."))
     },11.0,theme.sub_text()));
     if let Some(error) = error {
         body = body.with_child(label(ui, error, 12.0, theme.ui_red()));
@@ -218,7 +226,7 @@ pub(crate) fn render_review_setup(
                 id,
                 mouse_state(states, "cancel_review"),
                 None,
-                "Cancel",
+                &crate::i18n::translate("tasks.form.cancel", "Cancel"),
                 ButtonKind::Secondary,
                 (!busy).then_some(WorkspaceAction::CancelReviewSetup),
             ))
@@ -233,11 +241,11 @@ pub(crate) fn render_review_setup(
                     AppIcon::FolderGit
                 }),
                 if busy {
-                    "Preparing workspace…"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.preparing-workspace", "Preparing workspace…"))
                 } else if review.launch_agent {
-                    "Start review"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.start-review", "Start review"))
                 } else {
-                    "Open workspace"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.open-workspace", "Open workspace")) 
                 },
                 ButtonKind::Primary,
                 (!busy).then_some(WorkspaceAction::SubmitPrompt),
@@ -249,7 +257,7 @@ pub(crate) fn render_review_setup(
             .with_width(680.0)
             .finish(),
     )
-    .with_background_color(theme.surface_1())
+    .with_background_color(theme.float_surface())
     .with_border(Border::all(1.0).with_border_color(theme.outline()))
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
     .with_uniform_padding(24.0)
@@ -273,6 +281,9 @@ pub(crate) fn render_review_setup(
         .finish()
 }
 
+/// The width and height of the terminal in the window below.
+pub(crate) const POPUP_TERMINAL: (f32, f32) = (720.0, 300.0);
+
 pub(crate) fn render_embedded_terminal_modal(
     workspace_view_id: EntityId,
     theme: &Theme,
@@ -286,6 +297,7 @@ pub(crate) fn render_embedded_terminal_modal(
     error: Option<&str>,
     retry_elevated: bool,
     show_verification: bool,
+    stop: Option<u64>,
     sign_in: Option<PromptAgent>,
 ) -> Box<dyn Element> {
     let heading = Flex::column()
@@ -327,7 +339,7 @@ pub(crate) fn render_embedded_terminal_modal(
         body = body.with_child(
             Container::new(
                 warpui::elements::SavePosition::new(
-                    ConstrainedBox::new(terminal).with_height(300.0).finish(),
+                    ConstrainedBox::new(terminal).with_height(POPUP_TERMINAL.1).finish(),
                     "popup_terminal_body",
                 )
                 .finish(),
@@ -340,7 +352,7 @@ pub(crate) fn render_embedded_terminal_modal(
     } else if error.is_none() {
         body = body.with_child(
             Text::new(
-                format!("No automatic installer is available for {subject}."),
+                crate::i18n::translate_fmt("workspace.project_prompt.no-installer", "No automatic installer is available for {subject}.", &[("subject", &format!("{subject}"))]),
                 ui,
                 crate::theme::type_scale::body(),
             )
@@ -351,7 +363,7 @@ pub(crate) fn render_embedded_terminal_modal(
     if error.is_none() && checking {
         body = body.with_child(
             Text::new(
-                format!("Checking {subject}…"),
+                crate::i18n::translate_fmt("workspace.project_prompt.checking-subject", "Checking {subject}…", &[("subject", &format!("{subject}"))]),
                 ui,
                 crate::theme::type_scale::body(),
             )
@@ -397,7 +409,7 @@ pub(crate) fn render_embedded_terminal_modal(
         .with_child(control(
             "prompt_agent_install_close",
             AppIcon::XClose,
-            if sign_in.is_some() { "Cancel" } else { "Close" },
+            if sign_in.is_some() { crate::i18n::intern_label(crate::i18n::translate("workspace.common.cancel", "Cancel")) } else { crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.close", "Close")) },
             WorkspaceAction::ClosePromptAgentInstall,
             140.0,
         ));
@@ -405,16 +417,25 @@ pub(crate) fn render_embedded_terminal_modal(
         controls = controls.with_child(control(
             "prompt_agent_install_check",
             AppIcon::Check,
-            "Check again",
+            &crate::i18n::translate("workspace.project_prompt.check-again", &crate::i18n::translate("workspace.status_updates.check-again", &crate::i18n::translate("workspace.project_prompt.check-again", "Check again"))),
             WorkspaceAction::CheckPromptAgentInstall,
             160.0,
+        ));
+    }
+    if let Some(install) = stop {
+        controls = controls.with_child(control(
+            "prompt_agent_install_stop",
+            AppIcon::Square,
+            &crate::i18n::translate("workspace.installs.stop", "Stop"),
+            WorkspaceAction::Install(crate::workspace::installs::InstallAct::Stop(install)),
+            140.0,
         ));
     }
     if retry_elevated {
         controls = controls.with_child(control(
             "prompt_agent_install_retry",
             AppIcon::RotateCcw,
-            "Retry with administrator rights",
+            &crate::i18n::translate("workspace.project_prompt.retry-with-administrator-rights", "Retry with administrator rights"),
             WorkspaceAction::RetryRemoteToolElevated,
             260.0,
         ));
@@ -423,10 +444,10 @@ pub(crate) fn render_embedded_terminal_modal(
 
     let sheet = Container::new(
         ConstrainedBox::new(body.finish())
-            .with_width(720.0)
+            .with_width(POPUP_TERMINAL.0)
             .finish(),
     )
-    .with_background_color(theme.surface_1())
+    .with_background_color(theme.float_surface())
     .with_border(Border::all(1.0).with_border_color(theme.outline()))
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
     .with_uniform_padding(20.0)
@@ -508,7 +529,7 @@ pub(super) fn links_header(
     })
     .finish();
     let title = match kind {
-        LinkKind::PullRequest => "Pull requests".to_string(),
+        LinkKind::PullRequest => crate::i18n::translate("workspace.error_notices.pull-requests", &crate::i18n::translate("workspace.project_prompt.pull-requests", "Pull requests")).to_string(),
         LinkKind::Item(provider) => format!("{} {}s", provider.label(), provider.item()),
     };
     Container::new(
@@ -534,7 +555,7 @@ pub(super) fn links_header(
 /// A menu row with its own leading mark, a title, and an optional muted
 /// second line (an item's key and where it lives).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn entry_row<A: warpui::Action + Clone + 'static>(
+pub(crate) fn entry_row<A: warpui::Action + Clone + 'static>(
     workspace_view_id: EntityId,
     theme: &Theme,
     ui: FamilyId,
@@ -954,8 +975,8 @@ pub(crate) fn picker_agent_row(
                 .with_child(icon)
                 .with_child(Expanded::new(1.0, words.finish()).finish())
                 .with_child(if !available {
-                    Text::new("Install".to_string(), ui, crate::theme::type_scale::small())
-                        .with_color(theme.accent)
+                    Text::new(crate::i18n::translate("workspace.project_prompt.install", "Install"), ui, crate::theme::type_scale::small())
+                        .with_color(theme.accent_ink())
                         .finish()
                 } else if checked {
                     render_icon(AppIcon::Check, theme.main_text(), 13.0)
@@ -988,7 +1009,8 @@ pub(crate) fn picker_agent_row(
 /// design notes both choose from these, in the same menu.
 #[derive(Clone, Debug)]
 pub(crate) struct AgentTarget {
-    /// `existing:<pane uuid>` or `new:<agent id>`.
+    /// `existing:<pane uuid>` or `new:<agent id>`; comments on lines can also
+    /// go to `chat:<pane uuid>` or `new-chat:<agent id>`.
     pub key: String,
     /// The agent's name, e.g. "Claude Code".
     pub name: String,
@@ -1002,6 +1024,11 @@ pub(crate) struct AgentTarget {
 }
 
 impl AgentTarget {
+    /// It opens a new chat, not a session in a terminal.
+    fn starts_chat(&self) -> bool {
+        crate::workspace::line_comments::new_chat_of(&self.key).is_some()
+    }
+
     pub(crate) fn matches(&self, query: &str) -> bool {
         query.is_empty()
             || [&self.name, &self.title, &self.detail, &self.agent]
@@ -1013,13 +1040,16 @@ impl AgentTarget {
     pub(crate) fn chip_label(&self) -> String {
         if self.existing {
             self.title.clone()
+        } else if self.starts_chat() {
+            crate::i18n::translate_fmt("workspace.project_prompt.new-agent-chat", "New {name} chat", &[("name", self.name.as_str())])
         } else {
-            format!("New {}", self.name)
+            crate::i18n::translate_fmt("workspace.project_prompt.new-agent-session", "New {name}", &[("name", self.name.as_str())])
         }
     }
 }
 
-/// The targets matching `search`, in menu order: running sessions first.
+/// The targets matching `search`, in menu order: what is running first, then
+/// new chats, then new sessions.
 pub(crate) fn visible_agent_targets<'a>(
     targets: &'a [AgentTarget],
     search: &str,
@@ -1029,7 +1059,8 @@ pub(crate) fn visible_agent_targets<'a>(
         .iter()
         .filter(|target| target.matches(&query))
         .partition(|target| target.existing);
-    running.into_iter().chain(new).collect()
+    let (chats, sessions): (Vec<_>, Vec<_>) = new.into_iter().partition(|target| target.starts_chat());
+    running.into_iter().chain(chats).chain(sessions).collect()
 }
 
 /// The chosen target when the menu opens: the session last chosen, else the
@@ -1052,10 +1083,10 @@ pub(crate) fn default_agent_target(
 /// Remember a choice for the next comment or batch of notes.
 pub(crate) fn remember_agent_target(key: &str) {
     let mut settings = crate::setup::UiSettings::load();
-    if key.starts_with("existing:") {
-        settings.diff_comment_terminal = Some(key.to_string());
-    } else {
+    if key.starts_with("new:") || crate::workspace::line_comments::new_chat_of(key).is_some() {
         settings.diff_comment_agent = Some(key.to_string());
+    } else {
+        settings.diff_comment_terminal = Some(key.to_string());
     }
     settings.save();
 }
@@ -1126,21 +1157,26 @@ pub(crate) fn render_agent_target_menu(props: AgentTargetMenuProps<'_>) -> Box<d
             theme,
             ui,
             if targets.is_empty() {
-                "No agents found in this workspace"
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.no-agents-found-in-this-workspace", "No agents found in this workspace"))
             } else {
-                "No matching agents"
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.no-matching-agents", "No matching agents"))
             },
         ));
     }
     let mut running_caption = true;
+    let mut chat_caption = true;
     let mut new_caption = true;
     for (index, target) in visible.into_iter().enumerate() {
         if target.existing && running_caption {
-            col = col.with_child(menu_caption(theme, ui, "RUNNING IN THIS WORKSPACE"));
+            col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.running-in-this-workspace", "RUNNING IN THIS WORKSPACE")));
             running_caption = false;
         }
-        if !target.existing && new_caption {
-            col = col.with_child(menu_caption(theme, ui, "START A NEW SESSION"));
+        if target.starts_chat() && chat_caption {
+            col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.start-a-new-chat", "START A NEW CHAT")));
+            chat_caption = false;
+        }
+        if !target.existing && !target.starts_chat() && new_caption {
+            col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.start-a-new-session", "START A NEW SESSION")));
             new_caption = false;
         }
         let key = target.key.clone();
@@ -1265,6 +1301,10 @@ mod agent_target_tests {
         };
         assert_eq!(keys(""), ["existing:a", "new:claude", "new:codex"]);
         assert_eq!(keys("codex"), ["new:codex"]);
+        let with_chat = [target("new:codex", "Codex", false), target("new-chat:codex", "Codex", false)];
+        let order: Vec<_> = visible_agent_targets(&with_chat, "").iter().map(|t| t.key.clone()).collect();
+        assert_eq!(order, ["new-chat:codex", "new:codex"]);
+        assert_eq!(with_chat[1].chip_label(), "New Codex chat");
         assert_eq!(
             target("new:codex", "Codex", false).chip_label(),
             "New Codex"

@@ -48,6 +48,14 @@ fn main() {
         }
         return;
     }
+    #[cfg(not(target_family = "wasm"))]
+    if args.iter().any(|a| a == dragent_host::chat_service::wire::CHAT_SERVICE_ARG) {
+        if let Err(error) = dragent_host::chat_service::run_service() {
+            eprintln!("dragent-chat failed: {error:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if !args.iter().any(|a| a == SERVICE_ARG) {
         eprintln!("usage: dragent-host {SERVICE_ARG}");
         eprintln!("(the UI spawns this automatically; see dragent_host::client)");

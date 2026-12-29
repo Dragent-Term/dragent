@@ -29,9 +29,10 @@ use crate::workspace::editor_render::{
 };
 use dragent_document::{
     capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow,
+    TextStore,
 };
 use dragent_editor::{
-    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldParser, FoldRegion,
+    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldRegion,
     FoldState, Language, LineChangeKind, ResolvedDiagnostic,
 };
 use std::cell::RefCell;
@@ -78,8 +79,8 @@ impl InputEditor {
         let (cursor_visual_row, visual_line_count) = if self.buffer.is_empty() {
             (0, 1)
         } else {
-            let vls = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
-            (Self::cursor_visual_row(self.cursor, &vls), vls.len())
+            let rows = self.shown_rows(ctx.font_cache());
+            (rows.row_at(self.cursor), rows.len())
         };
         let vctx = VimContext {
             buffer: &self.buffer,
@@ -117,7 +118,7 @@ impl InputEditor {
                 VimEffect::SetMode(mode) => self.vim_state.mode = mode,
                 VimEffect::MoveCursor(pos) => {
                     self.clear_selection();
-                    let len = self.buffer.chars().count();
+                    let len = self.buffer.len_chars();
                     let clamped = if matches!(self.vim_state.mode, VimMode::Normal) && len > 0 {
                         pos.min(len - 1)
                     } else {
@@ -131,7 +132,7 @@ impl InputEditor {
                 VimEffect::DeleteRange(start, end) => {
                     self.delete_range(start, end, ctx);
                     if matches!(self.vim_state.mode, VimMode::Normal) {
-                        let len = self.buffer.chars().count();
+                        let len = self.buffer.len_chars();
                         if len > 0 && self.cursor >= len {
                             self.cursor = len - 1;
                         }
@@ -164,8 +165,7 @@ impl InputEditor {
         self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
         if cursor_moved {
-            let vls = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
-            self.scroll_cursor_into_view_for_layout(&vls, ctx);
+            self.scroll_cursor_row_into_view(ctx);
             self.scroll_horizontal_cursor_into_view(ctx);
         }
         if self.vim_enabled {
@@ -182,11 +182,7 @@ impl InputEditor {
         if !self.focus_handle.is_focused(ctx) {
             return;
         }
-        if self
-            .git_diff_projection
-            .as_ref()
-            .is_some_and(|projection| projection.read_only)
-        {
+        if self.kept_as_it_is() {
             let navigation_or_copy = matches!(
                 keystroke.key.as_str(),
                 "left"
@@ -200,7 +196,9 @@ impl InputEditor {
                     | "escape"
             ) || ((keystroke.cmd || keystroke.ctrl)
                 && matches!(keystroke.key.as_str(), "a" | "c"));
-            if !navigation_or_copy {
+            // With Alt these move and copy lines.
+            let moves_lines = keystroke.alt && matches!(keystroke.key.as_str(), "up" | "down");
+            if !navigation_or_copy || moves_lines {
                 return;
             }
         }
@@ -209,7 +207,7 @@ impl InputEditor {
             return;
         }
         // Keep every keyboard edit path within the current character buffer.
-        self.cursor = self.cursor.min(self.buffer.chars().count());
+        self.cursor = self.cursor.min(self.buffer.len_chars());
         if self.try_handle_vim(keystroke, ctx) {
             return;
         }
@@ -328,7 +326,7 @@ impl InputEditor {
         // keypress. Printable insertion, backspace and simple arrows do not
         // need it; on a megabyte source file this copy was paid before the
         // character could appear.
-        let len = self.buffer.chars().count();
+        let len = self.buffer.len_chars();
 
         // Native editor behavior: an unmodified horizontal arrow collapses a
         // selection to that edge without moving one additional character.
@@ -349,38 +347,32 @@ impl InputEditor {
         }
 
         if keystroke.key == "home" {
-            let chars = self.char_vec();
-            let tgt = self.clamp_off_chip(line_start(&chars, self.cursor), false);
+            let tgt = self.clamp_off_chip(self.buffer.line_range_at(self.cursor).start, false);
             self.move_cursor_with_selection(tgt, extend, ctx);
             return;
         }
         if keystroke.key == "end" {
-            let chars = self.char_vec();
-            let tgt = self.clamp_off_chip(line_end(&chars, self.cursor), true);
+            let tgt = self.clamp_off_chip(self.buffer.line_range_at(self.cursor).end, true);
             self.move_cursor_with_selection(tgt, extend, ctx);
             return;
         }
         if keystroke.cmd && keystroke.key == "left" {
-            let chars = self.char_vec();
-            let tgt = self.clamp_off_chip(line_start(&chars, self.cursor), false);
+            let tgt = self.clamp_off_chip(self.buffer.line_range_at(self.cursor).start, false);
             self.move_cursor_with_selection(tgt, extend, ctx);
             return;
         }
         if keystroke.cmd && keystroke.key == "right" {
-            let chars = self.char_vec();
-            let tgt = self.clamp_off_chip(line_end(&chars, self.cursor), true);
+            let tgt = self.clamp_off_chip(self.buffer.line_range_at(self.cursor).end, true);
             self.move_cursor_with_selection(tgt, extend, ctx);
             return;
         }
         if keystroke.alt && keystroke.key == "left" {
-            let chars = self.char_vec();
-            let tgt = self.clamp_off_chip(word_start(&chars, self.cursor), false);
+            let tgt = self.clamp_off_chip(super::words::word_start(&self.buffer, self.cursor), false);
             self.move_cursor_with_selection(tgt, extend, ctx);
             return;
         }
         if keystroke.alt && keystroke.key == "right" {
-            let chars = self.char_vec();
-            let tgt = self.clamp_off_chip(word_end(&chars, self.cursor), true);
+            let tgt = self.clamp_off_chip(super::words::word_end(&self.buffer, self.cursor), true);
             self.move_cursor_with_selection(tgt, extend, ctx);
             return;
         }
@@ -388,9 +380,8 @@ impl InputEditor {
             if let Some((start, end)) = self.active_selection_range() {
                 self.delete_range(start, end, ctx);
             } else {
-                let chars = self.char_vec();
                 let (start, end) =
-                    self.expand_range_to_chips(word_start(&chars, self.cursor), self.cursor);
+                    self.expand_range_to_chips(super::words::word_start(&self.buffer, self.cursor), self.cursor);
                 self.delete_range(start, end, ctx);
             }
             return;
@@ -399,9 +390,8 @@ impl InputEditor {
             if let Some((start, end)) = self.active_selection_range() {
                 self.delete_range(start, end, ctx);
             } else {
-                let chars = self.char_vec();
                 let (start, end) =
-                    self.expand_range_to_chips(self.cursor, word_end(&chars, self.cursor));
+                    self.expand_range_to_chips(self.cursor, super::words::word_end(&self.buffer, self.cursor));
                 self.delete_range(start, end, ctx);
             }
             return;
@@ -411,7 +401,7 @@ impl InputEditor {
         let mut cursor_moved = false;
         if keystroke.key == "escape" {
             match &self.mode {
-                InputMode::RenameTab(_) => {
+                InputMode::RenameTab(_) | InputMode::RenameChat(_) => {
                     ctx.dispatch_typed_action_deferred(WorkspaceAction::CancelRenameTab);
                 }
                 InputMode::RenameGroup { .. } => {
@@ -444,6 +434,14 @@ impl InputEditor {
         }
         if keystroke.key == "enter" {
             match &self.mode {
+                InputMode::RenameChat(_) => {
+                    ctx.dispatch_typed_action_deferred(
+                        crate::workspace::left_panel::LeftPanelAction::Chats(
+                            crate::workspace::chat_list::SectionAction::CommitRename,
+                        ),
+                    );
+                    return;
+                }
                 InputMode::RenameTab(tab_id) => {
                     let tab_id = *tab_id;
                     ctx.dispatch_typed_action_deferred(WorkspaceAction::CommitRenameTab { tab_id });
@@ -481,9 +479,7 @@ impl InputEditor {
                 InputMode::TerminalCommand => {
                     if keystroke.shift {
                         self.snapshot_undo();
-                        let mut chars: Vec<char> = self.buffer.chars().collect();
-                        chars.insert(self.cursor, '\n');
-                        self.buffer = chars.into_iter().collect();
+                        self.buffer.insert(self.cursor, "\n");
                         self.cursor += 1;
                         changed = true;
                     } else {
@@ -491,6 +487,9 @@ impl InputEditor {
                     }
                 }
                 InputMode::MultiLine { .. } => {
+                    if self.formats() {
+                        return self.insert_line(ctx);
+                    }
                     // Enter (with or without shift) always inserts a newline.
                     // Source editors run the smart indentation engine: the
                     // lexical scanner derives the new line's indentation from
@@ -503,42 +502,23 @@ impl InputEditor {
                     // cheap previous-line fallback so Enter never waits on
                     // heavy processing.
                     self.snapshot_undo();
-                    let mut chars: Vec<char> = self.buffer.chars().collect();
                     let smart = self.is_source_editor() && !self.document_capabilities.large_file;
-                    let unit = self.indent_unit();
-                    let newline = if smart {
-                        Some(crate::workspace::smart_indent::newline_indent_with(
-                            &chars,
+                    let (indent, closer_line) = if smart {
+                        let result = crate::workspace::smart_indent::newline_indent(
+                            &self.buffer,
                             self.cursor,
                             self.source_language,
-                            &unit,
-                        ))
+                            &self.indent_unit(),
+                            |line| self.nesting_at(line),
+                        );
+                        (result.indent, result.closer_line.unwrap_or_default())
+                    } else if self.is_source_editor() {
+                        (self.large_source_indent_for_newline(), String::new())
                     } else {
-                        None
+                        (String::new(), String::new())
                     };
-                    let (indent, closer_line) = match newline {
-                        Some(result) => (result.indent, result.closer_line.unwrap_or_default()),
-                        None => (
-                            self.is_source_editor()
-                                .then(|| {
-                                    super::text::source_newline_indent_with(
-                                        &chars,
-                                        self.cursor,
-                                        self.source_language,
-                                        &unit,
-                                    )
-                                })
-                                .unwrap_or_default(),
-                            String::new(),
-                        ),
-                    };
-                    chars.splice(
-                        self.cursor..self.cursor,
-                        std::iter::once('\n')
-                            .chain(indent.chars())
-                            .chain(closer_line.chars()),
-                    );
-                    self.buffer = chars.into_iter().collect();
+                    self.buffer
+                        .insert(self.cursor, &format!("\n{indent}{closer_line}"));
                     self.cursor += 1 + indent.chars().count();
                     changed = true;
                 }
@@ -547,13 +527,11 @@ impl InputEditor {
             // Cursor and selection positions are character offsets. Clamp them
             // before any range operation because async editor updates
             // can otherwise leave one stale position after a multi-byte paste.
-            let buffer_len = self.buffer.chars().count();
+            let buffer_len = self.buffer.len_chars();
             self.cursor = self.cursor.min(buffer_len);
             if let Some((start, end)) = self.active_selection_range() {
                 self.snapshot_undo();
-                let byte_start = byte_index_for_char(&self.buffer, start);
-                let byte_end = byte_index_for_char(&self.buffer, end);
-                self.buffer.replace_range(byte_start..byte_end, "");
+                self.buffer.replace_chars(start..end, "");
                 self.cursor = start;
                 self.clear_selection();
                 self.drop_and_rebase_chips(start, end);
@@ -570,9 +548,7 @@ impl InputEditor {
                 let del_start = chip_end.unwrap_or(self.cursor - 1);
                 let del_end = self.cursor;
                 let del_start = del_start.min(del_end);
-                let byte_start = byte_index_for_char(&self.buffer, del_start);
-                let byte_end = byte_index_for_char(&self.buffer, del_end);
-                self.buffer.replace_range(byte_start..byte_end, "");
+                self.buffer.replace_chars(del_start..del_end, "");
                 self.cursor = del_start;
                 self.drop_and_rebase_chips(del_start, del_end);
                 changed = true;
@@ -600,7 +576,7 @@ impl InputEditor {
                 }
             }
         } else if keystroke.key == "right" {
-            let len = self.buffer.chars().count();
+            let len = self.buffer.len_chars();
             // IntelliSense-style: with the cursor at end-of-buffer and a ghost
             // suggestion showing, a bare → accepts it (same as the on-screen
             // accept arrow) instead of being a no-op. Any selection or Shift
@@ -665,28 +641,6 @@ impl InputEditor {
         }
     }
 
-    fn byte_offset_for_char(&self, char_index: usize) -> usize {
-        self.buffer
-            .char_indices()
-            .nth(char_index)
-            .map(|(byte, _)| byte)
-            .unwrap_or(self.buffer.len())
-    }
-
-    fn large_source_line_bounds(&self, cursor: usize) -> (usize, usize, usize) {
-        let index = self.large_source_index();
-        let line_number = index.line_for_char(cursor);
-        let (_, _, length) = index
-            .line_range(&self.buffer, line_number)
-            .unwrap_or((0, 0, 0));
-        let line_start = index
-            .starts
-            .get(line_number)
-            .map(|(_, start)| *start)
-            .unwrap_or(0);
-        (line_start, line_start + length, line_number)
-    }
-
     fn large_source_replace_chars(
         &mut self,
         start: usize,
@@ -694,12 +648,10 @@ impl InputEditor {
         replacement: &str,
         ctx: &mut ViewContext<Self>,
     ) {
-        let start = start.min(self.buffer.chars().count());
-        let end = end.min(self.buffer.chars().count()).max(start);
-        let byte_start = self.byte_offset_for_char(start);
-        let byte_end = self.byte_offset_for_char(end);
+        let start = start.min(self.buffer.len_chars());
+        let end = end.min(self.buffer.len_chars()).max(start);
         self.snapshot_undo();
-        self.buffer.replace_range(byte_start..byte_end, replacement);
+        self.buffer.replace_chars(start..end, replacement);
         self.cursor = start + replacement.chars().count();
         self.clear_selection();
         self.invalidate_buffer_content();
@@ -711,20 +663,18 @@ impl InputEditor {
             self.large_source_replace_chars(start, end, text, ctx);
             return;
         }
-        let cursor = self.cursor.min(self.buffer.chars().count());
-        let byte = self.byte_offset_for_char(cursor);
+        let cursor = self.cursor.min(self.buffer.len_chars());
         let normalized = text.replace('\r', "");
         self.snapshot_undo();
-        self.buffer.insert_str(byte, &normalized);
+        self.buffer.insert(cursor, &normalized);
         self.cursor = cursor + normalized.chars().count();
         self.invalidate_buffer_content();
         self.apply_edit(ctx);
     }
 
     fn large_source_indent_for_newline(&self) -> String {
-        let (start, _, _) = self.large_source_line_bounds(self.cursor);
-        let cursor_byte = self.byte_offset_for_char(self.cursor);
-        let prefix = self.buffer.get(start..cursor_byte).unwrap_or_default();
+        let start = self.buffer.line_range_at(self.cursor).start;
+        let prefix = self.buffer.slice(start..self.cursor);
         let base: String = prefix
             .chars()
             .take_while(|character| character.is_whitespace())
@@ -770,15 +720,15 @@ impl InputEditor {
             return;
         }
 
-        let len = self.buffer.chars().count();
+        let len = self.buffer.len_chars();
         self.cursor = self.cursor.min(len);
         if keystroke.key == "home" || (keystroke.cmd && keystroke.key == "left") {
-            let (start, _, _) = self.large_source_line_bounds(self.cursor);
+            let start = self.buffer.line_range_at(self.cursor).start;
             self.move_cursor_with_selection(start, keystroke.shift, ctx);
             return;
         }
         if keystroke.key == "end" || (keystroke.cmd && keystroke.key == "right") {
-            let (_, end, _) = self.large_source_line_bounds(self.cursor);
+            let end = self.buffer.line_range_at(self.cursor).end;
             self.move_cursor_with_selection(end, keystroke.shift, ctx);
             return;
         }
@@ -797,22 +747,17 @@ impl InputEditor {
             return;
         }
         if keystroke.key == "up" || keystroke.key == "down" {
-            let index = self.large_source_index();
-            let current_line = index.line_for_char(self.cursor);
+            let current_line = self.buffer.line_of_char(self.cursor);
             let target_line = if keystroke.key == "up" {
                 current_line.saturating_sub(1)
             } else {
-                (current_line + 1).min(index.line_count().saturating_sub(1))
+                (current_line + 1).min(self.buffer.line_count() - 1)
             };
-            let (current_start, _, _) = self.large_source_line_bounds(self.cursor);
+            let current_start = self.buffer.line_start(current_line);
             let column = self.cursor.saturating_sub(current_start);
-            let target_start = index.starts[target_line].1;
-            let target_len = index
-                .line_range(&self.buffer, target_line)
-                .map(|(_, _, length)| length)
-                .unwrap_or(0);
+            let target = self.buffer.line_range(target_line);
             self.move_cursor_with_selection(
-                target_start + column.min(target_len),
+                target.start + column.min(target.len()),
                 keystroke.shift,
                 ctx,
             );

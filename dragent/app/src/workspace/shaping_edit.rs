@@ -391,16 +391,21 @@ impl WorkspaceView {
                 .workspace_state
                 .work_contract(id)
                 .map(|contract| match contract.execution_location {
-                    dragent_workspace_model::ExecutionLocation::Local => "Local".into(),
-                    dragent_workspace_model::ExecutionLocation::Cloud => "Cloud".into(),
-                    dragent_workspace_model::ExecutionLocation::Hybrid => "Hybrid".into(),
+                    dragent_workspace_model::ExecutionLocation::Local => {
+                        crate::i18n::translate("workspace.shaping_edit.local", "Local")
+                    }
+                    dragent_workspace_model::ExecutionLocation::Cloud => {
+                        crate::i18n::translate("workspace.shaping_edit.cloud", "Cloud")
+                    }
+                    dragent_workspace_model::ExecutionLocation::Hybrid => {
+                        crate::i18n::translate("workspace.shaping_edit.hybrid", "Hybrid")
+                    }
                 }),
             super::ShapeRecordEditTarget::RoleModelRoute(id) => {
                 self.workspace_state.work_contract(id).map(|contract| {
-                    contract
-                        .preferred_model_route
-                        .clone()
-                        .unwrap_or_else(|| "Auto".into())
+                    contract.preferred_model_route.clone().unwrap_or_else(|| {
+                        crate::i18n::translate("workspace.shape_build.auto", "Auto")
+                    })
                 })
             }
             super::ShapeRecordEditTarget::RoleBudget(id) => self
@@ -645,13 +650,18 @@ impl WorkspaceView {
                     return;
                 };
                 let Some(records) = records.as_ref() else {
-                    self.shape_record_edit_error =
-                        Some("Acceptance criteria are not available".into());
+                    self.shape_record_edit_error = Some(crate::i18n::translate(
+                        "workspace.shaping_edit.acceptance-criteria-are-not-available",
+                        "Acceptance criteria are not available",
+                    ));
                     ctx.notify();
                     return;
                 };
                 let Some(team) = self.workspace_state.latest_proposed_team() else {
-                    self.shape_record_edit_error = Some("A proposed team is required".into());
+                    self.shape_record_edit_error = Some(crate::i18n::translate(
+                        "workspace.shape_build.a-proposed-team-is-required",
+                        "A proposed team is required",
+                    ));
                     ctx.notify();
                     return;
                 };
@@ -710,13 +720,18 @@ impl WorkspaceView {
                     return;
                 };
                 let Some(records) = records.as_ref() else {
-                    self.shape_record_edit_error =
-                        Some("Acceptance criteria are not available".into());
+                    self.shape_record_edit_error = Some(crate::i18n::translate(
+                        "workspace.shaping_edit.acceptance-criteria-are-not-available",
+                        "Acceptance criteria are not available",
+                    ));
                     ctx.notify();
                     return;
                 };
                 let Some(team) = self.workspace_state.latest_proposed_team() else {
-                    self.shape_record_edit_error = Some("A proposed team is required".into());
+                    self.shape_record_edit_error = Some(crate::i18n::translate(
+                        "workspace.shape_build.a-proposed-team-is-required",
+                        "A proposed team is required",
+                    ));
                     ctx.notify();
                     return;
                 };
@@ -837,8 +852,10 @@ impl WorkspaceView {
                     }
                     super::ShapeRecordEditTarget::RoleSuccessCriteria(_) => {
                         let Some(records) = records.as_ref() else {
-                            self.shape_record_edit_error =
-                                Some("Acceptance criteria are not available".into());
+                            self.shape_record_edit_error = Some(crate::i18n::translate(
+                                "workspace.shaping_edit.acceptance-criteria-are-not-available",
+                                "Acceptance criteria are not available",
+                            ));
                             ctx.notify();
                             return;
                         };
@@ -945,7 +962,7 @@ impl WorkspaceView {
         crate::bg::detach(move || {
             let result = writer
                 .accept_workspace_command(command)
-                .map_err(|error| format!("Could not save this edit: {error:#}"));
+                .map_err(|error| crate::i18n::translate_fmt("workspace.shaping_edit.could-not-save-edit", "Could not save this edit: {error}", &[("error", &format!("{error:#}"))]));
             let _ = tx.send_blocking(result);
         });
         ctx.spawn_stream_local(
@@ -988,13 +1005,13 @@ impl WorkspaceView {
                             }
                         } else {
                             view.shape_plan_reset_after_edit = false;
-                            let error = "The authority returned an unexpected edit event".into();
+                            let error = crate::i18n::translate("workspace.shaping_edit.the-authority-returned-an-unexpected-edit-event", "The authority returned an unexpected edit event");
                             view.shape_record_edit_error = Some(error);
                         }
                     }
                     Ok(_) => {
                         view.shape_plan_reset_after_edit = false;
-                        let error = "The authority returned no edit events".to_string();
+                        let error = crate::i18n::translate("workspace.shaping_edit.the-authority-returned-no-edit-events", "The authority returned no edit events");
                         view.shape_record_edit_error = Some(error.clone());
                         if expected_target.is_none() {
                             view.shape_coordination_error = Some(error);

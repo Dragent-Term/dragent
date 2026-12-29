@@ -1,6 +1,7 @@
 //! Terminal chips and branch menu rendering.
 //!
 //! Blocks here are impl TerminalView: same type, same behavior.
+use crate::workspace::ErrorNotice;
 
 use super::terminal_helpers::*;
 use super::terminal_side_shell::*;
@@ -128,8 +129,7 @@ impl TerminalView {
             move |view, result, vctx| {
                 view.branch_diff_op = BranchDiffOp::None;
                 if let Err(err) = result {
-                    view.show_error_notice(("Branch switch failed".to_string(), err), vctx);
-                }
+                    view.show_error_notice((ErrorNotice::BranchSwitchFailed, err), vctx);                }
                 let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
                 vctx.update_model(&git_status_handle, |model, mctx| {
                     model.refresh_bypass_throttle(refresh_cwd, mctx);
@@ -295,10 +295,10 @@ impl TerminalView {
         let terminal = self.render_status_chip(
             app,
             "terminal-input-chip",
-            Some(crate::icons::AppIcon::TerminalPanel),
+            Some(crate::icons::AppIcon::Terminal),
             String::new(),
             theme.sub_text(),
-            "Terminal input",
+            crate::i18n::translate_static("terminal.chips.terminal-input", "Terminal input"),
             false,
             theme,
             mono,
@@ -332,7 +332,10 @@ impl TerminalView {
                 theme.sub_text()
             },
             open,
-            "Working directory — click to change",
+            &crate::i18n::translate(
+                crate::terminal::ids::FOLDER_TOOLTIP,
+                "Working directory — click to change",
+            ),
             theme,
             mono,
             TerminalAction::ToggleFolderMenu,
@@ -367,7 +370,10 @@ impl TerminalView {
                 list = list.with_child(
                     Container::new(
                         Text::new(
-                            "Loading…".to_string(),
+                            crate::i18n::translate(
+                                crate::terminal::ids::FOLDER_LOADING,
+                                "Loading…",
+                            ).to_string(),
                             crate::fonts::ui_role(mono),
                             crate::theme::type_scale::small(),
                         )
@@ -382,7 +388,10 @@ impl TerminalView {
                 list = list.with_child(
                     Container::new(
                         Text::new(
-                            "No subdirectories".to_string(),
+                            crate::i18n::translate(
+                                crate::terminal::ids::FOLDER_EMPTY,
+                                "No subdirectories",
+                            ).to_string(),
                             crate::fonts::ui_role(mono),
                             crate::theme::type_scale::small(),
                         )
@@ -452,7 +461,10 @@ impl TerminalView {
                 list = list.with_child(
                     Container::new(
                         Text::new(
-                            "Loading branches…".to_string(),
+                            crate::i18n::translate(
+                                crate::terminal::ids::BRANCH_LOADING,
+                                "Loading branches…",
+                            ).to_string(),
                             crate::fonts::ui_role(mono),
                             crate::theme::type_scale::small(),
                         )
@@ -532,7 +544,10 @@ impl TerminalView {
             .with_child(
                 Container::new(
                     Text::new(
-                        "Enter to create branch".to_string(),
+                        crate::i18n::translate(
+                            crate::terminal::ids::BRANCH_CREATE_HINT,
+                            "Enter to create branch",
+                        ).to_string(),
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::caption(),
                     )
@@ -559,7 +574,11 @@ impl TerminalView {
                     ))
                     .with_child(
                         Text::new(
-                            format!("Branches · {current}"),
+                            crate::i18n::translate_fmt(
+                                crate::terminal::ids::BRANCH_HEADER,
+                                "Branches · {current}",
+                                &[("current", current.as_str())],
+                            ),
                             crate::fonts::ui_role(mono),
                             crate::theme::type_scale::small(),
                         )
@@ -617,7 +636,7 @@ impl TerminalView {
                     )
                     .finish(),
             )
-            .with_background_color(theme.surface_1())
+            .with_background_color(theme.float_surface())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
             .finish(),
@@ -894,7 +913,11 @@ impl TerminalView {
             if both && (idx == offset || is_skill(&candidates[idx - 1]) != skill) {
                 list = list.with_child(
                     Container::new(dim(
-                        if skill { "Skills" } else { "Commands" }.to_string(),
+                        if skill {
+                            crate::i18n::translate(crate::terminal::ids::SLASH_SKILLS, "Skills")
+                        } else {
+                            crate::i18n::translate(crate::terminal::ids::SLASH_COMMANDS, "Commands")
+                        },
                         11.0,
                     ))
                     .with_padding_left(8.0)
@@ -905,9 +928,15 @@ impl TerminalView {
             }
             let tag = match &cmd.kind {
                 SlashCommandKind::Skill(s) => match s.source {
-                    crate::agent::skill_discovery::SkillSource::ProjectLocal { .. } => "Project",
-                    crate::agent::skill_discovery::SkillSource::Global => "Personal",
-                    crate::agent::skill_discovery::SkillSource::BuiltIn => "Built-in",
+                    crate::agent::skill_discovery::SkillSource::ProjectLocal { .. } => {
+                        crate::i18n::translate_static(crate::terminal::ids::SLASH_TAG_PROJECT, "Project")
+                    }
+                    crate::agent::skill_discovery::SkillSource::Global => {
+                        crate::i18n::translate_static(crate::terminal::ids::SLASH_TAG_PERSONAL, "Personal")
+                    }
+                    crate::agent::skill_discovery::SkillSource::BuiltIn => {
+                        crate::i18n::translate_static(crate::terminal::ids::SLASH_TAG_BUILTIN, "Built-in")
+                    }
                 },
                 _ => "",
             };
@@ -989,7 +1018,7 @@ impl TerminalView {
         }
         let card = EventHandler::new(
             Container::new(list.finish())
-                .with_background_color(theme.surface_1())
+                .with_background_color(theme.float_surface())
                 .with_border(
                     warpui_core::scene::Border::all(1.0).with_border_color(theme.outline()),
                 )

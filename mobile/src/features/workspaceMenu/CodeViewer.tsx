@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Image, Platform, ScrollView, StyleSheet, Text, View, type ListRenderItemInfo } from "react-native";
+import { useLingui } from "@lingui/react";
 import { AppText, Button, EmptyState } from "../../components";
 import { useTheme } from "../../theme";
 import { spacing } from "../../theme/tokens";
@@ -101,6 +102,7 @@ const MARKDOWN_FILE = /\.(md|markdown|mdx)$/i;
 /** An image on the desktop, fitted to the screen; pinch to zoom. */
 function ImageViewer({ rpc, path }: { rpc: RelayRpcClient; path: string }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const [image, setImage] = useState<FileImage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -110,19 +112,19 @@ function ImageViewer({ rpc, path }: { rpc: RelayRpcClient; path: string }) {
     setError(null);
     readFileImage(rpc, path)
       .then((next) => { if (active) setImage(next); })
-      .catch(() => { if (active) setError("This image couldn't be loaded from your desktop."); });
+      .catch(() => { if (active) setError(i18n._({ id: "workspace.code.image-load-error", message: "This image couldn't be loaded from your desktop." })); });
     return () => { active = false; };
-  }, [rpc, path, attempt]);
-  if (error) return <EmptyState title="Can't show this image" message={error} actionLabel="Try again" onAction={() => setAttempt((n) => n + 1)} />;
+  }, [rpc, path, attempt, i18n]);
+  if (error) return <EmptyState title={i18n._({ id: "workspace.code.image-cant-show-title", message: "Can't show this image" })} message={error} actionLabel={i18n._({ id: "workspace.common.try-again", message: "Try again" })} onAction={() => setAttempt((n) => n + 1)} />;
   if (!image) return <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View>;
   if (image.tooLarge || !image.data) {
-    return <EmptyState title="Image too large to preview" message={`It is ${sizeLabel(image.size)}. Open it on your desktop.`} />;
+    return <EmptyState title={i18n._({ id: "workspace.code.image-too-large-title", message: "Image too large to preview" })} message={i18n._({ id: "workspace.code.image-too-large-message", message: "It is {size}. Open it on your desktop.", values: { size: sizeLabel(image.size) } })} />;
   }
   return (
     <View style={[styles.flex, { backgroundColor: theme.colors.background }]}>
       <View style={[styles.bar, { borderColor: theme.colors.border }]}>
         <AppText variant="caption" tone="textMuted" style={styles.flex} numberOfLines={1}>
-          {image.mime.replace("image/", "").toUpperCase()} · {sizeLabel(image.size)} · pinch to zoom
+          {i18n._({ id: "workspace.code.image-bar", message: "{format} · {size} · pinch to zoom", values: { format: image.mime.replace("image/", "").toUpperCase(), size: sizeLabel(image.size) } })}
         </AppText>
       </View>
       <ScrollView
@@ -136,7 +138,7 @@ function ImageViewer({ rpc, path }: { rpc: RelayRpcClient; path: string }) {
           source={{ uri: `data:${image.mime};base64,${image.data}` }}
           style={styles.image}
           resizeMode="contain"
-          accessibilityLabel={`Image ${path.split("/").pop() ?? ""}`}
+          accessibilityLabel={i18n._({ id: "workspace.code.image-label", message: "Image {name}", values: { name: path.split("/").pop() ?? "" } })}
         />
       </ScrollView>
     </View>
@@ -145,6 +147,7 @@ function ImageViewer({ rpc, path }: { rpc: RelayRpcClient; path: string }) {
 
 function SourceViewer({ rpc, path }: { rpc: RelayRpcClient; path: string }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const markdown = MARKDOWN_FILE.test(path);
   const [preview, setPreview] = useState(markdown);
   const colors = useTokenColors();
@@ -172,15 +175,15 @@ function SourceViewer({ rpc, path }: { rpc: RelayRpcClient; path: string }) {
         const message = (failure as { message?: unknown } | null)?.message;
         setError(
           offset === 0
-            ? "This file can't be shown here. It may be binary, too large, or no longer there."
-            : typeof message === "string" && message !== "" ? message : "The rest of the file couldn't be loaded.",
+            ? i18n._({ id: "workspace.code.cant-open-file", message: "This file can't be shown here. It may be binary, too large, or no longer there." })
+            : typeof message === "string" && message !== "" ? message : i18n._({ id: "workspace.code.load-rest-error", message: "The rest of the file couldn't be loaded." }),
         );
       })
       .finally(() => {
         busy.current = false;
         setLoading(false);
       });
-  }, [rpc, path, language]);
+  }, [rpc, path, language, i18n]);
 
   useEffect(() => {
     busy.current = false;
@@ -203,13 +206,13 @@ function SourceViewer({ rpc, path }: { rpc: RelayRpcClient; path: string }) {
 
   if (error && loaded.lines.length === 0) {
     return (
-      <EmptyState title="Can't open this file" message={error} actionLabel="Try again" onAction={() => setAttempt((n) => n + 1)} />
+      <EmptyState title={i18n._({ id: "workspace.code.cant-open-title", message: "Can't open this file" })} message={error} actionLabel={i18n._({ id: "workspace.common.try-again", message: "Try again" })} onAction={() => setAttempt((n) => n + 1)} />
     );
   }
   if (loaded.lines.length === 0) {
     return (
       <View style={styles.center}>
-        {loading ? <ActivityIndicator color={theme.colors.accent} /> : <AppText tone="textMuted">This file is empty.</AppText>}
+        {loading ? <ActivityIndicator color={theme.colors.accent} /> : <AppText tone="textMuted">{i18n._({ id: "workspace.code.empty-file", message: "This file is empty." })}</AppText>}
       </View>
     );
   }
@@ -230,7 +233,7 @@ function SourceViewer({ rpc, path }: { rpc: RelayRpcClient; path: string }) {
       ListFooterComponent={
         loaded.nextOffset !== null ? (
           <View style={styles.footer}>
-            {error ? <Button label="Load the rest" size="sm" variant="ghost" onPress={loadMore} /> : <ActivityIndicator color={theme.colors.textMuted} />}
+            {error ? <Button label={i18n._({ id: "workspace.code.load-rest", message: "Load the rest" })} size="sm" variant="ghost" onPress={loadMore} /> : <ActivityIndicator color={theme.colors.textMuted} />}
           </View>
         ) : undefined
       }
@@ -241,18 +244,18 @@ function SourceViewer({ rpc, path }: { rpc: RelayRpcClient; path: string }) {
     <View style={[styles.flex, { backgroundColor: theme.colors.background }]}>
       <View style={[styles.bar, { borderColor: theme.colors.border }]}>
         <AppText variant="caption" tone="textMuted" style={styles.flex} numberOfLines={1}>
-          {loaded.lines.length}{loaded.nextOffset !== null ? "+" : ""} lines · {sizeLabel(loaded.size)} · read only
+          {i18n._({ id: "workspace.code.lines-bar", message: "{count} lines · {size} · read only", values: { count: `${loaded.lines.length}${loaded.nextOffset !== null ? "+" : ""}`, size: sizeLabel(loaded.size) } })}
         </AppText>
         {markdown ? (
-          <Button label={preview ? "Source" : "Preview"} size="sm" variant="ghost" onPress={() => setPreview((value) => !value)} />
+          <Button label={preview ? i18n._({ id: "workspace.code.source", message: "Source" }) : i18n._({ id: "workspace.code.preview", message: "Preview" })} size="sm" variant="ghost" onPress={() => setPreview((value) => !value)} />
         ) : null}
-        {!preview ? <Button label={wrap ? "Wrap: on" : "Wrap: off"} size="sm" variant="ghost" onPress={() => setWrap((value) => !value)} /> : null}
+        {!preview ? <Button label={wrap ? i18n._({ id: "workspace.code.wrap-on", message: "Wrap: on" }) : i18n._({ id: "workspace.code.wrap-off", message: "Wrap: off" })} size="sm" variant="ghost" onPress={() => setWrap((value) => !value)} /> : null}
       </View>
       {preview ? (
         <ScrollView style={styles.flex} contentContainerStyle={styles.markdown}>
           <Markdown text={loaded.lines.map((line) => line.tokens.map((token) => token.text).join("")).join("\n")} />
           {loaded.nextOffset !== null ? (
-            <Button label="Load the rest" size="sm" variant="ghost" onPress={loadMore} />
+            <Button label={i18n._({ id: "workspace.code.load-rest", message: "Load the rest" })} size="sm" variant="ghost" onPress={loadMore} />
           ) : null}
         </ScrollView>
       ) : wrap ? list : (

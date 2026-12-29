@@ -58,15 +58,15 @@ pub(crate) struct DevRun {
 pub(crate) fn finder_label() -> &'static str {
     #[cfg(target_os = "macos")]
     {
-        "Open in Finder"
+        crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.open-in-finder", "Open in Finder")) 
     }
     #[cfg(target_os = "windows")]
     {
-        "Open in File Explorer"
+        crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.open-in-file-explorer", "Open in File Explorer")) 
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        "Open in Files"
+        crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.open-in-files", "Open in Files")) 
     }
 }
 
@@ -240,10 +240,7 @@ fn remove_linked_worktrees_with_manifest(
         {
             return Err((
                 removed,
-                format!(
-                    "{} is not a linked worktree of this project",
-                    root.display()
-                ),
+                crate::i18n::translate_fmt("workspace.project_context.not-a-linked-worktree", "{path} is not a linked worktree of this project", &[("path", &root.display().to_string())]),
             ));
         }
         if let Some(manifest) = manifest_for_root(&root) {
@@ -257,7 +254,7 @@ fn remove_linked_worktrees_with_manifest(
                 Err(error) => {
                     return Err((
                         removed,
-                        format!("Could not remove {}: {error}", root.display()),
+                        crate::i18n::translate_fmt("workspace.project_context.could-not-remove-path", "Could not remove {path}: {error}", &[("path", &root.display().to_string()), ("error", &error.to_string())]),
                     ));
                 }
             }
@@ -265,7 +262,7 @@ fn remove_linked_worktrees_with_manifest(
         if let Err(error) = crate::git_status::worktree::force_remove_worktree(project, &root) {
             return Err((
                 removed,
-                format!("Could not remove {}: {error}", root.display()),
+                crate::i18n::translate_fmt("workspace.project_context.could-not-remove-path", "Could not remove {path}: {error}", &[("path", &root.display().to_string()), ("error", &error.to_string())]),
             ));
         }
         removed.push(root);
@@ -606,7 +603,7 @@ impl WorkspaceView {
         let id = tab.id;
         let terminal = match &tab.pane {
             super::pane::WorkspacePane::Terminal(terminal) => Some(terminal.clone()),
-            super::pane::WorkspacePane::Settings(_) | super::pane::WorkspacePane::Browser(_) => {
+            super::pane::WorkspacePane::Settings(_) | super::pane::WorkspacePane::Browser(_) | super::pane::WorkspacePane::Chat(_) => {
                 None
             }
         };

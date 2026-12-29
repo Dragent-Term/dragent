@@ -11,9 +11,11 @@ use crate::theme::Theme;
 
 use super::super::action::SettingsAction;
 use super::super::settings_view::SettingsView;
-use super::super::shortcut_settings::{CtrlTabOrder, TerminalShortcutPolicy, DEFAULT_BINDINGS};
+use super::super::shortcut_settings::{
+    binding_label, binding_section, CtrlTabOrder, TerminalShortcutPolicy, DEFAULT_BINDINGS,
+};
 use super::super::widgets::{
-    card_rows, danger_button, group_label, page_header, segmented_control, setting_row,
+    card_rows, danger_button, first_group_label, group_label, page_header, segmented_control, setting_row,
     SegmentOption,
 };
 
@@ -35,6 +37,50 @@ const FIXED_ROWS: &[(&str, &[(&str, &str)])] = &[(
         ("Close search / palette", "Esc"),
     ],
 )];
+
+/// Draw-time words for a fixed row. The English in the table stays the source.
+fn fixed_label(english: &str) -> String {
+    let key = match english {
+        "Terminal editing (fixed)" => "settings.keyboard.terminal-editing-fixed",
+        "Interrupt running command (SIGINT)" => "settings.keyboard.interrupt-running-command-sigint",
+        "Clear screen" => "settings.keyboard.clear-screen",
+        "Previous command (history)" => "settings.keyboard.previous-command-history",
+        "Next command (history)" => "settings.keyboard.next-command-history",
+        "Accept autosuggestion" => "settings.keyboard.accept-autosuggestion",
+        "Autocomplete path / command" => "settings.keyboard.autocomplete-path-command",
+        "Autocomplete previous" => "settings.keyboard.autocomplete-previous",
+        "Send message" => "settings.keyboard.send-message",
+        "Insert newline" => "settings.keyboard.insert-newline",
+        "Accept search result" => "settings.keyboard.accept-search-result",
+        "Close search / palette" => "settings.keyboard.close-search-palette",
+        _ => return english.to_string(),
+    };
+    crate::i18n::translate(key, english)
+}
+
+/// Draw-time words for a named key cap (`Tab`, `Enter`, `Esc`).
+fn fixed_key(english: &str) -> String {
+    let key = match english {
+        "Tab" => "settings.keyboard.tab",
+        "Enter" => "settings.keyboard.enter",
+        "Esc" => "settings.keyboard.esc",
+        _ => return english.to_string(),
+    };
+    crate::i18n::translate(key, english)
+}
+
+/// A fixed row's binding text, with any named key translated.
+fn fixed_row_bind(bind: &str) -> String {
+    for word in ["Tab", "Enter", "Esc"] {
+        if bind == word {
+            return fixed_key(word);
+        }
+        if let Some(prefix) = bind.strip_suffix(word) {
+            return format!("{prefix}{}", fixed_key(word));
+        }
+    }
+    bind.to_string()
+}
 
 /// A stored chord (`cmdorctrl-shift-N`) the way the OS shows it (`⇧⌘N`).
 fn displayed_chord(chord: &str) -> String {
@@ -129,7 +175,7 @@ pub(crate) fn project_action_shortcuts(
             }
             shortcuts.push(ProjectActionShortcut {
                 binding_id: format!("script.{}.run", action.id),
-                label: format!("Run action \u{201c}{}\u{201d}", action.name),
+                label: crate::i18n::translate_fmt("settings.keyboard.run-action", "Run action “{value}”", &[("value", &(action.name).to_string())]),
             });
         }
     }
@@ -140,10 +186,10 @@ pub(crate) fn project_action_shortcuts(
 /// something that isn't a key press (`type "clear"`) stays text.
 fn key_caps(theme: &Theme, ui: warpui::fonts::FamilyId, binding: &str) -> Box<dyn Element> {
     if binding.trim().is_empty() {
-        return mui::text(ui, "Not set", 12.0, theme.disabled_text());
+        return mui::text(ui, crate::i18n::translate("settings.keyboard.not-set", "Not set"), 11.5, theme.sub_text());
     }
     if binding.contains('\u{201c}') {
-        return mui::text(ui, binding, 12.0, theme.sub_text());
+        return mui::text(ui, binding, 11.5, theme.sub_text());
     }
     let mut row = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -151,7 +197,7 @@ fn key_caps(theme: &Theme, ui: warpui::fonts::FamilyId, binding: &str) -> Box<dy
     for (i, alternative) in binding.split(" / ").enumerate() {
         if i > 0 {
             row = row.with_child(
-                Container::new(mui::text(ui, "or", 11.5, theme.disabled_text()))
+                Container::new(mui::text(ui, crate::i18n::translate("settings.keyboard.or", "or"), 11.5, theme.sub_text()))
                     .with_padding_left(4.0)
                     .with_padding_right(4.0)
                     .finish(),
@@ -191,13 +237,13 @@ fn editable_row(
                 .with_spacing(8.0)
                 .with_child(mui::text(ui, label.clone(), 13.5, theme_c.main_text()));
             if custom {
-                title = title.with_child(mui::pill(&theme_c, ui, "Custom", Tone::Info));
+                title = title.with_child(mui::pill(&theme_c, ui, &crate::i18n::translate("settings.keyboard.custom", "Custom"), Tone::Info));
             }
             let mut keys_row = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(10.0);
             if hovered {
-                keys_row = keys_row.with_child(mui::text(ui, "Change", 12.0, theme_c.accent));
+                keys_row = keys_row.with_child(mui::text(ui, crate::i18n::translate("settings.keyboard.change", "Change"), 12.0, theme_c.accent));
             }
             keys_row = keys_row.with_child(key_caps(&theme_c, ui, &keys));
             Container::new(
@@ -281,7 +327,7 @@ fn rebind_row(
             id,
             view.hover(&format!("shortcut_save_{action_id}")),
             None,
-            "Save",
+            &crate::i18n::translate("settings.keyboard.save", "Save"),
             Variant::Primary,
             Size::Xs,
             true,
@@ -296,7 +342,7 @@ fn rebind_row(
             id,
             view.hover(&format!("shortcut_cancel_{action_id}")),
             None,
-            "Cancel",
+            &crate::i18n::translate("settings.org.cancel-create", "Cancel"),
             Variant::Ghost,
             Size::Xs,
             true,
@@ -311,7 +357,7 @@ fn rebind_row(
         .with_child(controls)
         .with_child(mui::text(
             ui,
-            "Join the keys with \u{201c}-\u{201d}: cmd-shift-k, ctrl-g. cmdorctrl is \u{2318} on macOS and Ctrl elsewhere.",
+            crate::i18n::translate("settings.keyboard.rebind-hint", "Join the keys with \u{201c}-\u{201d}: cmd-shift-k, ctrl-g. cmdorctrl is \u{2318} on macOS and Ctrl elsewhere."),
             11.5,
             theme.sub_text(),
         ));
@@ -339,7 +385,7 @@ fn fixed_row(
             .with_main_axis_size(MainAxisSize::Max)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
-            .with_child(Expanded::new(1.0, mui::text(ui, command, 13.5, theme.sub_text())).finish())
+            .with_child(Expanded::new(1.0, mui::text(ui, command, 11.5, theme.sub_text())).finish())
             .with_child(key_caps(theme, ui, binding))
             .finish(),
     )
@@ -362,9 +408,7 @@ fn shortcut_group(
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(8.0)
         .with_child(
-            Container::new(mui::medium(ui, title, 12.5, theme.sub_text()))
-                .with_padding_left(2.0)
-                .finish(),
+            crate::settings::widgets::note_text(title, ui).with_color(theme.sub_text()).finish(),
         )
         .with_child(mui::list_card(theme, rows))
         .finish()
@@ -415,15 +459,15 @@ pub fn render_keyboard_shortcuts(view: &SettingsView, theme: &Theme) -> Box<dyn 
             setting_row(
                 theme,
                 ui_font,
-                "Shortcut policy",
-                Some("App first: Dragent's shortcuts win. Terminal first: a running command gets the keys."),
+                &crate::i18n::translate("settings.keyboard.shortcut-policy", "Shortcut policy"),
+                Some(&crate::i18n::translate("settings.keyboard.shortcut-policy-desc", "App first: Dragent's shortcuts win. Terminal first: a running command gets the keys.")),
                 policy_control,
             ),
             setting_row(
                 theme,
                 ui_font,
-                "Next and previous tab",
-                Some("Creation order walks the tab strip left to right; recently used walks by recency."),
+                &crate::i18n::translate("settings.keyboard.next-prev-tab", "Next and previous tab"),
+                Some(&crate::i18n::translate("settings.keyboard.next-prev-tab-desc", "Creation order walks the tab strip left to right; recently used walks by recency.")),
                 order_control,
             ),
         ],
@@ -447,11 +491,11 @@ pub fn render_keyboard_shortcuts(view: &SettingsView, theme: &Theme) -> Box<dyn 
     let shortcuts_header = Container::new(
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_child(Expanded::new(1.0, mui::eyebrow(ui_font, theme, "Shortcuts")).finish())
+            .with_child(Expanded::new(1.0, mui::eyebrow(ui_font, theme, &crate::i18n::translate("settings.keyboard.shortcuts", "Shortcuts"))).finish())
             .with_child(search)
             .finish(),
     )
-    .with_padding_top(20.0)
+    .with_padding_top(crate::settings::widgets::SECTION_GAP - 4.0)
     .finish();
 
     // Editable shortcuts by their section, in declared order.
@@ -464,6 +508,8 @@ pub fn render_keyboard_shortcuts(view: &SettingsView, theme: &Theme) -> Box<dyn 
             .unwrap_or_default();
         if !matches(query, label, &displayed_chord(&effective))
             && !matches(query, label, &effective)
+            && !matches(query, &binding_label(action_id, label), &displayed_chord(&effective))
+            && !matches(query, &binding_label(action_id, label), &effective)
         {
             continue;
         }
@@ -477,9 +523,11 @@ pub fn render_keyboard_shortcuts(view: &SettingsView, theme: &Theme) -> Box<dyn 
         .map(|(title, items)| {
             let rows = items
                 .into_iter()
-                .map(|(action_id, label)| editable_row(view, theme, action_id, label))
+                .map(|(action_id, label)| {
+                    editable_row(view, theme, action_id, &binding_label(action_id, label))
+                })
                 .collect();
-            shortcut_group(theme, ui_font, title, rows)
+            shortcut_group(theme, ui_font, &binding_section(title), rows)
         })
         .collect();
     // Project actions: one bindable command per named action of every
@@ -500,17 +548,19 @@ pub fn render_keyboard_shortcuts(view: &SettingsView, theme: &Theme) -> Box<dyn 
             .map(|shortcut| editable_row(view, theme, &shortcut.binding_id, &shortcut.label))
             .collect();
         if !rows.is_empty() {
-            groups.push(shortcut_group(theme, ui_font, "Scripts", rows));
+            groups.push(shortcut_group(theme, ui_font, &crate::i18n::translate("settings.keyboard.scripts", "Scripts"), rows));
         }
     }
     for (title, shortcuts) in FIXED_ROWS {
         let rows: Vec<Box<dyn Element>> = shortcuts
             .iter()
-            .filter(|(cmd, bind)| matches(query, cmd, bind))
-            .map(|(cmd, bind)| fixed_row(theme, ui_font, cmd, bind))
+            .filter(|(cmd, bind)| {
+                matches(query, cmd, bind) || matches(query, &fixed_label(cmd), bind)
+            })
+            .map(|(cmd, bind)| fixed_row(theme, ui_font, &fixed_label(cmd), &fixed_row_bind(bind)))
             .collect();
         if !rows.is_empty() {
-            groups.push(shortcut_group(theme, ui_font, title, rows));
+            groups.push(shortcut_group(theme, ui_font, &fixed_label(title), rows));
         }
     }
     if groups.is_empty() {
@@ -518,10 +568,8 @@ pub fn render_keyboard_shortcuts(view: &SettingsView, theme: &Theme) -> Box<dyn 
             theme,
             ui_font,
             crate::icons::AppIcon::Keyboard,
-            "No shortcuts match",
-            &format!(
-                "Nothing matches \u{201c}{query}\u{201d}. Try a command name or a key like cmd."
-            ),
+            &crate::i18n::translate("settings.keyboard.no-match-title", "No shortcuts match"),
+            &crate::i18n::translate_fmt("settings.keyboard.no-match-body", "Nothing matches \u{201c}{query}\u{201d}. Try a command name or a key like cmd.", &[("query", query.to_string().as_str())]),
             None,
         ));
     }
@@ -534,14 +582,14 @@ pub fn render_keyboard_shortcuts(view: &SettingsView, theme: &Theme) -> Box<dyn 
             ui_font,
             id,
             view.hover("shortcut_reset_all"),
-            "Reset all shortcuts",
+            &crate::i18n::translate("settings.keyboard.reset-all", "Reset all shortcuts"),
             SettingsAction::ResetAllBindings,
         ))
         .with_child(mui::text(
             ui_font,
-            "Changes are also saved to ~/.dragent/keybindings.json.",
+            crate::i18n::translate("settings.keyboard.keybindings-note", "Changes are also saved to ~/.dragent/keybindings.json."),
             11.5,
-            theme.disabled_text(),
+            theme.sub_text(),
         ))
         .finish();
 
@@ -551,10 +599,10 @@ pub fn render_keyboard_shortcuts(view: &SettingsView, theme: &Theme) -> Box<dyn 
         .with_child(page_header(
             theme,
             ui_font,
-            "Keyboard shortcuts",
-            "Click a shortcut to change it. Terminal and editor keys are listed for reference.",
+            &crate::i18n::translate("settings.keyboard.title", "Keyboard shortcuts"),
+            &crate::i18n::translate("settings.keyboard.subtitle", "Click a shortcut to change it. Terminal and editor keys are listed for reference."),
         ))
-        .with_child(group_label(theme, ui_font, "Behavior"))
+        .with_child(first_group_label(theme, ui_font, &crate::i18n::translate("settings.keyboard.behavior", "Behavior")))
         .with_child(policy_card)
         .with_child(shortcuts_header)
         .with_child(
@@ -584,7 +632,7 @@ mod tests {
             name: "project".into(),
             path: root.display().to_string(),
             root,
-            machine: "This computer".into(),
+            machine: crate::i18n::translate("settings.keyboard.this-computer", "This computer").into(),
             remote,
             workspaces: 0,
             groups: 0,

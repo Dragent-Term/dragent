@@ -71,7 +71,7 @@ impl TerminalView {
             let hovered = state.is_hovered();
             Container::new(
                 Align::new(
-                    Text::new("Try again", ui, crate::theme::type_scale::body())
+                    Text::new(crate::i18n::translate_static("terminal.host-wait.try-again", "Try again"), ui, crate::theme::type_scale::body())
                         .with_color(if hovered {
                             theme.accent_text()
                         } else {

@@ -29,11 +29,11 @@ pub struct AgentRunRow {
 pub fn run_state_text(state: &dragent_host::AgentRunState, memory_bytes: Option<u64>) -> String {
     use dragent_host::AgentRunState;
     let state = match state {
-        AgentRunState::Waiting => "Waiting for memory".to_string(),
-        AgentRunState::Paused => "Paused".to_string(),
-        AgentRunState::Running => "Running".to_string(),
-        AgentRunState::Exited { code: 0 } => return "Done".to_string(),
-        AgentRunState::Exited { code } => return format!("Exited ({code})"),
+        AgentRunState::Waiting => crate::i18n::translate("workspace.agent_resources.waiting-for-memory", "Waiting for memory"),
+        AgentRunState::Paused => crate::i18n::translate("workspace.agents_panel.paused", "Paused").to_string(),
+        AgentRunState::Running => crate::i18n::translate("workspace.agents_panel.running", "Running").to_string(),
+        AgentRunState::Exited { code: 0 } => return crate::i18n::translate("workspace.agents_panel.done", "Done").to_string(),
+        AgentRunState::Exited { code } => return crate::i18n::translate_fmt("workspace.agents_panel.exited-code", "Exited ({code})", &[("code", &code.to_string())]),
     };
     match memory_bytes {
         Some(bytes) => format!("{state} · {}", super::agent_sleep::size_label(bytes)),
@@ -94,7 +94,7 @@ impl WorkspaceView {
         if self.agents_busy {
             list = list.with_child(
                 Text::new(
-                    "Loading agent runs…".to_string(),
+                    crate::i18n::translate("workspace.agents_panel.loading-agent-runs", "Loading agent runs…").to_string(),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -104,7 +104,7 @@ impl WorkspaceView {
         } else if self.agent_runs.is_empty() {
             list = list.with_child(
                 Text::new(
-                    "No agent runs on the host.".to_string(),
+                    crate::i18n::translate("workspace.agents_panel.no-agent-runs-on-the-host", "No agent runs on the host.").to_string(),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -114,7 +114,7 @@ impl WorkspaceView {
         }
         for row in &self.agent_runs {
             let focus = button(
-                "Focus".to_string(),
+                crate::i18n::translate("workspace.agents_panel.focus", "Focus").to_string(),
                 theme.accent,
                 theme.accent,
                 format!("agents_focus_{}", row.run_id),
@@ -123,7 +123,7 @@ impl WorkspaceView {
                 },
             );
             let stop = button(
-                "Stop".to_string(),
+                crate::i18n::translate("workspace.common.stop", "Stop").to_string(),
                 theme.ui_red(),
                 theme.ui_red(),
                 format!("agents_stop_{}", row.run_id),
@@ -177,14 +177,14 @@ impl WorkspaceView {
             .with_main_axis_alignment(MainAxisAlignment::End)
             .with_spacing(10.0)
             .with_child(button(
-                "Refresh".to_string(),
+                crate::i18n::translate("workspace.agents_panel.refresh", "Refresh").to_string(),
                 theme.sub_text(),
                 theme.outline(),
                 "agents_refresh".to_string(),
                 WorkspaceAction::RefreshAgentRuns,
             ))
             .with_child(button(
-                "Close".to_string(),
+                crate::i18n::translate("workspace.common.close", "Close").to_string(),
                 theme.sub_text(),
                 theme.outline(),
                 "agents_close".to_string(),
@@ -199,7 +199,7 @@ impl WorkspaceView {
                 .with_spacing(12.0)
                 .with_child(
                     Text::new(
-                        "Agent runs".to_string(),
+                        crate::i18n::translate("workspace.agents_panel.agent-runs", "Agent runs").to_string(),
                         ui,
                         crate::theme::type_scale::heading(),
                     )

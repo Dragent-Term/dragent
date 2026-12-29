@@ -125,7 +125,7 @@ fn fetch_listening_ports(machine_id: &str) -> Result<Vec<ListeningPortInfo>, Str
         SCAN_TIMEOUT,
     )? {
         Response::Development(DevelopmentResponse::ListeningPorts(ports)) => Ok(ports),
-        other => Err(format!("unexpected response: {other:?}")),
+        other => Err(crate::i18n::translate_fmt("workspace.remote_ports.unexpected-response", "unexpected response: {response}", &[("response", &format!("{other:?}"))])),
     }
 }
 
@@ -379,7 +379,7 @@ fn create_forward(machine_id: &str, remote: u16) -> Result<(u16, PortForward), S
     let client = crate::remote_fs::client(machine_id)?;
     let connection = client
         .remote_connection()
-        .ok_or_else(|| "This machine has no SSH connection to forward over".to_string())?
+        .ok_or_else(|| crate::i18n::translate("workspace.remote_ports.no-ssh-connection", "This machine has no SSH connection to forward over"))?
         .clone();
     // The probe port can be taken between probing and SSH binding it.
     let mut last = String::new();
@@ -453,7 +453,7 @@ impl WorkspaceView {
             async move {
                 match tokio::task::spawn_blocking(move || fetch_listening_ports(&for_scan)).await {
                     Ok(result) => result,
-                    Err(_) => Err("port scan stopped".to_string()),
+                    Err(_) => Err(crate::i18n::translate("workspace.remote_ports.port-scan-stopped", "port scan stopped")),
                 }
             },
             move |view, result, ctx| {
@@ -557,7 +557,7 @@ impl WorkspaceView {
                         .await
                         {
                             Ok(result) => result,
-                            Err(_) => Err("port forward stopped".to_string()),
+                            Err(_) => Err(crate::i18n::translate("workspace.remote_ports.port-forward-stopped", "port forward stopped")),
                         }
                     },
                     move |view, result, ctx| match result {

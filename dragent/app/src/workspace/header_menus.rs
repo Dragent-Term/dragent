@@ -163,13 +163,13 @@ pub fn layout_menu_overlay(
             ui_font,
             view_id,
             mouse_state(key),
-            "Soon",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.panel_nav.soon", "Soon")),
         ));
     }
 
     let menu = ConstrainedBox::new(
         Container::new(rows.finish())
-            .with_background_color(theme.surface_2())
+            .with_background_color(theme.popover_background())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
             .with_padding_left(5.0)
@@ -457,7 +457,7 @@ pub fn attention_menu_overlay(
         rows = rows.with_child(
             Container::new(
                 Text::new(
-                    "All caught up — no open requests.".to_string(),
+                    crate::i18n::translate("workspace.header_menus.all-caught-up-no-open-requests", "All caught up — no open requests.").to_string(),
                     ui_font,
                     crate::theme::type_scale::small(),
                 )
@@ -484,7 +484,7 @@ pub fn attention_menu_overlay(
     }
     let menu = ConstrainedBox::new(
         Container::new(rows.finish())
-            .with_background_color(theme.surface_2())
+            .with_background_color(theme.popover_background())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
             .with_padding_left(4.0)
@@ -612,7 +612,7 @@ fn automation_notice_row(
                                 )
                                 .with_child(
                                     Text::new(
-                                        format!("Automation · {detail}"),
+                                        crate::i18n::translate_fmt("workspace.header_menus.automation-detail", "Automation · {detail}", &[("detail", detail.as_str())]),
                                         ui_font,
                                         crate::theme::type_scale::caption(),
                                     )
@@ -663,7 +663,7 @@ fn automation_inbox_row(
         move |state| {
             Container::new(
                 Text::new(
-                    format!("{more} more in the Automations inbox"),
+                    crate::i18n::translate_fmt("workspace.header_menus.more-in-inbox", "{count} more in the Automations inbox", &[("count", &more.to_string())]),
                     ui_font,
                     crate::theme::type_scale::small(),
                 )

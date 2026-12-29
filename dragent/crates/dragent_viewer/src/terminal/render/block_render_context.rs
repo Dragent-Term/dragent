@@ -71,6 +71,8 @@ pub struct BlockRenderContext<'a, E: warpui::Entity = NoEditor> {
     /// The copy button currently confirming a copy, by its
     /// `TerminalAction::CopyWithConfirmation` key.
     pub copied_key: Option<&'a str>,
+    /// The block an agent looks at now, for what puts it right.
+    pub fixing: Option<usize>,
     /// Draw the 1px hairline at each block's bottom edge, inside it.
     pub block_divider_enabled: bool,
     /// Persistent per-Mermaid-diagram canvas state (pan + zoom), keyed by
@@ -114,9 +116,12 @@ impl<'a, E: warpui::Entity> BlockRenderContext<'a, E> {
 
     pub fn mouse_state(&self, key: &str) -> MouseStateHandle {
         let mut map = self.mouse_states.borrow_mut();
-        map.entry(key.to_string())
+        let handle = map
+            .entry(key.to_string())
             .or_insert_with(MouseStateHandle::default)
-            .clone()
+            .clone();
+        super::drawn_with::pointer(&handle);
+        handle
     }
 
     pub fn shimmer_state(&self, key: &str) -> ShimmerStateHandle {
@@ -219,7 +224,7 @@ impl<'a, E: warpui::Entity> BlockRenderContext<'a, E> {
         let body: Box<dyn Element> = if !diagrams_live {
             source_view(code)
         } else {
-            match get_or_render(code) {
+            match get_or_render(code, theme.is_dark) {
                 DiagramState::Ready {
                     path,
                     width,
@@ -283,7 +288,7 @@ impl<'a, E: warpui::Entity> BlockRenderContext<'a, E> {
                 }
                 DiagramState::Pending => Container::new(
                     Text::new(
-                        "rendering diagram…".to_string(),
+                        dragent_i18n::translate("viewer.markdown.rendering-diagram", "rendering diagram…"),
                         mono,
                         crate::theme::type_scale::body(),
                     )
@@ -300,7 +305,7 @@ impl<'a, E: warpui::Entity> BlockRenderContext<'a, E> {
                         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                         .with_child(
                             Text::new(
-                                format!("diagram render failed: {msg}"),
+                                dragent_i18n::translate_fmt("viewer.markdown.diagram-failed", "diagram render failed: {msg}", &[("msg", msg.as_str())]),
                                 mono,
                                 crate::theme::type_scale::caption(),
                             )
@@ -443,7 +448,6 @@ impl<'a, E: warpui::Entity> BlockRenderContext<'a, E> {
             .link_hint
             .is_some_and(|h| h.block_id == block_id && h.url == url);
         let url_open = url.clone();
-        let url_select = url.clone();
 
         let link_el = Hoverable::new(mouse_state, move |state| {
             let hovered = state.is_hovered();
@@ -480,23 +484,11 @@ impl<'a, E: warpui::Entity> BlockRenderContext<'a, E> {
         })
         .with_cursor(Cursor::PointingHand)
         .with_propagate_drag()
-        .on_mouse_down_with_modifiers(move |event_ctx: &mut EventContext, _app, pos, mods| {
-            if mods.cmd || mods.ctrl {
-                event_ctx.dispatch_typed_action(TerminalAction::OpenLink {
-                    block_id,
-                    url: url_open.clone(),
-                });
-            } else {
-                event_ctx.dispatch_typed_action(TerminalAction::SelectLink {
-                    block_id,
-                    url: url_select.clone(),
-                    occurrence: None,
-                    absolute_position: pos,
-                });
-            }
-        })
         .on_click_with_modifiers(move |event_ctx: &mut EventContext, _app, _pos, _mods| {
-            event_ctx.dispatch_typed_action(TerminalAction::ClearBlockHints);
+            event_ctx.dispatch_typed_action(TerminalAction::OpenLink {
+                block_id,
+                url: url_open.clone(),
+            });
         })
         .finish();
 

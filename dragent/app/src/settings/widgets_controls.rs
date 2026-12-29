@@ -18,6 +18,7 @@ use warpui_core::ui_components::switch::{Switch, SwitchStateHandle};
 use crate::theme::Theme;
 
 use super::action::SettingsAction;
+use super::widgets::{title_text, CONTROL_PADDING_X, CONTROL_PADDING_Y, PICKER_MIN_WIDTH};
 use crate::icons::render_icon;
 use crate::icons::AppIcon;
 
@@ -33,23 +34,19 @@ pub fn link_button(
     Box::new(
         Hoverable::new(hover, move |state| {
             let color = if state.is_hovered() {
-                theme.accent
+                theme.accent_ink()
             } else {
                 theme.link()
             };
             Container::new(
-                Text::new(
-                    label_owned.clone(),
-                    ui_font,
-                    crate::theme::type_scale::body(),
-                )
+                title_text(label_owned.clone(), ui_font)
                 .with_color(color)
                 .finish(),
             )
-            .with_padding_left(10.0)
-            .with_padding_right(10.0)
-            .with_padding_top(6.0)
-            .with_padding_bottom(6.0)
+            .with_padding_left(CONTROL_PADDING_X)
+            .with_padding_right(CONTROL_PADDING_X)
+            .with_padding_top(CONTROL_PADDING_Y + 1.0)
+            .with_padding_bottom(CONTROL_PADDING_Y + 1.0)
             .with_background_color(if state.is_hovered() {
                 theme.link_surface()
             } else {
@@ -76,24 +73,21 @@ pub fn primary_button(
     Box::new(
         Hoverable::new(hover, move |state| {
             let bg = if state.is_hovered() {
-                theme.accent_hover()
+                theme.solid_button_hover()
             } else {
-                theme.accent
+                theme.solid_button_background()
             };
             Container::new(Box::new(
-                Text::new(
-                    label_owned.clone(),
-                    ui_font,
-                    crate::theme::type_scale::body(),
-                )
-                .with_color(theme.accent_text()),
+                title_text(label_owned.clone(), ui_font)
+                .with_color(theme.solid_button_text()),
             ))
-            .with_padding_left(16.0)
-            .with_padding_right(16.0)
-            .with_padding_top(9.0)
-            .with_padding_bottom(9.0)
+            .with_border(Border::all(1.0).with_border_color(bg))
+            .with_padding_left(CONTROL_PADDING_X)
+            .with_padding_right(CONTROL_PADDING_X)
+            .with_padding_top(CONTROL_PADDING_Y)
+            .with_padding_bottom(CONTROL_PADDING_Y)
             .with_background_color(bg)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .finish()
         })
         .on_click(move |ctx, _, _| {
@@ -116,7 +110,7 @@ pub fn secondary_button<A: warpui::Action + Clone>(
     Box::new(
         Hoverable::new(hover, move |state| {
             let border = if state.is_hovered() {
-                theme.accent
+                theme.border()
             } else {
                 theme.outline()
             };
@@ -131,20 +125,16 @@ pub fn secondary_button<A: warpui::Action + Clone>(
                 ColorU::new(0, 0, 0, 0)
             };
             Container::new(Box::new(
-                Text::new(
-                    label_owned.clone(),
-                    ui_font,
-                    crate::theme::type_scale::body(),
-                )
+                title_text(label_owned.clone(), ui_font)
                 .with_color(color),
             ))
             .with_border(Border::all(1.0).with_border_color(border))
-            .with_padding_left(16.0)
-            .with_padding_right(16.0)
-            .with_padding_top(9.0)
-            .with_padding_bottom(9.0)
+            .with_padding_left(CONTROL_PADDING_X)
+            .with_padding_right(CONTROL_PADDING_X)
+            .with_padding_top(CONTROL_PADDING_Y)
+            .with_padding_bottom(CONTROL_PADDING_Y)
             .with_background_color(bg)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .finish()
         })
         .on_click(move |ctx, _, _| {
@@ -170,20 +160,16 @@ pub fn accent_outline_button(
                 ColorU::new(0, 0, 0, 0)
             };
             Container::new(Box::new(
-                Text::new(
-                    label_owned.clone(),
-                    ui_font,
-                    crate::theme::type_scale::body(),
-                )
-                .with_color(theme.accent),
+                title_text(label_owned.clone(), ui_font)
+                .with_color(theme.accent_ink()),
             ))
             .with_border(Border::all(1.0).with_border_color(theme.accent))
-            .with_padding_left(14.0)
-            .with_padding_right(14.0)
-            .with_padding_top(8.0)
-            .with_padding_bottom(8.0)
+            .with_padding_left(CONTROL_PADDING_X)
+            .with_padding_right(CONTROL_PADDING_X)
+            .with_padding_top(CONTROL_PADDING_Y)
+            .with_padding_bottom(CONTROL_PADDING_Y)
             .with_background_color(bg)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .finish()
         })
         .on_click(move |ctx, _, _| {
@@ -215,20 +201,16 @@ pub fn danger_button(
                 ColorU::new(0, 0, 0, 0)
             };
             Container::new(Box::new(
-                Text::new(
-                    label_owned.clone(),
-                    ui_font,
-                    crate::theme::type_scale::body(),
-                )
+                title_text(label_owned.clone(), ui_font)
                 .with_color(red),
             ))
             .with_border(Border::all(1.0).with_border_color(border))
-            .with_padding_left(14.0)
-            .with_padding_right(14.0)
-            .with_padding_top(8.0)
-            .with_padding_bottom(8.0)
+            .with_padding_left(CONTROL_PADDING_X)
+            .with_padding_right(CONTROL_PADDING_X)
+            .with_padding_top(CONTROL_PADDING_Y)
+            .with_padding_bottom(CONTROL_PADDING_Y)
             .with_background_color(bg)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .finish()
         })
         .on_click(move |ctx, _, _| {
@@ -280,16 +262,16 @@ pub fn segmented_control(
                     theme.sub_text()
                 };
                 Container::new(
-                    Text::new(label.clone(), ui_font, crate::theme::type_scale::body())
+                    title_text(label.clone(), ui_font)
                         .with_color(color)
                         .finish(),
                 )
                 .with_background_color(bg)
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
-                .with_padding_left(13.0)
-                .with_padding_right(13.0)
-                .with_padding_top(5.0)
-                .with_padding_bottom(5.0)
+                .with_padding_left(CONTROL_PADDING_X)
+                .with_padding_right(CONTROL_PADDING_X)
+                .with_padding_top(1.0)
+                .with_padding_bottom(1.0)
                 .finish()
             })
             .on_click(move |ctx, _, _| {
@@ -302,7 +284,7 @@ pub fn segmented_control(
         .with_background_color(theme.surface_2())
         .with_border(Border::all(1.0).with_border_color(theme.outline()))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
-        .with_uniform_padding(3.0)
+        .with_uniform_padding(2.0)
         .finish()
 }
 
@@ -358,8 +340,7 @@ pub fn select_control_with_scroll(
     scroll: Option<ClippedScrollStateHandle>,
 ) -> Box<dyn Element> {
     let label_owned = current_label.to_string();
-    let chevron = if is_open { "▴" } else { "▾" };
-    let chevron_owned = chevron.to_string();
+    let chevron = if is_open { crate::icons::AppIcon::ChevronUp } else { crate::icons::AppIcon::ChevronDown };
     let border_color = if is_open {
         theme.accent
     } else {
@@ -367,6 +348,7 @@ pub fn select_control_with_scroll(
     };
     let theme_c = *theme;
 
+    let width = width.max(PICKER_MIN_WIDTH);
     let button: Box<dyn Element> = Box::new(
         Hoverable::new(button_hover, move |state| {
             let bg = if state.is_hovered() {
@@ -378,28 +360,18 @@ pub fn select_control_with_scroll(
                 .with_main_axis_size(MainAxisSize::Max)
                 .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
+                .with_spacing(6.0)
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(
-                            label_owned.clone(),
-                            ui_font,
-                            crate::theme::type_scale::body(),
-                        )
+                        title_text(label_owned.clone(), ui_font)
                         .with_color(theme_c.main_text())
                         .finish(),
                     )
                     .finish(),
                 )
                 .with_child(
-                    Text::new(
-                        chevron_owned.clone(),
-                        ui_font,
-                        crate::theme::type_scale::caption(),
-                    )
-                    .with_color(theme_c.sub_text())
-                    .finish(),
+                    crate::icons::render_icon(chevron, theme_c.sub_text(), 14.0),
                 )
                 .finish();
             ConstrainedBox::new(
@@ -407,10 +379,10 @@ pub fn select_control_with_scroll(
                     .with_background_color(bg)
                     .with_border(Border::all(1.0).with_border_color(border_color))
                     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
-                    .with_padding_left(12.0)
-                    .with_padding_right(10.0)
-                    .with_padding_top(8.0)
-                    .with_padding_bottom(8.0)
+                    .with_padding_left(CONTROL_PADDING_X)
+                    .with_padding_right(CONTROL_PADDING_X)
+                    .with_padding_top(CONTROL_PADDING_Y)
+                    .with_padding_bottom(CONTROL_PADDING_Y)
                     .finish(),
             )
             .with_min_width(width)
@@ -464,7 +436,7 @@ pub fn select_control_with_scroll(
                     .with_child(
                         Shrinkable::new(
                             1.0,
-                            Text::new(label.clone(), ui_font, crate::theme::type_scale::body())
+                            title_text(label.clone(), ui_font)
                                 .with_color(color)
                                 .finish(),
                         )

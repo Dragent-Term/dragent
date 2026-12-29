@@ -1,6 +1,7 @@
 //! Terminal git and branches actions.
 //!
 //! handle_terminal_git_action: moved verbatim; same behavior.
+use crate::workspace::ErrorNotice;
 
 use super::terminal_helpers::{
     checkpoint_preview_body, current_branch, fetch_conversation_for_resume,
@@ -161,8 +162,7 @@ impl TerminalView {
                         if let Err(err) = result {
                             log::warn!("[git] stage/unstage failed: {err}");
                             view.show_error_notice(
-                                ("Git index failed".to_string(), err.to_string()),
-                                vctx,
+                                (ErrorNotice::GitIndexFailed, err.to_string()),                                vctx,
                             );
                         }
                         let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
@@ -202,8 +202,12 @@ impl TerminalView {
                             log::warn!("[git] stage all failed: {err}");
                             view.show_error_notice(
                                 (
-                                    "Git operation failed".to_string(),
-                                    format!("Could not stage all files: {err}"),
+                                    ErrorNotice::GitOperationFailed,
+                                    crate::i18n::translate_fmt(
+                                        "terminal.git.msg-stage-all",
+                                        "Could not stage all files: {err}",
+                                        &[("err", err.as_str())],
+                                    ),
                                 ),
                                 vctx,
                             );
@@ -234,8 +238,8 @@ impl TerminalView {
                             log::warn!("[git] unstage all failed: {err}");
                             view.show_error_notice(
                                 (
-                                    "Git operation failed".to_string(),
-                                    format!("Could not unstage all files: {err}"),
+                                    ErrorNotice::GitOperationFailed,
+                                    crate::i18n::translate_fmt("terminal.git.msg-unstage-all", "Could not unstage all files: {err}", &[("err", err.as_str())]),
                                 ),
                                 vctx,
                             );
@@ -252,9 +256,14 @@ impl TerminalView {
             }
             TerminalAction::DiscardBranchFile { rel_path } => {
                 self.pending_confirm = Some(crate::confirm::ConfirmRequest::destructive(
-                    "Discard changes to this file?",
-                    format!("'{rel_path}' will be restored to its last committed state. This cannot be undone."),
-                    "Discard",
+                    crate::i18n::translate_static("terminal.confirm.discard-file-title", "Discard changes to this file?"),
+                    crate::i18n::translate_fmt(
+                        "terminal.confirm.discard-file-body",
+                        "'{path}' will be restored to its last committed state. This cannot be undone.",
+                        &[("path", rel_path.as_str())],
+                    ),
+                    crate::i18n::translate_static("terminal.confirm.discard-label", "Discard"),
+                    
                     TerminalAction::DiscardBranchFileConfirmed { rel_path: rel_path.clone() },
                 ));
                 ctx.notify();
@@ -290,8 +299,8 @@ impl TerminalView {
                             log::warn!("[git] discard file failed: {err}");
                             view.show_error_notice(
                                 (
-                                    "Git operation failed".to_string(),
-                                    format!("Could not discard file: {err}"),
+                                    ErrorNotice::GitOperationFailed,
+                                    crate::i18n::translate_fmt("terminal.git.msg-discard-file", "Could not discard file: {err}", &[("err", err.as_str())]),
                                 ),
                                 vctx,
                             );
@@ -314,9 +323,18 @@ impl TerminalView {
                     return;
                 }
                 self.pending_confirm = Some(crate::confirm::ConfirmRequest::destructive(
-                    "Discard all changes?",
-                    "Every tracked file will be restored to its last committed state. New (untracked) files are left alone. This cannot be undone.",
-                    "Discard All",
+                    crate::i18n::translate(
+                        crate::terminal::ids::CONFIRM_DISCARD_ALL_TITLE,
+                        "Discard all changes?",
+                    ),
+                    crate::i18n::translate(
+                        crate::terminal::ids::CONFIRM_DISCARD_ALL_BODY,
+                        "Every tracked file will be restored to its last committed state. New (untracked) files are left alone. This cannot be undone.",
+                    ),
+                    crate::i18n::translate(
+                        crate::terminal::ids::CONFIRM_DISCARD_ALL_LABEL,
+                        "Discard All",
+                    ),
                     TerminalAction::DiscardAllBranchChangesConfirmed,
                 ));
                 ctx.notify();
@@ -333,13 +351,27 @@ impl TerminalView {
                     return;
                 }
                 self.pending_confirm = Some(crate::confirm::ConfirmRequest::destructive(
-                    "Discard all staged changes?",
-                    format!(
-                        "{} staged file{} will be restored to its last committed state. This cannot be undone.",
-                        staged_paths.len(),
-                        if staged_paths.len() == 1 { "" } else { "s" },
+                    crate::i18n::translate(
+                        crate::terminal::ids::CONFIRM_DISCARD_STAGED_TITLE,
+                        "Discard all staged changes?",
                     ),
-                    "Discard All",
+                    crate::i18n::translate_fmt(
+                        if staged_paths.len() == 1 {
+                            crate::terminal::ids::CONFIRM_DISCARD_STAGED_BODY_ONE
+                        } else {
+                            crate::terminal::ids::CONFIRM_DISCARD_STAGED_BODY_OTHER
+                        },
+                        if staged_paths.len() == 1 {
+                            "{count} staged file will be restored to its last committed state. This cannot be undone."
+                        } else {
+                            "{count} staged files will be restored to its last committed state. This cannot be undone."
+                        },
+                        &[("count", &staged_paths.len().to_string())],
+                    ),
+                    crate::i18n::translate_static(
+                        crate::terminal::ids::CONFIRM_DISCARD_ALL_LABEL,
+                        "Discard All",
+                    ),
                     TerminalAction::DiscardAllStagedChangesConfirmed,
                 ));
                 ctx.notify();
@@ -371,8 +403,8 @@ impl TerminalView {
                             log::warn!("[git] discard staged failed: {err}");
                             view.show_error_notice(
                                 (
-                                    "Git operation failed".to_string(),
-                                    format!("Could not discard staged changes: {err}"),
+                                    ErrorNotice::GitOperationFailed,
+                                    crate::i18n::translate_fmt("terminal.git.msg-discard-staged", "Could not discard staged changes: {err}", &[("err", err.as_str())]),
                                 ),
                                 vctx,
                             );
@@ -406,8 +438,8 @@ impl TerminalView {
                             log::warn!("[git] discard all failed: {err}");
                             view.show_error_notice(
                                 (
-                                    "Git operation failed".to_string(),
-                                    format!("Could not discard all changes: {err}"),
+                                    ErrorNotice::GitOperationFailed,
+                                    crate::i18n::translate_fmt("terminal.git.msg-discard-all", "Could not discard all changes: {err}", &[("err", err.as_str())]),
                                 ),
                                 vctx,
                             );
@@ -436,27 +468,25 @@ impl TerminalView {
                     return;
                 }
                 let cwd = self.git_repo_status.read(ctx, |m, _| m.cwd.clone());
-                let agent_api = self.agent_api.clone();
-                let selected = crate::settings::AppSettings::global()
-                    .selected_model
-                    .clone();
-                let model = crate::settings::git_consumers::commit_ai_model(&selected);
                 let editor = self.branch_diff_commit_editor.clone();
 
                 self.branch_diff_op = BranchDiffOp::Generating;
                 ctx.notify();
 
-                let (tx, rx) = async_channel::bounded::<String>(1);
+                let (tx, rx) = async_channel::bounded::<Result<String, String>>(1);
                 crate::bg::detach(move || {
-                    let result = generate_commit_message_llm(&cwd, &staged, &agent_api, &model);
+                    let result = generate_commit_message_llm(&cwd, &staged);
                     let _ = tx.send_blocking(result);
                 });
 
                 ctx.spawn_stream_local(
                     rx,
-                    move |view, msg, vctx| {
+                    move |view, message, vctx| {
                         view.branch_diff_op = BranchDiffOp::None;
-                        vctx.update_view(&editor, move |e, ectx| e.set_text(&msg, ectx));
+                        match message {
+                            Ok(message) => vctx.update_view(&editor, move |e, ectx| e.set_text(&message, ectx)),
+                            Err(why) => view.show_error_notice((ErrorNotice::CouldntGenerateCommitMessage, why), vctx),
+                        }
                         vctx.notify();
                     },
                     |_, _| {},
@@ -544,8 +574,7 @@ impl TerminalView {
                         } else {
                             log::error!("[commit] git commit failed: {}", err.trim());
                             view.show_error_notice(
-                                ("Commit failed".to_string(), err.trim().to_string()),
-                                vctx,
+                                (ErrorNotice::CommitFailed, err.trim().to_string()),                                vctx,
                             );
                         }
                         let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
@@ -675,8 +704,7 @@ impl TerminalView {
                             view.error_toast = None;
                             vctx.update_view(&editor, |e, ectx| e.set_text("", ectx));
                         } else {
-                            view.show_error_notice(("Commit & push failed".to_string(), err), vctx);
-                        }
+                            view.show_error_notice((ErrorNotice::CommitPushFailed, err), vctx);                        }
                         let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
                         vctx.update_model(&git_status_handle, |model, mctx| {
                             model.finish_operation(
@@ -756,8 +784,7 @@ impl TerminalView {
                             // Surfaced in the branch panel's error line (e.g. a
                             // merge conflict needs the user's hands anyway).
                             view.show_error_notice(
-                                ("Branch operation failed".to_string(), err),
-                                vctx,
+                                (ErrorNotice::BranchOperationFailed, err),                                vctx,
                             );
                         }
                         let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
@@ -819,7 +846,7 @@ impl TerminalView {
                         });
                         if !err.is_empty() {
                             view.show_error_notice(
-                                ("Branch operation failed".to_string(), err),
+                                (ErrorNotice::BranchOperationFailed, err),
                                 vctx,
                             );
                         }
@@ -878,8 +905,7 @@ impl TerminalView {
                     return;
                 }
                 if let Err(why) = validate_branch_name(&raw) {
-                    self.show_error_notice(("Invalid branch name".to_string(), why), ctx);
-                    ctx.notify();
+                    self.show_error_notice((ErrorNotice::InvalidBranchName, why), ctx);                    ctx.notify();
                     return;
                 }
                 self.branch_diff_op = BranchDiffOp::Committing;
@@ -917,13 +943,20 @@ impl TerminalView {
                 if dirty > 0 && !force {
                     self.branch_menu_open = false;
                     self.pending_confirm = Some(crate::confirm::ConfirmRequest::destructive(
-                        "Switch branch with uncommitted changes?",
-                        format!(
-                            "{dirty} uncommitted change(s) will be carried over to '{name}'. \
-                             If any of them conflict with that branch, git will refuse and \
-                             nothing will move. Commit or stash first to keep them on '{current}'."
+                        crate::i18n::translate_static(
+                            "terminal.confirm.switch-branch-title",
+                            "Switch branch with uncommitted changes?",
                         ),
-                        "Switch anyway",
+                        crate::i18n::translate_fmt(
+                            "terminal.confirm.switch-branch-body",
+                            "{dirty} uncommitted change(s) will be carried over to '{name}'. If any of them conflict with that branch, git will refuse and nothing will move. Commit or stash first to keep them on '{current}'.",
+                            &[
+                                ("dirty", &dirty.to_string()),
+                                ("name", name.as_str()),
+                                ("current", current.as_str()),
+                            ],
+                        ),
+                        crate::i18n::translate_static("terminal.confirm.switch-anyway", "Switch anyway"),
                         TerminalAction::SwitchBranch {
                             name: name.clone(),
                             force: true,
@@ -956,7 +989,7 @@ impl TerminalView {
                     return;
                 }
                 if let Err(why) = validate_branch_name(&raw) {
-                    self.show_error_notice(("Invalid branch name".to_string(), why), ctx);
+                    self.show_error_notice((ErrorNotice::InvalidBranchName, why), ctx);
                     ctx.notify();
                     return;
                 }

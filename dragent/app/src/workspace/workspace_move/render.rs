@@ -62,7 +62,7 @@ impl WorkspaceView {
         let dialog = self.workspace_move.as_ref()?;
         let ui = self.ui_font;
         let subtitle = match &dialog.source {
-            Some(source) => format!("Branch {} · from {}", source.branch, dialog.source_label),
+            Some(source) => crate::i18n::translate_fmt("workspace.workspace_move.branch-from", "Branch {branch} · from {source}", &[("branch", source.branch.as_str()), ("source", dialog.source_label.as_str())]),
             None => dialog.source_label.clone(),
         };
         let (body, footer): (Box<dyn Element>, Option<Box<dyn Element>>) =
@@ -83,10 +83,7 @@ impl WorkspaceView {
                                 )).finish())
                                 .with_child(mui::text(
                                     ui,
-                                    format!(
-                                        "Looking for a checkout of this repository on {}…",
-                                        dest.label()
-                                    ),
+                                    crate::i18n::translate_fmt("workspace.workspace_move.looking-for-checkout", "Looking for a checkout of this repository on {dest}…", &[("dest", dest.label().as_str())]),
                                     13.0,
                                     theme.main_text(),
                                 ))
@@ -94,7 +91,7 @@ impl WorkspaceView {
                         )
                         .with_child(mui::text(
                             ui,
-                            "Matching by git remote URL among the projects saved there.",
+                            &crate::i18n::translate("workspace.workspace_move.matching-by-remote", "Matching by git remote URL among the projects saved there."),
                             12.0,
                             theme.sub_text(),
                         ))
@@ -102,7 +99,7 @@ impl WorkspaceView {
                     Some(self.move_footer(
                         theme,
                         None,
-                        vec![("cancel", "Cancel", Variant::Secondary, true, WorkspaceMoveAction::Close)],
+                        vec![("cancel", crate::i18n::intern_label(crate::i18n::translate("tasks.form.cancel", "Cancel")), Variant::Secondary, true, WorkspaceMoveAction::Close)],
                     )),
                 ),
                 MoveStage::ChooseFolder { dest, browser } => {
@@ -134,8 +131,7 @@ impl WorkspaceView {
                         )
                         .with_child(mui::text(
                             ui,
-                            "The work is being copied directly between the machines over their existing connections. \
-                             The source is not changed by a failed move.",
+                            &crate::i18n::translate("workspace.workspace_move.copying-between-machines", "The work is being copied directly between the machines over their existing connections. The source is not changed by a failed move."),
                             12.0,
                             theme.sub_text(),
                         ))
@@ -150,14 +146,13 @@ impl WorkspaceView {
                             theme,
                             ui,
                             Tone::Error,
-                            "Move didn't finish",
+                            crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.move-didnt-finish", "Move didn't finish")),
                             Some(error.clone()),
                             None,
                         ))
                         .with_child(mui::text(
                             ui,
-                            "Nothing at the source was changed: its branch, files and \
-                             uncommitted work are exactly as they were.",
+                            &crate::i18n::translate("workspace.workspace_move.nothing-changed", "Nothing at the source was changed: its branch, files and uncommitted work are exactly as they were."),
                             12.5,
                             theme.sub_text(),
                         ))
@@ -166,8 +161,8 @@ impl WorkspaceView {
                         theme,
                         None,
                         vec![
-                            ("close", "Close", Variant::Secondary, true, WorkspaceMoveAction::Close),
-                            ("retry", "Try again", Variant::Primary, true, WorkspaceMoveAction::RetryMove),
+                            ("close", crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.close", "Close")), Variant::Secondary, true, WorkspaceMoveAction::Close),
+                            ("retry", crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.try-again", "Try again")), Variant::Primary, true, WorkspaceMoveAction::RetryMove),
                         ],
                     )),
                 ),
@@ -179,11 +174,9 @@ impl WorkspaceView {
                             theme,
                             ui,
                             Tone::Success,
-                            &format!("Moved to {}", dest.label()),
+                            &crate::i18n::translate_fmt("workspace.workspace_move.moved-to", "Moved to {dest}", &[("dest", dest.label().as_str())]),
                             Some(
-                                "The workspace is open from the destination now. Its \
-                                 terminal sessions still live on the source machine."
-                                    .into(),
+                                crate::i18n::translate("workspace.workspace_move.open-from-destination", "The workspace is open from the destination now. Its terminal sessions still live on the source machine."),
                             ),
                             None,
                         ))
@@ -193,13 +186,8 @@ impl WorkspaceView {
                             theme,
                             ui,
                             Tone::Warning,
-                            "Uncommitted work on the source",
-                            Some(format!(
-                                "Deleting the source workspace also removes its uncommitted \
-                                 changes from {}. The copies now on {} are unaffected.",
-                                dialog.source_label,
-                                dest.label()
-                            )),
+                            crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.uncommitted-work-on-source", "Uncommitted work on the source")),
+                            Some(crate::i18n::translate_fmt("workspace.workspace_move.deleting-source-removes", "Deleting the source workspace also removes its uncommitted changes from {source}. The copies now on {dest} are unaffected.", &[("source", dialog.source_label.as_str()), ("dest", dest.label().as_str())])),
                             None,
                         ));
                     }
@@ -208,7 +196,7 @@ impl WorkspaceView {
                         Some(self.move_footer(
                             theme,
                             None,
-                            vec![("done", "Done", Variant::Primary, true, WorkspaceMoveAction::FinishMove)],
+                            vec![("done", crate::i18n::intern_label(crate::i18n::translate("automations.agent-state.done", "Done")), Variant::Primary, true, WorkspaceMoveAction::FinishMove)],
                         )),
                     )
                 }
@@ -224,7 +212,7 @@ impl WorkspaceView {
                 theme,
                 ui,
                 AppIcon::ArrowRight,
-                "Move workspace",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.move-workspace-title", "Move workspace")),
                 Some(&subtitle),
             ),
             body,
@@ -344,7 +332,7 @@ impl WorkspaceView {
             None,
             vec![(
                 "cancel",
-                "Cancel",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.common.cancel", "Cancel")),
                 Variant::Secondary,
                 true,
                 WorkspaceMoveAction::Close,
@@ -356,7 +344,7 @@ impl WorkspaceView {
                     theme,
                     ui,
                     Tone::Error,
-                    "This workspace can't move",
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.cant-move", "This workspace can't move")),
                     Some(error.clone()),
                     None,
                 ),
@@ -374,7 +362,7 @@ impl WorkspaceView {
                     )
                     .with_child(mui::text(
                         ui,
-                        "Reading this workspace…",
+                        &crate::i18n::translate("workspace.workspace_move.reading-workspace", "Reading this workspace…"),
                         13.0,
                         theme.main_text(),
                     ))
@@ -393,9 +381,9 @@ impl WorkspaceView {
             DestinationLeading::ThisComputer,
             this_computer_label().to_string(),
             if local_current {
-                "Current location".into()
+                crate::i18n::translate("workspace.workspace_move.current-location", "Current location")
             } else {
-                "On this computer".into()
+                crate::i18n::translate("workspace.workspace_move.on-this-computer", "On this computer")
             },
             !local_current,
             MoveDestination::Local,
@@ -408,13 +396,13 @@ impl WorkspaceView {
             };
             let current = dest.is_current_location(&dialog.source_root);
             let detail = if current {
-                "Current location".to_string()
+                crate::i18n::translate("workspace.workspace_move.current-location", "Current location")
             } else {
                 match status {
                     MachineStatus::Connected => {
-                        format!("Connected · {}", endpoint_label(machine))
+                        crate::i18n::translate_fmt("workspace.workspace_move.connected-endpoint", "Connected · {endpoint}", &[("endpoint", &endpoint_label(machine))])
                     }
-                    MachineStatus::Idle | MachineStatus::Error => "Not connected".into(),
+                    MachineStatus::Idle | MachineStatus::Error => crate::i18n::translate("workspace.add_project.status-not-connected", "Not connected"),
                     MachineStatus::Connecting | MachineStatus::Reconnecting => {
                         status.label().to_string()
                     }
@@ -432,12 +420,9 @@ impl WorkspaceView {
         }
 
         let intro = if source.dirty {
-            format!(
-                "Move “{}” (with its uncommitted changes) from {} to…",
-                source.branch, dialog.source_label
-            )
+            crate::i18n::translate_fmt("workspace.workspace_move.move-with-changes", "Move “{branch}” (with its uncommitted changes) from {source} to…", &[("branch", source.branch.as_str()), ("source", dialog.source_label.as_str())])
         } else {
-            format!("Move “{}” from {} to…", source.branch, dialog.source_label)
+            crate::i18n::translate_fmt("workspace.workspace_move.move-from-to", "Move “{branch}” from {source} to…", &[("branch", source.branch.as_str()), ("source", dialog.source_label.as_str())])
         };
         (
             Flex::column()
@@ -463,17 +448,13 @@ impl WorkspaceView {
             .with_spacing(12.0)
             .with_child(mui::text(
                 ui,
-                format!(
-                    "No checkout of this repository was found on {}.",
-                    dest.label()
-                ),
+                crate::i18n::translate_fmt("workspace.workspace_move.no-checkout-found", "No checkout of this repository was found on {dest}.", &[("dest", dest.label().as_str())]),
                 13.0,
                 theme.main_text(),
             ))
             .with_child(mui::text(
                 ui,
-                "Choose a folder there that is a checkout of the same repository \
-                 (its git remote must match this workspace's), or cancel the move.",
+                &crate::i18n::translate("workspace.workspace_move.choose-same-repo-folder", "Choose a folder there that is a checkout of the same repository (its git remote must match this workspace's), or cancel the move."),
                 12.5,
                 theme.sub_text(),
             ));
@@ -482,7 +463,7 @@ impl WorkspaceView {
                 theme,
                 ui,
                 Tone::Error,
-                "That folder won't work",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.folder-wont-work", "That folder won't work")),
                 Some(error.clone()),
                 None,
             ));
@@ -495,7 +476,7 @@ impl WorkspaceView {
                 vec![
                     (
                         "cancel",
-                        "Cancel",
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.common.cancel", "Cancel")),
                         Variant::Secondary,
                         true,
                         WorkspaceMoveAction::Close,
@@ -503,9 +484,9 @@ impl WorkspaceView {
                     (
                         "choose-folder",
                         if matches!(dest, MoveDestination::Local) {
-                            "Choose a folder…"
+                            crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.choose-a-folder", "Choose a folder…"))
                         } else {
-                            "Browse on the machine…"
+                            crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.browse-on-machine", "Browse on the machine…"))
                         },
                         Variant::Primary,
                         true,
@@ -519,20 +500,20 @@ impl WorkspaceView {
                     theme,
                     Some((
                         "browser-back",
-                        "Back",
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.tour.back", "Back")),
                         WorkspaceMoveAction::RemoteBrowserCancel,
                     )),
                     vec![
                         (
                             "cancel",
-                            "Cancel",
+                            crate::i18n::intern_label(crate::i18n::translate("workspace.common.cancel", "Cancel")),
                             Variant::Secondary,
                             true,
                             WorkspaceMoveAction::Close,
                         ),
                         (
                             "use-folder",
-                            "Use this folder",
+                            crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.use-this-folder", "Use this folder")),
                             Variant::Primary,
                             !browser.loading && browser.error.is_none(),
                             WorkspaceMoveAction::RemoteUseFolder,
@@ -551,7 +532,7 @@ impl WorkspaceView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(1.0);
         if browser.loading {
-            list = list.with_child(mui::text(ui, "Loading…", 12.5, theme.sub_text()));
+            list = list.with_child(mui::text(ui, &crate::i18n::translate("workspace.workspace_move.loading", "Loading…"), 12.5, theme.sub_text()));
         } else if let Some(error) = &browser.error {
             list = list.with_child(mui::text(ui, error.clone(), 12.5, theme.ui_red()));
         } else {
@@ -568,7 +549,7 @@ impl WorkspaceView {
             if folders.is_empty() {
                 list = list.with_child(mui::text(
                     ui,
-                    "This folder is empty",
+                    &crate::i18n::translate("workspace.workspace_move.folder-empty", "This folder is empty"),
                     12.5,
                     theme.sub_text(),
                 ));
@@ -692,13 +673,13 @@ impl WorkspaceView {
         let ui = self.ui_font;
         let Some(source) = &dialog.source else {
             return (
-                mui::text(ui, "Reading this workspace…", 13.0, theme.main_text()),
+                mui::text(ui, &crate::i18n::translate("workspace.workspace_move.reading-workspace", "Reading this workspace…"), 13.0, theme.main_text()),
                 Some(self.move_footer(
                     theme,
                     None,
                     vec![(
                         "cancel",
-                        "Cancel",
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.common.cancel", "Cancel")),
                         Variant::Secondary,
                         true,
                         WorkspaceMoveAction::Close,
@@ -714,12 +695,7 @@ impl WorkspaceView {
             .with_spacing(12.0)
             .with_child(mui::text(
                 ui,
-                format!(
-                    "Move “{}” from {} to {}.",
-                    source.branch,
-                    dialog.source_label,
-                    dest.label()
-                ),
+                crate::i18n::translate_fmt("workspace.workspace_move.move-from-to-dest", "Move “{branch}” from {source} to {dest}.", &[("branch", source.branch.as_str()), ("source", dialog.source_label.as_str()), ("dest", dest.label().as_str())]),
                 13.0,
                 theme.main_text(),
             ))
@@ -728,16 +704,16 @@ impl WorkspaceView {
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                     .with_spacing(8.0)
-                    .with_child(mui::detail_row(ui, theme, "Branch", source.branch.clone()))
-                    .with_child(mui::detail_row(ui, theme, "Project there", project_display))
+                    .with_child(mui::detail_row(ui, theme, crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.branch-label", "Branch")), source.branch.clone()))
+                    .with_child(mui::detail_row(ui, theme, crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.project-there", "Project there")), project_display))
                     .with_child(mui::detail_row(
                         ui,
                         theme,
-                        "Uncommitted changes",
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.uncommitted-changes-label", "Uncommitted changes")),
                         if source.dirty {
-                            "Will be carried over".into()
+                            crate::i18n::translate("workspace.workspace_move.will-be-carried-over", "Will be carried over")
                         } else {
-                            "None".into()
+                            crate::i18n::translate("workspace.workspace_move.none", "None")
                         },
                     ))
                     .finish(),
@@ -745,25 +721,15 @@ impl WorkspaceView {
             .with_child(self.delete_source_checkbox(theme, dialog));
         if source.dirty {
             let detail = if dialog.delete_source {
-                format!(
-                    "This workspace has uncommitted changes. They will be copied to {}, \
-                     and deleting the source workspace removes them from {} too. \
-                     Committed work stays in the repository on the source.",
-                    dest.label(),
-                    dialog.source_label
-                )
+                crate::i18n::translate_fmt("workspace.workspace_move.dirty-delete-detail", "This workspace has uncommitted changes. They will be copied to {dest}, and deleting the source workspace removes them from {source} too. Committed work stays in the repository on the source.", &[("dest", dest.label().as_str()), ("source", dialog.source_label.as_str())])
             } else {
-                format!(
-                    "This workspace has uncommitted changes. They will be copied to {}; \
-                     the source copy stays where it is.",
-                    dest.label()
-                )
+                crate::i18n::translate_fmt("workspace.workspace_move.dirty-keep-detail", "This workspace has uncommitted changes. They will be copied to {dest}; the source copy stays where it is.", &[("dest", dest.label().as_str())])
             };
             body = body.with_child(mui::notice(
                 theme,
                 ui,
                 Tone::Warning,
-                "Uncommitted work",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.uncommitted-work", "Uncommitted work")),
                 Some(detail),
                 None,
             ));
@@ -776,14 +742,14 @@ impl WorkspaceView {
                 vec![
                     (
                         "cancel",
-                        "Cancel",
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.common.cancel", "Cancel")),
                         Variant::Secondary,
                         true,
                         WorkspaceMoveAction::Close,
                     ),
                     (
                         "move",
-                        "Move workspace",
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.workspace_move.move-workspace-title", "Move workspace")),
                         Variant::Primary,
                         true,
                         WorkspaceMoveAction::StartMove,
@@ -801,7 +767,7 @@ impl WorkspaceView {
         let ui = self.ui_font;
         let id = self.workspace_view_id;
         let checked = dialog.delete_source;
-        let label = format!("Delete the workspace on {}", dialog.source_label);
+        let label = crate::i18n::translate_fmt("workspace.workspace_move.delete-workspace-on", "Delete the workspace on {source}", &[("source", dialog.source_label.as_str())]);
         let theme_owned = *theme;
         let checkbox = Hoverable::new(self.mouse("workspace_move:delete-source"), move |_| {
             let bx = Container::new(if checked {
@@ -850,11 +816,7 @@ impl WorkspaceView {
             .with_child(
                 Container::new(mui::text(
                     ui,
-                    format!(
-                        "Only after the move succeeds: the {} workspace closes and its \
-                         worktree checkout there is removed. The repository itself stays.",
-                        dialog.source_label
-                    ),
+                    crate::i18n::translate_fmt("workspace.workspace_move.only-after-success", "Only after the move succeeds: the {source} workspace closes and its worktree checkout there is removed. The repository itself stays.", &[("source", dialog.source_label.as_str())]),
                     11.5,
                     theme.sub_text(),
                 ))

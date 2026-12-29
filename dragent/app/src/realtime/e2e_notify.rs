@@ -84,6 +84,7 @@ pub fn kind_code(kind: Kind) -> u8 {
         Kind::AgentNeedsYou => 2,
         Kind::AgentError => 3,
         Kind::Automation => 4,
+        Kind::SnoozedBack => 5,
     }
 }
 

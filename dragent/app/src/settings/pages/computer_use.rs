@@ -13,7 +13,7 @@ use crate::theme::Theme;
 use super::super::action::SettingsAction;
 use super::super::settings_view::SettingsView;
 use super::super::widgets::{
-    card_rows, group_label, link_button, page_header, secondary_button, setting_row, status_badge,
+    card_rows, group_label, next_card, link_button, page_header, secondary_button, setting_row, status_badge,
     toggle_row,
 };
 
@@ -31,8 +31,8 @@ pub fn render_computer_use(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
                 ui_font,
                 id,
                 view.hover("computer_use_enabled"),
-                "Enable computer use",
-                Some("Allow agents to read and control desktop apps."),
+                &crate::i18n::translate("settings.computer-use.enable", "Enable computer use"),
+                Some(&crate::i18n::translate("settings.computer-use.enable-desc", "Allow agents to read and control desktop apps.")),
                 settings.enabled,
                 SettingsAction::ToggleComputerUse,
             ),
@@ -41,10 +41,40 @@ pub fn render_computer_use(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
                 ui_font,
                 id,
                 view.hover("computer_use_confirm"),
-                "Require confirmation",
-                Some("Approve actions before an agent changes anything in another app."),
+                &crate::i18n::translate("settings.computer-use.confirm", "Require confirmation"),
+                Some(&crate::i18n::translate("settings.computer-use.confirm-desc", "Approve actions before an agent changes anything in another app.")),
                 settings.require_confirmation,
                 SettingsAction::ToggleComputerUseConfirm,
+            ),
+        ],
+    );
+
+    let pictures_card = card_rows(
+        theme,
+        vec![
+            toggle_row(
+                theme,
+                ui_font,
+                id,
+                view.hover("chat_window_shortcut"),
+                &crate::i18n::translate("settings.computer-use.window-shortcut", "Picture a window with a shortcut"),
+                Some(&crate::i18n::translate_fmt(
+                    "settings.computer-use.window-shortcut-desc",
+                    "Press {shortcut} in any app: a picture of the window in front goes into the message box of your last chat.",
+                    &[("shortcut", crate::workspace::shortcut_label("snap-window").as_str())],
+                )),
+                settings.window_shortcut,
+                SettingsAction::ToggleWindowShortcut,
+            ),
+            toggle_row(
+                theme,
+                ui_font,
+                id,
+                view.hover("chat_page_with_message"),
+                &crate::i18n::translate("settings.computer-use.page-with-message", "Send the open page along"),
+                Some(&crate::i18n::translate("settings.computer-use.page-with-message-desc", "When a message is about the page in the browser beside the chat, a picture of the page goes with it.")),
+                settings.page_with_message,
+                SettingsAction::TogglePageWithMessage,
             ),
         ],
     );
@@ -54,12 +84,8 @@ pub fn render_computer_use(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
     if settings.allowed_apps.is_empty() {
         app_rows.push(
             Container::new(
-                Text::new(
-                    "All apps are allowed, except protected apps. Add app names to limit where agents can work."
-                        .to_string(),
-                    ui_font,
-                    crate::theme::type_scale::body(),
-                )
+                crate::settings::widgets::note_text(crate::i18n::translate("settings.computer-use.empty", "All apps are allowed, except protected apps. Add app names to limit where agents can work.")
+                        .to_string(), ui_font)
                 .with_color(theme.sub_text())
                 .finish(),
             )
@@ -81,7 +107,7 @@ pub fn render_computer_use(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
                     .with_child(
                         Shrinkable::new(
                             1.0,
-                            Text::new(app_name, ui_font, crate::theme::type_scale::body())
+                            crate::settings::widgets::title_text(app_name, ui_font)
                                 .with_color(theme.main_text())
                                 .finish(),
                         )
@@ -92,7 +118,7 @@ pub fn render_computer_use(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
                         ui_font,
                         id,
                         view.hover(&format!("computer_app_remove_{app}")),
-                        "Remove",
+                        &crate::i18n::translate("settings.computer-use.remove", "Remove"),
                         SettingsAction::RemoveComputerApp(remove_name),
                     ))
                     .finish(),
@@ -136,7 +162,7 @@ pub fn render_computer_use(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
                 ui_font,
                 id,
                 view.hover("computer_app_add"),
-                "Add",
+                &crate::i18n::translate("settings.computer-use.add", "Add"),
                 SettingsAction::AllowComputerApp(String::new()),
             ))
             .finish(),
@@ -150,16 +176,11 @@ pub fn render_computer_use(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
     let allowlist_card = card_rows(theme, app_rows);
 
     let safety_note = Container::new(
-        Text::new(
-            "Computer use follows these controls for the Dragent agent, CLI and MCP tools. Password managers remain blocked."
-                .to_string(),
-            ui_font,
-            crate::theme::type_scale::body(),
-        )
+        crate::settings::widgets::note_text(crate::i18n::translate("settings.computer-use.safety-note", "Computer use follows these controls for the Dragent agent, CLI and MCP tools. Password managers remain blocked.")
+                .to_string(), ui_font)
         .with_color(theme.sub_text())
         .finish(),
     )
-    .with_padding_left(4.0)
     .finish();
 
     #[cfg(not(target_family = "wasm"))]
@@ -170,16 +191,17 @@ pub fn render_computer_use(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(16.0)
         .with_child(page_header(
             theme,
             ui_font,
-            "Computer use",
-            "Choose when agents can use your desktop and which apps they may control.",
+            &crate::i18n::translate("settings.nav.computer-use", "Computer use"),
+            &crate::i18n::translate("settings.computer-use.subtitle", "Choose when agents can use your desktop and which apps they may control."),
         ))
         .with_child(master_card)
-        .with_child(permissions_card)
-        .with_child(group_label(theme, ui_font, "Allowed apps"))
+        .with_child(next_card(permissions_card))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.computer-use.chat-pictures", "Pictures in chats")))
+        .with_child(pictures_card)
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.computer-use.allowed-apps", "Allowed apps")))
         .with_child(allowlist_card)
         .with_child(Container::new(safety_note).with_padding_top(16.0).finish())
         .finish()
@@ -193,24 +215,24 @@ fn permission_controls(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     let id = view.view_id;
     let report = view.computer_permissions.as_ref();
     let label = |value| match value {
-        Some(Access::Granted) => "Granted",
-        Some(Access::NotNeeded) => "Not required",
-        Some(Access::Missing) => "Not enabled",
-        Some(Access::Unavailable) => "Unavailable",
-        None => "Checking…",
+        Some(Access::Granted) => crate::i18n::translate("settings.computer-use.perm-granted", "Granted"),
+        Some(Access::NotNeeded) => crate::i18n::translate("settings.computer-use.perm-not-required", "Not required"),
+        Some(Access::Missing) => crate::i18n::translate("settings.computer-use.perm-not-enabled", "Not enabled"),
+        Some(Access::Unavailable) => crate::i18n::translate("settings.computer-use.perm-unavailable", "Unavailable"),
+        None => crate::i18n::translate("settings.computer-use.perm-checking", "Checking…"),
     };
     let mut rows = Vec::new();
     for (name, description, access, kind, key) in [
         (
-            "Accessibility",
-            "Read app controls and interact with them.",
+            crate::i18n::translate("settings.computer-use.accessibility", "Accessibility"),
+            crate::i18n::translate("settings.computer-use.accessibility-desc", "Read app controls and interact with them."),
             report.map(|p| p.accessibility),
             PermissionKind::Accessibility,
             "computer-accessibility",
         ),
         (
-            "Screen recording",
-            "Include a screenshot with the app’s state.",
+            crate::i18n::translate("settings.computer-use.screen-recording", "Screen recording"),
+            crate::i18n::translate("settings.computer-use.screen-recording-desc", "Include a screenshot with the app’s state."),
             report.map(|p| p.screen_recording),
             PermissionKind::ScreenRecording,
             "computer-screenshots",
@@ -219,15 +241,15 @@ fn permission_controls(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         let ready = matches!(access, Some(Access::Granted | Access::NotNeeded));
         let controls = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(12.0)
-            .with_child(status_badge(theme, ui, label(access), ready));
+            .with_spacing(8.0)
+            .with_child(status_badge(theme, ui, &label(access), ready));
         #[cfg(target_os = "macos")]
         let controls = controls.with_child(secondary_button(
             theme,
             ui,
             id,
             view.hover(key),
-            "Open Settings",
+            &crate::i18n::translate("settings.computer-use.open-settings", "Open Settings"),
             SettingsAction::OpenComputerPermission(kind),
         ));
         #[cfg(not(target_os = "macos"))]
@@ -235,20 +257,20 @@ fn permission_controls(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         rows.push(setting_row(
             theme,
             ui,
-            name,
-            Some(description),
+            &name,
+            Some(&description),
             controls.finish(),
         ));
     }
     rows.push(setting_row(
         theme,
         ui,
-        "Mouse & keyboard",
-        Some("Send clicks, keys, scrolling and drag actions."),
+        &crate::i18n::translate("settings.computer-use.mouse", "Mouse & keyboard"),
+        Some(&crate::i18n::translate("settings.computer-use.mouse-desc", "Send clicks, keys, scrolling and drag actions.")),
         status_badge(
             theme,
             ui,
-            label(report.map(|p| p.input)),
+            &label(report.map(|p| p.input)),
             matches!(
                 report.map(|p| p.input),
                 Some(Access::Granted | Access::NotNeeded)
@@ -257,8 +279,7 @@ fn permission_controls(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     ));
     let mut body = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_spacing(12.0)
-        .with_child(group_label(theme, ui, "System permissions"))
+        .with_child(group_label(theme, ui, &crate::i18n::translate("settings.computer-use.system-permissions", "System permissions")))
         .with_child(card_rows(theme, rows));
     let mut footer = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
@@ -269,10 +290,10 @@ fn permission_controls(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             ui,
             id,
             view.hover("computer-permissions-refresh"),
-            if view.computer_permissions_loading {
-                "Checking…"
+            &if view.computer_permissions_loading {
+                crate::i18n::translate("settings.computer-use.refresh-checking", "Checking…").to_string()
             } else {
-                "Refresh status"
+                crate::i18n::translate("settings.computer-use.refresh-status", "Refresh status")
             },
             SettingsAction::RefreshComputerPermissions,
         ));
@@ -283,20 +304,24 @@ fn permission_controls(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             ui,
             id,
             view.hover("computer-reset-request"),
-            "Reset access…",
+            &crate::i18n::translate("settings.computer-use.reset-access", "Reset access…"),
             SettingsAction::RequestComputerPermissionReset,
         ));
     }
-    body = body.with_child(footer.finish());
+    body = body.with_child(
+        Container::new(crate::settings::widgets::button_beside_cards(footer.finish()))
+            .with_padding_top(8.0)
+            .finish(),
+    );
     #[cfg(target_os = "macos")]
     if view.computer_reset_confirm {
-        body = body.with_child(card_rows(
+        body = body.with_child(Container::new(card_rows(
             theme,
             vec![setting_row(
                 theme,
                 ui,
-                "Reset OS permissions?",
-                Some("You will need to grant Accessibility and Screen Recording again."),
+                &crate::i18n::translate("settings.computer-use.reset-title", "Reset OS permissions?"),
+                Some(&crate::i18n::translate("settings.computer-use.reset-desc", "You will need to grant Accessibility and Screen Recording again.")),
                 Flex::row()
                     .with_spacing(8.0)
                     .with_child(secondary_button(
@@ -304,7 +329,7 @@ fn permission_controls(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                         ui,
                         id,
                         view.hover("computer-reset-cancel"),
-                        "Cancel",
+                        &crate::i18n::translate("settings.mobile.reset-cancel", "Cancel"),
                         SettingsAction::CancelComputerPermissionReset,
                     ))
                     .with_child(secondary_button(
@@ -312,18 +337,20 @@ fn permission_controls(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                         ui,
                         id,
                         view.hover("computer-reset-confirm"),
-                        "Reset access",
+                        &crate::i18n::translate("settings.computer-use.reset-confirm", "Reset access"),
                         SettingsAction::ConfirmComputerPermissionReset,
                     ))
                     .finish(),
             )],
-        ));
+        ))
+        .with_padding_top(12.0)
+        .finish());
     }
     #[cfg(not(target_os = "macos"))]
     if let Some(report) = report {
         if !report.notes.is_empty() {
             body = body.with_child(
-                Text::new(report.notes.join(" "), ui, crate::theme::type_scale::body())
+                crate::settings::widgets::note_text(report.notes.join(" "), ui)
                     .with_color(theme.sub_text())
                     .finish(),
             );
@@ -331,37 +358,39 @@ fn permission_controls(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     }
     if let Some(note) = &view.computer_permission_note {
         body = body.with_child(
-            Text::new(note.clone(), ui, crate::theme::type_scale::body())
-                .with_color(theme.sub_text())
-                .finish(),
+            Container::new(crate::settings::widgets::note_text(note.clone(), ui)
+                    .with_color(theme.sub_text())
+                    .finish())
+            .with_padding_top(8.0)
+            .finish(),
         );
     }
     let skill_enabled = crate::cli::agent_skill::computer_enabled();
-    body.with_child(group_label(theme, ui, "Agent access"))
+    body.with_child(group_label(theme, ui, &crate::i18n::translate("settings.computer-use.agent-access", "Agent access")))
         .with_child(card_rows(
             theme,
             vec![
                 setting_row(
                     theme,
                     ui,
-                    "Dragent agent",
-                    Some("Desktop guidance is included. No installation needed."),
-                    status_badge(theme, ui, "Built-in", true),
+                    &crate::i18n::translate("settings.computer-use.dragent-agent", "Dragent agent"),
+                    Some(&crate::i18n::translate("settings.computer-use.dragent-agent-desc", "Desktop guidance is included. No installation needed.")),
+                    status_badge(theme, ui, &crate::i18n::translate("settings.computer-use.built-in", "Built-in"), true),
                 ),
                 setting_row(
                     theme,
                     ui,
-                    "Other local agents",
-                    Some("Add desktop-control instructions to their shared skills folder."),
+                    &crate::i18n::translate("settings.computer-use.other-agents", "Other local agents"),
+                    Some(&crate::i18n::translate("settings.computer-use.other-agents-desc", "Add desktop-control instructions to their shared skills folder.")),
                     secondary_button(
                         theme,
                         ui,
                         id,
                         view.hover("computer-skill-install"),
-                        if skill_enabled {
-                            "Remove skill"
+                        &if skill_enabled {
+                            crate::i18n::translate("settings.computer-use.remove-skill", "Remove skill")
                         } else {
-                            "Install skill"
+                            crate::i18n::translate("settings.computer-use.install-skill", "Install skill")
                         },
                         SettingsAction::ToggleComputerSkill,
                     ),

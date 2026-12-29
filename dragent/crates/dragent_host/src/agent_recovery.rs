@@ -524,6 +524,176 @@ pub fn builtin(executable: &str) -> Option<SessionRecovery> {
                 &["--session", ID],
             )
         },
+        // `--session-id` names a new UUID; `--resume` continues one.
+        "grok" => SessionRecovery {
+            id_format: IdFormat::Uuid,
+            resume_flags: strings(&["--resume", "-r", "--load"]),
+            id_flags: strings(&["--session-id", "-s"]),
+            continue_flags: joined(&[CONTINUE, &["-c"]]),
+            one_shot_flags: strings(&[
+                "-p",
+                "--single",
+                "--print",
+                "--prompt-json",
+                "--prompt-file",
+            ]),
+            value_flags: strings(&[
+                "-m",
+                "--model",
+                "--reasoning-effort",
+                "--effort",
+                "--rules",
+                "--append-system-prompt",
+                "--system-prompt-override",
+                "--system-prompt",
+                "--cwd",
+                "--worktree-ref",
+                "--ref",
+                "--output-format",
+                "--agent-profile",
+            ]),
+            subcommands: strings(&[
+                "agent",
+                "login",
+                "logout",
+                "mcp",
+                "plugin",
+                "memory",
+                "models",
+                "sessions",
+                "inspect",
+                "setup",
+                "update",
+                "wrap",
+                "export",
+                "trace",
+                "worktree",
+                "clone",
+                "usage",
+                "du",
+                "disk-usage",
+                "completion",
+            ]),
+            ..blank(
+                SessionIdStrategy::Preassigned {
+                    args: strings(&["--session-id", ID]),
+                },
+                &["--resume", ID],
+            )
+        },
+        // `--session-id` opens or creates the exact session; `--session` resumes by id.
+        "pi" => SessionRecovery {
+            resume_flags: strings(&["--session"]),
+            id_flags: strings(&["--session-id"]),
+            continue_flags: joined(&[CONTINUE, &["-c", "--resume", "-r"]]),
+            one_shot_flags: strings(&["-p", "--print", "--no-session", "--export"]),
+            value_flags: strings(&[
+                "-m",
+                "--model",
+                "--thinking",
+                "--session-dir",
+                "--agent-dir",
+                "-n",
+                "--name",
+                "--tools",
+                "-t",
+                "--exclude-tools",
+                "-xt",
+                "--extension",
+                "-e",
+                "--skill",
+                "--prompt-template",
+                "--theme",
+                "--system-prompt",
+                "--append-system-prompt",
+                "--models",
+                "--provider",
+                "--api-key",
+            ]),
+            subcommands: strings(&[
+                "install",
+                "remove",
+                "update",
+                "list",
+                "config",
+                "completion",
+            ]),
+            ..blank(
+                SessionIdStrategy::Preassigned {
+                    args: strings(&["--session-id", ID]),
+                },
+                &["--session", ID],
+            )
+        },
+        // `--session-id` takes a lowercase UUID, creating or reopening it; `--resume` resumes exactly.
+        "omp" => SessionRecovery {
+            id_format: IdFormat::Uuid,
+            resume_flags: strings(&["--resume", "-r", "--session", "--restore"]),
+            id_flags: strings(&["--session-id"]),
+            continue_flags: joined(&[CONTINUE, &["-c"]]),
+            one_shot_flags: strings(&[
+                "--no-session",
+                "--export",
+                "--from-claude",
+                "--from-codex",
+                "--from-agy",
+            ]),
+            value_flags: strings(&[
+                "--cwd",
+                "--add-dir",
+                "--profile",
+                "--config",
+                "--session-dir",
+                "--fork",
+                "--restore",
+                "-m",
+                "--model",
+                "--thinking",
+                "--thinking-level",
+                "--provider",
+                "--system-prompt",
+                "--append-system-prompt",
+                "--tools",
+                "-t",
+                "--exclude-tools",
+                "-xt",
+                "--extension",
+                "-e",
+                "--skill",
+                "--prompt-template",
+                "--theme",
+                "--models",
+                "--provider-session-id",
+                "--prompt-cache-key",
+                "--export",
+                "--api-key",
+            ]),
+            subcommands: strings(&[
+                "launch",
+                "auth",
+                "auth-broker",
+                "config",
+                "models",
+                "sessions",
+                "gc",
+                "update",
+                "setup",
+                "login",
+                "logout",
+                "mcp",
+                "plugins",
+                "skills",
+                "install",
+                "remove",
+                "completion",
+            ]),
+            ..blank(
+                SessionIdStrategy::Preassigned {
+                    args: strings(&["--session-id", ID]),
+                },
+                &["--resume", ID],
+            )
+        },
         // `create-chat` prints the id of a new empty chat.
         "cursor-agent" => SessionRecovery {
             id_format: IdFormat::Uuid,
@@ -866,6 +1036,9 @@ mod tests {
             "codebuddy",
             "kimi",
             "cursor-agent",
+            "grok",
+            "pi",
+            "omp",
         ];
         if cfg!(unix) {
             all.extend(["droid", "muse"]);
@@ -894,7 +1067,15 @@ mod tests {
 
     #[test]
     fn uuid_agents_reject_pickers_indices_and_latest() {
-        let mut uuid_agents = vec!["gemini", "qwen", "copilot", "codebuddy", "cursor-agent"];
+        let mut uuid_agents = vec![
+            "gemini",
+            "qwen",
+            "copilot",
+            "codebuddy",
+            "cursor-agent",
+            "grok",
+            "omp",
+        ];
         if cfg!(unix) {
             uuid_agents.push("muse");
         }
@@ -919,6 +1100,9 @@ mod tests {
             ("codebuddy", vec!["--session-id", id]),
             ("kimi", vec!["--session", id]),
             ("cursor-agent", vec!["--resume", id]),
+            ("grok", vec!["--session-id", id]),
+            ("pi", vec!["--session-id", id]),
+            ("omp", vec!["--session-id", id]),
         ] {
             let r = builtin(name).unwrap();
             assert_eq!(r.new_conversation_args(id), args(&expected), "{name}");
@@ -998,6 +1182,23 @@ mod tests {
             builtin("kimi").unwrap().resume_argv("kimi", &opts, id),
             args(&["kimi", "--model", "m", "--session", id])
         );
+        assert_eq!(
+            builtin("grok").unwrap().resume_argv("grok", &opts, id),
+            args(&["grok", "--model", "m", "--resume", id])
+        );
+        assert_eq!(
+            builtin("pi").unwrap().resume_argv("pi", &opts, id),
+            args(&["pi", "--model", "m", "--session", id])
+        );
+        assert_eq!(
+            builtin("omp").unwrap().resume_argv("omp", &opts, id),
+            args(&["omp", "--model", "m", "--resume", id])
+        );
+    }
+
+    #[test]
+    fn hermes_has_no_descriptor() {
+        assert!(builtin("hermes").is_none());
     }
 
     #[test]

@@ -212,14 +212,14 @@ pub(crate) fn view_switch_chip<A: Clone + std::fmt::Debug + Send + Sync + 'stati
     let theme = *theme;
     let (icon, label, action) = if switch.chat {
         (
-            AppIcon::TerminalPanel,
-            "Terminal UI",
+            AppIcon::Terminal,
+            crate::i18n::translate_static("console.toolbar.terminal-ui", "Terminal UI"),
             switch.show_terminal.clone(),
         )
     } else {
         (
             AppIcon::MessageSquare,
-            "Quick chat UI",
+            crate::i18n::translate_static("console.toolbar.quick-chat-ui", "Quick chat UI"),
             switch.show_chat.clone(),
         )
     };
@@ -352,11 +352,11 @@ fn voice_chip<A: Clone + std::fmt::Debug + Send + Sync + 'static>(
     use crate::voice::VoiceUiState;
     let icon_color = match state {
         VoiceUiState::Idle => theme.sub_text(),
-        VoiceUiState::Connecting => theme.accent,
+        VoiceUiState::Connecting | VoiceUiState::Finishing => theme.accent,
         VoiceUiState::Recording => theme.ui_red(),
     };
 
-    let glyph = if state == VoiceUiState::Connecting {
+    let glyph = if state.waits() {
         crate::icons::render_spinner(spin, icon_color, chip_icon_size())
     } else {
         render_icon(AppIcon::Microphone, icon_color, chip_icon_size())
@@ -377,7 +377,7 @@ fn voice_chip<A: Clone + std::fmt::Debug + Send + Sync + 'static>(
         chip = chip.with_border(Border::all(1.0).with_border_color(icon_color));
     }
 
-    EventHandler::new(chip.finish())
+    EventHandler::new(crate::voice::mic(chip.finish()))
         .on_left_mouse_down(move |event_ctx, _app, _pos| {
             event_ctx.dispatch_typed_action(action.clone());
             DispatchEventResult::StopPropagation
@@ -514,7 +514,7 @@ pub fn render_ai_input_panel<A: Clone + std::fmt::Debug + Send + Sync + 'static>
     // 3. Rich Input chip (clickable, active if rich_input_active)
     chips_row = chips_row.with_child(interactive_chip(
         AppIcon::MessageSquare,
-        "Rich Input  ^G",
+        &crate::i18n::translate("console.toolbar.rich-input", "Rich Input  ^G"),
         actions.toggle_rich_input.clone(),
         rich_input_active,
         chrome,
@@ -579,9 +579,10 @@ pub fn render_ai_input_panel<A: Clone + std::fmt::Debug + Send + Sync + 'static>
         // back out.
         let hint_container = rich_input_proxy_active.then(|| {
             let hint = Text::new(
-                format!(
-                    "Typing directly in {}'s own prompt — Esc to cancel",
-                    ai_tool.label()
+                crate::i18n::translate_fmt(
+                    "console.toolbar.proxy-hint",
+                    "Typing directly in {tool}'s own prompt — Esc to cancel",
+                    &[("tool", ai_tool.label())],
                 ),
                 crate::fonts::ui_role(mono),
                 crate::theme::type_scale::caption(),

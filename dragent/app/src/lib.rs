@@ -5,6 +5,9 @@
 //! this compiles for the browser.
 
 pub mod agent;
+pub(crate) mod agent_offer;
+#[cfg(not(target_family = "wasm"))]
+pub(crate) mod agent_setup;
 pub mod api;
 pub mod app_icon;
 pub mod auth;
@@ -29,6 +32,7 @@ pub mod fonts;
 pub mod git_cmd;
 pub mod git_features;
 pub mod git_status;
+pub mod i18n;
 #[cfg(not(target_family = "wasm"))]
 pub mod integrations;
 pub mod machine_ui;
@@ -81,5 +85,7 @@ mod hang_watchdog;
 #[cfg(not(target_family = "wasm"))]
 mod window_frame;
 pub mod worktree_sweep;
+#[cfg(not(target_family = "wasm"))]
+pub mod leftovers_sweep;
 #[cfg(not(target_family = "wasm"))]
 pub use desktop::run;

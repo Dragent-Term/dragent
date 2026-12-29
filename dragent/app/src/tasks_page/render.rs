@@ -57,14 +57,14 @@ pub(super) fn page(view: &TasksView, _app: &AppContext) -> Box<dyn Element> {
     let theme = &view.theme;
     // Org tasks live on the server; a local-mode build has none.
     if crate::api::is_local_mode() {
-        return Container::new(centered(view, crate::api::NEEDS_ACCOUNT, theme.sub_text()))
+        return Container::new(centered(view, crate::i18n::intern_label(crate::i18n::translate("api.client.needs-account", crate::api::NEEDS_ACCOUNT)), theme.sub_text()))
             .with_background_color(theme.content_background())
             .finish();
     }
     if view.org.is_none() {
         return Container::new(centered(
             view,
-            "Sign in to see your organisation's tasks.",
+            &crate::i18n::translate("tasks.page.signed-out", "Sign in to see your organisation's tasks."),
             theme.sub_text(),
         ))
         .with_background_color(theme.content_background())
@@ -76,7 +76,7 @@ pub(super) fn page(view: &TasksView, _app: &AppContext) -> Box<dyn Element> {
         } else if let Some(error) = &open.error {
             centered(view, error, theme.ui_red())
         } else {
-            centered(view, "Opening the task…", theme.sub_text())
+            centered(view, &crate::i18n::translate("tasks.detail.opening", "Opening the task…"), theme.sub_text())
         };
         return Container::new(body)
             .with_background_color(theme.content_background())
@@ -504,14 +504,14 @@ fn header(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
                 .iter()
                 .filter(|task| task.status.is_open())
                 .count(),
-            "Shared with your organisation".to_string(),
+            crate::i18n::translate("tasks.page.shared", "Shared with your organisation").to_string(),
         ),
         Source::Tracker(provider) => (
             view.tracker_items
                 .iter()
                 .filter(|item| item.status.is_open())
                 .count(),
-            format!("From {}", provider.label()),
+            crate::i18n::translate_fmt("tasks.page.from-provider", "From {provider}", &[("provider", provider.label())]),
         ),
     };
     let search = ConstrainedBox::new(control_frame(
@@ -535,10 +535,10 @@ fn header(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
                 1.0,
                 Flex::column()
                     .with_spacing(3.0)
-                    .with_child(semibold(view.ui_font, "Tasks", 22.0, theme.main_text()))
+                    .with_child(semibold(view.ui_font, crate::i18n::translate("tasks.page.title", &crate::i18n::translate("tasks.source.tasks", &crate::i18n::translate("tasks.page.title", &crate::i18n::translate("tasks.source.tasks", "Tasks")))), 22.0, theme.main_text()))
                     .with_child(label(
                         view.ui_font,
-                        &format!("{what} · {open} open"),
+                        &crate::i18n::translate_fmt("tasks.page.subtitle", "{what} · {open} open", &[("what", &format!("{what}")), ("open", &format!("{open}"))]),
                         12.5,
                         theme.sub_text(),
                     ))
@@ -562,7 +562,7 @@ fn header(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
             theme,
             "new-task",
             AppIcon::Plus,
-            "New task",
+            &crate::i18n::translate("tasks.actions.new-task", "New task"),
             TasksAction::NewTask,
         ));
     }
@@ -573,7 +573,7 @@ fn header(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
                 theme,
                 "new-item",
                 AppIcon::Plus,
-                "New item",
+                &crate::i18n::translate("tasks.actions.new-item", "New item"),
                 TasksAction::NewItem,
             ));
         }
@@ -690,7 +690,7 @@ fn sources(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
                 },
                 14.0,
             ),
-            "Tasks",
+            &crate::i18n::translate("tasks.page.title", "Tasks"),
             Some(open),
             view.source == Source::Dragent,
             TasksAction::SetSource(Source::Dragent),
@@ -747,7 +747,7 @@ fn toolbar(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
                 _ => render_icon(AppIcon::Sliders, theme_copy.sub_text(), 12.0),
             });
             content = content
-                .with_child(label(ui, "Status", 12.0, theme_copy.sub_text()))
+                .with_child(label(ui, &crate::i18n::translate("tasks.filter.status", "Status"), 12.0, theme_copy.sub_text()))
                 .with_child(medium(ui, chosen.label(), 12.0, theme_copy.main_text()))
                 .with_child(render_icon(
                     AppIcon::ChevronDown,
@@ -781,19 +781,19 @@ fn toolbar(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
             vec![
                 (
                     None,
-                    Some("Everyone"),
+                    Some(&crate::i18n::translate("tasks.filter.everyone", "Everyone")),
                     view.assignee == AssigneeFilter::Anyone,
                     TasksAction::SetAssignee(AssigneeFilter::Anyone),
                 ),
                 (
                     Some(AppIcon::User),
-                    Some("Mine"),
+                    Some(&crate::i18n::translate("automations.tabs.mine", &crate::i18n::translate("tasks.filter.mine", "Mine"))),
                     view.assignee == AssigneeFilter::Me,
                     TasksAction::SetAssignee(AssigneeFilter::Me),
                 ),
                 (
                     None,
-                    Some("Unassigned"),
+                    Some(&crate::i18n::translate("tasks.filter.unassigned", "Unassigned")),
                     view.assignee == AssigneeFilter::Unassigned,
                     TasksAction::SetAssignee(AssigneeFilter::Unassigned),
                 ),
@@ -836,13 +836,13 @@ fn toolbar(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
             vec![
                 (
                     Some(AppIcon::TaskList),
-                    Some("List"),
+                    Some(&crate::i18n::translate("tasks.layout.list", "List")),
                     view.layout == Layout::Table,
                     TasksAction::SetLayout(Layout::Table),
                 ),
                 (
                     Some(AppIcon::Grid),
-                    Some("Board"),
+                    Some(&crate::i18n::translate("tasks.layout.board", "Board")),
                     view.layout == Layout::Board,
                     TasksAction::SetLayout(Layout::Board),
                 ),
@@ -870,7 +870,7 @@ fn selection_bar(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
             .with_spacing(8.0)
             .with_child(medium(
                 view.ui_font,
-                format!("{count} selected"),
+                crate::i18n::translate_fmt("tasks.selection.count", "{count} selected", &[("count", &format!("{count}"))]),
                 12.5,
                 theme.main_text(),
             ))
@@ -881,9 +881,9 @@ fn selection_bar(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
                 view.mouse("bulk-start"),
                 Some(AppIcon::Play),
                 if count == 1 {
-                    "Start in a workspace"
+                    crate::i18n::intern_label(crate::i18n::translate("tasks.selection.start-one", "Start in a workspace"))
                 } else {
-                    "Start in workspaces"
+                    crate::i18n::intern_label(crate::i18n::translate("tasks.selection.start-other", "Start in workspaces"))
                 },
                 ButtonKind::Primary,
                 (!ids.is_empty()).then_some(TasksAction::Start(ids)),
@@ -893,7 +893,7 @@ fn selection_bar(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
                 theme,
                 Menu::BulkStatus,
                 "tasks_bulk_status",
-                "Set status".into(),
+                crate::i18n::translate("tasks.selection.set-status", "Set status").into(),
                 None,
             ))
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
@@ -903,7 +903,7 @@ fn selection_bar(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
                 view.view_id,
                 view.mouse("bulk-clear"),
                 Some(AppIcon::XClose),
-                "Clear selection",
+                &crate::i18n::translate("tasks.selection.clear", "Clear selection"),
                 ButtonKind::Ghost,
                 Some(TasksAction::ClearSelection),
             ))
@@ -933,7 +933,7 @@ fn error_line(view: &TasksView, theme: &Theme, error: &str) -> Box<dyn Element> 
                 view.view_id,
                 view.mouse("error-dismiss"),
                 None,
-                "Dismiss",
+                &crate::i18n::translate("tasks.error.dismiss", "Dismiss"),
                 ButtonKind::Ghost,
                 Some(TasksAction::DismissError),
             ))
@@ -960,7 +960,7 @@ fn draft_card(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
         .as_ref()
         .and_then(|id| view.members().iter().find(|member| &member.id == id))
         .map(|member| member.display().to_string())
-        .unwrap_or_else(|| "Unassigned".into());
+        .unwrap_or_else(|| crate::i18n::translate("tasks.form.unassigned", "Unassigned").into());
     let field = |child: Box<dyn Element>| {
         Container::new(child)
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
@@ -975,7 +975,7 @@ fn draft_card(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(8.0)
-            .with_child(medium(view.ui_font, "New task", 13.0, theme.main_text()))
+            .with_child(medium(view.ui_font, crate::i18n::translate("tasks.form.title", "New task"), 13.0, theme.main_text()))
             .with_child(field(ChildView::new(&view.title_editor).finish()))
             .with_child(field(ChildView::new(&view.description_editor).finish()))
             .with_child(
@@ -1013,7 +1013,7 @@ fn draft_card(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
                         view.view_id,
                         view.mouse("new-cancel"),
                         None,
-                        "Cancel",
+                        &crate::i18n::translate("tasks.form.cancel", "Cancel"),
                         ButtonKind::Ghost,
                         Some(TasksAction::CancelNew),
                     ))
@@ -1024,9 +1024,9 @@ fn draft_card(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
                         view.mouse("new-create"),
                         None,
                         if draft.saving {
-                            "Creating…"
+                            crate::i18n::intern_label(crate::i18n::translate("reviews.dialog.creating", &crate::i18n::translate("tasks.form.creating", &crate::i18n::translate("reviews.dialog.creating", "Creating…"))))
                         } else {
-                            "Create task"
+                            crate::i18n::intern_label(crate::i18n::translate("tasks.form.create", "Create task"))
                         },
                         ButtonKind::Primary,
                         (!draft.saving).then_some(TasksAction::SubmitNew),
@@ -1036,8 +1036,8 @@ fn draft_card(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
             .finish(),
     )
     .with_background_color(theme.surface_1())
-    .with_border(Border::all(1.0).with_border_color(theme.outline()))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+    .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
     .with_padding_left(14.0)
     .with_padding_right(14.0)
     .with_padding_top(12.0)
@@ -1053,12 +1053,12 @@ fn draft_card(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
 fn item_place_hint(provider: Provider) -> &'static str {
     match provider {
         Provider::Github | Provider::Gitlab | Provider::Forgejo => {
-            "owner/repo (blank = this project)"
+            crate::i18n::intern_label(crate::i18n::translate("tasks.hint.owner-repo", "owner/repo (blank = this project)"))
         }
-        Provider::Linear => "team key (e.g. ENG, blank = your only team)",
-        Provider::Jira => "project key (e.g. OPS)",
-        Provider::Plane | Provider::Youtrack | Provider::Asana => "project (blank for default)",
-        _ => "where it goes (blank for default)",
+        Provider::Linear => crate::i18n::intern_label(crate::i18n::translate("tasks.hint.team-key", "team key (e.g. ENG, blank = your only team)")),
+        Provider::Jira => crate::i18n::intern_label(crate::i18n::translate("tasks.hint.project-key", "project key (e.g. OPS)")),
+        Provider::Plane | Provider::Youtrack | Provider::Asana => crate::i18n::intern_label(crate::i18n::translate("tasks.hint.project-default", "project (blank for default)")),
+        _ => crate::i18n::intern_label(crate::i18n::translate("tasks.hint.where-default", "where it goes (blank for default)")),
     }
 }
 
@@ -1072,8 +1072,8 @@ fn item_draft_card(view: &TasksView, theme: &Theme, provider: Provider) -> Box<d
         .and_then(|root| crate::workspace::origin_url(root))
         .and_then(|url| project_key(&url))
     {
-        Some(key) => format!("Filing in: {key}"),
-        None => "No project open: fill in where it goes above.".to_string(),
+        Some(key) => crate::i18n::translate_fmt("tasks.form.filing-in", "Filing in: {key}", &[("key", &format!("{key}"))]),
+        None => crate::i18n::translate("tasks.form.no-project", "No project open: fill in where it goes above.").to_string(),
     };
     let field = |child: Box<dyn Element>| {
         Container::new(child)
@@ -1091,7 +1091,7 @@ fn item_draft_card(view: &TasksView, theme: &Theme, provider: Provider) -> Box<d
             .with_spacing(8.0)
             .with_child(medium(
                 view.ui_font,
-                &format!("New {} item", provider.label()),
+                &crate::i18n::translate_fmt("tasks.form.new-item-title", "New {provider} item", &[("provider", provider.label())]),
                 13.0,
                 theme.main_text(),
             ))
@@ -1116,7 +1116,7 @@ fn item_draft_card(view: &TasksView, theme: &Theme, provider: Provider) -> Box<d
                         view.view_id,
                         view.mouse("new-item-cancel"),
                         None,
-                        "Cancel",
+                        &crate::i18n::translate("tasks.form.cancel", "Cancel"),
                         ButtonKind::Ghost,
                         Some(TasksAction::CancelNewItem),
                     ))
@@ -1127,9 +1127,9 @@ fn item_draft_card(view: &TasksView, theme: &Theme, provider: Provider) -> Box<d
                         view.mouse("new-item-create"),
                         None,
                         if draft.saving {
-                            "Creating…"
+                            crate::i18n::intern_label(crate::i18n::translate("tasks.form.creating", "Creating…"))
                         } else {
-                            "Create item"
+                            crate::i18n::intern_label(crate::i18n::translate("tasks.form.create-item", "Create item"))
                         },
                         ButtonKind::Primary,
                         (!draft.saving).then_some(TasksAction::SubmitNewItem),
@@ -1139,8 +1139,8 @@ fn item_draft_card(view: &TasksView, theme: &Theme, provider: Provider) -> Box<d
             .finish(),
     )
     .with_background_color(theme.surface_1())
-    .with_border(Border::all(1.0).with_border_color(theme.outline()))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+    .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
     .with_padding_left(14.0)
     .with_padding_right(14.0)
     .with_padding_top(12.0)
@@ -1219,14 +1219,14 @@ fn with_menu(
         Menu::NewAssignee => {
             let current = view.draft.as_ref().and_then(|draft| draft.assignee.clone());
             let mut items = vec![(
-                "Unassigned".to_string(),
+                crate::i18n::translate("tasks.form.unassigned", "Unassigned"),
                 current.is_none(),
                 TasksAction::SetNewAssignee(None),
             )];
             items.extend(view.members().iter().map(|member| {
                 let mine = view.me.as_deref() == Some(member.id.as_str());
                 let name = if mine {
-                    format!("{} (you)", member.display())
+                    crate::i18n::translate_fmt("tasks.members.you", "{name} (you)", &[("name", member.display())])
                 } else {
                     member.display().to_string()
                 };
@@ -1326,18 +1326,18 @@ fn content(view: &TasksView, theme: &Theme) -> Box<dyn Element> {
         return tracker_content(view, theme, provider.label());
     }
     if view.loading && view.tasks().is_empty() {
-        return centered(view, "Loading tasks…", theme.sub_text());
+        return centered(view, &crate::i18n::translate("tasks.list.loading", "Loading tasks…"), theme.sub_text());
     }
     if view.tasks().is_empty() {
-        return empty(view, theme, "No tasks yet", "Tasks are shared with everyone in your organisation. Create one, then start it in a workspace with an agent.");
+        return empty(view, theme, &crate::i18n::translate("tasks.list.empty-title", "No tasks yet"), &crate::i18n::translate("tasks.list.empty-body", "Tasks are shared with everyone in your organisation. Create one, then start it in a workspace with an agent."));
     }
     let visible = view.visible_tasks();
     if visible.is_empty() {
         return empty(
             view,
             theme,
-            "No tasks match these filters",
-            "Change the status, assignee, label or search above.",
+            &crate::i18n::translate("tasks.list.no-match-title", "No tasks match these filters"),
+            &crate::i18n::translate("tasks.list.no-match-body", "Change the status, assignee, label or search above."),
         );
     }
     match view.layout {
@@ -1464,9 +1464,9 @@ fn link_pills(view: &TasksView, theme: &Theme, task: &Task) -> Vec<Box<dyn Eleme
     let workspaces = task.links_of(LinkKind::Workspace).count();
     if workspaces > 0 {
         let text = if workspaces == 1 {
-            "Workspace".to_string()
+            crate::i18n::translate("tasks.link.workspace-one", "Workspace")
         } else {
-            format!("{workspaces} workspaces")
+            crate::i18n::translate_fmt("tasks.link.workspace-other", "{count} workspaces", &[("count", &workspaces.to_string())])
         };
         pills.push(small_pill(view, AppIcon::Layers, &text, theme.accent));
     }
@@ -1477,7 +1477,13 @@ fn link_pills(view: &TasksView, theme: &Theme, task: &Task) -> Vec<Box<dyn Eleme
             "closed" => theme.disabled_text(),
             _ => theme.sub_text(),
         };
-        pills.push(small_pill(view, AppIcon::PullRequest, state, color));
+        // The id above picks the colour; the word drawn is translated.
+        let state_label = match state {
+            "merged" => crate::i18n::translate("tasks.link.state-merged", "merged"),
+            "closed" => crate::i18n::translate("tasks.link.state-closed", "closed"),
+            _ => crate::i18n::translate("tasks.link.state-open", "open"),
+        };
+        pills.push(small_pill(view, AppIcon::PullRequest, &state_label, color));
     }
     pills
 }
@@ -1796,11 +1802,11 @@ mod tests {
 fn tracker_content(view: &TasksView, theme: &Theme, service: &str) -> Box<dyn Element> {
     if let Some(error) = &view.tracker_error {
         if view.tracker_items.is_empty() && view.item_draft.is_none() {
-            return empty(view, theme, &format!("{service} didn't answer"), error);
+            return empty(view, theme, &crate::i18n::translate_fmt("tasks.tracker.error-title", "{service} didn't answer", &[("service", service)]), error);
         }
     }
     if view.tracker_loading && view.tracker_items.is_empty() && view.item_draft.is_none() {
-        return centered(view, &format!("Asking {service}…"), theme.sub_text());
+        return centered(view, &crate::i18n::translate_fmt("tasks.tracker.loading", "Asking {service}…", &[("service", service)]), theme.sub_text());
     }
     let form = match view.source {
         Source::Tracker(provider) if view.item_draft.is_some() => {
@@ -1813,8 +1819,8 @@ fn tracker_content(view: &TasksView, theme: &Theme, service: &str) -> Box<dyn El
         return empty(
             view,
             theme,
-            &format!("No {service} items here"),
-            "Open items show here; change the status filter or search above.",
+            &crate::i18n::translate_fmt("tasks.tracker.empty-title", "No {service} items here", &[("service", service)]),
+            &crate::i18n::translate("tasks.tracker.empty-body", "Open items show here; change the status filter or search above."),
         );
     }
     let mut column = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
@@ -1918,7 +1924,7 @@ fn import_button(
             view.view_id,
             view.mouse(&mouse_key),
             None,
-            "Open",
+            &crate::i18n::translate("tasks.item.open", "Open"),
             ButtonKind::Ghost,
             Some(TasksAction::Open(task.id)),
         );
@@ -1930,7 +1936,11 @@ fn import_button(
         view.view_id,
         view.mouse(&mouse_key),
         Some(AppIcon::Download),
-        if importing { "Importing…" } else { "Import" },
+        crate::i18n::intern_label(if importing {
+            crate::i18n::translate("tasks.item.importing", "Importing…")
+        } else {
+            crate::i18n::translate("tasks.item.import", "Import")
+        }),
         ButtonKind::Ghost,
         (!importing).then_some(TasksAction::ImportItem(item.id().to_string())),
     )
@@ -1982,7 +1992,7 @@ fn item_row(view: &TasksView, theme: &Theme, item: &TrackerItem) -> Box<dyn Elem
             view.view_id,
             view.mouse(&format!("item-start-{id}")),
             Some(AppIcon::Play),
-            "Start",
+            &crate::i18n::translate("tasks.item.start", "Start"),
             ButtonKind::Ghost,
             Some(TasksAction::StartItem(id.clone())),
         ))
@@ -2104,7 +2114,7 @@ fn item_card(view: &TasksView, theme: &Theme, item: &TrackerItem) -> Box<dyn Ele
             view.view_id,
             view.mouse(&format!("item-card-start-{id}")),
             Some(AppIcon::Play),
-            "Start",
+            &crate::i18n::translate("tasks.item.start", "Start"),
             ButtonKind::Ghost,
             Some(TasksAction::StartItem(id.clone())),
         ))

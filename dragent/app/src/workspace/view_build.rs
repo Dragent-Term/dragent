@@ -171,6 +171,7 @@ impl WorkspaceView {
             .map(|loaded| loaded.session.document.clone())
             .unwrap_or_default();
         let mut restored_open_project_roots = restored_document.open_project_roots.clone();
+        restored_open_project_roots.retain(|root| !super::home::is_home(root));
         let workspace_trust = super::trust_store::WorkspaceTrustStore::load();
         for root in restored_document
             .workspace_tab_work_items
@@ -178,6 +179,7 @@ impl WorkspaceView {
             .filter_map(|item| item.project_root.clone())
         {
             if root.is_dir()
+                && !super::home::is_home(&root)
                 && !restored_open_project_roots.contains(&root)
                 && !super::project_naming::worktree_main_checkout(&root)
                     .is_some_and(|main| restored_open_project_roots.contains(&main))
@@ -188,6 +190,7 @@ impl WorkspaceView {
         if restored_open_project_roots.is_empty()
             && restored_document.root.is_dir()
             && restored_document.root != default_pane_cwd()
+            && !super::home::is_home(&restored_document.root)
         {
             restored_open_project_roots.push(restored_document.root.clone());
         }
@@ -206,7 +209,9 @@ impl WorkspaceView {
         // agent (Settings → Agent → General); saved agents restore verbatim
         // even if since disabled.
         let restored_prompt_agent = match restored_document.prompt_agent.as_deref() {
-            Some(saved) => super::action::PromptAgent::from_saved(saved),
+            Some(saved) => Some(super::action::PromptAgent::from_saved(saved))
+                .filter(|agent| *agent != super::action::PromptAgent::Dragent || crate::agent_offer::is_own(*agent))
+                .unwrap_or_else(super::action_projects::default_prompt_agent),
             None => super::action_projects::default_prompt_agent(),
         };
         let restored_selected_worktree = restored_document

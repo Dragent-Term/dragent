@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Platform, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 import { ArrowUp, Mic } from "lucide-react-native";
+import { useLingui } from "@lingui/react";
 import { METER_BARS, appendDictation, recordingTime } from "./dictationText";
 import { useDictation, type DictationPhase } from "./useDictation";
 import { AppText, Control, Icon, type IconName } from "../../components";
@@ -36,11 +37,12 @@ export type TabView = "terminal" | "conversation";
  * the terminal.
  */
 export function ViewSwitch({ value, onChange }: { value: TabView; onChange: (next: TabView) => void }) {
+  const { i18n } = useLingui();
   const next: TabView = value === "conversation" ? "terminal" : "conversation";
   return (
     <ComposerButton
       icon={next === "terminal" ? "terminal" : "message"}
-      label={next === "terminal" ? "Show the terminal" : "Show the conversation"}
+      label={next === "terminal" ? i18n._({ id: "chat.composer.show-terminal", message: "Show the terminal" }) : i18n._({ id: "chat.composer.show-conversation", message: "Show the conversation" })}
       onPress={() => onChange(next)}
     />
   );
@@ -86,6 +88,7 @@ export function ChatComposer({
   inputProps?: Pick<TextInputProps, "autoCapitalize" | "autoCorrect" | "spellCheck">;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const caretColors = inputColorsFor(theme.colors.accent, theme.colors.background, Platform.OS);
   const latest = useRef(value);
   latest.current = value;
@@ -150,8 +153,8 @@ export function ChatComposer({
           <RecordingPill phase={dictation.phase} startedAt={dictation.startedAt} levels={dictation.levels} onStop={dictation.stop} />
         ) : !sending ? (
           <Control
-            accessibilityRole="button"
-            accessibilityLabel="Dictate"
+              accessibilityRole="button"
+              accessibilityLabel={i18n._({ id: "chat.composer.dictate", message: "Dictate" })}
             onPress={() => {
               dictation.clearError();
               void dictation.start();
@@ -165,7 +168,7 @@ export function ChatComposer({
         {showAction ? (
         <Control
           accessibilityRole="button"
-          accessibilityLabel={stopMode ? "Stop" : sending ? "Sending" : "Send"}
+          accessibilityLabel={stopMode ? i18n._({ id: "chat.composer.stop", message: "Stop" }) : sending ? i18n._({ id: "chat.composer.sending", message: "Sending" }) : i18n._({ id: "chat.composer.send", message: "Send" })}
           accessibilityState={{ disabled: !enabled, busy: spinning }}
           disabled={!enabled}
           onPress={stopMode ? onStop : onSend}
@@ -202,6 +205,7 @@ function RecordingPill({ phase, startedAt, levels, onStop }: {
   onStop: () => void;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (phase !== "recording") return;
@@ -226,7 +230,7 @@ function RecordingPill({ phase, startedAt, levels, onStop }: {
       </Text>
       <Control
         accessibilityRole="button"
-        accessibilityLabel="Stop dictating"
+        accessibilityLabel={i18n._({ id: "chat.composer.stop-dictating", message: "Stop dictating" })}
         onPress={onStop}
         hitSlop={6}
         style={[styles.recordStop, { backgroundColor: theme.colors.danger }]}

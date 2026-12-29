@@ -33,8 +33,8 @@ impl Appearance {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Light => "Light",
-            Self::Dark => "Dark",
+            Self::Light => crate::i18n::intern_label(crate::i18n::translate("settings.theme_library.light", "Light")),
+            Self::Dark => crate::i18n::intern_label(crate::i18n::translate("settings.theme_library.dark", "Dark")),
         }
     }
 }
@@ -235,7 +235,7 @@ pub struct SavedPalette {
 /// Write the person's theme files and read the library again. Returns
 /// the ids written, in the order given.
 pub fn save_palettes(palettes: &[SavedPalette]) -> Result<Vec<String>, String> {
-    std::fs::create_dir_all(themes_dir()).map_err(|_| "Couldn’t create the themes folder.")?;
+    std::fs::create_dir_all(themes_dir()).map_err(|_| crate::i18n::translate("settings.theme_library.couldnt-create-themes-folder", "Couldn’t create the themes folder."))?;
     let themes = Theme::all_infos();
     let mut written: Vec<String> = Vec::new();
     for palette in palettes {
@@ -254,7 +254,7 @@ pub fn save_palettes(palettes: &[SavedPalette]) -> Result<Vec<String>, String> {
             theme_path(&id),
             Theme::theme_file(&palette.name, &palette.theme),
         )
-        .map_err(|_| "Couldn’t save the theme file.")?;
+        .map_err(|_| crate::i18n::translate("settings.theme_library.couldnt-save-the-theme-file", "Couldn’t save the theme file."))?;
         written.push(id);
     }
     Theme::reload_themes();
@@ -267,7 +267,7 @@ pub fn remove_themes(ids: &[&str]) -> Result<(), String> {
         match std::fs::remove_file(theme_path(id)) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err("Couldn’t remove the theme file.".to_string()),
+            Err(_) => return Err(crate::i18n::translate("settings.theme_library.couldnt-remove-the-theme-file", "Couldn’t remove the theme file.")),
         }
     }
     Theme::reload_themes();
@@ -316,10 +316,10 @@ pub fn import_conflict(imported: &ImportedTheme) -> Option<&'static str> {
 pub fn parse_import(text: &str, fallback: &str) -> Result<ImportedTheme, String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err("That’s empty. Choose a theme file or copy one first.".to_string());
+        return Err(crate::i18n::translate("settings.theme_library.empty-import", "That’s empty. Choose a theme file or copy one first."));
     }
     if text.len() > 512 * 1024 {
-        return Err("That theme is too large (512 KB max).".to_string());
+        return Err(crate::i18n::translate("settings.theme_library.theme-too-large", "That theme is too large (512 KB max)."));
     }
     if let Some((name, theme)) = Theme::parse_theme_file(text) {
         let name = if name.trim().is_empty() {
@@ -335,13 +335,13 @@ pub fn parse_import(text: &str, fallback: &str) -> Result<ImportedTheme, String>
     if let Some(imported) = parse_vscode(text, fallback) {
         return Ok(imported);
     }
-    Err("That isn’t a theme Dragent can read. Use a Dragent or Warp .yaml theme, or a VS Code colour theme .json.".to_string())
+    Err(crate::i18n::translate("settings.theme_library.not-a-readable-theme", "That isn’t a theme Dragent can read. Use a Dragent or Warp .yaml theme, or a VS Code colour theme .json."))
 }
 
 fn tidy_name(name: &str) -> String {
     let name = name.trim();
     if name.is_empty() {
-        "Imported theme".to_string()
+        crate::i18n::translate("settings.theme_library.imported-theme", "Imported theme")
     } else {
         name.chars().take(60).collect()
     }

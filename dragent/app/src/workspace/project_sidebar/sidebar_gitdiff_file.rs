@@ -95,12 +95,13 @@ pub(crate) fn git_multi_hunk_action_button(
 
 fn git_diff_action_button(
     icon: AppIcon,
-    label: &'static str,
+    label: &str,
     action: SidebarAction,
     view_id: EntityId,
     theme: &Theme,
     ui: FamilyId,
 ) -> Box<dyn Element> {
+    let label = label.to_string();
     Hoverable::new(MouseStateHandle::default(), move |state| {
         let button = Container::new(render_icon(
             icon,
@@ -118,7 +119,7 @@ fn git_diff_action_button(
             ColorU::transparent_black()
         })
         .finish();
-        buffer_search_tooltip(button, state.is_hovered(), label, theme, ui)
+        buffer_search_tooltip(button, state.is_hovered(), &label, theme, ui)
     })
     .with_cursor(Cursor::PointingHand)
     .on_click(move |ctx, _app, _pos| {
@@ -151,7 +152,16 @@ fn git_diff_open_file_button(
             ColorU::transparent_black()
         })
         .finish();
-        buffer_search_tooltip(button, state.is_hovered(), "Open editable file", theme, ui)
+        buffer_search_tooltip(
+            button,
+            state.is_hovered(),
+            &crate::i18n::translate(
+                "workspace.project_sidebar.open-editable-file",
+                "Open editable file",
+            ),
+            theme,
+            ui,
+        )
     })
     .with_cursor(Cursor::PointingHand)
     .on_click(move |ctx, _app, _pos| {
@@ -436,7 +446,11 @@ fn render_git_collapsed_region(
                 )
                 .with_child(
                     Text::new(
-                        format!("Expand {line_count} unchanged lines"),
+                        crate::i18n::translate_fmt(
+                            "workspace.sidebar_gitdiff_file.expand-lines",
+                            "Expand {count} unchanged lines",
+                            &[("count", &line_count.to_string())],
+                        ),
                         ui,
                         crate::theme::type_scale::small(),
                     )
@@ -653,15 +667,43 @@ pub(crate) fn render_git_file_diff(
             .finish(),
         )
         .finish();
+    let layout_label = if side_by_side {
+        crate::i18n::translate(
+            "workspace.project_sidebar.use-unified-view",
+            "Use unified view",
+        )
+    } else {
+        crate::i18n::translate(
+            "workspace.project_sidebar.use-side-by-side-view",
+            "Use side-by-side view",
+        )
+    };
+    let full_file_label = if show_full_file {
+        crate::i18n::translate(
+            "workspace.project_sidebar.show-changes-only",
+            "Show changes only",
+        )
+    } else {
+        crate::i18n::translate("workspace.project_sidebar.show-full-file", "Show full file")
+    };
     let controls = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(crate::theme::scaled(3.0))
         .with_child(
             Text::new(
                 if hunk_count == 0 {
-                    "0 of 0".to_string()
+                    crate::i18n::translate(
+                        "workspace.project_sidebar.sidebar_gitdiff_file.0-of-0",
+                        "0 of 0",
+                    )
                 } else {
-                    format!("{} of {hunk_count}", active_hunk.min(hunk_count - 1) + 1)
+                    let position = (active_hunk.min(hunk_count - 1) + 1).to_string();
+                    let total = hunk_count.to_string();
+                    crate::i18n::translate_fmt(
+                        "workspace.project_sidebar.hunk-position",
+                        "{position} of {total}",
+                        &[("position", position.as_str()), ("total", total.as_str())],
+                    )
                 },
                 mono,
                 crate::theme::type_scale::caption(),
@@ -678,7 +720,10 @@ pub(crate) fn render_git_file_diff(
         ))
         .with_child(git_diff_action_button(
             AppIcon::ArrowUp,
-            "Previous change",
+            &crate::i18n::translate(
+                "workspace.project_sidebar.previous-change",
+                "Previous change",
+            ),
             SidebarAction::NavigateGitDiffHunk(-1),
             view_id,
             theme,
@@ -686,7 +731,7 @@ pub(crate) fn render_git_file_diff(
         ))
         .with_child(git_diff_action_button(
             AppIcon::ArrowDown,
-            "Next change",
+            &crate::i18n::translate("workspace.project_sidebar.next-change", "Next change"),
             SidebarAction::NavigateGitDiffHunk(1),
             view_id,
             theme,
@@ -698,11 +743,7 @@ pub(crate) fn render_git_file_diff(
             } else {
                 AppIcon::SplitVertical
             },
-            if side_by_side {
-                "Use unified view"
-            } else {
-                "Use side-by-side view"
-            },
+            layout_label.as_str(),
             SidebarAction::ToggleGitDiffLayout,
             view_id,
             theme,
@@ -714,11 +755,7 @@ pub(crate) fn render_git_file_diff(
             } else {
                 AppIcon::ChevronDown
             },
-            if show_full_file {
-                "Show changes only"
-            } else {
-                "Show full file"
-            },
+            full_file_label.as_str(),
             SidebarAction::ToggleGitDiffFullFile,
             view_id,
             theme,
@@ -744,7 +781,7 @@ pub(crate) fn render_git_file_diff(
     let content: Box<dyn Element> = if file.binary {
         Align::new(
             Text::new(
-                "Binary files cannot be displayed as text.".to_string(),
+                crate::i18n::translate("workspace.project_sidebar.sidebar_gitdiff_file.binary-files-cannot-be-displayed-as-text", "Binary files cannot be displayed as text."),
                 ui,
                 crate::theme::type_scale::body(),
             )
@@ -755,7 +792,10 @@ pub(crate) fn render_git_file_diff(
     } else if display_diff.is_empty() {
         Align::new(
             Text::new(
-                "No changes in this comparison.".to_string(),
+                crate::i18n::translate(
+                    "workspace.project_sidebar.sidebar_gitdiff_file.no-changes-in-this-comparison",
+                    "No changes in this comparison.",
+                ),
                 ui,
                 crate::theme::type_scale::body(),
             )
@@ -880,7 +920,7 @@ pub(crate) fn render_git_file_diff(
                                     mono,
                                     line_number_size,
                                 )
-                                .with_color(theme.accent)
+                                .with_color(theme.accent_ink())
                                 .finish(),
                             )
                             .finish(),
@@ -971,7 +1011,7 @@ pub(crate) fn render_git_file_diff(
                         mono,
                         line_number_size,
                     )
-                    .with_color(theme.accent)
+                    .with_color(theme.accent_ink())
                     .finish(),
                 )
                 .with_padding_left(crate::theme::scaled(12.0))

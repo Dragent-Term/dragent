@@ -292,7 +292,6 @@ pub enum WorkspaceAction {
     PromptEffortPointer {
         x: f32,
     },
-    ResetPromptEffort,
     TogglePromptModelFavorite {
         favorite: crate::settings::AgentModelFavorite,
     },
@@ -307,6 +306,10 @@ pub enum WorkspaceAction {
     OpenPromptAgentInstall {
         agent: PromptAgent,
     },
+    /// Install an agent and sign in without a terminal; `None`: pick one.
+    SetUpAgent {
+        agent: Option<PromptAgent>,
+    },
     /// Install a user-provided custom agent through the same installer
     /// modal/flow as built-ins, resolved from the agent registry.
     OpenCustomAgentInstall {
@@ -318,7 +321,7 @@ pub enum WorkspaceAction {
     /// A click in the pop-up terminal sheet: its terminal takes the keyboard.
     FocusPopupTerminal,
     CheckPromptAgentInstall,
-    /// The install sheet's "Retry with administrator rights" (a machine job
+    /// An install window's "Retry with administrator rights" (a machine job
     /// that stopped for lack of permission).
     RetryRemoteToolElevated,
     SubmitPrompt,
@@ -527,6 +530,9 @@ pub enum WorkspaceAction {
     NewDragentCliTab,
     /// A new workspace tab holding a browser.
     NewBrowserWorkspaceTab,
+    AgentChat(super::chat_tabs::ChatTabAction),
+    /// The Chats section of the left sidebar.
+    ChatList(super::chat_list::ChatListAction),
     /// A browser pane-tab in the current workspace tab, optionally opening
     /// an address (pages that ask for a new window use this).
     NewBrowserTab {
@@ -550,6 +556,8 @@ pub enum WorkspaceAction {
     CloseProjectWorkspace {
         workspace_id: usize,
     },
+    /// Have the agent there find another title for it.
+    NameWorkspaceAgain { root: std::path::PathBuf },
     /// Put the workspace's idle agents to sleep now.
     SleepProjectWorkspace {
         workspace_id: usize,
@@ -624,7 +632,6 @@ pub enum WorkspaceAction {
     AgentPickerEffortPointer {
         x: f32,
     },
-    AgentPickerResetEffort,
     AgentPickerToggleFavorite {
         favorite: crate::settings::AgentModelFavorite,
     },
@@ -864,6 +871,11 @@ pub enum WorkspaceAction {
     ToggleScripts,
     /// The Publish repository dialog.
     PublishRepository(PublishAction),
+    /// A picture for the message box in front: of the page in the browser
+    /// beside it, or of the window behind Dragent.
+    Snap { page: bool },
+    /// The dictation shortcut, away from any text box.
+    Dictate,
     /// Show or hide the host agents panel (agent runs across open projects).
     ToggleAgentsPanel,
     /// Dev-only: show or hide the performance overlay (frame time, memory,
@@ -1150,6 +1162,8 @@ pub enum WorkspaceAction {
     BufferSearchReplaceAll,
     /// Switch a Markdown document between editable source and rendered preview.
     ToggleMarkdownPreview,
+    /// A button over the open file.
+    Document(super::project_sidebar::DocumentAction),
     /// Toggle the active terminal pane below the open document editor.
     ToggleDocumentTerminal,
     /// Create another terminal in the dock, inheriting the selected dock terminal's CWD.
@@ -1267,16 +1281,27 @@ pub enum WorkspaceAction {
     /// Push the active terminal repository's current branch to origin.
     PushActiveGitBranch,
     /// Open a file's unified diff (working-tree or staged) in the editor area.
+    /// The Git tabs name the repository clicked (`repo`), as a workspace
+    /// can hold several.
     OpenGitDiff {
+        repo: Option<PathBuf>,
         rel_path: String,
         staged: bool,
     },
+    /// Make `repo` the Changes column's active repository, when it is one of
+    /// the workspace's, then run `action`.
+    InGitRepository {
+        repo: PathBuf,
+        action: Box<WorkspaceAction>,
+    },
+    /// Make `repo` the Changes column's active repository.
+    FocusChangesRepository { repo: PathBuf },
     /// Open one aggregate worktree-vs-HEAD diff document.
-    OpenGitWorktreeDiff,
+    OpenGitWorktreeDiff { repo: Option<PathBuf> },
     RefreshDiffCommentAgents,
     SendDiffComment,
     ShowErrorNotice {
-        title: String,
+        notice: super::error_notices::ErrorNotice,
         message: String,
     },
     DismissErrorNotice,
@@ -1287,6 +1312,7 @@ pub enum WorkspaceAction {
     },
     /// Open the patch and metadata for a historical commit.
     OpenGitCommitDiff {
+        repo: Option<PathBuf>,
         sha: String,
         short_sha: String,
     },
@@ -1340,6 +1366,8 @@ pub enum WorkspaceAction {
     OpenTeams {
         team: Option<String>,
     },
+    /// Between a coordination's lead, its board and its workers.
+    TeamPlace(super::team_place::TeamPlaceAction),
     /// A coordination's agent, from its sidebar card: its tab, else its
     /// workspace.
     OpenCoordinationPane {
@@ -1434,8 +1462,12 @@ pub enum WorkspaceAction {
     CloseUpdatesMenu,
     /// Look for new versions of Dragent and the agents now.
     CheckForUpdates,
-    /// Update these agents' tools, in a terminal over the page.
+    /// Update these agents' tools in the background.
     UpdateAgentTools(Vec<PromptAgent>),
+    /// Update one in a terminal over the page, to answer what it asks.
+    UpdateAgentInTerminal(PromptAgent),
+    /// Look at, repeat or stop an install in that popover.
+    Install(super::installs::InstallAct),
     /// A way to stay awake, picked in that popover.
     ChooseAwake(crate::settings::shortcut_settings::AwakeChoice),
     /// Show one agent's tab in the usage popover.
@@ -1452,6 +1484,20 @@ pub enum WorkspaceAction {
     /// (OpenCode, MiMo) back to the disk.
     CompactAgentHistory(String),
     ResumePastSession(usize),
+    /// Put an agent chat away until then (or bring it back with `None`).
+    SnoozeChat {
+        chat: uuid::Uuid,
+        until_ms: Option<i64>,
+    },
+    /// Show or hide a past chat's snooze choices.
+    TogglePastSessionSnooze(usize),
+    /// Put a past chat away until then.
+    SnoozePastSession {
+        index: usize,
+        until_ms: i64,
+    },
+    /// Bring a snoozed past chat back now.
+    BringBackPastSession(usize),
     /// Sign out from the header account menu or the sidebar organisation
     /// area: asks for confirmation first unless the user opted out.
     SignOutFromHeader,

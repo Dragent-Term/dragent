@@ -95,7 +95,10 @@ pub fn read_preview(root: &Path, relative_path: &Path) -> ReadOnlyDocument {
             root.display(),
             relative_path.display()
         );
-        return failure("File is outside the project".to_string());
+        return failure(crate::i18n::translate(
+            "workspace.documents_io.file-is-outside-the-project",
+            "File is outside the project",
+        ));
     }
     let root = match root.canonicalize() {
         Ok(root) => root,
@@ -106,7 +109,10 @@ pub fn read_preview(root: &Path, relative_path: &Path) -> ReadOnlyDocument {
                 relative_path.display(),
                 error
             );
-            return failure("Project folder is unavailable".to_string());
+            return failure(crate::i18n::translate(
+                "workspace.documents_io.project-folder-is-unavailable",
+                "Project folder is unavailable",
+            ));
         }
     };
     let candidate = root.join(relative_path);
@@ -120,9 +126,10 @@ pub fn read_preview(root: &Path, relative_path: &Path) -> ReadOnlyDocument {
                 candidate.display(),
                 error
             );
-            return failure(
-                "File is unavailable. Refresh the file tree and try again.".to_string(),
-            );
+            return failure(crate::i18n::translate(
+                "workspace.documents_io.file-is-unavailable-refresh-the-file-tree-and-tr",
+                "File is unavailable. Refresh the file tree and try again.",
+            ));
         }
     };
     if !candidate.starts_with(&root) || !candidate.is_file() {
@@ -132,7 +139,10 @@ pub fn read_preview(root: &Path, relative_path: &Path) -> ReadOnlyDocument {
             relative_path.display(),
             candidate.display()
         );
-        return failure("File is outside the project".to_string());
+        return failure(crate::i18n::translate(
+            "workspace.documents_io.file-is-outside-the-project",
+            "File is outside the project",
+        ));
     }
     let mut file = match fs::File::open(&candidate) {
         Ok(file) => file,
@@ -142,7 +152,10 @@ pub fn read_preview(root: &Path, relative_path: &Path) -> ReadOnlyDocument {
                 candidate.display(),
                 error
             );
-            return failure("File could not be opened".to_string());
+            return failure(crate::i18n::translate(
+                "workspace.documents_io.file-could-not-be-opened",
+                "File could not be opened",
+            ));
         }
     };
     if is_visual_asset(&candidate) {
@@ -162,10 +175,16 @@ pub fn read_preview(root: &Path, relative_path: &Path) -> ReadOnlyDocument {
     // capability policy.
     let mut bytes = Vec::new();
     if file.read_to_end(&mut bytes).is_err() {
-        return failure("File could not be read".to_string());
+        return failure(crate::i18n::translate(
+            "workspace.documents_io.file-could-not-be-read",
+            "File could not be read",
+        ));
     }
     if bytes.contains(&0) {
-        return failure("Binary files cannot be previewed".to_string());
+        return failure(crate::i18n::translate(
+            "workspace.documents_io.binary-files-cannot-be-previewed",
+            "Binary files cannot be previewed",
+        ));
     }
     let fingerprint = metadata
         .as_ref()

@@ -39,7 +39,7 @@ fn local_mode_fresh_start_skips_onboarding() {
 /// GitHub and GitLab are alternatives, not two mandatory provider connections.
 #[test]
 fn checklist_structure() {
-    assert_eq!(SLIDE_COUNT, 2, "welcome + get set up");
+    assert_eq!(SLIDE_COUNT, 3, "welcome, your agent, get set up");
     assert_eq!(TASK_COUNT, 2, "account and the selected Git provider");
 }
 

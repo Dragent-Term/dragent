@@ -26,9 +26,11 @@ members = [
   "crates/dragent_session_protocol",
   "crates/dragent_acp",
   "crates/dragent_computer",
+  "crates/dragent_speech",
   "crates/dragent_terminal_wasm",
   "crates/dragent_web_viewer",
   "crates/dragent_viewer",
+  "crates/dragent_i18n",
   "crates/dragent_aurora",
   "crates/dragent_workspace_setup",
   "crates/dragent_plugins",
@@ -60,6 +62,7 @@ dragent_terminal = { path = "crates/dragent_terminal" }
 dragent_shell_hooks = { path = "crates/dragent_shell_hooks" }
 dragent_assets = { path = "crates/dragent_assets" }
 dragent_viewer = { path = "crates/dragent_viewer" }
+dragent_i18n = { path = "crates/dragent_i18n" }
 dragent_aurora = { path = "crates/dragent_aurora" }
 dragent_persistence = { path = "crates/dragent_persistence" }
 dragent_paths = { path = "crates/dragent_paths" }
@@ -74,6 +77,7 @@ runtime_metrics = { path = "crates/runtime_metrics" }
 dragent_index = { path = "crates/dragent_index_client", default-features = false }
 dragent_index_engine = { path = "crates/dragent_index" }
 dragent_index_protocol = { path = "crates/dragent_index_protocol" }
+dragent_speech = { path = "crates/dragent_speech" }
 dragent_index_service = { path = "crates/dragent_index_service" }
 dragent_host = { path = "crates/dragent_host" }
 dragent_agent = { path = "crates/dragent_agent" }
@@ -418,6 +422,7 @@ memo-map = "0.3.1"
 async-recursion = "1.0.0"
 getset = "0.1.1"
 regex = "1.11.1"
+ropey = { version = "1.6.1", default-features = false, features = ["simd"] }
 rquickjs = { version = "0.3.1" }
 dirs = "6.0.0"
 rayon = "1.10.0"
@@ -517,6 +522,17 @@ smallvec.opt-level = 3
 hashbrown.opt-level = 3
 dashmap.opt-level = 3
 num-traits.opt-level = 3
+# The editor's text: every key press goes through these.
+ropey.opt-level = 3
+str_indices.opt-level = 3
+dragent_document.opt-level = 3
+dragent_editor.opt-level = 3
+# Finding files, links and secrets in what agents and terminals print.
+regex.opt-level = 3
+regex-automata.opt-level = 3
+regex-syntax.opt-level = 3
+aho-corasick.opt-level = 3
+pulldown-cmark.opt-level = 3
 # Improve performance of image processing for debug builds.
 fdeflate.opt-level = 3
 image.opt-level = 3

@@ -38,7 +38,7 @@ fn write(org_dir: &Path, links: &Links) -> Result<(), String> {
     let temporary = path.with_extension("json.tmp");
     std::fs::write(&temporary, text)
         .and_then(|()| std::fs::rename(&temporary, &path))
-        .map_err(|error| format!("Couldn't save the workspace's issues: {error}"))
+        .map_err(|error| { let detail = error.to_string(); crate::i18n::translate_fmt("integrations.links.save-failed", "Couldn't save the workspace's issues: {error}", &[("error", &detail)]) })
 }
 
 fn key(root: &Path) -> PathBuf {

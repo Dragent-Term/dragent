@@ -26,6 +26,7 @@
       "bundleIdentifier": "com.dragent.mobile",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleAllowMixedLocalizations": true,
         "NSPhotoLibraryUsageDescription": "Dragent only opens your photo library if you choose an image to send to your agent.",
         "DragentE2EEPrivateKeychainGroup": "$(AppIdentifierPrefix)com.dragent.mobile",
         "DragentE2EESharedKeychainGroup": "$(AppIdentifierPrefix)dev.dragent.e2ee",
@@ -136,6 +137,19 @@
         "projectId": "b7f48435-39d8-4a4b-8c18-5d2709be72ff"
       }
     },
-    "owner": "nimboon"
+    "owner": "nimboon",
+    "locales": {
+      "en": "./locales/en.json",
+      "es": "./locales/es.json",
+      "fr": "./locales/fr.json",
+      "de": "./locales/de.json",
+      "pt-BR": "./locales/pt-BR.json",
+      "ja": "./locales/ja.json",
+      "ko": "./locales/ko.json",
+      "zh-CN": "./locales/zh-CN.json",
+      "zh-TW": "./locales/zh-TW.json",
+      "ru": "./locales/ru.json",
+      "tr": "./locales/tr.json"
+    }
   }
 }

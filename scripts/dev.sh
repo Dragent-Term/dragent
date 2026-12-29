@@ -375,12 +375,15 @@ fi
 
 printf "Dragent Dev: data dir='%s' server='%s'\n" "$DATA_DIR" "$SERVER_DESC"
 
-CARGO_ARGS="run -p dragent"
+CARGO_ARGS="run -p dragent --features local-speech"
 if [ "$RELEASE_PROFILE" = 1 ]; then
   CARGO_ARGS="$CARGO_ARGS --release"
 fi
 
 cd "$DRAGENT_DIR"
+# Dictation builds its recognizer with CMake.
+CMAKE_DIR="$(scripts/cmake.sh)"
+export PATH="$PATH:$CMAKE_DIR"
 # shellcheck disable=SC2086
 if [ "${#APP_ARGS[@]}" -gt 0 ]; then
   exec cargo $CARGO_ARGS -- "${APP_ARGS[@]}"

@@ -154,7 +154,10 @@ impl AgentConversationView {
     ) -> Self {
         let question_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
-                "Type your own answer…",
+                &crate::i18n::translate(
+                    crate::agent::ids::CONVERSATION_QUESTION_PLACEHOLDER,
+                    "Type your own answer…",
+                ),
                 mono,
                 crate::theme::text_size(INPUT_FONT_SIZE),
                 theme.main_text(),
@@ -170,7 +173,10 @@ impl AgentConversationView {
         });
         let feedback_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
-                "Tell the agent what to do instead…",
+                &crate::i18n::translate(
+                    crate::agent::ids::CONVERSATION_FEEDBACK_PLACEHOLDER,
+                    "Tell the agent what to do instead…",
+                ),
                 mono,
                 crate::theme::text_size(INPUT_FONT_SIZE),
                 theme.main_text(),
@@ -410,6 +416,7 @@ impl AgentConversationView {
                 .terminal
                 .block_divider,
             copied_key: self.copy_confirmation.key(),
+            fixing: None,
         }
     }
 }

@@ -167,15 +167,25 @@ pub(crate) struct PairingLink;
 #[cfg(all(feature = "e2ee", not(target_family = "wasm")))]
 pub(crate) fn phone_access_off_message() -> String {
     match crate::realtime::e2e_store::desktop() {
-        Ok(_) => "Phone access is off on this computer.".to_string(),
-        Err(error) => format!("Phone access is off on this computer: {error}"),
+        Ok(_) => crate::i18n::translate(
+            "settings.mobile.phone-access-off",
+            &crate::i18n::translate("settings.mobile.access-off-default", "Phone access is off on this computer."),
+        ),
+        Err(error) => crate::i18n::translate_fmt(
+            "settings.mobile.phone-access-is-off-on-this-computer-error",
+            "Phone access is off on this computer: {error}",
+            &[("error", &error.to_string())],
+        ),
     }
 }
 
 /// Without the `e2ee` feature there is no identity: pairing is unavailable.
 #[cfg(not(all(feature = "e2ee", not(target_family = "wasm"))))]
 pub(crate) fn phone_access_off_message() -> String {
-    "Phone access needs the encrypted phone relay.".to_string()
+    crate::i18n::translate(
+        "settings.mobile.phone-access-needs-relay",
+        "Phone access needs the encrypted phone relay.",
+    )
 }
 
 impl MobilePairing {
@@ -356,16 +366,22 @@ pub(crate) fn short_key_id(key_b64: &str) -> String {
 pub(crate) fn mobile_error_message(error: &ApiError) -> String {
     match error {
         ApiError::LocalMode => crate::api::NEEDS_ACCOUNT.to_string(),
-        ApiError::NotAuthenticated => "Sign in to pair a phone.".to_string(),
-        ApiError::Network(_) => {
-            "Couldn't reach Dragent. Check your connection and try again.".to_string()
-        }
-        ApiError::Server { status: 410, .. } => {
-            "That code already expired or was used. Get a new one.".to_string()
-        }
-        ApiError::Server { status: 429, .. } => {
-            "Too many tries. Wait a bit and try again.".to_string()
-        }
+        ApiError::NotAuthenticated => crate::i18n::translate(
+            "settings.mobile.sign-in-to-pair",
+            "Sign in to pair a phone.",
+        ),
+        ApiError::Network(_) => crate::i18n::translate(
+            "settings.mobile.couldnt-reach",
+            "Couldn't reach Dragent. Check your connection and try again.",
+        ),
+        ApiError::Server { status: 410, .. } => crate::i18n::translate(
+            "settings.mobile.code-expired-2",
+            "That code already expired or was used. Get a new one.",
+        ),
+        ApiError::Server { status: 429, .. } => crate::i18n::translate(
+            "settings.mobile.too-many-tries",
+            "Too many tries. Wait a bit and try again.",
+        ),
         other => other.user_message(),
     }
 }
@@ -449,7 +465,10 @@ impl SettingsView {
                             .iter()
                             .any(|d| !view.mobile.pair_snapshot.contains(&d.device_id))
                     {
-                        view.mobile.notice = Some("Phone paired.".to_string());
+                        view.mobile.notice = Some(crate::i18n::translate(
+                            "settings.mobile.phone-paired",
+                            "Phone paired.",
+                        ));
                         view.mobile.pairing = None;
                         view.mobile.qr_enlarged = false;
                         view.mobile.copied = false;
@@ -461,7 +480,10 @@ impl SettingsView {
                     view.mobile.devices_error = Some(mobile_error_message(&error));
                 }
                 Err(_) => {
-                    view.mobile.devices_error = Some("Pairing request was cancelled.".to_string());
+                    view.mobile.devices_error = Some(crate::i18n::translate(
+                        "settings.mobile.pairing-cancelled",
+                        "Pairing request was cancelled.",
+                    ));
                 }
             }
             ctx.notify();
@@ -484,8 +506,11 @@ impl SettingsView {
                 }
             }
             Err(error) => {
-                self.mobile.e2ee_off =
-                    Some(format!("Phone access is off on this computer: {error}"));
+                self.mobile.e2ee_off = Some(crate::i18n::translate_fmt(
+                    "settings.mobile.phone-access-is-off-on-this-computer-error-2",
+                    "Phone access is off on this computer: {error}",
+                    &[("error", &error.to_string())],
+                ));
                 self.mobile.e2ee_key_id = None;
             }
         }
@@ -563,7 +588,10 @@ impl SettingsView {
                     view.mobile.notice = Some(mobile_error_message(&error));
                 }
                 Err(_) => {
-                    view.mobile.notice = Some("Pairing request was cancelled.".to_string());
+                    view.mobile.notice = Some(crate::i18n::translate(
+                        "settings.mobile.pairing-cancelled",
+                        "Pairing request was cancelled.",
+                    ));
                 }
             }
             ctx.notify();
@@ -588,7 +616,8 @@ impl SettingsView {
             // refused from now on even if the server call below fails. The
             // removal holds in memory even when the write itself fails.
             #[cfg(all(feature = "e2ee", not(target_family = "wasm")))]
-            if let Err(error) = crate::realtime::companion_host::e2ee_live::revoke_phone(&device_id) {
+            if let Err(error) = crate::realtime::companion_host::e2ee_live::revoke_phone(&device_id)
+            {
                 log::warn!("[mobile] local phone removal incomplete: {error}");
             }
             let result =
@@ -602,7 +631,10 @@ impl SettingsView {
             view.mobile.revoking = None;
             match result {
                 Ok(Ok(_)) => {
-                    view.mobile.notice = Some("Phone removed.".to_string());
+                    view.mobile.notice = Some(crate::i18n::translate(
+                        "settings.mobile.phone-removed",
+                        "Phone removed.",
+                    ));
                     view.refresh_mobile_devices(ctx);
                 }
                 Ok(Err(error)) => {
@@ -610,7 +642,10 @@ impl SettingsView {
                     ctx.notify();
                 }
                 Err(_) => {
-                    view.mobile.notice = Some("Pairing request was cancelled.".to_string());
+                    view.mobile.notice = Some(crate::i18n::translate(
+                        "settings.mobile.pairing-cancelled",
+                        "Pairing request was cancelled.",
+                    ));
                     ctx.notify();
                 }
             }
@@ -634,11 +669,13 @@ impl SettingsView {
             // §6.6 through the live host: new keys, every pin tombstoned,
             // every channel closed and zeroised, the old `P` discarded.
             #[cfg(all(feature = "e2ee", not(target_family = "wasm")))]
-            let result = crate::realtime::companion_host::e2ee_live::reset_keys()
-                .map_err(|e| e.to_string());
+            let result =
+                crate::realtime::companion_host::e2ee_live::reset_keys().map_err(|e| e.to_string());
             #[cfg(not(all(feature = "e2ee", not(target_family = "wasm"))))]
-            let result: Result<usize, String> =
-                Err("Phone access needs the encrypted phone relay.".to_string());
+            let result: Result<usize, String> = Err(crate::i18n::translate(
+                "settings.mobile.phone-access-needs-relay",
+                "Phone access needs the encrypted phone relay.",
+            ));
             let _ = tx.send(result);
         });
         ctx.spawn(rx, move |view, result, ctx| {
@@ -668,13 +705,18 @@ impl SettingsView {
                     view.refresh_mobile_devices(ctx);
                 }
                 Ok(Err(error)) => {
-                    view.mobile.notice = Some(format!(
-                        "Couldn't reset this computer's security keys: {error}"
+                    view.mobile.notice = Some(crate::i18n::translate_fmt(
+                        "settings.mobile.couldnt-reset-keys",
+                        "Couldn't reset this computer's security keys: {error}",
+                        &[("error", &error.to_string())],
                     ));
                     ctx.notify();
                 }
                 Err(_) => {
-                    view.mobile.notice = Some("Pairing request was cancelled.".to_string());
+                    view.mobile.notice = Some(crate::i18n::translate(
+                        "settings.mobile.pairing-cancelled",
+                        "Pairing request was cancelled.",
+                    ));
                     ctx.notify();
                 }
             }

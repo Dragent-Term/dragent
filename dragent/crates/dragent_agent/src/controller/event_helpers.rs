@@ -41,6 +41,7 @@ pub fn friendly_stream_error(e: &StreamError) -> (String, ErrorKind) {
             "Something went wrong. Please try again.".to_string(),
             ErrorKind::Internal,
         ),
+        StreamError::Said(sentence) => (sentence.clone(), ErrorKind::Internal),
     }
 }
 

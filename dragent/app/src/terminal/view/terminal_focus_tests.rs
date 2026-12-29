@@ -427,6 +427,7 @@ impl View for Popup {
             false,
             false,
             None,
+            None,
         );
         warpui::elements::EventHandler::new(warpui::elements::Align::new(modal).finish())
             .on_left_mouse_down(|event_ctx, _, _| {

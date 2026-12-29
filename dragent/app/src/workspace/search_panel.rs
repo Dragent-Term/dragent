@@ -9,10 +9,61 @@ use std::path::{Path, PathBuf};
 pub struct SearchHit {
     pub line: usize,
     pub col: usize,
-    /// 1-indexed line number for display.
+    /// The line, or only the part around the match when the line is long.
     pub line_text: String,
-    /// Byte range of match inside `line_text`.
+    /// Where `line_text` starts in its line, in bytes.
+    pub text_start: usize,
+    /// Byte range of the match in the whole line.
     pub match_range: Option<(usize, usize)>,
+}
+
+/// A line up to this many bytes is kept whole.
+const WHOLE_LINE_BYTES: usize = 1_000;
+/// Kept before the match of a longer line, so the match itself is in view
+/// without scrolling sideways. A generated file can hold a whole
+/// program on one line, and every match used to keep and draw all of it.
+const BEFORE_MATCH_BYTES: usize = 48;
+
+impl SearchHit {
+    /// A match at `range` of `line`, with `utf16_before` UTF-16 units before it.
+    pub fn new(number: usize, line: &str, range: (usize, usize), utf16_before: usize) -> Self {
+        let (mut from, mut to) = (0, line.len());
+        if line.len() > WHOLE_LINE_BYTES {
+            from = range.0.saturating_sub(BEFORE_MATCH_BYTES);
+            while !line.is_char_boundary(from) {
+                from -= 1;
+            }
+            to = (from + WHOLE_LINE_BYTES).min(line.len());
+            while !line.is_char_boundary(to) {
+                to += 1;
+            }
+        }
+        Self {
+            line: number,
+            col: utf16_before + 1,
+            line_text: line[from..to].to_string(),
+            text_start: from,
+            match_range: Some(range),
+        }
+    }
+
+    /// The text to draw, with … where the line goes on, and the match in it.
+    pub fn shown(&self) -> (String, Option<(usize, usize)>) {
+        const MORE: &str = "… ";
+        let cut = self.text_start > 0;
+        let more = self.line_text.len() >= WHOLE_LINE_BYTES;
+        let (before, after) = (if cut { MORE } else { "" }, if more { " …" } else { "" });
+        let text = format!("{before}{}{after}", self.line_text);
+        let range = self.range_in_text().map(|(s, e)| (s + before.len(), e + before.len()));
+        (text, range)
+    }
+
+    /// Byte range of the match in `line_text`.
+    pub fn range_in_text(&self) -> Option<(usize, usize)> {
+        let (start, end) = self.match_range?;
+        let place = |at: usize| at.saturating_sub(self.text_start).min(self.line_text.len());
+        Some((place(start), place(end)))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -283,7 +334,7 @@ fn build_search_regex(query: &str, options: SearchOptions) -> Result<regex::Rege
     builder.case_insensitive(!options.case_sensitive);
     builder
         .build()
-        .map_err(|error| format!("Invalid regex: {error}"))
+        .map_err(|error| crate::i18n::translate_fmt("workspace.search_panel.invalid-regex", "Invalid regex: {error}", &[("error", &error.to_string())]))
 }
 
 fn split_patterns(text: &str) -> Vec<&str> {
@@ -350,7 +401,11 @@ fn run_remote_search(
     if options.whole_word {
         args.push("-w".into());
     }
-    args.push(if options.regex { "-E".into() } else { "-F".into() });
+    args.push(if options.regex {
+        "-E".into()
+    } else {
+        "-F".into()
+    });
     args.push("-e".into());
     args.push(query.to_string());
     args.push("--".into());
@@ -367,19 +422,27 @@ fn run_remote_search(
         args.push(".".into());
     }
     args.extend(includes.iter().map(|p| p.to_string()));
-    args.extend(patterns(exclude_pattern).iter().map(|p| format!(":(exclude){p}")));
+    args.extend(
+        patterns(exclude_pattern)
+            .iter()
+            .map(|p| format!(":(exclude){p}")),
+    );
     let output = match crate::git_cmd::GitCommand::new()
         .args(&args)
         .current_dir(root)
         .output()
     {
         Ok(output) => output,
-        Err(error) => return failure(format!("Search failed: {error}")),
+        Err(error) => return failure(crate::i18n::translate_fmt("workspace.search_panel.search-failed-error", "Search failed: {error}", &[("error", &error.to_string())])),
     };
     // Exit code 1 means "no matches".
     if !output.status.success() && output.status.code() != Some(1) {
         let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return failure(if detail.is_empty() { "Search failed".into() } else { detail });
+        return failure(if detail.is_empty() {
+            crate::i18n::translate("workspace.search_panel.search-failed", "Search failed")
+        } else {
+            detail
+        });
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let mut results = SearchResults::empty(query.to_string());
@@ -393,7 +456,11 @@ fn run_remote_search(
             continue;
         };
         let relative = PathBuf::from(path);
-        let file = match results.files.iter_mut().position(|f| f.relative_path == relative) {
+        let file = match results
+            .files
+            .iter_mut()
+            .position(|f| f.relative_path == relative)
+        {
             Some(index) => &mut results.files[index],
             None => {
                 if results.files.len() >= MAX_FILES {
@@ -412,15 +479,14 @@ fn run_remote_search(
             continue;
         }
         let range = regex.find(content).map(|m| (m.start(), m.end()));
-        file.hits.push(SearchHit {
-            // 1-based, like local hits and `git grep -n`.
-            line: number,
-            col: range.map(|(start, _)| content[..start].encode_utf16().count()).unwrap_or(0),
-            line_text: content.to_string(),
-            match_range: range,
-        });
+        let (start, _) = range.unwrap_or_default();
+        let before = content[..start].encode_utf16().count();
+        // 1-based, like local hits and `git grep -n`.
+        let mut hit = SearchHit::new(number, content, range.unwrap_or_default(), before);
+        hit.match_range = range;
+        results.max_line_chars = results.max_line_chars.max(hit.line_text.chars().count());
+        file.hits.push(hit);
         results.total_hits += 1;
-        results.max_line_chars = results.max_line_chars.max(content.chars().count());
     }
     results
 }
@@ -609,15 +675,15 @@ pub fn run_search(
                 break;
             }
             let ranges = matches_query(&line, query, options, regex_compiled.as_ref());
+            // Counted on from the match before: a long line is read once, not
+            // once per match.
+            let (mut column, mut counted) = (0, 0);
             for (s, e) in ranges {
-                let column = line[..s].encode_utf16().count();
-                max_line_chars = max_line_chars.max(line.chars().count());
-                hits.push(SearchHit {
-                    line: line_idx + 1,
-                    col: column + 1,
-                    line_text: line.clone(),
-                    match_range: Some((s, e)),
-                });
+                column += line[counted..s].encode_utf16().count();
+                counted = s;
+                let hit = SearchHit::new(line_idx + 1, &line, (s, e), column);
+                max_line_chars = max_line_chars.max(hit.line_text.chars().count());
+                hits.push(hit);
                 if hits.len() >= MAX_HITS_PER_FILE {
                     truncated = true;
                     break;
@@ -670,7 +736,7 @@ pub fn replace_search_results(
     if let Some((relative_path, hit)) = only {
         let path = root.join(relative_path);
         let text = std::fs::read_to_string(&path)
-            .map_err(|error| format!("Could not read {}: {error}", relative_path.display()))?;
+            .map_err(|error| crate::i18n::translate_fmt("workspace.search_panel.could-not-read-path", "Could not read {path}: {error}", &[("path", &relative_path.display().to_string()), ("error", &error.to_string())]))?;
         let line_start = if hit.line <= 1 {
             0
         } else {
@@ -691,10 +757,18 @@ pub fn replace_search_results(
                     && line.is_char_boundary(*start)
                     && line.is_char_boundary(*end)
             })
-            .ok_or_else(|| "The selected result is no longer valid. Search again.".to_string())?;
+            .ok_or_else(|| {
+                crate::i18n::translate(
+                    "workspace.search_panel.the-selected-result-is-no-longer-valid-search-ag",
+                    "The selected result is no longer valid. Search again.",
+                )
+            })?;
         let candidate = &line[start..end];
         if !regex.is_match(candidate) {
-            return Err("The selected result changed on disk. Search again.".to_string());
+            return Err(crate::i18n::translate(
+                "workspace.search_panel.the-selected-result-changed-on-disk-search-again",
+                "The selected result changed on disk. Search again.",
+            ));
         }
         let replaced = if options.regex {
             regex.replace(candidate, replacement).into_owned()
@@ -705,7 +779,7 @@ pub fn replace_search_results(
         let mut updated = text;
         updated.replace_range(absolute, &replaced);
         std::fs::write(&path, updated)
-            .map_err(|error| format!("Could not update {}: {error}", relative_path.display()))?;
+            .map_err(|error| crate::i18n::translate_fmt("workspace.search_panel.could-not-update-path", "Could not update {path}: {error}", &[("path", &relative_path.display().to_string()), ("error", &error.to_string())]))?;
         return Ok(ReplaceSummary {
             replacements: 1,
             files: 1,
@@ -718,15 +792,14 @@ pub fn replace_search_results(
     }
     if fresh.truncated {
         return Err(
-            "Replace all was stopped because the search result set is truncated. Narrow the search first."
-                .to_string(),
+            crate::i18n::translate("workspace.search_panel.replace-all-truncated", "Replace all was stopped because the search result set is truncated. Narrow the search first."),
         );
     }
     let mut summary = ReplaceSummary::default();
     for file in fresh.files {
         let path = root.join(&file.relative_path);
         let mut text = std::fs::read_to_string(&path)
-            .map_err(|error| format!("Could not read {}: {error}", file.relative_path.display()))?;
+            .map_err(|error| crate::i18n::translate_fmt("workspace.search_panel.could-not-read-path", "Could not read {path}: {error}", &[("path", &file.relative_path.display().to_string()), ("error", &error.to_string())]))?;
         let mut edits = Vec::with_capacity(file.hits.len());
         for hit in &file.hits {
             let line_start = if hit.line <= 1 {
@@ -745,10 +818,7 @@ pub fn replace_search_results(
                 || !text.is_char_boundary(absolute.start)
                 || !text.is_char_boundary(absolute.end)
             {
-                return Err(format!(
-                    "{} changed while replacements were being prepared. Search again.",
-                    file.relative_path.display()
-                ));
+                return Err(crate::i18n::translate_fmt("workspace.search_panel.changed-while-preparing", "{path} changed while replacements were being prepared. Search again.", &[("path", &file.relative_path.display().to_string())]));
             }
             let candidate = &text[absolute.clone()];
             let replaced = if options.regex {
@@ -766,7 +836,7 @@ pub fn replace_search_results(
             text.replace_range(range, &replacement);
         }
         std::fs::write(&path, text).map_err(|error| {
-            format!("Could not update {}: {error}", file.relative_path.display())
+            crate::i18n::translate_fmt("workspace.search_panel.could-not-update-path", "Could not update {path}: {error}", &[("path", &file.relative_path.display().to_string()), ("error", &error.to_string())])
         })?;
         summary.replacements += count;
         summary.files += 1;
@@ -784,7 +854,10 @@ pub fn replace_search_results(
     _options: SearchOptions,
     _only: Option<(&Path, &SearchHit)>,
 ) -> Result<ReplaceSummary, String> {
-    Err("Project replacement is unavailable in this environment".to_string())
+    Err(crate::i18n::translate(
+        "workspace.search_panel.project-replacement-is-unavailable-in-this-envir",
+        "Project replacement is unavailable in this environment",
+    ))
 }
 
 #[cfg(test)]
@@ -948,6 +1021,40 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// A generated file with everything on one line: 44 matches once kept 44
+    /// copies of 443,612 characters and froze the results page.
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn a_match_in_a_giant_line_keeps_only_the_text_around_it() {
+        let root = std::env::temp_dir().join(format!("dragent-search-giant-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let line = format!("{}needle", "é😀ab".repeat(2_500)).repeat(44);
+        std::fs::write(root.join("asset.ts"), format!("{line}\nneedle\n")).unwrap();
+
+        let results = run_search(&root, "needle", "", "", SearchOptions::default());
+        assert_eq!(results.total_hits, 45);
+        assert!(results.max_line_chars <= 1_001);
+        for hit in &results.files[0].hits[..44] {
+            assert!(hit.line_text.len() <= WHOLE_LINE_BYTES + 4);
+            let (start, end) = hit.range_in_text().unwrap();
+            assert_eq!(&hit.line_text[start..end], "needle");
+            let (start, end) = hit.match_range.unwrap();
+            assert_eq!(&line[start..end], "needle");
+            assert_eq!(hit.col, line[..start].encode_utf16().count() + 1);
+        }
+
+        // One of them can still be replaced where it really is.
+        let hit = &results.files[0].hits[20];
+        let only = Some((Path::new("asset.ts"), hit));
+        replace_search_results(&root, "needle", "thread", "", "", SearchOptions::default(), only).unwrap();
+        let mut expected = line.clone();
+        let (start, end) = hit.match_range.unwrap();
+        expected.replace_range(start..end, "thread");
+        assert_eq!(std::fs::read_to_string(root.join("asset.ts")).unwrap(), format!("{expected}\nneedle\n"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[cfg(not(target_family = "wasm"))]
     #[test]
     fn replaces_one_selected_match_without_touching_others() {
@@ -960,6 +1067,7 @@ mod tests {
             line: 2,
             col: 1,
             line_text: "foo".to_string(),
+            text_start: 0,
             match_range: Some((0, 3)),
         };
         let summary = replace_search_results(

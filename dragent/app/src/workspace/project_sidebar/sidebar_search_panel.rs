@@ -176,19 +176,19 @@ impl ProjectSidebarView {
             .with_child(make_toggle(
                 "case_sensitive".to_string(),
                 "Aa",
-                "Match case",
+                &crate::i18n::translate("workspace.sidebar_search_panel.match-case", "Match case"),
                 options.case_sensitive,
             ))
             .with_child(make_toggle(
                 "whole_word".to_string(),
                 "ab",
-                "Match whole word",
+                &crate::i18n::translate("workspace.sidebar_search_panel.match-whole-word", "Match whole word"),
                 options.whole_word,
             ))
             .with_child(make_toggle(
                 "regex".to_string(),
                 ".*",
-                "Use regular expression",
+                &crate::i18n::translate("workspace.sidebar_search_panel.use-regex", "Use regular expression"),
                 options.regex,
             ))
             .finish();
@@ -224,7 +224,7 @@ impl ProjectSidebarView {
             )
             .with_child(global_search_icon_button(
                 AppIcon::ReplaceAll,
-                "Replace all results",
+                &crate::i18n::translate("workspace.sidebar_search_panel.replace-all-results", "Replace all results"),
                 SidebarAction::ReplaceAllGlobalSearchMatches,
                 can_replace,
                 theme,
@@ -254,7 +254,7 @@ impl ProjectSidebarView {
                 )
                 .with_child(
                     Text::new(
-                        "include:".to_string(),
+                        crate::i18n::translate("workspace.sidebar_search_panel.include", "include:").to_string(),
                         ui,
                         crate::theme::type_scale::caption(),
                     )
@@ -286,7 +286,7 @@ impl ProjectSidebarView {
                 )
                 .with_child(
                     Text::new(
-                        "exclude:".to_string(),
+                        crate::i18n::translate("workspace.sidebar_search_panel.exclude", "exclude:").to_string(),
                         ui,
                         crate::theme::type_scale::caption(),
                     )
@@ -347,9 +347,9 @@ impl ProjectSidebarView {
                         .with_child(
                             Text::new(
                                 if replacing {
-                                    "Applying replacements…".to_string()
+                                    crate::i18n::translate("workspace.project_sidebar.sidebar_search_panel.applying-replacements", "Applying replacements…").to_string()
                                 } else {
-                                    "Searching project…".to_string()
+                                    crate::i18n::translate("workspace.project_sidebar.sidebar_search_panel.searching-project", "Searching project…").to_string()
                                 },
                                 ui,
                                 crate::theme::type_scale::caption(),
@@ -408,7 +408,7 @@ impl ProjectSidebarView {
                 header_col = header_col.with_child(
                     Container::new(
                         Text::new(
-                            format!("No results for \"{}\"", results.query),
+                            crate::i18n::translate_fmt("workspace.sidebar_search_panel.no-results", "No results for \"{query}\"", &[("query", results.query.as_str())]),
                             ui,
                             crate::theme::type_scale::small(),
                         )
@@ -423,17 +423,9 @@ impl ProjectSidebarView {
             } else if !results.files.is_empty() {
                 // Summary message (VS Code: div.messages)
                 let summary = if results.truncated {
-                    format!(
-                        "{} results in {} files (limited)",
-                        results.total_hits,
-                        results.files.len()
-                    )
+                    crate::i18n::translate_fmt("workspace.sidebar_search_panel.results-limited", "{hits} results in {files} files (limited)", &[("hits", &results.total_hits.to_string()), ("files", &results.files.len().to_string())])
                 } else {
-                    format!(
-                        "{} results in {} files",
-                        results.total_hits,
-                        results.files.len()
-                    )
+                    crate::i18n::translate_fmt("workspace.sidebar_search_panel.results", "{hits} results in {files} files", &[("hits", &results.total_hits.to_string()), ("files", &results.files.len().to_string())])
                 };
                 let active_number = active_match.as_ref().and_then(|active| {
                     results
@@ -472,11 +464,11 @@ impl ProjectSidebarView {
                         EventHandler::new(
                             Container::new(
                                 Text::new(
-                                    "Open in editor".to_string(),
+                                    crate::i18n::translate("workspace.project_sidebar.sidebar_search_panel.open-in-editor", "Open in editor").to_string(),
                                     ui,
                                     crate::theme::type_scale::caption(),
                                 )
-                                .with_color(theme.accent)
+                                .with_color(theme.accent_ink())
                                 .with_style(Properties::default().weight(Weight::Medium))
                                 .finish(),
                             )
@@ -558,7 +550,7 @@ impl ProjectSidebarView {
                             // Keep backend byte ranges valid even when a match
                             // includes trailing whitespace.
                             let line_text = hit.line_text.clone();
-                            let match_range = hit.match_range;
+                            let match_range = hit.range_in_text();
                             let is_active = active_match.as_ref().is_some_and(|active| {
                                 active.0 == file_result.relative_path && active.1 == hit_index
                             });

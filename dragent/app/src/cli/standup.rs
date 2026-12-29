@@ -151,12 +151,20 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         } else if arg == "--project" || arg == "--since" || arg == "--limit" {
             let name = arg.trim_start_matches("--");
             let value = iter.next().ok_or_else(|| {
+                let option = name.to_string();
                 Failure::new(
                     Status::InvalidInput,
                     "usage",
-                    format!("--{name} needs a value"),
+                    crate::i18n::translate_fmt(
+                        "cli.standup.name-needs-a-value",
+                        "--{name} needs a value",
+                        &[("name", &option)],
+                    ),
                 )
-                .next("See `dragent standup --help`.")
+                .next(crate::i18n::translate(
+                    "cli.standup.see-dragent-standup-help",
+                    "See `dragent standup --help`.",
+                ))
                 .encode()
             })?;
             assign(&mut opts, name, value)?;
@@ -164,21 +172,37 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             if let Some((name, value)) = name.split_once('=') {
                 assign(&mut opts, name, value)?;
             } else {
+                let option = name.to_string();
                 return Err(Failure::new(
                     Status::InvalidInput,
                     "usage",
-                    format!("unknown option `--{name}` (see `dragent standup --help`)"),
+                    crate::i18n::translate_fmt(
+                        "cli.standup.unknown-option-name-see-dragent-standup-he",
+                        "unknown option `--{name}` (see `dragent standup --help`)",
+                        &[("name", &option)],
+                    ),
                 )
-                .next("See `dragent standup --help`.")
+                .next(crate::i18n::translate(
+                    "cli.standup.see-dragent-standup-help-2",
+                    "See `dragent standup --help`.",
+                ))
                 .encode());
             }
         } else {
+            let argument = arg.to_string();
             return Err(Failure::new(
                 Status::InvalidInput,
                 "usage",
-                format!("unknown argument `{arg}` (see `dragent standup --help`)"),
+                crate::i18n::translate_fmt(
+                    "cli.standup.unknown-argument-arg-see-dragent-standup",
+                    "unknown argument `{arg}` (see `dragent standup --help`)",
+                    &[("arg", &argument)],
+                ),
             )
-            .next("See `dragent standup --help`.")
+            .next(crate::i18n::translate(
+                "cli.standup.see-dragent-standup-help-3",
+                "See `dragent standup --help`.",
+            ))
             .encode());
         }
     }
@@ -186,7 +210,10 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         return Err(Failure::new(
             Status::InvalidInput,
             "usage",
-            "use --json or --text, not both",
+            crate::i18n::translate(
+                "cli.standup.use-json-or-text-not-both",
+                "use --json or --text, not both",
+            ),
         )
         .encode());
     }
@@ -202,7 +229,11 @@ fn assign(opts: &mut Opts, name: &str, value: &str) -> Result<(), String> {
                 Failure::new(
                     Status::InvalidInput,
                     "usage",
-                    format!("--limit takes a number, not `{value}`"),
+                    crate::i18n::translate_fmt(
+                        "cli.standup.limit-takes-a-number-not-value",
+                        "--limit takes a number, not `{value}`",
+                        &[("value", value)],
+                    ),
                 )
                 .encode()
             })?;
@@ -210,19 +241,27 @@ fn assign(opts: &mut Opts, name: &str, value: &str) -> Result<(), String> {
                 return Err(Failure::new(
                     Status::InvalidInput,
                     "usage",
-                    "--limit takes a number from 1 to 100",
+                    crate::i18n::translate(
+                        "cli.standup.limit-takes-a-number-from-1-to-100",
+                        "--limit takes a number from 1 to 100",
+                    ),
                 )
                 .encode());
             }
             opts.limit = limit.min(MAX_LIMIT);
         }
         _ => {
+            let option = name.to_string();
             return Err(Failure::new(
                 Status::InvalidInput,
                 "usage",
-                format!("unknown option `--{name}` (see `dragent standup --help`)"),
+                crate::i18n::translate_fmt(
+                    "cli.standup.unknown-option-name-see-dragent-standup-he-2",
+                    "unknown option `--{name}` (see `dragent standup --help`)",
+                    &[("name", &option)],
+                ),
             )
-            .encode())
+            .encode());
         }
     }
     Ok(())
@@ -249,8 +288,10 @@ fn parse_since(raw: &str, now_ms: i64) -> Result<i64, String> {
                 .timestamp_millis(),
         );
     }
-    Err(format!(
-        "--since takes a duration like 30m, 24h, 7d, or an ISO date like 2026-10-25, not `{raw}`"
+    Err(crate::i18n::translate_fmt(
+        "cli.standup.since-takes-a-duration-like-30m-24h-7d-or-an",
+        "--since takes a duration like 30m, 24h, 7d, or an ISO date like 2026-10-25, not `{raw}`",
+        &[("raw", raw)],
     ))
 }
 
@@ -370,12 +411,15 @@ fn extract_artifacts(text: &str) -> Vec<String> {
 pub(crate) fn run(args: &[String]) -> Result<String, String> {
     let opts = parse(args)?;
     if opts.help {
-        return Ok(HELP.trim_end().to_string());
+        return Ok(super::help_output("cli.standup.help", HELP.trim_end()));
     }
     let since_ms = match &opts.since_raw {
         Some(raw) => Some(parse_since(raw, now_ms()).map_err(|message| {
             Failure::new(Status::InvalidInput, "usage", message)
-                .next("See `dragent standup --help`.")
+                .next(crate::i18n::translate(
+                    "cli.standup.see-dragent-standup-help-4",
+                    "See `dragent standup --help`.",
+                ))
                 .encode()
         })?),
         None => None,
@@ -403,7 +447,10 @@ fn collect(since_ms: Option<i64>, opts: &Opts) -> Value {
                 "host",
                 Status::Unavailable,
                 "app_not_open",
-                "Dragent's host isn't reachable, so agent aliveness and excerpts could not be checked; the records below are local only.".to_string(),
+                crate::i18n::translate(
+                    "cli.standup.dragent-s-host-isn-t-reachable-so-agent-ali",
+                    "Dragent's host isn't reachable, so agent aliveness and excerpts could not be checked; the records below are local only.",
+                ),
             )
             .entry(),
         );
@@ -473,25 +520,26 @@ fn project_name(root: &Path) -> String {
 
 /// Saved projects and workspaces, read-only from the persistence database.
 fn saved_state() -> Result<(Vec<PathBuf>, Vec<(String, PathBuf)>), String> {
-    let path = dragent_persistence::database_path().map_err(|error| format!("{error:#}"))?;
-    if !path.exists() {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    let mut conn = dragent_persistence::establish_readonly(&path)
-        .map_err(|error| format!("couldn't read Dragent's data: {error:#}"))?;
-    let session = dragent_persistence::load_document_session(&mut conn)
-        .map_err(|error| format!("{error:#}"))?;
-    let catalogue = dragent_persistence::workspace_catalogue::load_local_workspaces(&mut conn)
-        .map_err(|error| format!("{error:#}"))?;
+    let listing = dragent_persistence::open_workspaces().map_err(|error| {
+        crate::i18n::translate_fmt(
+            "cli.standup.couldn-t-read-dragent-s-data-error",
+            "couldn't read Dragent's data: {error}",
+            &[("error", &format!("{error:#}"))],
+        )
+    })?;
     let sessions_root = crate::workspace::project_naming::automation_sessions_root();
     let mut projects: Vec<PathBuf> = Vec::new();
-    for root in session.open_project_roots {
-        if root.is_dir() && !root.starts_with(&sessions_root) && !projects.contains(&root) {
+    for root in listing.projects {
+        if root.is_dir()
+            && !root.starts_with(&sessions_root)
+            && !crate::workspace::home::is_home(&root)
+            && !projects.contains(&root)
+        {
             projects.push(root);
         }
     }
     let mut workspaces: Vec<(String, PathBuf)> = Vec::new();
-    for workspace in session.workspaces.into_iter().chain(catalogue) {
+    for workspace in listing.workspaces {
         if workspace.root.is_dir() && !workspaces.iter().any(|(_, root)| root == &workspace.root) {
             workspaces.push((workspace.title, workspace.root));
         }
@@ -501,7 +549,7 @@ fn saved_state() -> Result<(Vec<PathBuf>, Vec<(String, PathBuf)>), String> {
 
 fn project_of(root: &Path, projects: &[PathBuf]) -> Option<PathBuf> {
     let sessions = crate::workspace::project_naming::automation_sessions_root();
-    (!root.starts_with(&sessions)).then(|| {
+    (!root.starts_with(&sessions) && !crate::workspace::home::is_home(root)).then(|| {
         crate::workspace::project_naming::sidebar_project_root(&root.to_path_buf(), projects)
     })
 }
@@ -637,14 +685,20 @@ fn collect_agents(
                     Err(_) => (
                         String::new(),
                         false,
-                        Value::String("the session ended before its screen could be read".into()),
+                        Value::String(crate::i18n::translate(
+                            "cli.standup.the-session-ended-before-its-screen-coul",
+                            "the session ended before its screen could be read",
+                        )),
                     ),
                 }
             }
             None => (
                 String::new(),
                 false,
-                Value::String("the host isn't reachable, so no excerpt".into()),
+                Value::String(crate::i18n::translate(
+                    "cli.standup.the-host-isn-t-reachable-so-no-excerpt",
+                    "the host isn't reachable, so no excerpt",
+                )),
             ),
         };
         rows.push(json!({
@@ -677,7 +731,10 @@ fn session_full_id(prefix: &str) -> Option<uuid::Uuid> {
 
 fn read_excerpt(client: &dragent_host::HostClient, pane: &uuid::Uuid) -> Result<String, String> {
     let Some(session) = dragent_host::agent_sessions::load(*pane) else {
-        return Err("session ended".into());
+        return Err(crate::i18n::translate(
+            "cli.standup.session-ended",
+            "session ended",
+        ));
     };
     let screen = client.read_terminal_screen(&session.workspace_id, &session.terminal_id)?;
     let rows: Vec<String> = screen
@@ -712,7 +769,10 @@ fn collect_teams(
             "teams",
             Status::Failed,
             "read_failed",
-            "unexpected team answer".to_string(),
+            crate::i18n::translate(
+                "cli.standup.unexpected-team-answer",
+                "unexpected team answer",
+            ),
         ));
     };
     let mut rows: Vec<Value> = Vec::new();
@@ -1236,7 +1296,7 @@ fn installed_agents() -> Vec<Value> {
     crate::workspace::PromptAgent::ALL
         .into_iter()
         .filter(|agent| {
-            *agent == crate::workspace::PromptAgent::Dragent || installed.contains(agent)
+            crate::agent_offer::is_own(*agent) || installed.contains(agent)
         })
         .map(|agent| {
             json!({
@@ -1303,7 +1363,10 @@ fn setup_services(errors: &mut Vec<Value>) -> Vec<Value> {
                     "services",
                     Status::Failed,
                     "read_failed",
-                    "connected services could not be read".to_string(),
+                    crate::i18n::translate(
+                        "cli.standup.connected-services-could-not-be-read",
+                        "connected services could not be read",
+                    ),
                 )
                 .entry(),
             );
@@ -1400,30 +1463,101 @@ fn quiet_ids(report: &Value) -> String {
 
 fn render_text(report: &Value) -> String {
     let mut out = String::new();
-    out.push_str(&format!(
-        "Standup · {} · {} workspace{}, {} agent{}, {} team{}, {} automation{}\n",
-        report["status"].as_str().unwrap_or("ok"),
-        count(&report["workspaces"]),
-        plural(count(&report["workspaces"])),
-        count(&report["agents"]),
-        plural(count(&report["agents"])),
-        count(&report["teams"]),
-        plural(count(&report["teams"])),
-        count(&report["automations"]),
-        plural(count(&report["automations"])),
+    let workspaces_count = count(&report["workspaces"]);
+    let agents_count = count(&report["agents"]);
+    let teams_count = count(&report["teams"]);
+    let automations_count = count(&report["automations"]);
+    let workspaces_count_text = workspaces_count.to_string();
+    let agents_count_text = agents_count.to_string();
+    let teams_count_text = teams_count.to_string();
+    let automations_count_text = automations_count.to_string();
+    let workspaces_text = if workspaces_count == 1 {
+        crate::i18n::translate_fmt(
+            "cli.standup.count-workspace-one",
+            "{count} workspace",
+            &[("count", &workspaces_count_text)],
+        )
+    } else {
+        crate::i18n::translate_fmt(
+            "cli.standup.count-workspace-other",
+            "{count} workspaces",
+            &[("count", &workspaces_count_text)],
+        )
+    };
+    let agents_text = if agents_count == 1 {
+        crate::i18n::translate_fmt(
+            "cli.standup.count-agent-one",
+            "{count} agent",
+            &[("count", &agents_count_text)],
+        )
+    } else {
+        crate::i18n::translate_fmt(
+            "cli.standup.count-agent-other",
+            "{count} agents",
+            &[("count", &agents_count_text)],
+        )
+    };
+    let teams_text = if teams_count == 1 {
+        crate::i18n::translate_fmt(
+            "cli.standup.count-team-one",
+            "{count} team",
+            &[("count", &teams_count_text)],
+        )
+    } else {
+        crate::i18n::translate_fmt(
+            "cli.standup.count-team-other",
+            "{count} teams",
+            &[("count", &teams_count_text)],
+        )
+    };
+    let automations_text = if automations_count == 1 {
+        crate::i18n::translate_fmt(
+            "cli.standup.count-automation-one",
+            "{count} automation",
+            &[("count", &automations_count_text)],
+        )
+    } else {
+        crate::i18n::translate_fmt(
+            "cli.standup.count-automation-other",
+            "{count} automations",
+            &[("count", &automations_count_text)],
+        )
+    };
+    let status = report["status"].as_str().unwrap_or("ok");
+    out.push_str(&crate::i18n::translate_fmt(
+        "cli.standup.standup-status-workspaces-agents-teams-autom",
+        "Standup · {status} · {workspaces} · {agents} · {teams} · {automations}",
+        &[
+            ("status", status),
+            ("workspaces", &workspaces_text),
+            ("agents", &agents_text),
+            ("teams", &teams_text),
+            ("automations", &automations_text),
+        ],
     ));
+    out.push('\n');
     if let Some(since) = report["since_ms"].as_i64() {
-        out.push_str(&format!("Since: {}\n", since));
+        let since_text = since.to_string();
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.standup.since-since",
+            "Since: {since}",
+            &[("since", &since_text)],
+        ));
+        out.push('\n');
     }
-    section(&mut out, "Workspaces", &report["workspaces"], |item| {
-        format!(
-            "{} · branch {} · {}",
-            item["path"].as_str().unwrap_or("-"),
-            item["branch"].as_str().unwrap_or("-"),
-            item["project"].as_str().unwrap_or("sessions"),
+    let workspaces_title = crate::i18n::translate("cli.standup.workspaces", "Workspaces");
+    section(&mut out, &workspaces_title, &report["workspaces"], |item| {
+        let path = item["path"].as_str().unwrap_or("-");
+        let branch = item["branch"].as_str().unwrap_or("-");
+        let project = item["project"].as_str().unwrap_or("sessions");
+        crate::i18n::translate_fmt(
+            "cli.standup.path-branch-branch-project",
+            "{path} · branch {branch} · {project}",
+            &[("path", path), ("branch", branch), ("project", project)],
         )
     });
-    section(&mut out, "Agents", &report["agents"], |item| {
+    let agents_title = crate::i18n::translate("cli.standup.agents", "Agents");
+    section(&mut out, &agents_title, &report["agents"], |item| {
         format!(
             "{} {} · {} · {}",
             item["id"].as_str().unwrap_or("?"),
@@ -1432,7 +1566,8 @@ fn render_text(report: &Value) -> String {
             item["cwd"].as_str().unwrap_or("-"),
         )
     });
-    section(&mut out, "Teams", &report["teams"], |item| {
+    let teams_title = crate::i18n::translate("cli.standup.teams", "Teams");
+    section(&mut out, &teams_title, &report["teams"], |item| {
         let done: Vec<&str> = item["tasks"]
             .as_array()
             .into_iter()
@@ -1440,71 +1575,124 @@ fn render_text(report: &Value) -> String {
             .filter(|task| task["status"].as_str() == Some("done"))
             .filter_map(|task| task["id"].as_str())
             .collect();
-        format!(
-            "{} {} · {} · done: {}",
-            item["id"].as_str().unwrap_or("?"),
-            item["title"].as_str().unwrap_or(""),
-            item["status"].as_str().unwrap_or("?"),
-            if done.is_empty() {
-                "-".to_string()
-            } else {
-                done.join(", ")
-            },
+        let done_text = if done.is_empty() {
+            "-".to_string()
+        } else {
+            done.join(", ")
+        };
+        let id = item["id"].as_str().unwrap_or("?");
+        let title = item["title"].as_str().unwrap_or("");
+        let team_status = item["status"].as_str().unwrap_or("?");
+        crate::i18n::translate_fmt(
+            "cli.standup.id-title-status-done-done",
+            "{id} {title} · {status} · done: {done}",
+            &[
+                ("id", id),
+                ("title", title),
+                ("status", team_status),
+                ("done", &done_text),
+            ],
         )
     });
-    section(&mut out, "Automations", &report["automations"], |item| {
-        let latest = item["runs"].as_array().and_then(|runs| runs.first());
-        format!(
-            "{} {} · {} · latest: {}",
-            item["id"].as_str().unwrap_or("?"),
-            item["name"].as_str().unwrap_or(""),
-            if item["enabled"].as_bool() == Some(true) {
-                "active"
+    let automations_title = crate::i18n::translate("cli.standup.automations", "Automations");
+    section(
+        &mut out,
+        &automations_title,
+        &report["automations"],
+        |item| {
+            let latest = item["runs"].as_array().and_then(|runs| runs.first());
+            let enabled = if item["enabled"].as_bool() == Some(true) {
+                crate::i18n::translate("cli.standup.active", "active")
             } else {
-                "paused"
-            },
-            latest
-                .map(|run| format!(
-                    "{} {}",
-                    run["status"].as_str().unwrap_or("?"),
-                    run["agent_state"].as_str().unwrap_or("")
-                ))
-                .unwrap_or_else(|| "no runs".to_string()),
-        )
-    });
+                crate::i18n::translate("cli.standup.paused", "paused")
+            };
+            let latest_text = latest
+                .map(|run| {
+                    format!(
+                        "{} {}",
+                        run["status"].as_str().unwrap_or("?"),
+                        run["agent_state"].as_str().unwrap_or("")
+                    )
+                })
+                .unwrap_or_else(|| crate::i18n::translate("cli.standup.no-runs", "no runs"));
+            let id = item["id"].as_str().unwrap_or("?");
+            let name = item["name"].as_str().unwrap_or("");
+            crate::i18n::translate_fmt(
+                "cli.standup.id-name-enabled-latest-latest",
+                "{id} {name} · {enabled} · latest: {latest}",
+                &[
+                    ("id", id),
+                    ("name", name),
+                    ("enabled", &enabled),
+                    ("latest", &latest_text),
+                ],
+            )
+        },
+    );
     let linked = report["linked"].as_array().cloned().unwrap_or_default();
     if !linked.is_empty() {
-        out.push_str("\nLinked work (same work in several sources):\n");
+        out.push_str("\n");
+        out.push_str(&crate::i18n::translate(
+            "cli.standup.linked-work-same-work-in-several-sources",
+            "Linked work (same work in several sources):",
+        ));
+        out.push('\n');
         for group in linked {
-            out.push_str(&format!(
-                "  {} · {} · teams {} · tasks {} · agents {} · runs {} ({})\n",
-                group["id"].as_str().unwrap_or("?"),
-                group["workspace"]
-                    .as_str()
-                    .or(group["branch"].as_str())
-                    .unwrap_or("-"),
-                join(&group["teams"]),
-                join(&group["tasks"]),
-                join(&group["agents"]),
-                join(&group["runs"]),
-                group["reason"].as_str().unwrap_or(""),
+            let id = group["id"].as_str().unwrap_or("?");
+            let location = group["workspace"]
+                .as_str()
+                .or(group["branch"].as_str())
+                .unwrap_or("-");
+            let teams = join(&group["teams"]);
+            let tasks = join(&group["tasks"]);
+            let agents = join(&group["agents"]);
+            let runs = join(&group["runs"]);
+            let reason = group["reason"].as_str().unwrap_or("");
+            out.push_str("  ");
+            out.push_str(&crate::i18n::translate_fmt(
+                "cli.standup.id-location-teams-teams-tasks-tasks-agents",
+                "{id} · {location} · teams {teams} · tasks {tasks} · agents {agents} · runs {runs} ({reason})",
+                &[
+                    ("id", id),
+                    ("location", location),
+                    ("teams", &teams),
+                    ("tasks", &tasks),
+                    ("agents", &agents),
+                    ("runs", &runs),
+                    ("reason", reason),
+                ],
             ));
+            out.push('\n');
         }
     }
     let artifacts = report["artifacts"].as_array().cloned().unwrap_or_default();
     if !artifacts.is_empty() {
-        out.push_str("\nArtifacts:\n");
+        out.push_str("\n");
+        out.push_str(&crate::i18n::translate(
+            "cli.standup.artifacts",
+            "Artifacts:",
+        ));
+        out.push('\n');
         for artifact in artifacts.iter().take(20) {
-            out.push_str(&format!(
-                "  {} (from {})\n",
-                artifact["value"].as_str().unwrap_or(""),
-                artifact["from"].as_str().unwrap_or("?"),
+            let value = artifact["value"].as_str().unwrap_or("");
+            let from = artifact["from"].as_str().unwrap_or("?");
+            out.push_str("  ");
+            out.push_str(&crate::i18n::translate_fmt(
+                "cli.standup.value-from-from",
+                "{value} (from {from})",
+                &[("value", value), ("from", from)],
             ));
+            out.push('\n');
         }
     }
     let errors = report["errors"].as_array().cloned().unwrap_or_default();
     if !errors.is_empty() {
-        out.push_str("\nIncomplete sources:\n");
+        out.push_str("\n");
+        out.push_str(&crate::i18n::translate(
+            "cli.standup.incomplete-sources",
+            "Incomplete sources:",
+        ));
+        out.push('\n');
         for error in errors {
             out.push_str(&format!(
                 "  {}: {} ({})\n",
@@ -1536,50 +1724,72 @@ fn render_setup(report: &Value, opts: &Opts, json: bool) -> String {
         return serde_json::to_string_pretty(report).unwrap_or_default();
     }
     let mut out = String::new();
-    out.push_str(&format!(
-        "Setup · {} · current configuration only\n",
-        report["status"].as_str().unwrap_or("ok")
+    let setup_status = report["status"].as_str().unwrap_or("ok");
+    out.push_str(&crate::i18n::translate_fmt(
+        "cli.standup.setup-status-current-configuration-only",
+        "Setup · {status} · current configuration only",
+        &[("status", setup_status)],
     ));
+    out.push('\n');
+    let installed_title =
+        crate::i18n::translate("cli.standup.installed-agents", "Installed agents");
     section(
         &mut out,
-        "Installed agents",
+        &installed_title,
         &report["installed_agents"],
         |item| item["key"].as_str().unwrap_or("?").to_string(),
     );
-    section(&mut out, "Automations", &report["automations"], |item| {
-        format!(
-            "{} {} · {}",
-            item["name"].as_str().unwrap_or("?"),
-            item["schedule"].as_str().unwrap_or(""),
-            if item["enabled"].as_bool() == Some(true) {
-                "active"
-            } else {
-                "paused"
-            },
-        )
-    });
+    let automations_title_2 = crate::i18n::translate("cli.standup.automations-2", "Automations");
     section(
         &mut out,
-        "Connected services",
-        &report["services"],
+        &automations_title_2,
+        &report["automations"],
         |item| {
-            format!(
-                "{} · {}",
-                item["service"].as_str().unwrap_or("?"),
-                if item["connected"].as_bool() == Some(true) {
-                    "connected"
-                } else {
-                    "not connected"
-                },
+            let enabled = if item["enabled"].as_bool() == Some(true) {
+                crate::i18n::translate("cli.standup.active-2", "active")
+            } else {
+                crate::i18n::translate("cli.standup.paused-2", "paused")
+            };
+            let name = item["name"].as_str().unwrap_or("?");
+            let schedule = item["schedule"].as_str().unwrap_or("");
+            crate::i18n::translate_fmt(
+                "cli.standup.name-schedule-enabled",
+                "{name} {schedule} · {enabled}",
+                &[
+                    ("name", name),
+                    ("schedule", schedule),
+                    ("enabled", &enabled),
+                ],
             )
         },
     );
-    section(&mut out, "Projects", &report["projects"], |item| {
+    let services_title =
+        crate::i18n::translate("cli.standup.connected-services", "Connected services");
+    section(&mut out, &services_title, &report["services"], |item| {
+        let service = item["service"].as_str().unwrap_or("?");
+        let connected = if item["connected"].as_bool() == Some(true) {
+            crate::i18n::translate("cli.standup.connected", "connected")
+        } else {
+            crate::i18n::translate("cli.standup.not-connected", "not connected")
+        };
+        crate::i18n::translate_fmt(
+            "cli.standup.service-connected",
+            "{service} · {connected}",
+            &[("service", service), ("connected", &connected)],
+        )
+    });
+    let projects_title = crate::i18n::translate("cli.standup.projects", "Projects");
+    section(&mut out, &projects_title, &report["projects"], |item| {
         item["path"].as_str().unwrap_or("?").to_string()
     });
     let errors = report["errors"].as_array().cloned().unwrap_or_default();
     if !errors.is_empty() {
-        out.push_str("\nIncomplete sources:\n");
+        out.push_str("\n");
+        out.push_str(&crate::i18n::translate(
+            "cli.standup.incomplete-sources-2",
+            "Incomplete sources:",
+        ));
+        out.push('\n');
         for error in errors {
             out.push_str(&format!(
                 "  {}: {}\n",
@@ -1748,7 +1958,13 @@ mod tests {
 /// live on that machine and are named here as not covered.
 fn coverage() -> Value {
     let remote: Vec<String> = dragent_host::machine_registry::MachineRegistry::load()
-        .map(|registry| registry.machines.iter().map(|machine| machine.name()).collect())
+        .map(|registry| {
+            registry
+                .machines
+                .iter()
+                .map(|machine| machine.name())
+                .collect()
+        })
         .unwrap_or_default();
     json!({
         "machine": dragent_host::scope::this_machine(),
@@ -1760,4 +1976,3 @@ fn coverage() -> Value {
         },
     })
 }
-

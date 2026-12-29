@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Dragent",
+    "NSCameraUsageDescription": "允许 Dragent 扫描桌面上的配对二维码。",
+    "NSMicrophoneUsageDescription": "当您点按麦克风时，Dragent 会使用麦克风，以便您说出消息而不是输入。",
+    "NSPhotoLibraryUsageDescription": "只有当您选择要发送给智能体的图像时，Dragent 才会打开您的照片图库。",
+    "NSSpeechRecognitionUsageDescription": "Dragent 会将您所说的内容转换为消息框中的文本。可能时，识别会在此 iPhone 上进行。"
+  },
+  "android": {
+    "app_name": "Dragent"
+  }
+}

@@ -1,0 +1,35 @@
+[package]
+name = "dragent_speech"
+version = "0.1.0"
+edition = "2021"
+description = "Dictation on the person's own computer: speech models, microphone and recognizer"
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The recognizer itself. Building it needs CMake and a C++ compiler; without
+# it everything else here still builds, and dictation offers system speech.
+engine = ["dep:transcribe-cpp"]
+
+[dependencies]
+cpal = "0.18"
+dragent_paths = { workspace = true }
+log = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+ureq = { workspace = true }
+
+# The Mac build uses the graphics chip through Metal.
+[target.'cfg(target_os = "macos")'.dependencies]
+transcribe-cpp = { version = "0.6.0", optional = true, default-features = false, features = ["metal"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+transcribe-cpp = { version = "0.6.0", optional = true, default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[dev-dependencies]
+env_logger = { workspace = true }

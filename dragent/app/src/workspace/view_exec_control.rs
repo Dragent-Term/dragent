@@ -130,7 +130,10 @@ impl WorkspaceView {
             .into_iter()
             .next()
         else {
-            self.shape_coordination_error = Some("There is no active execution to cancel.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_exec_control.there-is-no-active-execution-to-cancel",
+                "There is no active execution to cancel.",
+            ));
             ctx.notify();
             return;
         };
@@ -142,7 +145,7 @@ impl WorkspaceView {
             Ok(command) => self.submit_workspace_runtime_command(command, ctx),
             Err(error) => {
                 self.shape_coordination_error =
-                    Some(format!("Could not cancel execution: {error}"));
+                    Some(crate::i18n::translate_fmt("workspace.view_exec_control.could-not-cancel-execution", "Could not cancel execution: {error}", &[("error", &error.to_string())]));
                 ctx.notify();
             }
         }
@@ -187,7 +190,10 @@ impl WorkspaceView {
             .into_iter()
             .next()
         else {
-            self.shape_coordination_error = Some("There is no active execution to pause.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_exec_control.there-is-no-active-execution-to-pause",
+                "There is no active execution to pause.",
+            ));
             ctx.notify();
             return;
         };
@@ -198,7 +204,7 @@ impl WorkspaceView {
         ) {
             Ok(command) => self.submit_workspace_runtime_command(command, ctx),
             Err(error) => {
-                self.shape_coordination_error = Some(format!("Could not pause execution: {error}"));
+                self.shape_coordination_error = Some(crate::i18n::translate_fmt("workspace.view_exec_control.could-not-pause-execution", "Could not pause execution: {error}", &[("error", &error.to_string())]));
                 ctx.notify();
             }
         }
@@ -298,7 +304,7 @@ impl WorkspaceView {
     ) -> Result<(), String> {
         let first = commands
             .first()
-            .ok_or_else(|| "workspace command batch is empty".to_string())?;
+            .ok_or_else(|| crate::i18n::translate("workspace.view_exec_control.command-batch-empty", "workspace command batch is empty"))?;
         let command_id = first.command_id;
         let identity = crate::agent::pipeline::local_tool_call_identity(&runtime_task_id, &call_id)
             .map_err(|error| error.to_string())?;
@@ -381,7 +387,7 @@ impl WorkspaceView {
                 log::warn!("[workspace] coordination request timed out; clearing stuck flag");
                 self.clear_coordination_pending();
                 self.shape_coordination_error = Some(
-                    "The coordination request timed out without an answer. It is safe to press Start Coordination again.".into(),
+                    crate::i18n::translate("workspace.view_exec_control.the-coordination-request-timed-out-without-an-an", "The coordination request timed out without an answer. It is safe to press Start Coordination again."),
                 );
                 ctx.notify();
                 return;
@@ -393,7 +399,10 @@ impl WorkspaceView {
             return;
         }
         let Some(work) = self.workspace_state.active_work().cloned() else {
-            self.shape_coordination_error = Some("Create and shape a work item first.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_exec_control.create-and-shape-a-work-item-first",
+                "Create and shape a work item first.",
+            ));
             ctx.notify();
             return;
         };
@@ -403,11 +412,17 @@ impl WorkspaceView {
                 .role_count
                 .saturating_sub(readiness.approved_role_count);
             self.shape_coordination_error = Some(if readiness.role_count == 0 {
-                "A proposed team is required before coordination.".into()
+                crate::i18n::translate(
+                    "workspace.view_exec_control.a-proposed-team-is-required-before-coordination",
+                    "A proposed team is required before coordination.",
+                )
             } else if remaining == 0 {
-                "Resolve the remaining shaping decisions or plan issues first.".into()
+                crate::i18n::translate(
+                    "workspace.view_exec_control.resolve-the-remaining-shaping-decisions-or-plan",
+                    "Resolve the remaining shaping decisions or plan issues first.",
+                )
             } else {
-                format!("Approve the remaining {remaining} role contract(s) first.")
+                crate::i18n::translate_fmt("workspace.view_exec_control.approve-remaining-contracts", "Approve the remaining {count} role contract(s) first.", &[("count", &remaining.to_string())])
             });
             ctx.notify();
             return;
@@ -434,23 +449,24 @@ impl WorkspaceView {
             return;
         }
         if work.status != WorkStatus::Planning {
-            self.shape_coordination_error = Some(format!(
-                "Work must be in Planning before coordination (currently {:?}).",
-                work.status
-            ));
+            self.shape_coordination_error = Some(crate::i18n::translate_fmt("workspace.view_exec_control.work-must-be-planning", "Work must be in Planning before coordination (currently {status}).", &[("status", &format!("{:?}", work.status))]));
             ctx.notify();
             return;
         }
 
         let Some(mut plan) = self.workspace_state.latest_structured_plan().cloned() else {
-            self.shape_coordination_error =
-                Some("A structured dependency plan is required before coordination.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_exec_control.a-structured-dependency-plan-is-required-before",
+                "A structured dependency plan is required before coordination.",
+            ));
             ctx.notify();
             return;
         };
         if plan.status == dragent_workspace_model::PlanStatus::Superseded {
-            self.shape_coordination_error =
-                Some("The current dependency plan was superseded and must be reshaped.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_exec_control.the-current-dependency-plan-was-superseded-and-m",
+                "The current dependency plan was superseded and must be reshaped.",
+            ));
             ctx.notify();
             return;
         }
@@ -529,7 +545,7 @@ impl WorkspaceView {
                 Ok(events)
             })()
             .map_err(|error: anyhow::Error| {
-                format!("Could not approve the plan and prepare coordination: {error:#}")
+                crate::i18n::translate_fmt("workspace.view_exec_control.could-not-approve-plan", "Could not approve the plan and prepare coordination: {error}", &[("error", &format!("{error:#}"))])
             });
             let _ = tx.send_blocking(result);
         });
@@ -568,14 +584,11 @@ impl WorkspaceView {
                             view.continue_workspace_launch(ctx);
                         } else {
                             view.shape_coordination_error =
-                                Some("Authority returned an unexpected coordination event".into());
+                                Some(crate::i18n::translate("workspace.view_exec_control.authority-returned-an-unexpected-coordination-ev", "Authority returned an unexpected coordination event"));
                         }
                     }
                     Ok(events) => {
-                        view.shape_coordination_error = Some(format!(
-                            "Authority returned {} coordination events; expected one",
-                            events.len()
-                        ));
+                        view.shape_coordination_error = Some(crate::i18n::translate_fmt("workspace.view_exec_control.authority-returned-events", "Authority returned {count} coordination events; expected one", &[("count", &events.len().to_string())]));
                     }
                     Err(error) => view.shape_coordination_error = Some(error),
                 }
@@ -611,7 +624,7 @@ impl WorkspaceView {
         crate::bg::detach(move || {
             let result = writer
                 .accept_workspace_commands_with_tool_outcome(commands, tool_outcome)
-                .map_err(|error| format!("Could not persist execution state: {error:#}"));
+                .map_err(|error| crate::i18n::translate_fmt("workspace.view_exec_control.could-not-persist-execution", "Could not persist execution state: {error}", &[("error", &format!("{error:#}"))]));
             let _ = tx.send_blocking(result);
         });
         ctx.spawn_stream_local(
@@ -1208,8 +1221,10 @@ impl WorkspaceView {
             },
         };
         if self.workspace_principal_coordination_pending {
-            self.shape_composer_notice =
-                Some("Queued — the Principal answers as soon as its current turn finishes.".into());
+            self.shape_composer_notice = Some(crate::i18n::translate(
+                "workspace.view_exec_control.queued-the-principal-answers-as-soon-as-its-curr",
+                "Queued — the Principal answers as soon as its current turn finishes.",
+            ));
         }
         self.submit_workspace_runtime_command(command, ctx);
     }
@@ -1250,11 +1265,14 @@ impl WorkspaceView {
         self.workspace_principal_coordination_pending = false;
         self.workspace_principal_coordination_pending_since = None;
         self.workspace_principal_coordination_activity = None;
-        if self
-            .shape_composer_notice
-            .as_deref()
-            .is_some_and(|notice| notice.starts_with("Queued — "))
-        {
+        // Compare against the CURRENT translation, never the English literal:
+        // in non-English locales the stored notice is translated, so matching
+        // on "Queued — ..." would never fire and the stale notice would stick.
+        let queued_notice = crate::i18n::translate(
+            "workspace.view_exec_control.queued-the-principal-answers-as-soon-as-its-curr",
+            "Queued — the Principal answers as soon as its current turn finishes.",
+        );
+        if self.shape_composer_notice.as_deref() == Some(queued_notice.as_str()) {
             self.shape_composer_notice = None;
         }
     }
@@ -1332,7 +1350,7 @@ impl WorkspaceView {
                 };
                 if intent.state == "blocked" {
                     return Err(intent.last_error.clone().unwrap_or_else(|| {
-                        "Git integration requires manual reconciliation.".into()
+                        crate::i18n::translate("workspace.view_exec_control.git-integration-requires-manual-reconciliation", "Git integration requires manual reconciliation.")
                     }));
                 }
                 let claim_owner = Uuid::new_v4().to_string();
@@ -1390,7 +1408,7 @@ impl WorkspaceView {
                 )
                 .map_err(|error| error.to_string())?
                 {
-                    return Err("Integration ownership changed during recovery; the current owner will continue reconciliation.".into());
+                    return Err(crate::i18n::translate("workspace.view_exec_control.integration-ownership-changed-during-recovery-th", "Integration ownership changed during recovery; the current owner will continue reconciliation."));
                 }
                 Ok(WorkspaceIntegrationReconciliation::Ready(claimed))
             })();

@@ -851,6 +851,24 @@ impl AppContext {
         })
     }
 
+    /// The views of type `T` that `parent` made (with
+    /// `add_typed_action_view`), including those its own children made.
+    pub fn child_views_of_type<T: View>(
+        &self,
+        window_id: WindowId,
+        parent: EntityId,
+    ) -> Vec<ViewHandle<T>> {
+        let made_by_parent = |id: EntityId| {
+            std::iter::successors(self.structural_child_to_parent.get(&id), |above| {
+                self.structural_child_to_parent.get(above)
+            })
+            .any(|above| *above == parent)
+        };
+        let mut views = self.views_of_type::<T>(window_id).unwrap_or_default();
+        views.retain(|view| made_by_parent(view.id()));
+        views
+    }
+
     /// Returns the view of type `T` within `window_id` with the given `entity_id`.
     pub fn view_with_id<T: View>(
         &self,

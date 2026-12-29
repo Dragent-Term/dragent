@@ -40,8 +40,8 @@ pub use classify::{
     classify, classify_command, ClassifiedBlock, ClassifiedCommand, ClassifiedPipeline,
     CommandKind, CommandRegistry, EmptyRegistry, SliceRegistry,
 };
-pub use lex::{lex, Token};
-pub use lite_parse::{lite_parse, LiteCommand, LiteGroup, LitePipeline, ParseError};
+pub use lex::{lex, tokens, Token};
+pub use lite_parse::{first_command, lite_parse, LiteCommand, LiteGroup, LitePipeline, ParseError};
 pub use span::{HasSpan, Span, Spanned, SpannedItem};
 
 // ── Integration tests ─────────────────────────────────────────────────────────

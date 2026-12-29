@@ -64,7 +64,7 @@ fn git(root: &Path, args: &[&str]) -> Result<Output, String> {
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
-        .map_err(|error| format!("Could not run git: {error}"))
+        .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-run-git", "Could not run git: {error}", &[("error", &error.to_string())]))
 }
 
 fn git_env(root: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Output, String> {
@@ -78,7 +78,7 @@ fn git_env(root: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Output, S
     }
     command
         .output()
-        .map_err(|error| format!("Could not run git: {error}"))
+        .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-run-git", "Could not run git: {error}", &[("error", &error.to_string())]))
 }
 
 fn git_stdin(root: &Path, args: &[&str], input: &[u8]) -> Result<Output, String> {
@@ -87,7 +87,7 @@ fn git_stdin(root: &Path, args: &[&str], input: &[u8]) -> Result<Output, String>
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .output_with_stdin(input)
-        .map_err(|error| format!("Could not run git: {error}"))
+        .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-run-git", "Could not run git: {error}", &[("error", &error.to_string())]))
 }
 
 fn text(output: &Output) -> String {
@@ -118,21 +118,17 @@ pub fn inspect_source(root: &Path) -> Result<SourceInfo, String> {
     let branch_output = git(root, &["symbolic-ref", "--short", "HEAD"])?;
     if !branch_output.status.success() {
         return Err(
-            "This workspace is on a detached commit, not a branch. Move is only \
-             available for a workspace on a branch."
-                .into(),
+            crate::i18n::translate("workspace.workspace_move.detached-commit", "This workspace is on a detached commit, not a branch. Move is only available for a workspace on a branch."),
         );
     }
     let branch = text(&branch_output);
     if branch.is_empty() {
-        return Err("This workspace is not on a branch.".into());
+        return Err(crate::i18n::translate("workspace.workspace_move.not-on-a-branch", "This workspace is not on a branch."));
     }
     let head_output = git(root, &["rev-parse", "HEAD"])?;
     if !head_output.status.success() {
         return Err(
-            "This workspace has no commits yet, so there is no branch to move. \
-             Make a first commit, then move it."
-                .into(),
+            crate::i18n::translate("workspace.workspace_move.no-commits-yet", "This workspace has no commits yet, so there is no branch to move. Make a first commit, then move it."),
         );
     }
     let head = text(&head_output);
@@ -143,10 +139,7 @@ pub fn inspect_source(root: &Path) -> Result<SourceInfo, String> {
         .filter(|url| !url.is_empty());
     let status = git(root, &["status", "--porcelain", "--untracked-files=normal"])?;
     if !status.status.success() {
-        return Err(format!(
-            "Could not read this workspace's git status: {}",
-            stderr_text(&status)
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.workspace_move.could-not-read-git-status", "Could not read this workspace's git status: {error}", &[("error", &stderr_text(&status))]));
     }
     Ok(SourceInfo {
         branch,
@@ -237,23 +230,17 @@ pub fn validate_destination_folder(
     source_origin: Option<&str>,
 ) -> Result<PathBuf, String> {
     let Some(top) = git_toplevel(chosen) else {
-        return Err("That folder isn't a Git repository.".into());
+        return Err(crate::i18n::translate("workspace.workspace_move.folder-not-a-repo", "That folder isn't a Git repository."));
     };
     if let Some(source_origin) = source_origin {
         match origin_of(&top) {
             None => {
                 return Err(
-                    "That folder has no origin remote, so it can't be matched to this \
-                     workspace's repository. Choose a checkout of the same repository."
-                        .into(),
+                    crate::i18n::translate("workspace.workspace_move.folder-no-origin", "That folder has no origin remote, so it can't be matched to this workspace's repository. Choose a checkout of the same repository."),
                 );
             }
             Some(origin) if !remote_urls_match(source_origin, &origin) => {
-                return Err(format!(
-                    "That folder is a different repository (its origin is {origin}, and \
-                     this workspace's is {source_origin}). Choose a checkout of the \
-                     same repository."
-                ));
+                return Err(crate::i18n::translate_fmt("workspace.workspace_move.folder-different-repo", "That folder is a different repository (its origin is {origin}, and this workspace's is {source_origin}). Choose a checkout of the same repository.", &[("origin", origin.as_str()), ("source_origin", source_origin)]));
             }
             _ => {}
         }
@@ -334,13 +321,10 @@ fn make_bundle(root: &Path, branch: &str, since: Option<&str>) -> Result<Vec<u8>
     args.push(reference.as_str());
     let output = git(root, &args)?;
     if !output.status.success() {
-        return Err(format!(
-            "Could not bundle this workspace's commits: {}",
-            stderr_text(&output)
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.workspace_move.could-not-bundle", "Could not bundle this workspace's commits: {error}", &[("error", &stderr_text(&output))]));
     }
     if output.stdout.is_empty() {
-        return Err("Could not bundle this workspace's commits: git wrote no bundle.".into());
+        return Err(crate::i18n::translate("workspace.workspace_move.git-wrote-no-bundle", "Could not bundle this workspace's commits: git wrote no bundle."));
     }
     Ok(output.stdout)
 }
@@ -386,10 +370,7 @@ fn make_uncommitted_patch(root: &Path, head: &str) -> Result<Vec<u8>, String> {
     let result = (|| {
         let added = git_env(root, &["add", "-A"], &[("GIT_INDEX_FILE", &index_env)])?;
         if !added.status.success() {
-            return Err(format!(
-                "Could not pack the uncommitted changes: {}",
-                stderr_text(&added)
-            ));
+            return Err(crate::i18n::translate_fmt("workspace.workspace_move.could-not-pack-uncommitted", "Could not pack the uncommitted changes: {error}", &[("error", &stderr_text(&added))]));
         }
         let diff = git_env(
             root,
@@ -397,10 +378,7 @@ fn make_uncommitted_patch(root: &Path, head: &str) -> Result<Vec<u8>, String> {
             &[("GIT_INDEX_FILE", &index_env)],
         )?;
         if !diff.status.success() {
-            return Err(format!(
-                "Could not pack the uncommitted changes: {}",
-                stderr_text(&diff)
-            ));
+            return Err(crate::i18n::translate_fmt("workspace.workspace_move.could-not-pack-uncommitted", "Could not pack the uncommitted changes: {error}", &[("error", &stderr_text(&diff))]));
         }
         Ok(diff.stdout)
     })();
@@ -415,10 +393,7 @@ fn unbundle_at(dest_project_root: &Path, bundle: &[u8]) -> Result<(), String> {
     if output.status.success() {
         Ok(())
     } else {
-        Err(format!(
-            "The destination could not unpack the transferred commits: {}",
-            stderr_text(&output)
-        ))
+        Err(crate::i18n::translate_fmt("workspace.workspace_move.could-not-unpack", "The destination could not unpack the transferred commits: {error}", &[("error", &stderr_text(&output))]))
     }
 }
 
@@ -430,10 +405,7 @@ fn checked_out_worktree(
 ) -> Result<Option<(PathBuf, String)>, String> {
     let output = git(dest_project_root, &["worktree", "list", "--porcelain"])?;
     if !output.status.success() {
-        return Err(format!(
-            "Could not list the destination's worktrees: {}",
-            stderr_text(&output)
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.workspace_move.could-not-list-worktrees", "Could not list the destination's worktrees: {error}", &[("error", &stderr_text(&output))]));
     }
     let wanted = format!("branch refs/heads/{branch}");
     let mut path: Option<PathBuf> = None;
@@ -484,10 +456,7 @@ fn set_branch_ref(dest_project_root: &Path, branch: &str, commit: &str) -> Resul
     if output.status.success() {
         Ok(())
     } else {
-        Err(format!(
-            "Could not create branch {branch} on the destination: {}",
-            stderr_text(&output)
-        ))
+        Err(crate::i18n::translate_fmt("workspace.workspace_move.could-not-create-branch", "Could not create branch {branch} on the destination: {error}", &[("branch", branch), ("error", &stderr_text(&output))]))
     }
 }
 
@@ -507,7 +476,7 @@ fn create_parent_dir(path: &Path) -> Result<(), String> {
     } else {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())
     }
-    .map_err(|error| format!("Could not create the worktree folder: {error}"))
+    .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-create-folder", "Could not create the worktree folder: {error}", &[("error", &error.to_string())]))
 }
 
 /// Point the destination branch at the transferred head, add its
@@ -523,13 +492,9 @@ fn materialise_worktree(
     dest_label: &str,
     progress: &dyn Fn(&str),
 ) -> Result<PathBuf, String> {
-    progress("Creating the workspace on the destination…");
+    progress(&crate::i18n::translate("workspace.workspace_move.creating-workspace-destination", "Creating the workspace on the destination…"));
     if let Some((path, _)) = checked_out_worktree(dest_project_root, branch)? {
-        return Err(format!(
-            "Branch {branch} is already checked out on {dest_label} at {}. \
-             Close that workspace there, or move this workspace to a different branch name first.",
-            path.display()
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.workspace_move.branch-already-checked-out", "Branch {branch} is already checked out on {dest} at {path}. Close that workspace there, or move this workspace to a different branch name first.", &[("branch", branch), ("dest", dest_label), ("path", &path.display().to_string())]));
     }
 
     // Branch ref: create, keep, or fast-forward — never rewind or
@@ -544,11 +509,7 @@ fn materialise_worktree(
             moved_branch_from = Some(current.clone());
         }
         Some(current) => {
-            return Err(format!(
-                "Branch {branch} already exists on {dest_label} at a different commit \
-                 ({current}), and the transferred work ({head}) does not include it. \
-                 Nothing was changed there."
-            ));
+            return Err(crate::i18n::translate_fmt("workspace.workspace_move.branch-exists-different-commit", "Branch {branch} already exists on {dest} at a different commit ({current}), and the transferred work ({head}) does not include it. Nothing was changed there.", &[("branch", branch), ("dest", dest_label), ("current", current.as_str()), ("head", head)]));
         }
         None => {
             set_branch_ref(dest_project_root, branch, head)?;
@@ -593,7 +554,7 @@ fn materialise_worktree(
             .current_dir(dest_project_root)
             .env("GIT_TERMINAL_PROMPT", "0")
             .output()
-            .map_err(|error| format!("Could not create the worktree: {error}"))?;
+            .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-create-worktree", "Could not create the worktree: {error}", &[("error", &error.to_string())]))?;
         if output.status.success() {
             worktree = Some(path);
             break;
@@ -605,20 +566,15 @@ fn materialise_worktree(
     }
     let Some(worktree) = worktree else {
         rollback_branch(dest_project_root);
-        return Err(format!(
-            "Could not create the worktree on {dest_label}: {last_error}"
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.workspace_move.could-not-create-worktree-on", "Could not create the worktree on {dest}: {error}", &[("dest", dest_label), ("error", last_error.as_str())]));
     };
     crate::remote_fs::ensure_stand_in(&worktree);
 
     if !patch.is_empty() {
-        progress("Applying the uncommitted changes…");
+        progress(&crate::i18n::translate("workspace.workspace_move.applying-uncommitted", "Applying the uncommitted changes…"));
         let output = git_stdin(&worktree, &["apply", "--binary"], patch)?;
         if !output.status.success() {
-            let error = format!(
-                "The uncommitted changes could not be applied on {dest_label}: {}",
-                stderr_text(&output)
-            );
+            let error = crate::i18n::translate_fmt("workspace.workspace_move.uncommitted-not-applied", "The uncommitted changes could not be applied on {dest}: {error}", &[("dest", dest_label), ("error", &stderr_text(&output))]);
             let removed = GitCommand::new()
                 .args(["worktree", "remove", "--force", "--"])
                 .arg(&worktree)
@@ -658,20 +614,20 @@ fn materialise_worktree(
 /// host connections, unpack and check out at the destination. The
 /// source is only read. Blocking; call from `spawn_blocking`.
 pub fn execute_move(plan: &MovePlan, progress: &dyn Fn(&str)) -> Result<MoveOutcome, String> {
-    progress(&format!("Reading {}…", plan.source_label));
+    progress(&crate::i18n::translate_fmt("workspace.workspace_move.reading-source", "Reading {source}…", &[("source", plan.source_label.as_str())]));
     let source = inspect_source(&plan.source_root)?;
     let branch = source.branch.clone();
     let head = source.head.clone();
 
-    progress("Packing the uncommitted changes…");
+    progress(&crate::i18n::translate("workspace.workspace_move.packing-uncommitted", "Packing the uncommitted changes…"));
     let patch = make_uncommitted_patch(&plan.source_root, &head)?;
 
-    progress("Bundling the committed work…");
+    progress(&crate::i18n::translate("workspace.workspace_move.bundling-committed", "Bundling the committed work…"));
     let since = base_commit(&plan.source_root, &branch, &head)
         .filter(|base| dest_has_commit(&plan.dest_project_root, base));
     let bundle = make_bundle(&plan.source_root, &branch, since.as_deref())?;
 
-    progress(&format!("Sending to {}…", plan.dest_label));
+    progress(&crate::i18n::translate_fmt("workspace.workspace_move.sending-to", "Sending to {dest}…", &[("dest", plan.dest_label.as_str())]));
     if let Err(error) = unbundle_at(&plan.dest_project_root, &bundle) {
         if since.is_none() {
             return Err(error);
@@ -679,17 +635,14 @@ pub fn execute_move(plan: &MovePlan, progress: &dyn Fn(&str)) -> Result<MoveOutc
         // The destination lacks the incremental base after all: retry
         // once with the branch's full history. Nothing has been
         // created at the destination yet beyond imported objects.
-        progress("Retrying with the full history…");
+        progress(&crate::i18n::translate("workspace.workspace_move.retrying-full-history", "Retrying with the full history…"));
         let full = make_bundle(&plan.source_root, &branch, None)?;
         unbundle_at(&plan.dest_project_root, &full)
-            .map_err(|retry| format!("{error} (retry also failed: {retry})"))?;
+            .map_err(|retry| crate::i18n::translate_fmt("workspace.workspace_move.retry-also-failed", "{error} (retry also failed: {retry})", &[("error", error.as_str()), ("retry", retry.as_str())]))?;
     }
     let object = git(&plan.dest_project_root, &["cat-file", "-t", &head])?;
     if !object.status.success() || text(&object) != "commit" {
-        return Err(format!(
-            "The transferred commits didn't arrive intact on {} (missing {head}).",
-            plan.dest_label
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.workspace_move.commits-didnt-arrive", "The transferred commits didn't arrive intact on {dest} (missing {head}).", &[("dest", plan.dest_label.as_str()), ("head", head.as_str())]));
     }
 
     let dest_worktree = materialise_worktree(
@@ -700,7 +653,7 @@ pub fn execute_move(plan: &MovePlan, progress: &dyn Fn(&str)) -> Result<MoveOutc
         &plan.dest_label,
         progress,
     )?;
-    progress("Finishing…");
+    progress(&crate::i18n::translate("workspace.workspace_move.finishing", "Finishing…"));
     Ok(MoveOutcome {
         dest_worktree,
         branch,

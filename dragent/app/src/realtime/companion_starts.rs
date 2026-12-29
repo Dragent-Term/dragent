@@ -172,11 +172,13 @@ pub(crate) fn agent(key: &str) -> Option<PromptAgent> {
     PromptAgent::ALL.into_iter().find(|agent| agent.command_key() == key)
 }
 
-/// The agents a start may use: Dragent's own, then the agent CLIs the last
-/// check found installed.
+/// The agents a start may use: Dragent's own, then the installed ones that
+/// are switched on and signed in.
 fn agents() -> Vec<PromptAgent> {
-    let mut agents = vec![PromptAgent::Dragent];
-    agents.extend(crate::workspace::installed_agents());
+    let own = Some(PromptAgent::Dragent).filter(|agent| crate::agent_offer::is_own(*agent));
+    let mut agents: Vec<_> = own.into_iter().collect();
+    let installed = crate::workspace::installed_agents().into_iter();
+    agents.extend(installed.filter(|agent| crate::agent_offer::offered(agent.command_key())));
     agents
 }
 

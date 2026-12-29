@@ -97,19 +97,19 @@ pub(crate) fn banner_state(snapshot: &MachineSnapshot) -> Option<BannerState> {
     if snapshot.status == MachineStatus::Reconnecting {
         return Some(BannerState {
             kind: BannerKind::Reconnecting,
-            title: format!("Reconnecting to {name}…"),
-            detail: Some("Dragent is retrying on its own.".into()),
+            title: crate::i18n::translate_fmt("workspace.add_project.reconnecting-to", "Reconnecting to {name}…", &[("name", name.as_str())]),
+            detail: Some(crate::i18n::translate("workspace.remote_banner.retrying-on-its-own", "Dragent is retrying on its own.")),
             busy: false,
         });
     }
     if runtime_down {
         return Some(BannerState {
             kind: BannerKind::RuntimeStopped,
-            title: format!("Dragent stopped running on {name}"),
+            title: crate::i18n::translate_fmt("workspace.project_prompt.dragent-stopped-on-machine", "Dragent stopped running on {machine}", &[("machine", name.as_str())]),
             detail: snapshot
                 .error
                 .clone()
-                .or_else(|| Some("Restart it to use this project's terminals and agents.".into())),
+                .or_else(|| Some(crate::i18n::translate("workspace.remote_banner.restart-to-use", "Restart it to use this project's terminals and agents."))),
             busy: snapshot.pending.is_some(),
         });
     }
@@ -118,22 +118,22 @@ pub(crate) fn banner_state(snapshot: &MachineSnapshot) -> Option<BannerState> {
         let (kind, title, detail) = match pending {
             RuntimeCommand::Update => (
                 BannerKind::RuntimeUpdate,
-                format!("Updating Dragent on {name}…"),
-                Some("This app's runtime is being installed on the machine.".to_string()),
+                crate::i18n::translate_fmt("workspace.remote_banner.updating-dragent-on", "Updating Dragent on {name}…", &[("name", name.as_str())]),
+                Some(crate::i18n::translate("workspace.remote_banner.runtime-being-installed", "This app's runtime is being installed on the machine.")),
             ),
             RuntimeCommand::Restart => (
                 BannerKind::Connecting,
-                format!("Restarting Dragent on {name}…"),
+                crate::i18n::translate_fmt("workspace.remote_banner.restarting-dragent-on", "Restarting Dragent on {name}…", &[("name", name.as_str())]),
                 None,
             ),
             RuntimeCommand::Start => (
                 BannerKind::Connecting,
-                format!("Starting Dragent on {name}…"),
+                crate::i18n::translate_fmt("workspace.remote_banner.starting-dragent-on", "Starting Dragent on {name}…", &[("name", name.as_str())]),
                 None,
             ),
             RuntimeCommand::Shutdown => (
                 BannerKind::Connecting,
-                format!("Stopping Dragent on {name}…"),
+                crate::i18n::translate_fmt("workspace.remote_banner.stopping-dragent-on", "Stopping Dragent on {name}…", &[("name", name.as_str())]),
                 None,
             ),
         };
@@ -152,38 +152,32 @@ pub(crate) fn banner_state(snapshot: &MachineSnapshot) -> Option<BannerState> {
             }
             let runtime = snapshot.runtime_version.unwrap_or_default();
             let detail = match gap {
-                VersionGap::Behind => format!(
-                    "Its workspace runtime is version {runtime}; this app uses {}.",
-                    snapshot.app_version
-                ),
-                VersionGap::Ahead => format!(
-                    "Its workspace runtime is version {runtime}, newer than this app's {}.",
-                    snapshot.app_version
-                ),
+                VersionGap::Behind => crate::i18n::translate_fmt("workspace.remote_banner.runtime-version-behind", "Its workspace runtime is version {runtime}; this app uses {app}.", &[("runtime", &runtime.to_string()), ("app", &snapshot.app_version.to_string())]),
+                VersionGap::Ahead => crate::i18n::translate_fmt("workspace.remote_banner.runtime-version-ahead", "Its workspace runtime is version {runtime}, newer than this app's {app}.", &[("runtime", &runtime.to_string()), ("app", &snapshot.app_version.to_string())]),
             };
             Some(BannerState {
                 kind: BannerKind::RuntimeUpdate,
-                title: format!("Dragent on {name} needs an update"),
+                title: crate::i18n::translate_fmt("workspace.remote_banner.needs-an-update", "Dragent on {name} needs an update", &[("name", name.as_str())]),
                 detail: Some(detail),
                 busy: snapshot.pending == Some(RuntimeCommand::Update),
             })
         }
         MachineStatus::Connecting => Some(BannerState {
             kind: BannerKind::Connecting,
-            title: format!("Connecting to {name}…"),
-            detail: Some("This project's files and terminals are on the machine.".into()),
+            title: crate::i18n::translate_fmt("workspace.add_project.connecting-to", "Connecting to {name}…", &[("name", &format!("{name}"))]),
+            detail: Some(crate::i18n::translate("workspace.project_prompt.this-project-s-files-git-and-terminals-are-on-th", "This project's files, Git and terminals are on the machine.")),
             busy: false,
         }),
         MachineStatus::Error => Some(BannerState {
             kind: BannerKind::Unreachable,
-            title: format!("Can't reach {name}"),
+            title: crate::i18n::translate_fmt("workspace.remote_banner.cant-reach", "Can't reach {name}", &[("name", name.as_str())]),
             detail: snapshot.error.clone(),
             busy: false,
         }),
         MachineStatus::Idle | MachineStatus::Reconnecting => Some(BannerState {
             kind: BannerKind::NotConnected,
-            title: format!("{name} isn't connected"),
-            detail: Some("Connect to use this project. Its files stay on the machine.".into()),
+            title: crate::i18n::translate_fmt("workspace.add_project.not-connected", "{name} isn't connected", &[("name", &format!("{name}"))]),
+            detail: Some(crate::i18n::translate("workspace.remote_banner.connect-to-use-project", "Connect to use this project. Its files stay on the machine.")),
             busy: false,
         }),
     }
@@ -347,7 +341,7 @@ fn render_actions(
             row = row.with_child(button(
                 "remote_banner:retry",
                 AppIcon::Plug,
-                "Try again",
+                &crate::i18n::translate("reviews.empty.retry", "Try again"),
                 Variant::Secondary,
                 enabled,
                 RemoteAction::Connect(machine_id.to_string()),
@@ -357,7 +351,7 @@ fn render_actions(
             row = row.with_child(button(
                 "remote_banner:connect",
                 AppIcon::Plug,
-                "Connect",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.connect", "Connect")),
                 Variant::Secondary,
                 enabled,
                 RemoteAction::Connect(machine_id.to_string()),
@@ -367,7 +361,7 @@ fn render_actions(
             row = row.with_child(button(
                 "remote_banner:restart",
                 AppIcon::RotateCcw,
-                "Restart",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.restart", "Restart")),
                 Variant::Secondary,
                 enabled,
                 RemoteAction::RestartRuntime(machine_id.to_string()),
@@ -377,7 +371,7 @@ fn render_actions(
             row = row.with_child(button(
                 "remote_banner:update",
                 AppIcon::Download,
-                "Update",
+                &crate::i18n::translate("workspace.status_updates.update", "Update"),
                 Variant::Primary,
                 enabled,
                 RemoteAction::UpdateRuntime(machine_id.to_string()),
@@ -385,7 +379,7 @@ fn render_actions(
             row = row.with_child(button(
                 "remote_banner:later",
                 AppIcon::XClose,
-                "Later",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.later", "Later")),
                 Variant::Ghost,
                 enabled,
                 RemoteAction::DismissRuntimeUpdate(machine_id.to_string()),
@@ -396,7 +390,7 @@ fn render_actions(
         row = row.with_child(button(
             "remote_banner:settings",
             AppIcon::Settings,
-            "Machine settings",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.remote_banner.machine-settings", "Machine settings")),
             Variant::Ghost,
             true,
             RemoteAction::MachineSettings(machine_id.to_string()),

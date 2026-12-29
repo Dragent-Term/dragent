@@ -116,7 +116,10 @@ pub(super) enum PendingWorkerQuestion {
 }
 
 impl WorkspaceView {
-    pub(super) fn attempt_actor(&self, attempt_id: ExecutionAttemptId) -> Option<(ActorRef, PlanTaskId)> {
+    pub(super) fn attempt_actor(
+        &self,
+        attempt_id: ExecutionAttemptId,
+    ) -> Option<(ActorRef, PlanTaskId)> {
         let attempt = self.workspace_state.execution_attempt(attempt_id)?;
         let kind = self
             .workspace_state
@@ -333,7 +336,13 @@ impl WorkspaceView {
     ) -> Option<(String, bool)> {
         let args: serde_json::Value = serde_json::from_str(args_json).unwrap_or_default();
         let Some((sender, task_id)) = self.attempt_actor(attempt_id) else {
-            return Some(("This attempt is no longer active.".into(), true));
+            return Some((
+                crate::i18n::translate(
+                    "workspace.worker_tools.this-attempt-is-no-longer-active",
+                    "This attempt is no longer active.",
+                ),
+                true,
+            ));
         };
         let principal = ActorRef::principal_agent(self.workspace_state.project().id).id;
         let text = args["text"].as_str().unwrap_or_default().trim().to_string();

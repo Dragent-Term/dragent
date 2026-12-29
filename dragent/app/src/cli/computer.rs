@@ -39,7 +39,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
         return Ok(dragent_host::agent_skills::COMPUTER_SKILL.into());
     }
     let Some((tool, mut arguments)) = parse(args)? else {
-        return Ok(HELP.into());
+        return Ok(super::help_output("cli.computer.help", HELP));
     };
     if args
         .iter()
@@ -52,7 +52,10 @@ pub fn run(args: &[String]) -> Result<String, String> {
             .read_to_string(&mut text)
             .map_err(|e| e.to_string())?;
         if text.len() > 1_048_576 {
-            return Err("Input exceeds 1 MiB.".into());
+            return Err(crate::i18n::translate(
+                "cli.computer.input-exceeds-1-mib",
+                "Input exceeds 1 MiB.",
+            ));
         }
         arguments[if tool == "set_value" { "value" } else { "text" }] = json!(text);
     }
@@ -87,7 +90,12 @@ pub(crate) fn agent_call(tool: &str, arguments: Value, pane: String) -> Result<S
 fn display_output(response: &Value) -> String {
     let mut output = response["output"].as_str().unwrap_or_default().to_string();
     if let Some(action) = response["result"].get("action") {
-        output.push_str(&format!("\nAction metadata: {action}"));
+        let action_str = action.to_string();
+        output.push_str(&crate::i18n::translate_fmt(
+            "cli.computer.action-metadata-action",
+            "\nAction metadata: {action}",
+            &[("action", action_str.as_str())],
+        ));
     }
     output
 }
@@ -99,20 +107,54 @@ fn snapshot_output(_tool: &str, response: Value) -> Result<String, String> {
         if let Some(path) = response["result"]["screenshot"]["path"].as_str() {
             let metadata = match std::fs::metadata(path) {
                 Ok(metadata) => metadata,
-                Err(error) => return Ok(format!("{output}\nScreenshot attachment unavailable: {error}. Inspect fresh state before retrying an action.")),
+                Err(error) => {
+                    let error_str = error.to_string();
+                    let output_str = output.to_string();
+                    return Ok(crate::i18n::translate_fmt(
+                        "cli.computer.screenshot-attachment-unavailable-error",
+                        "{output}\nScreenshot attachment unavailable: {error}. Inspect fresh state before retrying an action.",
+                        &[
+                            ("output", output_str.as_str()),
+                            ("error", error_str.as_str()),
+                        ],
+                    ));
+                }
             };
             if metadata.len() > 5 * 1024 * 1024 {
-                return Ok(format!("{output}\nScreenshot exceeds the 5 MiB model attachment limit; use the accessibility tree."));
+                let output_str = output.to_string();
+                return Ok(crate::i18n::translate_fmt(
+                    "cli.computer.screenshot-exceeds-5-mib",
+                    "{output}\nScreenshot exceeds the 5 MiB model attachment limit; use the accessibility tree.",
+                    &[("output", output_str.as_str())],
+                ));
             }
             let bytes = match std::fs::read(path) {
                 Ok(bytes) => bytes,
-                Err(error) => return Ok(format!("{output}\nScreenshot attachment unavailable: {error}. Inspect fresh state before retrying an action.")),
+                Err(error) => {
+                    let error_str = error.to_string();
+                    let output_str = output.to_string();
+                    return Ok(crate::i18n::translate_fmt(
+                        "cli.computer.screenshot-attachment-unavailable-error-2",
+                        "{output}\nScreenshot attachment unavailable: {error}. Inspect fresh state before retrying an action.",
+                        &[
+                            ("output", output_str.as_str()),
+                            ("error", error_str.as_str()),
+                        ],
+                    ));
+                }
             };
             if bytes.len() <= 5 * 1024 * 1024 {
                 return Ok(json!({"computer_snapshot": true, "output": output,
                     "attachment": {"type":"image", "media_type":"image/png", "data": base64::engine::general_purpose::STANDARD.encode(bytes)}}).to_string());
             }
-            return Ok(format!("{output}\nScreenshot exceeds the 5 MiB model attachment limit; use the accessibility tree."));
+            {
+                let output_str = output.to_string();
+                return Ok(crate::i18n::translate_fmt(
+                    "cli.computer.screenshot-exceeds-5-mib-2",
+                    "{output}\nScreenshot exceeds the 5 MiB model attachment limit; use the accessibility tree.",
+                    &[("output", output_str.as_str())],
+                ));
+            }
         }
     }
     Ok(output.to_string())
@@ -148,7 +190,10 @@ fn call(
         Some(std::time::Duration::from_secs(300)),
     )
     .map_err(|error| dragent_computer::errors::details(&error).to_string())?
-    .ok_or("action_timeout: Inspect the target app before retrying an action.")?;
+    .ok_or(crate::i18n::translate(
+        "cli.computer.action-timeout-inspect-the-target-app",
+        "action_timeout: Inspect the target app before retrying an action.",
+    ))?;
     Ok(response.data.unwrap_or(Value::Null))
 }
 
@@ -200,7 +245,10 @@ fn parse(args: &[String]) -> Result<Option<(String, Value)>, String> {
             .filter(|flag| matches!(*flag, "minimize" | "restore" | "zoom"))
         {
             if object.insert("state".into(), json!(state)).is_some() {
-                return Err("Choose one of --minimize, --restore and --zoom.".into());
+                return Err(crate::i18n::translate(
+                    "cli.computer.choose-one-of-minimize-restore-and-zoom",
+                    "Choose one of --minimize, --restore and --zoom.",
+                ));
             }
             i += 1;
             continue;
@@ -250,25 +298,48 @@ fn parse(args: &[String]) -> Result<Option<(String, Value)>, String> {
                         | "key"
                 )
             {
-                return Err(format!("Unknown computer option --{flag}"));
+                let flag_str = flag.to_string();
+                return Err(crate::i18n::translate_fmt(
+                    "cli.computer.unknown-computer-option-flag",
+                    "Unknown computer option --{flag}",
+                    &[("flag", flag_str.as_str())],
+                ));
             }
             let value = if let Some(value) = inline {
                 value
             } else {
                 i += 1;
-                args.get(i)
-                    .ok_or_else(|| format!("--{flag} needs a value"))?
+                let flag_str = flag.to_string();
+                args.get(i).ok_or_else(|| {
+                    crate::i18n::translate_fmt(
+                        "cli.computer.flag-needs-a-value",
+                        "--{flag} needs a value",
+                        &[("flag", flag_str.as_str())],
+                    )
+                })?
             };
             let value = if numeric {
+                let flag_str = flag.to_string();
                 serde_json::from_str::<Value>(value)
                     .ok()
                     .filter(Value::is_number)
-                    .ok_or_else(|| format!("--{flag} needs a number"))?
+                    .ok_or_else(|| {
+                        crate::i18n::translate_fmt(
+                            "cli.computer.flag-needs-a-number",
+                            "--{flag} needs a number",
+                            &[("flag", flag_str.as_str())],
+                        )
+                    })?
             } else {
                 json!(value)
             };
             if object.insert(key, value).is_some() {
-                return Err(format!("Duplicate option --{flag}"));
+                let flag_str = flag.to_string();
+                return Err(crate::i18n::translate_fmt(
+                    "cli.computer.duplicate-option-flag",
+                    "Duplicate option --{flag}",
+                    &[("flag", flag_str.as_str())],
+                ));
             }
         } else {
             words.push(arg.as_str());
@@ -281,7 +352,10 @@ fn parse(args: &[String]) -> Result<Option<(String, Value)>, String> {
     {
         object.insert(
             "app".into(),
-            json!(words.first().ok_or("Name an app with APP or --app APP")?),
+            json!(words.first().ok_or(crate::i18n::translate(
+                "cli.computer.name-an-app-with-app-or-app-app",
+                "Name an app with APP or --app APP",
+            ))?),
         );
         position = 1;
     }
@@ -293,7 +367,12 @@ fn parse(args: &[String]) -> Result<Option<(String, Value)>, String> {
                 json!(word
                     .trim_matches(['[', ']'])
                     .parse::<usize>()
-                    .map_err(|_| "Use an element number from a snapshot")?)
+                    .map_err(|_| {
+                        crate::i18n::translate(
+                            "cli.computer.use-an-element-number-from-a-snapshot",
+                            "Use an element number from a snapshot",
+                        )
+                    })?)
             } else {
                 json!(word)
             };
@@ -316,7 +395,10 @@ fn parse(args: &[String]) -> Result<Option<(String, Value)>, String> {
         let key = if tool == "set_value" { "value" } else { "text" };
         if stdin {
             if object.contains_key(key) || position < words.len() {
-                return Err("Use stdin or a text argument, rather than both.".into());
+                return Err(crate::i18n::translate(
+                    "cli.computer.use-stdin-or-a-text-argument",
+                    "Use stdin or a text argument, rather than both.",
+                ));
             }
             object.insert(key.into(), json!(""));
         } else if !object.contains_key(key) && position < words.len() {
@@ -324,10 +406,18 @@ fn parse(args: &[String]) -> Result<Option<(String, Value)>, String> {
             position = words.len();
         }
     } else if stdin {
-        return Err("Stdin text is supported by type, paste and set-value.".into());
+        return Err(crate::i18n::translate(
+            "cli.computer.stdin-text-is-supported-by-type-paste-and-set-value",
+            "Stdin text is supported by type, paste and set-value.",
+        ));
     }
     if position != words.len() {
-        return Err(format!("Unexpected arguments for {command}"));
+        let command_str = command.to_string();
+        return Err(crate::i18n::translate_fmt(
+            "cli.computer.unexpected-arguments-for-command",
+            "Unexpected arguments for {command}",
+            &[("command", command_str.as_str())],
+        ));
     }
     let arguments = Value::Object(object);
     dragent_computer::Request::from_tool(&tool, &arguments)?;
@@ -371,15 +461,37 @@ mod tests {
         assert!(parsed(&["type", "Notes", "--stdin", "ignored"]).is_err());
         assert!(parsed(&["permissions", "--x", "2"]).is_err());
         assert_eq!(
-            parsed(&["menu", "TextEdit", "Format", ">", "Font", ">", "Show", "Fonts"]).unwrap().1["path"],
+            parsed(&["menu", "TextEdit", "Format", ">", "Font", ">", "Show", "Fonts"])
+                .unwrap()
+                .1["path"],
             "Format > Font > Show Fonts"
         );
-        assert!(parsed(&["menus", "TextEdit"]).unwrap().1.get("path").is_none());
-        let window = parsed(&["window", "TextEdit", "--x", "40", "--y", "60", "--width", "800", "--height", "600"]).unwrap().1;
-        assert_eq!((window["x"].as_f64(), window["width"].as_f64()), (Some(40.0), Some(800.0)));
-        assert_eq!(parsed(&["window", "TextEdit", "--minimize"]).unwrap().1["state"], "minimize");
-        assert!(parsed(&["window", "TextEdit", "--x", "40"]).is_err(), "x needs y");
-        assert!(parsed(&["window", "TextEdit"]).is_err(), "nothing to change");
+        assert!(parsed(&["menus", "TextEdit"])
+            .unwrap()
+            .1
+            .get("path")
+            .is_none());
+        let window = parsed(&[
+            "window", "TextEdit", "--x", "40", "--y", "60", "--width", "800", "--height", "600",
+        ])
+        .unwrap()
+        .1;
+        assert_eq!(
+            (window["x"].as_f64(), window["width"].as_f64()),
+            (Some(40.0), Some(800.0))
+        );
+        assert_eq!(
+            parsed(&["window", "TextEdit", "--minimize"]).unwrap().1["state"],
+            "minimize"
+        );
+        assert!(
+            parsed(&["window", "TextEdit", "--x", "40"]).is_err(),
+            "x needs y"
+        );
+        assert!(
+            parsed(&["window", "TextEdit"]).is_err(),
+            "nothing to change"
+        );
         assert!(parsed(&["window", "TextEdit", "--minimize", "--zoom"]).is_err());
         assert!(parsed(&["menu", "TextEdit"]).is_err(), "a path is required");
     }
@@ -464,6 +576,8 @@ mod image_tests {
     use super::*;
     #[test]
     fn missing_image_preserves_dispatched_action_and_verification() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("en");
         let directory = tempfile::tempdir().unwrap();
         let output = snapshot_output(
             "click",

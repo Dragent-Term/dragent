@@ -221,7 +221,10 @@ fn execute_task(
 
 fn build_summary(findings: &[Finding], repo_root: &Path) -> String {
     if findings.is_empty() {
-        return "No relevant code found.".to_string();
+        return crate::i18n::translate(
+            crate::agent::ids::EXPLORE_NO_FINDINGS,
+            "No relevant code found.",
+        );
     }
 
     let mut out = String::new();
@@ -302,19 +305,36 @@ pub fn execute_from_args(
 
     let args: Args = match serde_json::from_str(args_json) {
         Ok(a) => a,
-        Err(e) => return format!("Invalid explore args: {e}"),
+        Err(e) => {
+            return {
+                let e_s = e.to_string();
+                crate::i18n::translate_fmt(
+                    crate::agent::ids::EXPLORE_BAD_ARGS,
+                    "Invalid explore args: {e}",
+                    &[("e", e_s.as_str())],
+                )
+            }
+        }
     };
 
     if args.tasks.is_empty() {
-        return "No tasks provided to explore.".to_string();
+        return crate::i18n::translate(
+            crate::agent::ids::EXPLORE_NO_TASKS,
+            "No tasks provided to explore.",
+        );
     }
 
     let agent = ExploreAgent::new(allowed_roots.clone());
     let result = agent.explore(args.tasks, repo_root);
 
-    format!(
-        "Explored {} tasks across {} files.\n\n{}",
-        result.task_count, result.file_count, result.summary
+    crate::i18n::translate_fmt(
+        crate::agent::ids::EXPLORE_SUMMARY,
+        "Explored {tasks} tasks across {files} files.\n\n{summary}",
+        &[
+            ("tasks", &result.task_count.to_string()),
+            ("files", &result.file_count.to_string()),
+            ("summary", result.summary.as_str()),
+        ],
     )
 }
 

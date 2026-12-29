@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Dragent",
+    "NSCameraUsageDescription": "Разрешите Dragent сканировать QR-код сопряжения с вашего компьютера.",
+    "NSMicrophoneUsageDescription": "Dragent использует микрофон, когда вы нажимаете значок микрофона, чтобы вы могли надиктовать сообщение агенту вместо ввода текста.",
+    "NSPhotoLibraryUsageDescription": "Dragent открывает вашу фотобиблиотеку только если вы выбираете изображение для отправки агенту.",
+    "NSSpeechRecognitionUsageDescription": "Dragent преобразует сказанное вами в текст в поле сообщения. Распознавание речи выполняется на этом iPhone, когда это возможно."
+  },
+  "android": {
+    "app_name": "Dragent"
+  }
+}

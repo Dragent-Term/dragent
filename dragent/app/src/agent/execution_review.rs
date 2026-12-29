@@ -142,8 +142,14 @@ pub fn parse_structured_review_finding(
     } else {
         trimmed
     };
-    let wire: ReviewFindingWire = serde_json::from_str(json)
-        .map_err(|error| format!("reviewer returned invalid structured findings: {error}"))?;
+    let wire: ReviewFindingWire = serde_json::from_str(json).map_err(|error| {
+        let error_s = error.to_string();
+        crate::i18n::translate_fmt(
+            crate::agent::ids::REVIEW_INVALID_FINDINGS,
+            "reviewer returned invalid structured findings: {error}",
+            &[("error", error_s.as_str())],
+        )
+    })?;
     let finding = StructuredReviewFinding {
         candidate_attempt_id,
         verdict: wire.verdict,
@@ -161,7 +167,10 @@ pub fn parse_structured_review_finding(
                 )
             }))
     {
-        return Err("reviewer returned an incomplete structured finding".into());
+        return Err(crate::i18n::translate(
+            crate::agent::ids::REVIEW_INCOMPLETE_FINDING,
+            "reviewer returned an incomplete structured finding",
+        ));
     }
     Ok(finding)
 }

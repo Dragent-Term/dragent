@@ -9,6 +9,18 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Stable catalog IDs for notification strings (t6).
+/// English fallbacks are the current UI copy (the bundled `en` catalog).
+pub mod ids {
+    pub const AGENT_NEEDS_YOU: &str = "shell.notify.agent-needs-you";
+    pub const AGENT_ERROR: &str = "shell.notify.agent-error";
+    pub const FINISHED_READY: &str = "shell.notify.finished-ready";
+    pub const CHIME_CHIME: &str = "shell.notify.chime-chime";
+    pub const CHIME_BELL: &str = "shell.notify.chime-bell";
+    pub const CHIME_MARIMBA: &str = "shell.notify.chime-marimba";
+    pub const CHIME_POP: &str = "shell.notify.chime-pop";
+}
+
 /// The sounds to choose from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -27,12 +39,12 @@ pub enum Chime {
 impl Chime {
     pub const ALL: [Chime; 4] = [Chime::Chime, Chime::Bell, Chime::Marimba, Chime::Pop];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Chime => "Chime",
-            Self::Bell => "Bell",
-            Self::Marimba => "Marimba",
-            Self::Pop => "Pop",
+            Self::Chime => crate::i18n::translate(ids::CHIME_CHIME, "Chime"),
+            Self::Bell => crate::i18n::translate(ids::CHIME_BELL, "Bell"),
+            Self::Marimba => crate::i18n::translate(ids::CHIME_MARIMBA, "Marimba"),
+            Self::Pop => crate::i18n::translate(ids::CHIME_POP, "Pop"),
         }
     }
 
@@ -97,12 +109,13 @@ pub enum Kind {
     AgentNeedsYou,
     AgentError,
     Automation,
+    SnoozedBack,
 }
 
 impl NotificationSettings {
     pub fn wants(&self, kind: Kind) -> bool {
         match kind {
-            Kind::AgentFinished => self.agent_finished,
+            Kind::AgentFinished | Kind::SnoozedBack => self.agent_finished,
             Kind::AgentNeedsYou => self.agent_needs_you,
             Kind::AgentError => self.agent_errors,
             Kind::Automation => self.automations,
@@ -381,11 +394,14 @@ pub fn agent_alert(
         format!("{agent} · {workspace}")
     };
     let body = match kind {
-        Kind::AgentNeedsYou => "Wants your permission to continue".to_string(),
-        Kind::AgentError => "Stopped with an error".to_string(),
-        Kind::AgentFinished | Kind::Automation => reply
-            .and_then(summary)
-            .unwrap_or_else(|| "Finished · ready for your review".to_string()),
+        Kind::AgentNeedsYou => {
+            crate::i18n::translate(ids::AGENT_NEEDS_YOU, "Wants your permission to continue")
+        }
+        Kind::AgentError => crate::i18n::translate(ids::AGENT_ERROR, "Stopped with an error"),
+        Kind::SnoozedBack => crate::i18n::translate("chat.snooze.back", "Snoozed chat is back"),
+        Kind::AgentFinished | Kind::Automation => reply.and_then(summary).unwrap_or_else(|| {
+            crate::i18n::translate(ids::FINISHED_READY, "Finished · ready for your review")
+        }),
     };
     (title, body)
 }
@@ -422,6 +438,18 @@ pub fn pane_alert_data(pane: uuid::Uuid) -> String {
 pub fn pane_from_alert(data: &str) -> Option<&str> {
     data.strip_prefix(PANE_ALERT_PREFIX)
         .filter(|id| !id.is_empty())
+}
+
+const CHAT_ALERT_PREFIX: &str = "dragent-chat:";
+
+/// The `data` of an alert about a chat that is open in no pane.
+pub fn chat_alert_data(chat: uuid::Uuid) -> String {
+    format!("{CHAT_ALERT_PREFIX}{chat}")
+}
+
+/// The chat a clicked alert is about.
+pub fn chat_from_alert(data: &str) -> Option<uuid::Uuid> {
+    data.strip_prefix(CHAT_ALERT_PREFIX)?.parse().ok()
 }
 
 pub fn notify<V: warpui::View>(

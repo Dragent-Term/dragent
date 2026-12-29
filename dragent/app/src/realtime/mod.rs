@@ -34,6 +34,8 @@ pub(crate) mod companion_trackers;
 pub(crate) mod companion_uploads;
 pub(crate) mod companion_usage;
 pub mod controller;
+#[cfg(all(feature = "e2ee", not(target_family = "wasm")))]
+pub mod chat_share;
 pub(crate) mod desktop_catalog;
 pub(crate) mod keep_responsive;
 // Phone relay end-to-end encryption (docs/design/e2ee.md). Behind the `e2ee`

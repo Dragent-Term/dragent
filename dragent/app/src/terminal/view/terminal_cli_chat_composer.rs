@@ -214,12 +214,7 @@ impl TerminalView {
         theme: &crate::theme::Theme,
     ) -> Option<Box<dyn Element>> {
         use super::chat_mentions::MENU_VISIBLE_ROWS;
-        use crate::console::mention_popup::MentionKind;
         use crate::terminal::view::actions::TerminalAction;
-        use warpui::elements::{ConstrainedBox, DispatchEventResult, EventHandler, Expanded};
-        use warpui_core::assets::asset_cache::AssetSource;
-        use warpui_core::image_cache::CacheOption;
-        use warpui_core::scene::{Border, CornerRadius, DropShadow, Radius};
         let theme = *theme;
         let font = crate::fonts::ui_role(self.mono_family);
         let (trigger, query, rows, selected, at_start) =
@@ -249,262 +244,26 @@ impl TerminalView {
         }
         self.chat_menu_offset.set(offset);
 
-        let dim = |text: String, size: f32| -> Box<dyn Element> {
-            Text::new(text, font, crate::theme::text_size(size))
-                .with_color(theme.sub_text())
-                .finish()
-        };
-        let medium = warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Medium);
-        let mut list = Flex::column()
-            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_spacing(1.0);
-        if let Some(kind) = searching {
-            list = list.with_child(
-                Container::new(
-                    Flex::row()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_spacing(6.0)
-                        .with_child(crate::workspace::project_prompt::link_mark(
-                            &theme, font, kind, 12.0,
-                        ))
-                        .with_child(dim(
-                            format!(
-                                "Searching {}s · type to filter · Esc to close",
-                                kind.label()
-                            ),
-                            11.0,
-                        ))
-                        .finish(),
-                )
-                .with_padding_left(8.0)
-                .with_padding_top(4.0)
-                .with_padding_bottom(4.0)
-                .finish(),
-            );
-        }
-        if rows.is_empty() {
-            let empty = if searching.is_some() {
-                if query.is_empty() {
-                    "Loading…"
-                } else {
-                    "Nothing found"
-                }
-            } else if trigger == '/' {
-                "No matching commands or skills"
-            } else {
-                "No matching files"
-            };
-            list = list.with_child(
-                Container::new(dim(empty.to_string(), 12.5))
-                    .with_uniform_padding(8.0)
-                    .finish(),
-            );
-        }
-        let group = |r: &crate::console::mention_popup::MentionEntry| -> &'static str {
-            match r.kind {
-                MentionKind::Skill => "Skills",
-                MentionKind::Command => "Commands",
-                MentionKind::Action if r.payload == "attach" => "Add",
-                MentionKind::Action | MentionKind::LinkKind => "Link work",
-                MentionKind::Link => "Results",
-                MentionKind::File | MentionKind::Mcp => "Files",
-            }
-        };
-        let groups: std::collections::HashSet<&str> = rows.iter().map(group).collect();
-        for (index, row) in rows.iter().enumerate().skip(offset).take(MENU_VISIBLE_ROWS) {
-            if groups.len() > 1
-                && searching.is_none()
-                && (index == offset || group(&rows[index - 1]) != group(row))
-            {
-                list = list.with_child(
-                    Container::new(dim(group(row).to_string(), 11.0))
-                        .with_padding_left(8.0)
-                        .with_padding_top(if index == offset { 2.0 } else { 6.0 })
-                        .with_padding_bottom(2.0)
-                        .finish(),
-                );
-            }
-            let icon: Option<Box<dyn Element>> = match row.kind {
-                MentionKind::File if row.is_dir => Some(crate::icons::render_icon(
-                    crate::icons::AppIcon::Folder,
-                    theme.sub_text(),
-                    14.0,
-                )),
-                MentionKind::File => Some(
-                    ConstrainedBox::new(
-                        warpui::elements::Image::new(
-                            AssetSource::Bundled {
-                                path: dragent_editor::FileKind::from_path(&row.path).icon_asset(),
-                            },
-                            CacheOption::BySize,
-                        )
-                        .contain()
-                        .finish(),
-                    )
-                    .with_width(14.0)
-                    .with_height(14.0)
-                    .finish(),
-                ),
-                MentionKind::Skill => Some(crate::icons::render_icon(
-                    crate::icons::AppIcon::Sparkle,
-                    theme.sub_text(),
-                    13.0,
-                )),
-                MentionKind::Mcp => Some(crate::icons::render_icon(
-                    crate::icons::AppIcon::Plug,
-                    theme.sub_text(),
-                    13.0,
-                )),
-                MentionKind::Command => None,
-                MentionKind::Action => Some(match row.payload.as_str() {
-                    "attach" => crate::icons::render_icon(
-                        crate::icons::AppIcon::Asset("icons/paperclip.svg"),
-                        theme.sub_text(),
-                        13.0,
-                    ),
-                    "connect" => crate::icons::render_icon(
-                        crate::icons::AppIcon::Plug,
-                        theme.sub_text(),
-                        13.0,
-                    ),
-                    _ => crate::icons::render_icon(
-                        crate::icons::AppIcon::TriangleAlert,
-                        theme.ui_yellow(),
-                        13.0,
-                    ),
-                }),
-                MentionKind::LinkKind | MentionKind::Link => Some(
-                    serde_json::from_str::<crate::workspace::project_links::LinkKind>(&row.payload)
-                        .ok()
-                        .or_else(|| {
-                            serde_json::from_str::<crate::workspace::project_links::PromptLink>(
-                                &row.payload,
-                            )
-                            .ok()
-                            .map(|l| l.kind)
-                        })
-                        .map(|kind| {
-                            crate::workspace::project_prompt::link_mark(&theme, font, kind, 13.0)
-                        })
-                        .unwrap_or_else(|| {
-                            crate::icons::render_icon(
-                                crate::icons::AppIcon::TaskList,
-                                theme.sub_text(),
-                                13.0,
-                            )
-                        }),
-                ),
-            };
-            let (name, hint, detail) = if row.kind == MentionKind::File {
-                let trimmed = row.label.trim_end_matches('/');
-                let name = trimmed.rsplit('/').next().unwrap_or(trimmed).to_string();
-                let folder = trimmed
-                    .strip_suffix(name.as_str())
-                    .unwrap_or("")
-                    .trim_end_matches('/')
-                    .to_string();
-                (
-                    if row.is_dir { format!("{name}/") } else { name },
-                    String::new(),
-                    folder,
-                )
-            } else if row.kind == MentionKind::LinkKind {
-                (row.label.clone(), "›".to_string(), row.detail.clone())
-            } else {
-                (
-                    row.label.clone(),
-                    row.hint.clone(),
-                    row.detail.lines().next().unwrap_or_default().to_string(),
-                )
-            };
-            let mut line = Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(8.0);
-            // Every row keeps the icon's room, so names line up.
-            line = line.with_child(
-                ConstrainedBox::new(
-                    icon.unwrap_or_else(|| warpui::elements::Empty::new().finish()),
-                )
-                .with_width(14.0)
-                .finish(),
-            );
-            line = line.with_child(
-                Text::new(name, font, crate::theme::type_scale::body())
-                    .with_color(theme.main_text())
-                    .with_style(medium)
-                    .finish(),
-            );
-            if !hint.is_empty() {
-                line = line.with_child(dim(hint, 11.5));
-            }
-            line = line.with_child(Box::new(Expanded::new(
-                1.0,
-                warpui::elements::Clipped::new(dim(detail, 12.0)).finish(),
-            )));
-            // Where a skill lives (Project, Personal, Plugin), or that a
-            // command shows the agent's own screen in the terminal.
-            if (row.kind == MentionKind::Skill && !row.tag.is_empty())
-                || row.tag == "Terminal"
-                || row.tag == "Recent"
-            {
-                line = line.with_child(dim(row.tag.clone(), 11.0));
-            }
-            let mut cell = Container::new(line.finish())
-                .with_padding_left(8.0)
-                .with_padding_right(8.0)
-                .with_padding_top(6.0)
-                .with_padding_bottom(6.0)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)));
-            if index == selected {
-                cell = cell.with_background_color(theme.accent_overlay());
-            }
-            list = list.with_child(
-                EventHandler::new(cell.finish())
-                    .on_mouse_in(
-                        move |event_ctx, _app, pos| {
-                            event_ctx.dispatch_typed_action(TerminalAction::HoverChatMention {
-                                index,
-                                x: pos.x(),
-                                y: pos.y(),
-                            });
-                            DispatchEventResult::PropagateToParent
-                        },
-                        None,
-                    )
-                    .on_left_mouse_down(move |event_ctx, _app, _pos| {
-                        event_ctx.dispatch_typed_action(TerminalAction::PickChatMention { index });
-                        DispatchEventResult::StopPropagation
-                    })
-                    .finish(),
-            );
-        }
-        // The menu keeps its clicks and wheel to itself.
-        let menu = EventHandler::new(
-            Container::new(list.finish())
-                .with_background_color(theme.surface_1())
-                .with_border(Border::all(1.0).with_border_color(theme.outline()))
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
-                .with_drop_shadow(DropShadow {
-                    color: theme.shadow(30),
-                    offset: warpui::geometry::vector::vec2f(0.0, 3.0),
-                    blur_radius: 12.0,
-                    spread_radius: 0.0,
-                })
-                .with_uniform_padding(4.0)
-                .finish(),
-        )
-        .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
-        .on_scroll_wheel(|event_ctx, _app, _pos, delta, _precise, _mods| {
-            if delta.y().abs() > 0.5 {
-                event_ctx.dispatch_typed_action(TerminalAction::ScrollChatMenu {
-                    down: delta.y() < 0.0,
+        Some(super::chat_menu::render(super::chat_menu::ChatMenu {
+            theme,
+            font,
+            trigger,
+            query: &query,
+            rows: &rows,
+            selected,
+            searching,
+            offset,
+            tell: std::rc::Rc::new(|event_ctx, act| {
+                use super::chat_menu::ChatMenuAct;
+                event_ctx.dispatch_typed_action(match act {
+                    ChatMenuAct::Hover { index, x, y } => {
+                        TerminalAction::HoverChatMention { index, x, y }
+                    }
+                    ChatMenuAct::Pick(index) => TerminalAction::PickChatMention { index },
+                    ChatMenuAct::Scroll { down } => TerminalAction::ScrollChatMenu { down },
                 });
-            }
-            DispatchEventResult::StopPropagation
-        })
-        .finish();
-        // As wide as the input, whatever the pane's width.
-        Some(ConstrainedBox::new(menu).with_min_width(100_000.0).finish())
+            }),
+        }))
     }
 
     /// The effort button beside the mic: a strength meter and the level's
@@ -534,7 +293,7 @@ impl TerminalView {
         // The button: meter + name, lit while its popover is open or hovered.
         let label = at
             .map(|i| effort.choices[i].name.clone())
-            .unwrap_or_else(|| "Effort".to_string());
+            .unwrap_or_else(|| crate::i18n::translate("chat.composer.effort", "Effort"));
         let lit_bars = at.map(|i| effort_bars(i, count)).unwrap_or(0);
         let trigger = Hoverable::new(
             self.block_render_context(app)
@@ -596,7 +355,7 @@ impl TerminalView {
                     .with_spacing(2.0)
                     .with_child(
                         Text::new(
-                            "Thinking effort".to_string(),
+                            crate::i18n::translate(crate::terminal::ids::CLI_THINKING_EFFORT, "Thinking effort"),
                             font,
                             crate::theme::type_scale::body(),
                         )
@@ -609,7 +368,7 @@ impl TerminalView {
                     )
                     .with_child(
                         Text::new(
-                            "How hard the agent thinks before it answers.".to_string(),
+                            crate::i18n::translate(crate::terminal::ids::CLI_THINKING_EFFORT_DESC, "How hard the agent thinks before it answers."),
                             font,
                             crate::theme::type_scale::small(),
                         )
@@ -704,7 +463,7 @@ impl TerminalView {
         }
         let popover = ConstrainedBox::new(
             Container::new(list.finish())
-                .with_background_color(theme.surface_1())
+                .with_background_color(theme.float_surface())
                 .with_border(Border::all(1.0).with_border_color(theme.outline()))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
                 .with_drop_shadow(DropShadow {
@@ -789,18 +548,21 @@ impl TerminalView {
         .with_height(56.0)
         .finish();
 
-        const STARTS: [(&str, &str, crate::icons::AppIcon); 3] = [
+        const STARTS: [(&str, &str, &str, crate::icons::AppIcon); 3] = [
             (
+                "chat.welcome.explain",
                 "Explain this project",
                 "How is it organised, and where do things live?",
                 crate::icons::AppIcon::FolderOpen,
             ),
             (
+                "chat.welcome.fix",
                 "Find and fix a bug",
                 "Look for something broken and repair it",
                 crate::icons::AppIcon::Bolt,
             ),
             (
+                "chat.welcome.tests",
                 "Write tests",
                 "Cover my recent changes with tests",
                 crate::icons::AppIcon::CircleCheck,
@@ -810,7 +572,9 @@ impl TerminalView {
             .with_main_axis_alignment(MainAxisAlignment::Center)
             .with_spacing(10.0)
             .with_run_spacing(10.0);
-        for (i, (title, about, icon)) in STARTS.into_iter().enumerate() {
+        for (i, (key, title, about, icon)) in STARTS.into_iter().enumerate() {
+            let title = crate::i18n::translate(&format!("{key}.title"), title);
+            let about = crate::i18n::translate(&format!("{key}.about"), about);
             let prompt = match i {
                 0 => "Explain how this project is organised and where the main pieces live.",
                 1 => "Find a bug in this project and fix it.",
@@ -895,7 +659,7 @@ impl TerminalView {
             .with_child(
                 Container::new(
                     Text::new(
-                        "What should we work on?".to_string(),
+                        crate::i18n::translate("chat.welcome.title", "What should we work on?"),
                         ui,
                         crate::theme::type_scale::headline(),
                     )
@@ -913,8 +677,10 @@ impl TerminalView {
             )
             .with_child(
                 Text::new(
-                    format!(
-                        "{name} works in this workspace. Ask anything, or start with one of these."
+                    crate::i18n::translate_fmt(
+                        "terminal.cli.workspace-works",
+                        "{name} works in this workspace. Ask anything, or start with one of these.",
+                        &[("name", name)],
                     ),
                     ui,
                     crate::theme::type_scale::body(),
@@ -961,7 +727,7 @@ impl TerminalView {
                 ),
                 None,
             ),
-            crate::voice::VoiceUiState::Connecting => (
+            crate::voice::VoiceUiState::Connecting | crate::voice::VoiceUiState::Finishing => (
                 crate::icons::render_spinner(self.voice_spin, theme.accent, 17.0),
                 Some(theme.accent),
             ),
@@ -970,12 +736,12 @@ impl TerminalView {
                 Some(theme.ui_red()),
             ),
         };
-        Some(composer_round_button(
+        Some(crate::voice::mic(composer_round_button(
             glyph,
             None,
             ring,
             TerminalAction::ToggleVoiceInput,
-        ))
+        )))
     }
 
     /// `pill` with the open `@` / `/` menu right on top of it, its full
@@ -1026,7 +792,7 @@ impl TerminalView {
     ) -> Box<dyn Element> {
         use warpui_core::scene::{Border, CornerRadius, DropShadow, Radius};
         Container::new(content)
-            .with_background_color(theme.surface_1())
+            .with_background_color(theme.float_surface())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(26.0)))
             .with_drop_shadow(DropShadow {
@@ -1177,7 +943,7 @@ impl TerminalView {
         // lane as the messages.
         let width = self.output_viewport_width_px;
         let (side, _) = chat_lane(width);
-        Container::new(pill)
+        Container::new(crate::voice::place(self.pane_view_id, pill))
             .with_background_color(theme.pane_surface())
             .with_padding_left(side)
             .with_padding_right(side)
@@ -1189,7 +955,7 @@ impl TerminalView {
 
 /// A small strength meter: four bars rising left to right, the first
 /// `filled` lit. Shows an effort level at a glance.
-fn effort_meter(
+pub(crate) fn effort_meter(
     filled: usize,
     lit: warpui::color::ColorU,
     unlit: warpui::color::ColorU,
@@ -1219,7 +985,7 @@ fn effort_meter(
 
 /// How many of the meter's four bars a level lights: spread evenly over
 /// the agent's levels, the lowest one bar, the highest all four.
-fn effort_bars(index: usize, count: usize) -> usize {
+pub(crate) fn effort_bars(index: usize, count: usize) -> usize {
     if count <= 1 {
         return 4;
     }

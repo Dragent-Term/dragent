@@ -33,7 +33,8 @@ use std::path::PathBuf;
 /// Older remote runtimes must not be reused: they reject Fs requests and can
 /// launch shells without the lifecycle hooks required for interactive input.
 /// v17: headless coordination commands and remote agent session snapshots.
-pub const PROTOCOL_VERSION: u32 = 17;
+/// v18: agent chats.
+pub const PROTOCOL_VERSION: u32 = 18;
 /// Maximum encoded control/event frame. Frames are length-prefixed so JSON
 /// payloads cannot be split or confused with keepalive bytes.
 pub const MAX_FRAME_BYTES: usize = 32 * 1024 * 1024;
@@ -193,6 +194,9 @@ pub fn write_message<T: Serialize>(writer: &mut impl Write, message: &T) -> io::
 pub fn read_message<T: serde::de::DeserializeOwned>(reader: &mut impl Read) -> io::Result<T> {
     decode_message(&read_frame(reader)?)
 }
+
+/// Answered to a request from a newer build that this one doesn't have.
+pub const TOO_OLD: &str = "Dragent on that computer is older and can't do this yet. Update it and try again.";
 
 /// Constant-time token comparison (no early exit on first mismatch,
 /// length folded in). Timing side-channels against loopback tokens are
@@ -389,6 +393,8 @@ pub enum Request {
     Development(crate::development::DevelopmentRequest),
     /// Teams of agents: plan, tasks, mailbox (`team.rs`).
     Team(crate::team::TeamRequest),
+    /// Agent chats (`chat.rs`). `Subscribe` keeps the connection open.
+    Chat(crate::chat::ChatRequest),
     Coordination {
         tool: String,
         arguments: serde_json::Value,
@@ -680,6 +686,9 @@ pub enum Request {
 pub enum Response {
     Development(crate::development::DevelopmentResponse),
     Team(crate::team::TeamResponse),
+    Chat(crate::chat::ChatAnswer),
+    /// One message of a chat subscription; no entries is only a sign of life.
+    ChatNews(crate::chat::ChatNews),
     Coordination(serde_json::Value),
     Pong,
     HostInfo(HostInfo),

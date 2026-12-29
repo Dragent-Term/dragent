@@ -171,7 +171,12 @@ impl WorkspaceExecutionRuntime {
                 .iter()
                 .find(|task| task.id == attempt.task_id)
                 .map(|task| task.title.clone())
-                .unwrap_or_else(|| "Workspace task".into());
+                .unwrap_or_else(|| {
+                    crate::i18n::translate(
+                        crate::agent::ids::RUNTIME_TASK_FALLBACK,
+                        "Workspace task",
+                    )
+                });
             self.checkpoint_archive.insert(
                 attempt.id,
                 ArchivedWorkspaceCheckpoint { task_title, store },
@@ -231,15 +236,20 @@ impl WorkspaceExecutionRuntime {
                             },
                         );
                     } else {
-                        warnings.push(format!(
-                            "Review checkout for {:?} no longer matches its canonical isolation",
-                            attempt.id
+                        warnings.push(crate::i18n::translate_fmt(
+                            crate::agent::ids::RUNTIME_REVIEW_MISMATCH,
+                            "Review checkout for {attempt} no longer matches its canonical isolation",
+                            &[("attempt", &format!("{:?}", attempt.id))],
                         ));
                     }
                 }
-                Err(error) => warnings.push(format!(
-                    "Review checkout for {:?} could not be restored: {error}",
-                    attempt.id
+                Err(error) => warnings.push(crate::i18n::translate_fmt(
+                    crate::agent::ids::RUNTIME_REVIEW_RESTORE,
+                    "Review checkout for {attempt} could not be restored: {error}",
+                    &[
+                        ("attempt", &format!("{:?}", attempt.id)),
+                        ("error", &error.to_string()),
+                    ],
                 )),
             }
         }
@@ -265,9 +275,10 @@ impl WorkspaceExecutionRuntime {
                 continue;
             }
             let Some(checkout_attempt_id) = recoverable_checkout_attempt_id(state, attempt) else {
-                warnings.push(format!(
-                    "Revision checkout for {:?} is unavailable; the next attempt will restart from the current project baseline",
-                    attempt.id
+                warnings.push(crate::i18n::translate_fmt(
+                    crate::agent::ids::RUNTIME_REVISION_UNAVAILABLE,
+                    "Revision checkout for {attempt} is unavailable; the next attempt will restart from the current project baseline",
+                    &[("attempt", &format!("{:?}", attempt.id))],
                 ));
                 continue;
             };
@@ -289,15 +300,20 @@ impl WorkspaceExecutionRuntime {
                             },
                         );
                     } else {
-                        warnings.push(format!(
-                            "Revision checkout for {:?} no longer matches its canonical isolation",
-                            attempt.id
+                        warnings.push(crate::i18n::translate_fmt(
+                            crate::agent::ids::RUNTIME_REVISION_MISMATCH,
+                            "Revision checkout for {attempt} no longer matches its canonical isolation",
+                            &[("attempt", &format!("{:?}", attempt.id))],
                         ));
                     }
                 }
-                Err(error) => warnings.push(format!(
-                    "Revision checkout for {:?} could not be restored: {error}",
-                    attempt.id
+                Err(error) => warnings.push(crate::i18n::translate_fmt(
+                    crate::agent::ids::RUNTIME_REVISION_RESTORE,
+                    "Revision checkout for {attempt} could not be restored: {error}",
+                    &[
+                        ("attempt", &format!("{:?}", attempt.id)),
+                        ("error", &error.to_string()),
+                    ],
                 )),
             }
         }
@@ -361,22 +377,28 @@ impl WorkspaceExecutionRuntime {
         let mut warnings = Vec::new();
         for (attempt_id, start) in starts {
             let Some(attempt) = state.execution_attempt(attempt_id) else {
-                warnings.push(format!(
-                    "Execution recovery skipped for {attempt_id:?}: canonical attempt is unavailable"
+                warnings.push(crate::i18n::translate_fmt(
+                    crate::agent::ids::RUNTIME_RECOVERY_NO_ATTEMPT,
+                    "Execution recovery skipped for {attempt}: canonical attempt is unavailable",
+                    &[("attempt", &format!("{attempt_id:?}"))],
                 ));
                 continue;
             };
             let Some(lease) = state.execution_lease(attempt.lease_id) else {
-                warnings.push(format!(
-                    "Execution recovery skipped for {attempt_id:?}: execution lease is unavailable"
+                warnings.push(crate::i18n::translate_fmt(
+                    crate::agent::ids::RUNTIME_RECOVERY_NO_LEASE,
+                    "Execution recovery skipped for {attempt}: execution lease is unavailable",
+                    &[("attempt", &format!("{attempt_id:?}"))],
                 ));
                 continue;
             };
             if lease.status != dragent_workspace_model::ExecutionLeaseStatus::Active
                 || lease.expires_at_unix_ms <= now_unix_ms
             {
-                warnings.push(format!(
-                    "Execution recovery skipped for {attempt_id:?}: execution lease is no longer active"
+                warnings.push(crate::i18n::translate_fmt(
+                    crate::agent::ids::RUNTIME_RECOVERY_LEASE_INACTIVE,
+                    "Execution recovery skipped for {attempt}: execution lease is no longer active",
+                    &[("attempt", &format!("{attempt_id:?}"))],
                 ));
                 continue;
             }
@@ -395,8 +417,13 @@ impl WorkspaceExecutionRuntime {
                 match recover_pending(&runtime_task_id) {
                     Ok(recovery) => recovery,
                     Err(error) => {
-                        warnings.push(format!(
-                            "Execution recovery skipped for {attempt_id:?}: {error}"
+                        warnings.push(crate::i18n::translate_fmt(
+                            crate::agent::ids::RUNTIME_RECOVERY_ERROR,
+                            "Execution recovery skipped for {attempt}: {error}",
+                            &[
+                                ("attempt", &format!("{attempt_id:?}")),
+                                ("error", &error.to_string()),
+                            ],
                         ));
                         continue;
                     }
@@ -416,8 +443,10 @@ impl WorkspaceExecutionRuntime {
                 .map(|call| call.call_id.clone())
                 .collect::<HashSet<_>>();
             if pending_ids != attention_ids {
-                warnings.push(format!(
-                    "Execution recovery skipped for {attempt_id:?}: unresolved local calls do not exactly match canonical Attention"
+                warnings.push(crate::i18n::translate_fmt(
+                    crate::agent::ids::RUNTIME_RECOVERY_CALLS_MISMATCH,
+                    "Execution recovery skipped for {attempt}: unresolved local calls do not exactly match canonical Attention",
+                    &[("attempt", &format!("{attempt_id:?}"))],
                 ));
                 continue;
             }
@@ -426,8 +455,10 @@ impl WorkspaceExecutionRuntime {
                 _ => unreachable!(),
             };
             let Some(contract) = state.work_contract(contract_id) else {
-                warnings.push(format!(
-                    "Execution recovery skipped for {attempt_id:?}: Work Contract is unavailable"
+                warnings.push(crate::i18n::translate_fmt(
+                    crate::agent::ids::RUNTIME_RECOVERY_NO_CONTRACT,
+                    "Execution recovery skipped for {attempt}: Work Contract is unavailable",
+                    &[("attempt", &format!("{attempt_id:?}"))],
                 ));
                 continue;
             };
@@ -438,8 +469,10 @@ impl WorkspaceExecutionRuntime {
                             == dragent_workspace_model::ExecutionIsolationKind::ReviewCandidate =>
                     {
                         let Some(source_attempt_id) = isolation.source_attempt_id else {
-                            warnings.push(format!(
-                                "Execution recovery skipped for {attempt_id:?}: review source is unavailable"
+                            warnings.push(crate::i18n::translate_fmt(
+                                crate::agent::ids::RUNTIME_RECOVERY_NO_REVIEW_SOURCE,
+                                "Execution recovery skipped for {attempt}: review source is unavailable",
+                                &[("attempt", &format!("{attempt_id:?}"))],
                             ));
                             continue;
                         };
@@ -448,8 +481,10 @@ impl WorkspaceExecutionRuntime {
                             .get(&source_attempt_id)
                             .map(|prepared| prepared.path.clone())
                         else {
-                            warnings.push(format!(
-                                "Execution recovery skipped for {attempt_id:?}: candidate checkout is unavailable"
+                            warnings.push(crate::i18n::translate_fmt(
+                                crate::agent::ids::RUNTIME_RECOVERY_NO_CANDIDATE,
+                                "Execution recovery skipped for {attempt}: candidate checkout is unavailable",
+                                &[("attempt", &format!("{attempt_id:?}"))],
                             ));
                             continue;
                         };
@@ -467,8 +502,10 @@ impl WorkspaceExecutionRuntime {
                 ) {
                     Ok(worktree) => {
                         let Some(expected) = attempt.isolation.as_ref() else {
-                            warnings.push(format!(
-                                "Execution recovery skipped for {attempt_id:?}: canonical isolation is unavailable"
+                            warnings.push(crate::i18n::translate_fmt(
+                                crate::agent::ids::RUNTIME_RECOVERY_NO_ISOLATION,
+                                "Execution recovery skipped for {attempt}: canonical isolation is unavailable",
+                                &[("attempt", &format!("{attempt_id:?}"))],
                             ));
                             continue;
                         };
@@ -477,8 +514,10 @@ impl WorkspaceExecutionRuntime {
                             worktree.base_head.clone(),
                         );
                         if expected != &actual {
-                            warnings.push(format!(
-                                "Execution recovery skipped for {attempt_id:?}: isolated checkout identity or base revision changed"
+                            warnings.push(crate::i18n::translate_fmt(
+                                crate::agent::ids::RUNTIME_RECOVERY_CHECKOUT_CHANGED,
+                                "Execution recovery skipped for {attempt}: isolated checkout identity or base revision changed",
+                                &[("attempt", &format!("{attempt_id:?}"))],
                             ));
                             continue;
                         }
@@ -493,8 +532,10 @@ impl WorkspaceExecutionRuntime {
                         worktree.path
                     }
                     Err(error) => {
-                        warnings.push(format!(
-                            "Execution recovery skipped for {attempt_id:?}: isolated checkout is unavailable: {error}"
+                        warnings.push(crate::i18n::translate_fmt(
+                            crate::agent::ids::RUNTIME_RECOVERY_CHECKOUT_UNAVAILABLE,
+                            "Execution recovery skipped for {attempt}: isolated checkout is unavailable: {error}",
+                            &[("attempt", &format!("{attempt_id:?}")), ("error", &error.to_string())],
                         ));
                         continue;
                     }
@@ -505,8 +546,13 @@ impl WorkspaceExecutionRuntime {
                 Ok(Some(launch)) => launch,
                 Ok(None) => continue,
                 Err(error) => {
-                    warnings.push(format!(
-                        "Execution recovery skipped for {attempt_id:?}: {error}"
+                    warnings.push(crate::i18n::translate_fmt(
+                        crate::agent::ids::RUNTIME_RECOVERY_ERROR,
+                        "Execution recovery skipped for {attempt}: {error}",
+                        &[
+                            ("attempt", &format!("{attempt_id:?}")),
+                            ("error", &error.to_string()),
+                        ],
                     ));
                     continue;
                 }
@@ -516,8 +562,13 @@ impl WorkspaceExecutionRuntime {
                 match WorkspacePipelineRequest::new(launch, &execution_root, "", &communication) {
                     Ok(request) => request,
                     Err(error) => {
-                        warnings.push(format!(
-                            "Execution recovery skipped for {attempt_id:?}: {error}"
+                        warnings.push(crate::i18n::translate_fmt(
+                            crate::agent::ids::RUNTIME_RECOVERY_ERROR,
+                            "Execution recovery skipped for {attempt}: {error}",
+                            &[
+                                ("attempt", &format!("{attempt_id:?}")),
+                                ("error", &error.to_string()),
+                            ],
                         ));
                         continue;
                     }
@@ -572,8 +623,10 @@ impl WorkspaceExecutionRuntime {
             self.sessions.insert(attempt_id, session);
         }
         for attempt_id in attention_by_attempt.into_keys() {
-            warnings.push(format!(
-                "Execution recovery skipped for {attempt_id:?}: execution start is unavailable"
+            warnings.push(crate::i18n::translate_fmt(
+                crate::agent::ids::RUNTIME_RECOVERY_NO_START,
+                "Execution recovery skipped for {attempt}: execution start is unavailable",
+                &[("attempt", &format!("{attempt_id:?}"))],
             ));
         }
         warnings
@@ -700,9 +753,7 @@ impl WorkspaceExecutionRuntime {
                     .get(&launch.attempt.id)
                     .map(|prepared| prepared.path.clone())
                     .ok_or_else(|| {
-                        WorkspaceExecutionAdapterError::InvalidEvent(
-                            "writable execution start has no prepared isolated checkout".into(),
-                        )
+                        WorkspaceExecutionAdapterError::InvalidEvent("writable execution start has no prepared isolated checkout".to_string())
                     })?
             };
             WorkspacePipelineRequest::new(
@@ -860,7 +911,7 @@ impl WorkspaceExecutionRuntime {
             expected_revision: Some(current_revision),
             payload: WorkspaceCommandPayload::CancelAgentExecution {
                 attempt_id,
-                reason: "Execution cancelled by the workspace owner.".into(),
+                reason: "Execution cancelled by the workspace owner.".to_string(),
             },
         })
     }
@@ -888,7 +939,7 @@ impl WorkspaceExecutionRuntime {
             expected_revision: Some(current_revision),
             payload: WorkspaceCommandPayload::PauseAgentExecution {
                 attempt_id,
-                reason: "Execution paused by the workspace owner.".into(),
+                reason: "Execution paused by the workspace owner.".to_string(),
             },
         })
     }
@@ -1080,10 +1131,9 @@ impl WorkspaceExecutionRuntime {
             AttentionResolution::Rejected => Some(WorkspaceResolvedToolAction::Reject {
                 attempt_id,
                 request,
-                reason: attention_item
-                    .resolution
-                    .clone()
-                    .unwrap_or_else(|| "The user rejected this operation.".into()),
+                reason: attention_item.resolution.clone().unwrap_or_else(|| {
+                    "The user rejected this operation.".to_string()
+                }),
             }),
             AttentionResolution::Answered | AttentionResolution::Dismissed => None,
         }
@@ -1152,9 +1202,7 @@ impl WorkspaceExecutionRuntime {
         self.sessions
             .get(&attempt_id)
             .ok_or_else(|| {
-                crate::agent::pipeline::StreamError::Network(
-                    "workspace execution session is no longer active".into(),
-                )
+                crate::agent::pipeline::StreamError::Network("workspace execution session is no longer active".to_string())
             })?
             .post_tool_result(request, output, is_error)
     }

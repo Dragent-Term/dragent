@@ -442,6 +442,10 @@ impl WorkspaceView {
                 self.sidebar_open_tabs.open_tab(*tab);
                 let open = self.sidebar_open_tabs.open.clone();
                 ctx.update_view(&self.project_sidebar_view, |view, view_ctx| {
+                    // Asked for by name, the file list comes back.
+                    if *tab == super::project_sidebar::SidebarTab::Files {
+                        view.set_explorer_hidden(false, view_ctx);
+                    }
                     view.set_open_sidebar_tabs(open, Some(*tab), view_ctx);
                 });
                 // Remember whether the overlay was showing when the sidebar

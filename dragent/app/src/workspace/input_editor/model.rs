@@ -31,9 +31,9 @@ use warpui_core::platform::keyboard::KeyCode;
 use warpui_core::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, Radius};
 
-use dragent_document::{DocumentCapabilities, DocumentDiff, GitDiffDisplayRow};
+use dragent_document::{DocumentCapabilities, DocumentDiff, GitDiffDisplayRow, TextStore};
 use dragent_editor::{
-    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldParser, FoldRegion,
+    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldRegion,
     FoldState, Language, LineChangeKind, ResolvedDiagnostic,
 };
 
@@ -174,7 +174,8 @@ pub enum InputEditorEvent {
         end_deleted: bool,
     },
     Changed {
-        text: String,
+        /// The document as it is now; copying it is free.
+        text: TextStore,
         cursor: usize,
     },
     /// The compact Git projection gained visible rows (for example after an
@@ -474,39 +475,39 @@ pub(crate) fn compute_line_comment_toggle(
         .collect();
     let uncomment = !states.is_empty() && states.iter().all(|&commented| commented);
 
-    let mut next = chars.to_vec();
+    let mut next = Vec::with_capacity(chars.len() + line_starts.len() * (prefix_chars.len() + 1));
+    let mut copied = 0;
     let mut edits: Vec<(usize, isize)> = Vec::new();
-    for &line in line_starts.iter().rev() {
-        let indent = indent_end(&next, line);
+    for &line in line_starts {
+        let indent = indent_end(chars, line);
         if uncomment {
-            if indent >= next.len() || !next[indent..].starts_with(prefix_chars.as_slice()) {
+            if !chars[indent..].starts_with(prefix_chars.as_slice()) {
                 continue;
             }
             let mut remove = prefix_chars.len();
-            if next.get(indent + remove) == Some(&' ') {
+            if chars.get(indent + remove) == Some(&' ') {
                 remove += 1;
             }
-            next.drain(indent..indent + remove);
+            next.extend(&chars[copied..indent]);
+            copied = indent + remove;
             edits.push((indent, -(remove as isize)));
         } else {
-            if indent >= next.len() || next[indent] == '\n' {
+            if indent >= chars.len() || chars[indent] == '\n' {
                 // Blank line (including a whitespace-only last line with no
                 // trailing newline): leave it untouched rather than inserting
                 // a trailing comment marker with nothing to comment.
                 continue;
             }
-            let insert: Vec<char> = prefix_chars.iter().copied().chain([' ']).collect();
-            let delta = insert.len() as isize;
-            next.splice(indent..indent, insert);
-            edits.push((indent, delta));
+            next.extend(&chars[copied..indent]);
+            next.extend(&prefix_chars);
+            next.push(' ');
+            copied = indent;
+            edits.push((indent, prefix_chars.len() as isize + 1));
         }
     }
+    next.extend(&chars[copied..]);
 
-    if edits.is_empty() {
-        return None;
-    }
-    edits.sort_by_key(|(position, _)| *position);
-    Some((next, edits))
+    (!edits.is_empty()).then_some((next, edits))
 }
 
 /// Pure core of the toggle-comment command for languages with only a block
@@ -733,6 +734,8 @@ impl TextKind {
 pub enum InputMode {
     Search,
     RenameTab(usize),
+    /// Inline rename of a row in the sidebar's Chats section.
+    RenameChat(dragent_host::conversations::ConversationKey),
     /// Inline rename of a subgroup (folder) heading; commits via
     /// `CommitWorkspaceGroupRename`.
     RenameGroup {
@@ -778,98 +781,6 @@ impl InputMode {
 /// each other's saved bounds — and clicks would hit-test against the wrong pane.
 pub(crate) static NEXT_INPUT_EDITOR_ID: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Clone)]
-pub(crate) struct VisualLine {
-    pub(crate) text: String,
-    pub(crate) abs_char_offset: usize,
-    pub(crate) source_line: usize,
-    pub(crate) continuation: bool,
-    pub(crate) layout: std::rc::Rc<warpui_core::text_layout::Line>,
-}
-
-pub(crate) struct VisualLineCache {
-    pub(crate) revision: u64,
-    pub(crate) available_width: f32,
-    pub(crate) lines: Rc<Vec<VisualLine>>,
-}
-
-/// Stateful lexical highlighting depends on every preceding physical line,
-/// but scrolling does not change that state. Keep one immutable snapshot per
-/// document revision so a scroll frame never rescans the complete buffer.
-pub(crate) struct LexicalStateCache {
-    pub(crate) revision: u64,
-    pub(crate) language: Language,
-    pub(crate) states: Rc<Vec<dragent_editor::HighlightState>>,
-}
-
-/// Compact source-line index used by large-file mode. It stores only the byte
-/// and character start of each physical line; text and layout objects are
-/// created for visible rows only.
-#[derive(Clone)]
-pub(crate) struct LargeSourceLineIndex {
-    pub(crate) revision: u64,
-    pub(crate) language: Language,
-    pub(crate) starts: Rc<Vec<(usize, usize)>>,
-    pub(crate) comment_states: Rc<Vec<dragent_editor::HighlightState>>,
-    pub(crate) total_chars: usize,
-    pub(crate) longest_line_chars: usize,
-}
-
-impl LargeSourceLineIndex {
-    pub(crate) fn build(text: &str, revision: u64, language: Language) -> Self {
-        let mut starts = vec![(0, 0)];
-        let mut char_index = 0usize;
-        let mut line_start_char = 0usize;
-        let mut longest_line_chars = 0usize;
-        for (byte_index, character) in text.char_indices() {
-            if character == '\n' {
-                longest_line_chars = longest_line_chars.max(char_index - line_start_char);
-                char_index += 1;
-                line_start_char = char_index;
-                starts.push((byte_index + 1, char_index));
-            } else {
-                char_index += 1;
-            }
-        }
-        longest_line_chars = longest_line_chars.max(char_index - line_start_char);
-        Self {
-            revision,
-            language,
-            starts: Rc::new(starts),
-            comment_states: Rc::new(dragent_editor::LexicalHighlighter::line_start_states(
-                language, text,
-            )),
-            total_chars: char_index,
-            longest_line_chars,
-        }
-    }
-
-    pub(crate) fn line_count(&self) -> usize {
-        self.starts.len()
-    }
-
-    pub(crate) fn line_for_char(&self, cursor: usize) -> usize {
-        self.starts
-            .partition_point(|(_, char_start)| *char_start <= cursor)
-            .saturating_sub(1)
-            .min(self.line_count().saturating_sub(1))
-    }
-
-    pub(crate) fn line_range(&self, text: &str, line: usize) -> Option<(usize, usize, usize)> {
-        let (byte_start, char_start) = *self.starts.get(line)?;
-        let (byte_end, char_end) = self.starts.get(line + 1).copied().map_or(
-            (text.len(), self.total_chars),
-            |(next_byte_start, next_char_start)| {
-                (
-                    next_byte_start.saturating_sub(1).max(byte_start),
-                    next_char_start.saturating_sub(1).max(char_start),
-                )
-            },
-        );
-        Some((byte_start, byte_end, char_end.saturating_sub(char_start)))
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SourceDisplayRow {
     pub(crate) source_line: usize,
@@ -902,26 +813,21 @@ pub(crate) fn first_source_content_column(line: &str, tab_width: usize) -> Optio
 }
 
 impl SourceDisplayGrid {
-    pub(crate) fn build(visual_lines: &[VisualLine], visible_indices: Option<&[usize]>) -> Self {
-        let total_rows = visible_indices.map_or(visual_lines.len(), |rows| rows.len());
-        let mut source_rows = Vec::new();
-        for display_row in 0..total_rows {
-            let visual_index = visible_indices.map_or(display_row, |rows| rows[display_row]);
-            let line = &visual_lines[visual_index];
-            if !line.continuation {
-                source_rows.push(SourceDisplayRow {
-                    source_line: line.source_line,
-                    display_row,
-                    first_content_column: first_source_content_column(
-                        &line.text,
-                        super::text::source_tab_size(),
-                    ),
-                });
-            }
-        }
+    /// Only the rows about to be drawn: nothing of a guide shows elsewhere.
+    pub(crate) fn build(shown: &super::rows::ShownRows, drawn: std::ops::Range<usize>) -> Self {
+        let tab_size = super::text::source_tab_size();
         Self {
-            source_rows,
-            total_rows,
+            source_rows: drawn
+                .filter_map(|display_row| {
+                    let row = shown.get(display_row)?;
+                    (!row.continuation).then(|| SourceDisplayRow {
+                        source_line: row.source_line,
+                        display_row,
+                        first_content_column: first_source_content_column(&row.text, tab_size),
+                    })
+                })
+                .collect(),
+            total_rows: shown.len(),
         }
     }
 
@@ -982,23 +888,10 @@ impl SourceDisplayGrid {
 
 pub(crate) struct FoldIndexCache {
     pub(crate) revision: u64,
-    pub(crate) index: FoldIndex,
+    /// Shared, since every frame reads it.
+    pub(crate) index: Rc<FoldIndex>,
 }
 
-pub(crate) struct FoldVisibilityCache {
-    pub(crate) revision: u64,
-    pub(crate) fold_revision: u64,
-    pub(crate) available_width: f32,
-    pub(crate) visual_indices: Rc<Vec<usize>>,
-}
-
-impl FoldVisibilityCache {
-    pub(crate) fn matches(&self, revision: u64, fold_revision: u64, available_width: f32) -> bool {
-        self.revision == revision
-            && self.fold_revision == fold_revision
-            && (self.available_width - available_width).abs() < 0.5
-    }
-}
 #[derive(Clone)]
 pub struct InlineRenameState {
     pub editor: ViewHandle<InputEditor>,

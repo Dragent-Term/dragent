@@ -235,6 +235,13 @@ fn codex_trust_is_scoped_to_the_exact_recorder() {
     assert!(
         state.contains("sha256:eafbf405e333446b12621d13780049ef013f694548ffc2e98a411654935f45a9")
     );
+    // Hashed the way Codex does: a matcher that isn't there is left out, and
+    // the two it cuts short count as cut.
+    for (event, timeout) in [("stop", crate::agent_sessions::HOOK_TIMEOUT_SECS), ("interrupt", 3), ("session_end", 3)] {
+        use sha2::Digest;
+        let said = format!(r#"{{"event_name":"{event}","hooks":[{{"async":false,"command":"recorder","timeout":{timeout},"type":"command"}}]}}"#);
+        assert!(state.contains(&format!("sha256:{:x}", sha2::Sha256::digest(said))), "{event}");
+    }
     assert_ne!(
         state,
         codex_capture_config("changed recorder")
@@ -505,6 +512,7 @@ fn event(id: &str, name: &str, source: Option<&str>) -> HookEvent {
         source: source.map(str::to_owned),
         subagent: false,
         last_message: None,
+        step: None,
     }
 }
 
@@ -797,4 +805,18 @@ fn wake_request_without_a_session_record_is_a_quiet_no_op() {
     assert!(load(pane).is_none());
     assert!(request_wake(pane, "news").is_ok());
     assert!(!is_asleep(pane));
+}
+
+#[test]
+fn variables_set_for_an_agent_stay_before_the_helper() {
+    let pane = Uuid::new_v4();
+    let wrap = |shell, command| wrap_command_with_helper(pane, shell, command, Path::new("/app"));
+    let posix = wrap("zsh", r#"A_B='{"x":"y z"}' C='d' claude --model m"#);
+    assert!(posix.starts_with(r#"A_B='{"x":"y z"}' C='d' '/app' "#), "{posix}");
+    assert!(posix.ends_with(" -- claude --model m"), "{posix}");
+    let power = wrap("pwsh", "$env:A='b'; claude");
+    assert!(power.starts_with("$env:A='b'; & '/app' "), "{power}");
+    assert_eq!(wrap("zsh", "A='b' ls"), "A='b' ls");
+    assert_eq!(variables_set("claude --x='y' z"), 0);
+    assert_eq!(variables_set("A='open"), 0);
 }

@@ -267,11 +267,12 @@ fn a_team_runs_through_the_host_and_survives_its_restart() {
         .team(TeamRequest::List { project_root: None })
         .unwrap()
     {
-        TeamResponse::Teams(teams) => assert_eq!(
-            teams[0].dragent_lead.as_deref(),
-            Some("dragent-lead"),
-            "{teams:?}"
-        ),
+        TeamResponse::Teams(teams) => {
+            assert_eq!(teams[0].lead_pane.as_deref(), Some("dragent-lead"), "{teams:?}");
+            // Its one task changed no files, so the team is done: its lead
+            // isn't kept at work.
+            assert_eq!(teams[0].dragent_lead, None, "{teams:?}");
+        }
         other => panic!("{other:?}"),
     }
     restarted.shutdown().unwrap();

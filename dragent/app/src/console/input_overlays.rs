@@ -32,7 +32,7 @@ pub fn render_path_picker_overlay<A: Action + Clone + 'static>(
         } else {
             AppIcon::Terminal
         };
-        let kind = if is_dir { "Directory" } else { "File" };
+        let kind = if is_dir { crate::i18n::translate("console.overlay.kind-directory", "Directory") } else { crate::i18n::translate("console.overlay.kind-file", "File") };
         let display_text = entry
             .description
             .clone()
@@ -105,7 +105,7 @@ pub fn render_path_picker_overlay<A: Action + Clone + 'static>(
             .with_max_height(COMPLETION_MODAL_MAX_HEIGHT)
             .finish(),
     )
-    .with_background_color(theme.surface_2())
+    .with_background_color(theme.popover_background())
     .with_border(Border::all(1.0).with_border_color(theme.outline()))
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
     .with_margin_left(INPUT_BOX_MARGIN)
@@ -127,9 +127,13 @@ pub fn render_history_search_overlay<A: Action + Clone + 'static>(
     let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
 
     let title_label = if query.is_empty() {
-        "Recent commands".to_string()
+        crate::i18n::translate(crate::console::ids::OVERLAY_RECENT, "Recent commands").to_string()
     } else {
-        format!("Search: {query}")
+        crate::i18n::translate_fmt(
+            crate::console::ids::OVERLAY_SEARCH,
+            "Search: {query}",
+            &[("query", query)],
+        )
     };
     let title_row = Container::new(
         Flex::row()
@@ -168,7 +172,7 @@ pub fn render_history_search_overlay<A: Action + Clone + 'static>(
     if results.is_empty() {
         let empty_row = Container::new(Box::new(
             Text::new(
-                "No matches".to_string(),
+                crate::i18n::translate(crate::console::ids::OVERLAY_NO_MATCHES, "No matches"),
                 crate::fonts::ui_role(mono),
                 crate::theme::type_scale::body(),
             )
@@ -218,7 +222,7 @@ pub fn render_history_search_overlay<A: Action + Clone + 'static>(
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_child(Box::new(
                     Text::new(selector.to_string(), mono, mono_font_size())
-                        .with_color(theme.accent),
+                        .with_color(theme.accent_ink()),
                 ))
                 .with_child(Box::new(Expanded::new(1.0, Box::new(text_el))))
                 .with_child(Box::new(
@@ -254,7 +258,10 @@ pub fn render_history_search_overlay<A: Action + Clone + 'static>(
 
     let footer = Container::new(Box::new(
         Text::new(
-            "\u{2191}\u{2193} navigate \u{00B7} Enter accept \u{00B7} Esc cancel".to_string(),
+            crate::i18n::translate(
+                crate::console::ids::OVERLAY_NAV_HINT,
+                "\u{2191}\u{2193} navigate \u{00B7} Enter accept \u{00B7} Esc cancel",
+            ).to_string(),
             crate::fonts::ui_role(mono),
             crate::theme::type_scale::small(),
         )
@@ -273,7 +280,7 @@ pub fn render_history_search_overlay<A: Action + Clone + 'static>(
             .with_max_height(COMPLETION_MODAL_MAX_HEIGHT)
             .finish(),
     )
-    .with_background_color(theme.surface_2())
+    .with_background_color(theme.popover_background())
     .with_border(Border::all(1.0).with_border_color(theme.outline()))
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
     .with_margin_left(INPUT_BOX_MARGIN)
@@ -296,9 +303,13 @@ pub fn render_workflow_search_overlay<A: Action + Clone + 'static>(
     let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
 
     let title = if query.is_empty() {
-        "Workflows".to_string()
+        crate::i18n::translate(crate::console::ids::OVERLAY_WORKFLOWS, "Workflows").to_string()
     } else {
-        format!("Workflows: {query}")
+        crate::i18n::translate_fmt(
+            crate::console::ids::OVERLAY_WORKFLOWS_QUERY,
+            "Workflows: {query}",
+            &[("query", query)],
+        )
     };
     list = list.with_child(
         Container::new(Box::new(
@@ -325,7 +336,7 @@ pub fn render_workflow_search_overlay<A: Action + Clone + 'static>(
         list = list.with_child(
             Container::new(Box::new(
                 Text::new(
-                    "No workflows found".to_string(),
+                    crate::i18n::translate(crate::console::ids::OVERLAY_NO_WORKFLOWS, "No workflows found"),
                     crate::fonts::ui_role(mono),
                     crate::theme::type_scale::body(),
                 )
@@ -414,7 +425,7 @@ pub fn render_workflow_search_overlay<A: Action + Clone + 'static>(
             .with_max_height(COMPLETION_MODAL_MAX_HEIGHT)
             .finish(),
     )
-    .with_background_color(theme.surface_2())
+    .with_background_color(theme.popover_background())
     .with_border(Border::all(1.0).with_border_color(theme.outline()))
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
     .with_margin_left(INPUT_BOX_MARGIN)

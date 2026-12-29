@@ -460,6 +460,9 @@ pub fn start_writer(database_path: PathBuf) -> Result<WriterHandles> {
 }
 
 fn writer_loop(mut conns: WriterConns, receiver: Receiver<ModelEvent>) {
+    let mut listing = crate::listing::Keeper::default();
+    let path = conns.main_path.clone();
+    listing.keep(&mut conns.main, &path);
     loop {
         match receiver.recv() {
             Ok(ModelEvent::Terminate) => break,
@@ -467,11 +470,18 @@ fn writer_loop(mut conns: WriterConns, receiver: Receiver<ModelEvent>) {
                 let mut batch = vec![first];
                 batch.extend(receiver.try_iter());
                 let deduped = deduplicate_events(batch);
+                let lists = deduped.iter().any(|event| {
+                    use ModelEvent::{CloseLocalWorkspace, RecordLocalWorkspace, Snapshot};
+                    matches!(event, Snapshot(_) | RecordLocalWorkspace(_) | CloseLocalWorkspace(_))
+                });
                 for event in deduped {
                     if let Err(err) = dispatch_event(&mut conns, event) {
                         log::error!("persistence write error: {err:#}");
                         conns.recover();
                     }
+                }
+                if lists {
+                    listing.keep(&mut conns.main, &path);
                 }
             }
             Err(_) => break,

@@ -140,26 +140,19 @@ impl WorkspaceView {
                 ctx.notify();
             }
             WorkspaceAction::SelectPromptAgent { agent } => {
-                // Disabled agents stay unselectable even if a stale menu row
-                // dispatches the action.
-                if crate::settings::AppSettings::global()
-                    .agent
-                    .is_agent_disabled(agent.command_key())
-                {
+                // One that is switched off stays unselectable even if a stale
+                // menu row dispatches the action.
+                if !crate::agent_offer::is_on(agent.command_key()) {
                     ctx.notify();
                     return;
                 }
                 if self.prompt_agent != *agent {
-                    self.prompt_lead_model = None;
                     self.prompt_agent_account = dragent_host::agent_accounts::Selection::Inherit;
-                    self.prompt_model = None;
-                    self.prompt_effort = None;
                     self.prompt_access = None;
                     self.prompt_mode_chat = false;
                 }
-                self.prompt_agent = *agent;
-                // Staying open: the menu closes on a model pick, its
-                // select button, or a click outside — not on the agent.
+                self.turn_prompt_to(*agent);
+                // The menu stays until a click outside it.
                 ctx.notify();
             }
             WorkspaceAction::BrowsePromptModelTab { tab } => {
@@ -174,10 +167,10 @@ impl WorkspaceView {
                 ctx.notify();
             }
             WorkspaceAction::PickPromptAgentModel { agent, model } => {
-                self.prompt_agent = *agent;
+                self.turn_prompt_to(*agent);
                 self.prompt_lead_model = model.clone();
                 self.prompt_model = model.clone();
-                self.prompt_menu = None;
+                self.keep_prompt_picks();
                 ctx.notify();
             }
             WorkspaceAction::TogglePromptModelFavorite { favorite } => {
@@ -188,7 +181,7 @@ impl WorkspaceView {
             WorkspaceAction::SetPromptLeadModel { model } => {
                 self.prompt_lead_model = model.clone();
                 self.prompt_model = model.clone();
-                self.prompt_menu = None;
+                self.keep_prompt_picks();
                 ctx.notify();
             }
             WorkspaceAction::SetPromptAccess { access } => {
@@ -207,30 +200,20 @@ impl WorkspaceView {
             WorkspaceAction::SetPromptModel { model } => {
                 self.prompt_model = model.clone();
                 self.prompt_lead_model = model.clone();
+                self.keep_prompt_picks();
                 ctx.notify();
             }
             WorkspaceAction::PromptEffortPointer { x } => {
-                let provider_key = self
-                    .prompt_agent
-                    .cli()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| self.prompt_agent.command_key().to_string());
-                let stops = super::super::agent_launch_picker::picker_effort_stops(
-                    &provider_key,
-                    self.prompt_model.as_deref(),
-                );
+                let stops = self.prompt_effort_levels();
                 if let Some(track) = ctx.element_position_by_id("prompt-effort-track") {
                     if let Some(level) =
                         super::super::agent_launch_picker::picker_effort_at(&stops, *x, track)
                     {
-                        self.prompt_effort = if level.is_empty() { None } else { Some(level) };
+                        self.prompt_effort = Some(level);
+                        self.keep_prompt_picks();
                         ctx.notify();
                     }
                 }
-            }
-            WorkspaceAction::ResetPromptEffort => {
-                self.prompt_effort = None;
-                ctx.notify();
             }
             WorkspaceAction::TogglePromptTeam => {
                 self.prompt_team = !self.prompt_team;
@@ -284,7 +267,7 @@ impl WorkspaceView {
                 self.close_prompt_agent_install(ctx);
             }
             WorkspaceAction::RetryRemoteToolElevated => {
-                self.retry_remote_tool_job_elevated(ctx);
+                self.retry_install_elevated(ctx);
             }
             WorkspaceAction::CheckPromptAgentInstall => {
                 self.check_prompt_agent_install(ctx);
@@ -487,6 +470,10 @@ impl WorkspaceView {
                         ctx.notify();
                         return;
                     }
+                    #[cfg(not(target_family = "wasm"))]
+                    if self.team_needs_account(ctx) {
+                        return;
+                    }
                     Some(super::super::team_prompt::roster(
                         self.prompt_agent,
                         &self.prompt_team_agents,
@@ -570,7 +557,7 @@ impl WorkspaceView {
                     .or_else(|| self.selected_project_root())
                     .filter(|root| root.is_dir())
                 else {
-                    self.project_start_error = Some("Choose a project before sending.".into());
+                    self.project_start_error = Some(crate::i18n::translate("workspace.action_projects.choose-a-project-before-sending", "Choose a project before sending.").into());
                     ctx.notify();
                     return;
                 };
@@ -620,7 +607,7 @@ impl WorkspaceView {
                                 prompt_agent_interactive_command(naming_agent).is_some()
                             })
                             .await
-                            .map_err(|error| format!("Couldn't check the agent: {error}"))?
+                            .map_err(|error| crate::i18n::translate_fmt("workspace.action_projects.dispatch_prompt.couldnt-check-agent", "Couldn't check the agent: {error}", &[("error", &error.to_string())]))?
                         {
                             return Err(PromptStartFailure::AgentUnavailable);
                         }
@@ -633,8 +620,8 @@ impl WorkspaceView {
                                     crate::cli::team::create_for_app(&team_title, &project, &roster, team_cost)
                                 })
                                 .await
-                                .map_err(|error| format!("Couldn't start the team: {error}"))?
-                                .map_err(|error| format!("Couldn't start the team: {error}"))?;
+                                .map_err(|error| crate::i18n::translate_fmt("workspace.action_projects.dispatch_prompt.couldnt-start-team", "Couldn't start the team: {error}", &[("error", &error.to_string())]))?
+                                .map_err(|error| crate::i18n::translate_fmt("workspace.action_projects.dispatch_prompt.couldnt-start-team", "Couldn't start the team: {error}", &[("error", &error.to_string())]))?;
                                 Some(team)
                             }
                             None => None,
@@ -675,7 +662,7 @@ impl WorkspaceView {
                                     )
                                 })
                                 .await
-                                .map_err(|error| format!("Could not create task folder: {error}"))??;
+                                .map_err(|error| crate::i18n::translate_fmt("workspace.task_folder.could-not-create-task-folder", "Could not create task folder: {error}", &[("error", &error.to_string())]))??;
                                 let path = std::path::PathBuf::from(&manifest.task_root);
                                 let branch = manifest.branch.clone();
                                 // wait_for_setup: the creation flow awaits
@@ -697,7 +684,7 @@ impl WorkspaceView {
                             });
                             let (names, start) = tokio::join!(names, start);
                             let start = start.map_err(|error| {
-                                format!("Could not prepare worktree: {error}")
+                                crate::i18n::translate_fmt("workspace.action_projects.dispatch_prompt.could-not-prepare-worktree", "Could not prepare worktree: {error}", &[("error", &error.to_string())])
                             })??;
                             let root = project_root.clone();
                             let branch_name = names.branch.clone();
@@ -709,7 +696,7 @@ impl WorkspaceView {
                                 )
                             })
                             .await
-                            .map_err(|error| format!("Could not create worktree: {error}"))??;
+                            .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-create-worktree", "Could not create the worktree: {error}", &[("error", &error.to_string())]))??;
                             // wait_for_setup: awaited here so the first
                             // agent starts only after setup completes.
                             let init_path = path.clone();
@@ -798,10 +785,7 @@ impl WorkspaceView {
                                 view.project_start_error = Some(match error {
                                     PromptStartFailure::AgentUnavailable => {
                                         view.prompt_installed_agents.remove(&naming_agent);
-                                        format!(
-                                            "{} is not installed. Select it again to open the installer.",
-                                            naming_agent.label()
-                                        )
+                                        crate::i18n::translate_fmt("workspace.action_projects.dispatch_prompt.agent-not-installed-select-again", "{agent} is not installed. Select it again to open the installer.", &[("agent", naming_agent.label())])
                                     }
                                     PromptStartFailure::Other(message) => message,
                                 });

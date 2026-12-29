@@ -82,7 +82,14 @@ fn stageable_hunks_result(
         .args(["--", rel_path])
         .current_dir(&root)
         .output()
-        .map_err(|error| format!("git diff failed: {error}"))?;
+        .map_err(|error| {
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.hunk_stage.git-diff-failed-error",
+                "git diff failed: {error}",
+                &[("error", error_str.as_str())],
+            )
+        })?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
@@ -106,7 +113,14 @@ fn stageable_hunks_result(
             ])
             .current_dir(&root)
             .output()
-            .map_err(|error| format!("git diff for new file failed: {error}"))?;
+            .map_err(|error| {
+                let error_str = error.to_string();
+                crate::i18n::translate_fmt(
+                    "gitstatus.hunk_stage.git-diff-for-new-file-failed-error",
+                    "git diff for new file failed: {error}",
+                    &[("error", error_str.as_str())],
+                )
+            })?;
         // `--no-index` returns 1 when differences were found.
         if !matches!(output.status.code(), Some(0 | 1)) {
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
@@ -139,7 +153,10 @@ fn validate_relative_path(rel_path: &str) -> Result<(), String> {
             )
         })
     {
-        return Err("Git hunk path must be repository-relative".to_string());
+        return Err(crate::i18n::translate(
+            "gitstatus.hunk_stage.git-hunk-path-must-be-repository-relative",
+            "Git hunk path must be repository-relative",
+        ));
     }
     Ok(())
 }
@@ -245,7 +262,12 @@ pub fn discard_hunk_matching(
                 .find(|hunk| hunk.old_start == old_start && hunk.new_start == new_start)
         })
         .or_else(|| hunks.get(hunk_index))
-        .ok_or_else(|| "Git hunk no longer exists".to_string())?;
+        .ok_or_else(|| {
+            crate::i18n::translate(
+                "gitstatus.hunk_stage.git-hunk-no-longer-exists",
+                &crate::i18n::translate("workspace.action_review_git.git-hunk-no-longer-exists", &crate::i18n::translate("gitstatus.hunk_stage.git-hunk-no-longer-exists", "Git hunk no longer exists")),
+            )
+        })?;
     apply_patch(cwd, hunk, false, true)
 }
 
@@ -272,13 +294,25 @@ fn apply_patch(
         .stderr(Stdio::piped());
     let output = command
         .output_with_stdin(hunk.patch.as_bytes())
-        .map_err(|error| format!("git apply failed: {error}"))?;
+        .map_err(|error| {
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.hunk_stage.git-apply-failed-error",
+                "git apply failed: {error}",
+                &[("error", error_str.as_str())],
+            )
+        })?;
     if output.status.success() {
         Ok(())
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         Err(if stderr.is_empty() {
-            format!("git apply exited with {}", output.status)
+            let status_str = output.status.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.hunk_stage.git-apply-exited-with-status",
+                "git apply exited with {status}",
+                &[("status", status_str.as_str())],
+            )
         } else {
             stderr
         })
@@ -293,7 +327,10 @@ pub fn stage_lines(
     _hunk_index: usize,
     _line_range: std::ops::Range<usize>,
 ) -> Result<(), String> {
-    Err("line-range staging is not available yet; stage the hunk instead".into())
+    Err(crate::i18n::translate(
+        "gitstatus.hunk_stage.line-range-staging-is-not-available-yet-stage-the-hunk-instead",
+        "line-range staging is not available yet; stage the hunk instead",
+    ))
 }
 
 #[cfg(test)]

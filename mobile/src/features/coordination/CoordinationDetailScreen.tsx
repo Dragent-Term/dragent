@@ -1,6 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
+import { useLingui } from "@lingui/react";
+import type { I18n } from "@lingui/core";
 import {
   AppText,
   Button,
@@ -24,39 +26,71 @@ import type { PreviewCoordination } from "../../preview/machineTypes";
 import type { PreviewTab } from "../../preview/types";
 import { Feedback } from "../shared/Feedback";
 import { COORDINATION_STATUS } from "./CoordinationArea";
-import { CoordinationMessageRow } from "../../coordination/CoordinationViews";
+import {
+  CoordinationMessageRow,
+  coordinationTeamStatusLabel,
+} from "../../coordination/CoordinationViews";
 
 type DetailView = "overview" | "activity";
 
-const VIEW_OPTIONS = [
-  { id: "overview", label: "Overview", hint: "Plan and facts" },
-  { id: "activity", label: "Activity", hint: "Messages with the lead" },
-] as const;
+type PlanStatus = PreviewCoordination["plan"][number]["status"];
+type FromKind = PreviewCoordination["messages"][number]["from"];
 
-const PLAN_STATUS: Record<PreviewCoordination["plan"][number]["status"], { label: string; tone: StatusTone }> = {
-  pending: { label: "Pending", tone: "neutral" },
-  working: { label: "Working", tone: "working" },
-  done: { label: "Done", tone: "success" },
-  blocked: { label: "Blocked", tone: "warning" },
-  cancelled: { label: "Cancelled", tone: "neutral" },
-};
+function planStatusLabel(i18n: I18n, status: PlanStatus): string {
+  switch (status) {
+    case "pending":
+      return i18n._({ id: "coordination.status.pending", message: "Pending" });
+    case "working":
+      return i18n._({ id: "coordination.status.working", message: "Working" });
+    case "done":
+      return i18n._({ id: "coordination.status.done", message: "Done" });
+    case "blocked":
+      return i18n._({ id: "coordination.status.blocked", message: "Blocked" });
+    case "cancelled":
+      return i18n._({ id: "coordination.status.cancelled", message: "Cancelled" });
+  }
+}
 
-const FROM_LABEL: Record<PreviewCoordination["messages"][number]["from"], string> = {
-  lead: "Lead",
-  you: "You",
-  system: "System",
-};
+function planStatusTone(status: PlanStatus): StatusTone {
+  switch (status) {
+    case "pending":
+      return "neutral";
+    case "working":
+      return "working";
+    case "done":
+      return "success";
+    case "blocked":
+      return "warning";
+    case "cancelled":
+      return "neutral";
+  }
+}
+
+function fromLabelFor(i18n: I18n, from: FromKind): string {
+  switch (from) {
+    case "lead":
+      return i18n._({ id: "coordination.detail.from-lead", message: "Lead" });
+    case "you":
+      return i18n._({ id: "coordination.detail.from-you", message: "You" });
+    case "system":
+      return i18n._({ id: "coordination.detail.from-system", message: "System" });
+  }
+}
 
 const MAX_PARALLEL = PREVIEW_LIMITS.parallelWorkers;
 
-function planState(task: PreviewCoordination["plan"][number]): string {
+function planState(i18n: I18n, task: PreviewCoordination["plan"][number]): string {
   if (task.status === "pending") {
-    return task.dependsOn.length > 0 ? "waiting" : "ready to start";
+    return task.dependsOn.length > 0
+      ? i18n._({ id: "coordination.detail.state-waiting", message: "waiting" })
+      : i18n._({ id: "coordination.detail.state-ready", message: "ready to start" });
   }
-  if (task.status === "working") return "working";
-  if (task.status === "done") return "done";
-  if (task.status === "blocked") return "blocked";
-  return "cancelled";
+  if (task.status === "working")
+    return i18n._({ id: "coordination.detail.state-working", message: "working" });
+  if (task.status === "done") return i18n._({ id: "coordination.detail.state-done", message: "done" });
+  if (task.status === "blocked")
+    return i18n._({ id: "coordination.detail.state-blocked", message: "blocked" });
+  return i18n._({ id: "coordination.detail.state-cancelled", message: "cancelled" });
 }
 
 /** One plan task: title, status word, dependency meta, and its worker tab when set. */
@@ -70,8 +104,24 @@ function PlanTaskRow({
   onOpenWorker: (tabId: string) => void;
 }) {
   const { theme } = useTheme();
-  const status = PLAN_STATUS[task.status];
-  const meta = task.dependsOn.length > 0 ? `after ${task.dependsOn.join(", ")}` : null;
+  const { i18n } = useLingui();
+  const statusLabel = planStatusLabel(i18n, task.status);
+  const statusTone = planStatusTone(task.status);
+  const state = planState(i18n, task);
+  const deps =
+    task.dependsOn.length > 0
+      ? i18n._({
+          id: "coordination.detail.after",
+          message: "after {list}",
+          values: { list: task.dependsOn.join(", ") },
+        })
+      : null;
+  const meta = deps ? `${state} · ${deps}` : state;
+  const openWorkerLabel = i18n._({
+    id: "coordination.detail.open-worker",
+    message: "Open worker tab for {title}",
+    values: { title: task.title },
+  });
   // Plain container, not an accessible group: grouping would hide the nested
   // worker button from native screen readers. Title, meta, and status stay
   // individually readable; the button keeps its own label.
@@ -83,16 +133,16 @@ function PlanTaskRow({
       <View style={styles.copy}>
         <AppText style={styles.name} numberOfLines={3}>{task.title}</AppText>
         <AppText variant="caption" tone="textMuted" numberOfLines={2}>
-          {meta ? `${planState(task)} · ${meta}` : planState(task)}
+          {meta}
         </AppText>
         {worker ? (
           <AppText variant="caption" tone="textMuted" numberOfLines={1}>{worker.title}</AppText>
         ) : null}
       </View>
       <View style={styles.trailing}>
-        <StatusBadge label={status.label} tone={status.tone} />
+        <StatusBadge label={statusLabel} tone={statusTone} />
         {worker ? (
-          <IconButton name="terminal" label={`Open worker tab for ${task.title}`} onPress={() => onOpenWorker(worker.id)} />
+          <IconButton name="terminal" label={openWorkerLabel} onPress={() => onOpenWorker(worker.id)} />
         ) : null}
       </View>
     </View>
@@ -123,11 +173,25 @@ export function CoordinationDetailScreen({
   coordinationId: string;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const preview = usePreview();
   const [view, setView] = useState<DetailView>("overview");
   const [stopping, setStopping] = useState(false);
   const [draft, setDraft] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const viewOptions = [
+    {
+      id: "overview" as const,
+      label: i18n._({ id: "coordination.view.overview", message: "Overview" }),
+      hint: i18n._({ id: "coordination.view.overview-hint", message: "Plan and facts" }),
+    },
+    {
+      id: "activity" as const,
+      label: i18n._({ id: "coordination.view.activity", message: "Activity" }),
+      hint: i18n._({ id: "coordination.view.activity-hint", message: "Messages with the lead" }),
+    },
+  ];
 
   const desktop = preview.desktops.find((entry) => entry.id === desktopId) ?? null;
   const coordination = selectCoordination(preview, desktopId, coordinationId);
@@ -160,18 +224,28 @@ export function CoordinationDetailScreen({
   };
 
   if (!desktop || !coordination) {
+    const backLabel = desktop
+      ? i18n._({
+          id: "coordination.detail.back-to",
+          message: "Back to {name}",
+          values: { name: desktop.name },
+        })
+      : i18n._({ id: "coordination.detail.back-to-desktops", message: "Back to desktops" });
     return (
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
         <PreviewHeader
-          title="Coordination unavailable"
+          title={i18n._({ id: "coordination.detail.unavailable-title", message: "Coordination unavailable" })}
           onBack={() => router.replace(desktop ? { pathname: "/preview/desktop/[desktopId]", params: { desktopId: desktop.id } } : "/preview")}
-          backLabel={desktop ? `Back to ${desktop.name}` : "Back to desktops"}
+          backLabel={backLabel}
         />
         <Screen maxWidth={1040} contentStyle={styles.content}>
           <EmptyState
-            title="Coordination not found"
-            message="This sample coordination is not part of that machine."
-            actionLabel="Back to desktops"
+            title={i18n._({ id: "coordination.detail.not-found-title", message: "Coordination not found" })}
+            message={i18n._({
+              id: "coordination.detail.not-found-message",
+              message: "This sample coordination is not part of that machine.",
+            })}
+            actionLabel={i18n._({ id: "coordination.detail.back-to-desktops", message: "Back to desktops" })}
             onAction={() => router.replace("/preview")}
           />
         </Screen>
@@ -179,9 +253,11 @@ export function CoordinationDetailScreen({
     );
   }
 
-  const status = COORDINATION_STATUS[coordination.status];
+  const statusTone = COORDINATION_STATUS[coordination.status].tone;
+  const statusLabel = coordinationTeamStatusLabel(i18n, coordination.status);
   const atWork = coordination.status === "planning" || coordination.status === "running";
   const doneCount = coordination.plan.filter((task) => task.status === "done").length;
+  const unknownProject = i18n._({ id: "coordination.list.unknown-project", message: "Unknown project" });
 
   const send = () => {
     const text = draft.trim();
@@ -190,7 +266,12 @@ export function CoordinationDetailScreen({
       setDraft("");
       setFeedback(null);
     } else {
-      setFeedback("Could not send. Nothing leaves this preview.");
+      setFeedback(
+        i18n._({
+          id: "coordination.detail.send-failed",
+          message: "Could not send. Nothing leaves this preview.",
+        }),
+      );
     }
   };
 
@@ -198,24 +279,60 @@ export function CoordinationDetailScreen({
     <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
       <PreviewHeader
         title={coordination.title}
-        subtitle={`${project?.name ?? "Unknown project"} · ${status.label}`}
+        subtitle={i18n._({
+          id: "coordination.detail.subtitle",
+          message: "{project} · {status}",
+          values: { project: project?.name ?? unknownProject, status: statusLabel },
+        })}
         onBack={backToHub}
-        backLabel="Back to Agent coordination"
+        backLabel={i18n._({ id: "coordination.detail.back-hub", message: "Back to Agent coordination" })}
         actions={
-          atWork ? <IconButton name="stop" label="Stop coordination" onPress={() => setStopping(true)} /> : undefined
+          atWork ? (
+            <IconButton
+              name="stop"
+              label={i18n._({ id: "coordination.detail.stop", message: "Stop coordination" })}
+              onPress={() => setStopping(true)}
+            />
+          ) : undefined
         }
       />
-      {stopping && atWork ? <ConfirmationPanel title="Stop coordination?"
-        message="Unfinished tasks are cancelled. Completed work and the agents' tabs stay available."
-        actionLabel="Stop coordination locally" cancelLabel="Keep going"
-        onCancel={() => setStopping(false)} onConfirm={() => {
-          setStopping(false);
-          if (!preview.stopCoordination(desktopId, coordination.id)) setFeedback("Could not stop this sample coordination.");
-        }} /> : null}
-      <TabStrip label="Coordination view" options={VIEW_OPTIONS} value={view} onChange={setView} />
+      {stopping && atWork ? (
+        <ConfirmationPanel
+          title={i18n._({ id: "coordination.detail.stop-title", message: "Stop coordination?" })}
+          message={i18n._({
+            id: "coordination.detail.stop-message",
+            message: "Unfinished tasks are cancelled. Completed work and the agents' tabs stay available.",
+          })}
+          actionLabel={i18n._({
+            id: "coordination.detail.stop-confirm",
+            message: "Stop coordination locally",
+          })}
+          cancelLabel={i18n._({ id: "coordination.detail.keep-going", message: "Keep going" })}
+          onCancel={() => setStopping(false)}
+          onConfirm={() => {
+            setStopping(false);
+            if (!preview.stopCoordination(desktopId, coordination.id))
+              setFeedback(
+                i18n._({
+                  id: "coordination.detail.stop-failed",
+                  message: "Could not stop this sample coordination.",
+                }),
+              );
+          }}
+        />
+      ) : null}
+      <TabStrip
+        label={i18n._({ id: "coordination.view.label", message: "Coordination view" })}
+        options={viewOptions}
+        value={view}
+        onChange={setView}
+      />
       <ScrollScreen maxWidth={1040} contentStyle={styles.content}>
         <AppText variant="caption" tone="textSubtle">
-          Sample coordination · changes stay in this preview.
+          {i18n._({
+            id: "coordination.detail.sample-note",
+            message: "Sample coordination · changes stay in this preview.",
+          })}
         </AppText>
         {view === "overview" ? (
           <View style={styles.section}>
@@ -225,42 +342,112 @@ export function CoordinationDetailScreen({
                 <Icon name="agent" size={18} tone="text" />
               </View>
               <View style={styles.copy}>
-                <AppText style={styles.name} numberOfLines={2}>Lead agent</AppText>
+                <AppText style={styles.name} numberOfLines={2}>
+                  {i18n._({ id: "coordination.detail.lead-agent", message: "Lead agent" })}
+                </AppText>
                 <AppText variant="caption" tone="textMuted" numberOfLines={2}>
-                  {leadTab ? leadTab.title : "Lead tab unavailable"}
+                  {leadTab
+                    ? leadTab.title
+                    : i18n._({
+                        id: "coordination.detail.lead-unavailable",
+                        message: "Lead tab unavailable",
+                      })}
                 </AppText>
               </View>
               {leadTab ? (
-                <Button label="Open lead tab" size="sm" variant="ghost" onPress={() => openTab(leadTab.id)} />
+                <Button
+                  label={i18n._({ id: "coordination.detail.open-lead", message: "Open lead tab" })}
+                  size="sm"
+                  variant="ghost"
+                  onPress={() => openTab(leadTab.id)}
+                />
               ) : null}
             </View>
             <AppText variant="caption" tone="textMuted">
-              {`Facts · ${doneCount} of ${coordination.plan.length} done`}
+              {i18n._({
+                id: "coordination.detail.facts",
+                message: "Facts · {doneCount} of {totalCount} done",
+                values: { doneCount, totalCount: coordination.plan.length },
+              })}
             </AppText>
             <View>
-              <FactRow label="At once">
+              <FactRow label={i18n._({ id: "coordination.detail.at-once", message: "At once" })}>
                 <View style={styles.stepper}>
-                  <Button label="−" size="sm" variant="ghost" accessibilityLabel="Fewer parallel workers" disabled={!atWork || coordination.parallelism <= 1} onPress={() => { preview.configureCoordination(desktopId, coordination.id, { parallelism: coordination.parallelism - 1 }); }} />
-                  <AppText numberOfLines={1}>{`${coordination.parallelism} per agent`}</AppText>
-                  <Button label="+" size="sm" variant="ghost" accessibilityLabel="More parallel workers" disabled={!atWork || coordination.parallelism >= MAX_PARALLEL} onPress={() => { preview.configureCoordination(desktopId, coordination.id, { parallelism: coordination.parallelism + 1 }); }} />
+                  <Button
+                    label="−"
+                    size="sm"
+                    variant="ghost"
+                    accessibilityLabel={i18n._({
+                      id: "coordination.detail.fewer-workers",
+                      message: "Fewer parallel workers",
+                    })}
+                    disabled={!atWork || coordination.parallelism <= 1}
+                    onPress={() => {
+                      preview.configureCoordination(desktopId, coordination.id, {
+                        parallelism: coordination.parallelism - 1,
+                      });
+                    }}
+                  />
+                  <AppText numberOfLines={1}>
+                    {i18n._({
+                      id: "coordination.detail.per-agent",
+                      message: "{count} per agent",
+                      values: { count: coordination.parallelism },
+                    })}
+                  </AppText>
+                  <Button
+                    label="+"
+                    size="sm"
+                    variant="ghost"
+                    accessibilityLabel={i18n._({
+                      id: "coordination.detail.more-workers",
+                      message: "More parallel workers",
+                    })}
+                    disabled={!atWork || coordination.parallelism >= MAX_PARALLEL}
+                    onPress={() => {
+                      preview.configureCoordination(desktopId, coordination.id, {
+                        parallelism: coordination.parallelism + 1,
+                      });
+                    }}
+                  />
                 </View>
               </FactRow>
-              <FactRow label="Next tasks">
+              <FactRow label={i18n._({ id: "coordination.detail.next-tasks", message: "Next tasks" })}>
                 <View style={styles.stepper}>
-                  <AppText numberOfLines={1}>{coordination.autoStart ? "Start on their own" : "Wait for the lead"}</AppText>
+                  <AppText numberOfLines={1}>
+                    {coordination.autoStart
+                      ? i18n._({ id: "coordination.detail.auto-on", message: "Start on their own" })
+                      : i18n._({ id: "coordination.detail.auto-off", message: "Wait for the lead" })}
+                  </AppText>
                   <Button
-                    label={coordination.autoStart ? "Turn off" : "Turn on"}
+                    label={
+                      coordination.autoStart
+                        ? i18n._({ id: "coordination.detail.turn-off", message: "Turn off" })
+                        : i18n._({ id: "coordination.detail.turn-on", message: "Turn on" })
+                    }
                     size="sm"
                     variant="ghost"
                     disabled={!atWork}
-                    onPress={() => { preview.configureCoordination(desktopId, coordination.id, { autoStart: !coordination.autoStart }); }}
+                    onPress={() => {
+                      preview.configureCoordination(desktopId, coordination.id, {
+                        autoStart: !coordination.autoStart,
+                      });
+                    }}
                   />
                 </View>
               </FactRow>
             </View>
-            <AppText variant="caption" tone="textMuted">Plan</AppText>
+            <AppText variant="caption" tone="textMuted">
+              {i18n._({ id: "coordination.detail.plan", message: "Plan" })}
+            </AppText>
             {coordination.plan.length === 0 ? (
-              <EmptyState title="No plan yet" message="The lead is still planning." />
+              <EmptyState
+                title={i18n._({ id: "coordination.detail.no-plan-title", message: "No plan yet" })}
+                message={i18n._({
+                  id: "coordination.detail.no-plan-message",
+                  message: "The lead is still planning.",
+                })}
+              />
             ) : (
               <View>
                 {coordination.plan.map((task) => (
@@ -277,34 +464,63 @@ export function CoordinationDetailScreen({
         ) : (
           <View style={styles.section}>
             {coordination.messages.length === 0 ? (
-              <EmptyState title="No activity yet" message="Messages with the lead appear here." />
+              <EmptyState
+                title={i18n._({ id: "coordination.detail.no-activity-title", message: "No activity yet" })}
+                message={i18n._({
+                  id: "coordination.detail.no-activity-message",
+                  message: "Messages with the lead appear here.",
+                })}
+              />
             ) : (
               <View>
-              {coordination.messages.map((message) => (
-                <CoordinationMessageRow
-                  key={message.id}
-                  message={{
-                    key: message.id,
-                    header: `${FROM_LABEL[message.from]}, ${new Date(message.at).toLocaleString()}`,
-                    body: message.body,
-                    accessibilityLabel: `${FROM_LABEL[message.from]}, ${new Date(message.at).toLocaleString()}: ${message.body}`,
-                  }}
-                />
-              ))}
+                {coordination.messages.map((message) => {
+                  const from = fromLabelFor(i18n, message.from);
+                  const date = new Date(message.at).toLocaleString();
+                  return (
+                    <CoordinationMessageRow
+                      key={message.id}
+                      message={{
+                        key: message.id,
+                        header: i18n._({
+                          id: "coordination.detail.message-header",
+                          message: "{from}, {date}",
+                          values: { from, date },
+                        }),
+                        body: message.body,
+                        accessibilityLabel: i18n._({
+                          id: "coordination.detail.message-a11y",
+                          message: "{from}, {date}: {body}",
+                          values: { from, date, body: message.body },
+                        }),
+                      }}
+                    />
+                  );
+                })}
               </View>
             )}
             <FormField
-              label="Message the lead"
+              label={i18n._({ id: "coordination.detail.message-label", message: "Message the lead" })}
               value={draft}
-              onChangeText={(text) => { setDraft(text); }}
+              onChangeText={(text) => {
+                setDraft(text);
+              }}
               autoCapitalize="sentences"
               returnKeyType="send"
-              placeholder="Ask the lead…"
-              hint="Your message is added to this sample activity."
-              onSubmitEditing={() => { if (draft.trim()) send(); }}
+              placeholder={i18n._({ id: "coordination.detail.message-placeholder", message: "Ask the lead…" })}
+              hint={i18n._({
+                id: "coordination.detail.message-hint",
+                message: "Your message is added to this sample activity.",
+              })}
+              onSubmitEditing={() => {
+                if (draft.trim()) send();
+              }}
             />
             <View style={styles.actions}>
-              <Button label="Send to lead" disabled={!draft.trim()} onPress={send} />
+              <Button
+                label={i18n._({ id: "coordination.detail.send", message: "Send to lead" })}
+                disabled={!draft.trim()}
+                onPress={send}
+              />
             </View>
             <Feedback message={feedback} />
           </View>

@@ -299,11 +299,7 @@ fn npm_global_bin_dir() -> Option<PathBuf> {
 /// resolve. Names the expected executable and what was searched so the user
 /// can fix PATH instead of re-running a successful install.
 pub(super) fn not_on_path_message(binary: &str) -> String {
-    format!(
-        "The agent executable '{binary}' was not found in Dragent's PATH \
-         (login shell, app environment, npm global bin). If the installer printed \
-         a custom location, add it to your shell profile, then choose Check again."
-    )
+    crate::i18n::translate_fmt("workspace.action_projects.agent_commands.binary-not-on-path", "The agent executable '{binary}' was not found in Dragent's PATH (login shell, app environment, npm global bin). If the installer printed a custom location, add it to your shell profile, then choose Check again.", &[("binary", binary)])
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -510,8 +506,7 @@ pub(crate) fn agent_command_config(
     apply_agent_autonomy_overlays(agent, config)
 }
 
-/// Agents visible in pickers and launch paths: the full catalog minus the
-/// user's disabled list.
+/// The agents that are switched on.
 pub(crate) fn agent_picker_agents() -> Vec<super::super::action::PromptAgent> {
     let autonomy = crate::settings::AppSettings::global().agent.clone();
     super::super::action::PromptAgent::ALL
@@ -546,7 +541,8 @@ pub(crate) fn default_prompt_agent() -> super::super::action::PromptAgent {
     agent_picker_agents()
         .into_iter()
         .find(|agent| *agent != PromptAgent::Dragent)
-        .unwrap_or(PromptAgent::Dragent)
+        // Nothing is switched on: the usual one, which asks to be set up.
+        .unwrap_or(PromptAgent::Claude)
 }
 
 /// The agent `root` is set to start new work with (Project settings →
@@ -606,13 +602,6 @@ pub(crate) fn prompt_agent_interactive_command(
     if agent == super::super::action::PromptAgent::Dragent {
         return None;
     }
-    // Disabled agents (Settings → Agent → General) never launch.
-    if crate::settings::AppSettings::global()
-        .agent
-        .is_agent_disabled(agent.command_key())
-    {
-        return None;
-    }
     // In-memory snapshot: launch paths never read settings from disk here.
     let settings = crate::setup::UiSettings::global();
     let customized = settings
@@ -640,7 +629,7 @@ pub(crate) fn detect_prompt_agents() -> HashSet<super::super::action::PromptAgen
             .agent_command_configs
             .contains_key(agent.command_key())
             || settings.agent_commands.contains_key(agent.command_key());
-        agent == super::super::action::PromptAgent::Dragent
+        crate::agent_offer::is_own(agent)
             || if customized {
                 agent_command_config(agent, &settings).validate().is_ok()
             } else {

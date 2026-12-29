@@ -40,7 +40,10 @@ impl WorkspaceView {
         self.prompt_notice = None;
         for path in paths {
             if self.prompt_attachments.len() >= 5 {
-                self.prompt_notice = Some("Maximum 5 attachments per message.".into());
+                self.prompt_notice = Some(crate::i18n::translate(
+                    "workspace.composer_input.maximum-5-attachments-per-message",
+                    "Maximum 5 attachments per message.",
+                ));
                 break;
             }
             match crate::agent::attachments::load(&path) {

@@ -34,6 +34,8 @@ pub(super) struct PageState {
     pub crashed: bool,
     /// A link the page wants another app to open; asked about first.
     pub app_link: Option<String>,
+    /// The page asked for a passkey, which this build can't use.
+    pub passkey: bool,
     /// Zoom steps from Cmd/Ctrl + scroll in the page (1 in, -1 out).
     pub zoom_steps: Vec<i8>,
     /// The page's icon address, as the page last declared it.
@@ -183,14 +185,30 @@ impl Engine {
                 Some(raw_window_handle::RawWindowHandle::Xlib(_))
                     | Some(raw_window_handle::RawWindowHandle::Xcb(_))
             ) {
-                return Err("The built-in browser needs an X11 session on Linux.".into());
+                return Err(crate::i18n::translate(
+                    super::ids::ENGINE_NEEDS_X11,
+                    "The built-in browser needs an X11 session on Linux.",
+                ));
             }
-            gtk::init().map_err(|error| format!("Could not start the browser: {error}"))?;
+            gtk::init().map_err(|error| {
+                let error_s = error.to_string();
+                crate::i18n::translate_fmt(
+                    super::ids::ENGINE_START_FAILED,
+                    "Could not start the browser: {error}",
+                    &[("error", error_s.as_str())],
+                )
+            })?;
         }
 
         let storage = storage_dir(session);
-        std::fs::create_dir_all(&storage)
-            .map_err(|error| format!("Could not prepare browser storage: {error}"))?;
+        std::fs::create_dir_all(&storage).map_err(|error| {
+            let error_s = error.to_string();
+            crate::i18n::translate_fmt(
+                super::ids::ENGINE_STORAGE_FAILED,
+                "Could not prepare browser storage: {error}",
+                &[("error", error_s.as_str())],
+            )
+        })?;
         let mut context = wry::WebContext::new(Some(storage));
 
         let (nav_page, nav_wake) = (page.clone(), wake.clone());
@@ -254,6 +272,12 @@ impl Engine {
                 // child webview has none (it would panic), so popups stay tabs.
                 if cfg!(not(target_os = "linux")) && is_sign_in_popup(&url, features.size.is_some())
                 {
+                    #[cfg(target_os = "macos")]
+                    return match super::popup::open(&features) {
+                        Some(webview) => wry::NewWindowResponse::Create { webview },
+                        None => wry::NewWindowResponse::Deny,
+                    };
+                    #[cfg(not(target_os = "macos"))]
                     return wry::NewWindowResponse::Allow;
                 }
                 // Links that target a new window open as a new browser tab.
@@ -275,6 +299,7 @@ impl Engine {
                 record(&ipc_page, &ipc_wake, |page| match message {
                     "focus" => page.focused = true,
                     "edited" => page.edited = true,
+                    "passkey" => page.passkey = true,
                     "zoom:1" if page.zoom_steps.len() < 8 => page.zoom_steps.push(1),
                     "zoom:-1" if page.zoom_steps.len() < 8 => page.zoom_steps.push(-1),
                     _ if message.starts_with("favicon:") && message.len() <= 2048 => {
@@ -309,10 +334,17 @@ impl Engine {
                 record(&done_page, &done_wake, |page| {
                     page.downloaded = Some(match (success, path) {
                         (true, Some(path)) => Ok(path),
-                        _ => Err("The download did not finish.".into()),
+                        _ => Err(crate::i18n::translate(
+                            super::ids::DOWNLOAD_UNFINISHED,
+                            "The download did not finish.",
+                        )),
                     });
                 });
             });
+
+        if !super::passkeys::available() {
+            builder = builder.with_initialization_script(super::passkeys::UNAVAILABLE_SCRIPT);
+        }
 
         // The mobile view presents a phone everywhere; a desktop pane on macOS
         // says it is Safari (see `user_agent`). WebView2 and WebKitGTK already
@@ -348,7 +380,14 @@ impl Engine {
 
         let view = builder
             .build_as_child(&Parent(parent.clone()))
-            .map_err(|error| format!("Could not start the browser: {error}"))?;
+            .map_err(|error| {
+                let error_s = error.to_string();
+                crate::i18n::translate_fmt(
+                    super::ids::ENGINE_START_FAILED,
+                    "Could not start the browser: {error}",
+                    &[("error", error_s.as_str())],
+                )
+            })?;
         #[cfg(target_os = "macos")]
         let inspector_anchor = {
             use wry::WebViewExtMacOS;
@@ -567,7 +606,12 @@ impl Engine {
                     done(
                         image
                             .and_then(|image| unsafe { mac::png(&image) })
-                            .ok_or_else(|| "The page couldn't be captured.".to_string()),
+                            .ok_or_else(|| {
+                                crate::i18n::translate(
+                                    super::ids::CAPTURE_FAILED,
+                                    "The page couldn't be captured.",
+                                )
+                            }),
                     )
                 }),
             );
@@ -590,7 +634,12 @@ impl Engine {
                     done(
                         image
                             .and_then(|image| unsafe { mac::png(&image) })
-                            .ok_or_else(|| "The page couldn't be captured.".to_string()),
+                            .ok_or_else(|| {
+                                crate::i18n::translate(
+                                    super::ids::CAPTURE_FAILED,
+                                    "The page couldn't be captured.",
+                                )
+                            }),
                     )
                 }),
             );
@@ -643,7 +692,10 @@ impl Engine {
                                 .map_err(|e| e.to_string())?;
                         }
                         if stat.cbSize > 32 * 1024 * 1024 {
-                            return Err("The page capture is too large.".into());
+                            return Err(crate::i18n::translate(
+                                super::ids::CAPTURE_TOO_LARGE,
+                                "The page capture is too large.",
+                            ));
                         }
                         let mut bytes = vec![0; stat.cbSize as usize];
                         let mut read = 0;
@@ -683,7 +735,10 @@ impl Engine {
             }
         }
         #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-        done(Err("Page capture isn't available on this platform.".into()));
+        done(Err(crate::i18n::translate(
+            super::ids::CAPTURE_UNSUPPORTED,
+            "Page capture isn't available on this platform.",
+        )));
     }
 
     pub fn print(&self) {
@@ -727,9 +782,14 @@ impl Engine {
     /// Cookies, cache and site storage of this pane's profile: every pane of
     /// the same organisation shares them.
     pub fn clear_browsing_data(&self) -> Result<(), String> {
-        self.view
-            .clear_all_browsing_data()
-            .map_err(|error| format!("Couldn't clear browsing data: {error}"))
+        self.view.clear_all_browsing_data().map_err(|error| {
+            let error_s = error.to_string();
+            crate::i18n::translate_fmt(
+                super::ids::CLEAR_DATA_FAILED,
+                "Couldn't clear browsing data: {error}",
+                &[("error", error_s.as_str())],
+            )
+        })
     }
 
     pub fn stop(&self) {
@@ -1064,36 +1124,10 @@ mod mac {
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
-/// Close the sign-in popup that asked to close. Popups opened with
-/// `NewWindowResponse::Allow` are the only app windows whose content view is
-/// a web view (browser panes are child views of the app window); the one
-/// asking is the key window, else the most recent.
+/// Close the sign-in popup that asked to close.
 #[cfg(target_os = "macos")]
 fn close_sign_in_popup() {
-    use objc2::{class, msg_send, MainThreadMarker};
-    use objc2_app_kit::NSApplication;
-    let Some(mtm) = MainThreadMarker::new() else {
-        return;
-    };
-    let app = NSApplication::sharedApplication(mtm);
-    let popups: Vec<_> = app
-        .windows()
-        .iter()
-        .filter(|window| {
-            window.contentView().is_some_and(|view| {
-                let web: bool = unsafe { msg_send![&*view, isKindOfClass: class!(WKWebView)] };
-                web
-            })
-        })
-        .collect();
-    let target = popups
-        .iter()
-        .find(|window| window.isKeyWindow())
-        .or_else(|| popups.last());
-    if let Some(window) = target {
-        window.close();
-    }
+    super::popup::close_current();
 }
 
 /// Windows closes its own popups on `window.close()`; Linux opens none.
@@ -1228,7 +1262,10 @@ impl Engine {
         _: Sender<()>,
         _: bool,
     ) -> Result<Self, String> {
-        Err("The built-in browser is available in the desktop app.".into())
+        Err(crate::i18n::translate(
+            super::ids::WEB_VIEWER_ONLY,
+            "The built-in browser is available in the desktop app.",
+        ))
     }
     pub fn place(&mut self, _: Option<RectF>, _: bool) {}
     pub fn set_dark(&self, _: bool) {}
@@ -1243,7 +1280,10 @@ impl Engine {
         false
     }
     pub fn navigate(&self, _: &BrowserUrl) -> Result<(), String> {
-        Err("The built-in browser is available in the desktop app.".into())
+        Err(crate::i18n::translate(
+            super::ids::WEB_VIEWER_ONLY,
+            "The built-in browser is available in the desktop app.",
+        ))
     }
     pub fn back(&self) {}
     pub fn forward(&self) {}
@@ -1254,15 +1294,19 @@ impl Engine {
     }
     pub fn set_zoom(&self, _: f64) {}
     pub fn eval(&self, _: &str, _: impl Fn(String) + Send + 'static) -> Result<(), String> {
-        Err("The built-in browser is available in the desktop app.".into())
+        Err(crate::i18n::translate(
+            super::ids::WEB_VIEWER_ONLY,
+            "The built-in browser is available in the desktop app.",
+        ))
     }
     pub fn script(&self, _: &str) -> Result<(), String> {
         Ok(())
     }
     pub fn screenshot(&self, done: Box<dyn FnOnce(Result<Vec<u8>, String>)>) {
-        done(Err(
-            "The built-in browser is available in the desktop app.".into()
-        ));
+        done(Err(crate::i18n::translate(
+            super::ids::WEB_VIEWER_ONLY,
+            "The built-in browser is available in the desktop app.",
+        )));
     }
     pub fn capture(&self, done: Box<dyn FnOnce(Option<warpui::image_cache::StaticImage>)>) {
         done(None);

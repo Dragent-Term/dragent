@@ -221,12 +221,12 @@ pub fn create_entry(
     let name = validate_entry_name(name)?;
     let destination = parent.join(name);
     if destination.exists() {
-        return Err(format!("{} already exists", destination.display()));
+        return Err(crate::i18n::translate_fmt("workspace.documents.path-already-exists", "{path} already exists", &[("path", &destination.display().to_string())]));
     }
     if directory {
-        fs::create_dir(&destination).map_err(|error| format!("Create folder: {error}"))?;
+        fs::create_dir(&destination).map_err(|error| crate::i18n::translate_fmt("workspace.documents.create-folder", "Create folder: {error}", &[("error", &error.to_string())]))?;
     } else {
-        fs::File::create(&destination).map_err(|error| format!("Create file: {error}"))?;
+        fs::File::create(&destination).map_err(|error| crate::i18n::translate_fmt("workspace.documents.create-file", "Create file: {error}", &[("error", &error.to_string())]))?;
     }
     relative_to_root(&root, &destination)
 }
@@ -243,7 +243,7 @@ pub fn rename_entry(root: &Path, source: &Path, name: &str) -> Result<PathBuf, S
     if absolute_destination == source {
         return Ok(destination);
     }
-    fs::rename(&source, &absolute_destination).map_err(|error| format!("Rename entry: {error}"))?;
+    fs::rename(&source, &absolute_destination).map_err(|error| crate::i18n::translate_fmt("workspace.documents.rename-entry", "Rename entry: {error}", &[("error", &error.to_string())]))?;
     Ok(destination)
 }
 
@@ -257,12 +257,15 @@ pub fn rename_entry_destination(root: &Path, source: &Path, name: &str) -> Resul
     let root = canonical_project_root(root)?;
     let source = resolve_existing_entry(&root, source)?;
     let name = validate_entry_name(name)?;
-    let parent = source
-        .parent()
-        .ok_or_else(|| "Project root cannot be renamed".to_string())?;
+    let parent = source.parent().ok_or_else(|| {
+        crate::i18n::translate(
+            "workspace.documents_entries.project-root-cannot-be-renamed",
+            "Project root cannot be renamed",
+        )
+    })?;
     let destination = parent.join(name);
     if destination != source && destination.exists() {
-        return Err(format!("{} already exists", destination.display()));
+        return Err(crate::i18n::translate_fmt("workspace.documents.path-already-exists", "{path} already exists", &[("path", &destination.display().to_string())]));
     }
     relative_to_root(&root, &destination)
 }
@@ -284,11 +287,17 @@ pub fn copy_entry(
     let source = resolve_existing_entry(&root, source)?;
     let destination_directory = resolve_existing_directory(&root, relative_destination_directory)?;
     if source.is_dir() && destination_directory.starts_with(&source) {
-        return Err("A folder cannot be copied into itself".to_string());
+        return Err(crate::i18n::translate(
+            "workspace.documents_entries.a-folder-cannot-be-copied-into-itself",
+            "A folder cannot be copied into itself",
+        ));
     }
-    let file_name = source
-        .file_name()
-        .ok_or_else(|| "Project root cannot be copied".to_string())?;
+    let file_name = source.file_name().ok_or_else(|| {
+        crate::i18n::translate(
+            "workspace.documents_entries.project-root-cannot-be-copied",
+            "Project root cannot be copied",
+        )
+    })?;
     let destination = unique_copy_destination(&destination_directory, file_name, source.is_file());
     copy_entry_recursive(&source, &destination)?;
     relative_to_root(&root, &destination)
@@ -309,19 +318,25 @@ pub fn move_entry(
     let source = resolve_existing_entry(&root, source)?;
     let destination_directory = resolve_existing_directory(&root, relative_destination_directory)?;
     if source.is_dir() && destination_directory.starts_with(&source) {
-        return Err("A folder cannot be moved into itself".to_string());
+        return Err(crate::i18n::translate(
+            "workspace.documents_entries.a-folder-cannot-be-moved-into-itself",
+            "A folder cannot be moved into itself",
+        ));
     }
-    let file_name = source
-        .file_name()
-        .ok_or_else(|| "Project root cannot be moved".to_string())?;
+    let file_name = source.file_name().ok_or_else(|| {
+        crate::i18n::translate(
+            "workspace.documents_entries.project-root-cannot-be-moved",
+            "Project root cannot be moved",
+        )
+    })?;
     let destination = destination_directory.join(file_name);
     if destination == source {
         return relative_to_root(&root, &source);
     }
     if destination.exists() {
-        return Err(format!("{} already exists", destination.display()));
+        return Err(crate::i18n::translate_fmt("workspace.documents.path-already-exists", "{path} already exists", &[("path", &destination.display().to_string())]));
     }
-    fs::rename(&source, &destination).map_err(|error| format!("Move entry: {error}"))?;
+    fs::rename(&source, &destination).map_err(|error| crate::i18n::translate_fmt("workspace.documents.move-entry", "Move entry: {error}", &[("error", &error.to_string())]))?;
     relative_to_root(&root, &destination)
 }
 
@@ -339,9 +354,9 @@ pub fn delete_entry(root: &Path, relative_path: &Path) -> Result<(), String> {
             erase_in_background(moved);
             return Ok(());
         }
-        fs::remove_dir_all(path).map_err(|error| format!("Delete folder: {error}"))
+        fs::remove_dir_all(path).map_err(|error| crate::i18n::translate_fmt("workspace.documents.delete-folder", "Delete folder: {error}", &[("error", &error.to_string())]))
     } else {
-        fs::remove_file(path).map_err(|error| format!("Delete file: {error}"))
+        fs::remove_file(path).map_err(|error| crate::i18n::translate_fmt("workspace.documents.delete-file", "Delete file: {error}", &[("error", &error.to_string())]))
     }
 }
 
@@ -405,7 +420,7 @@ pub fn absolute_entry_path(root: &Path, relative_path: &Path) -> Result<PathBuf,
 
 pub(crate) fn canonical_project_root(root: &Path) -> Result<PathBuf, String> {
     root.canonicalize()
-        .map_err(|error| format!("Project folder is unavailable: {error}"))
+        .map_err(|error| crate::i18n::translate_fmt("workspace.documents.project-folder-unavailable", "Project folder is unavailable: {error}", &[("error", &error.to_string())]))
 }
 
 pub(crate) fn resolve_existing_entry(root: &Path, relative_path: &Path) -> Result<PathBuf, String> {
@@ -420,19 +435,28 @@ pub(crate) fn resolve_existing_entry(root: &Path, relative_path: &Path) -> Resul
             )
         })
     {
-        return Err("Entry is outside the project".to_string());
+        return Err(crate::i18n::translate(
+            "workspace.documents_entries.entry-is-outside-the-project",
+            "Entry is outside the project",
+        ));
     }
     let unresolved_candidate = root.join(relative_path);
     let unresolved_metadata = fs::symlink_metadata(&unresolved_candidate)
-        .map_err(|error| format!("Read entry metadata: {error}"))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.documents.read-entry-metadata", "Read entry metadata: {error}", &[("error", &error.to_string())]))?;
     if unresolved_metadata.file_type().is_symlink() {
-        return Err("Symbolic links cannot be changed from the explorer yet".to_string());
+        return Err(crate::i18n::translate(
+            "workspace.documents_entries.symbolic-links-cannot-be-changed-from-the-explor",
+            "Symbolic links cannot be changed from the explorer yet",
+        ));
     }
     let candidate = unresolved_candidate
         .canonicalize()
-        .map_err(|error| format!("Entry is unavailable: {error}"))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.documents.entry-unavailable", "Entry is unavailable: {error}", &[("error", &error.to_string())]))?;
     if !candidate.starts_with(root) || candidate == root {
-        return Err("Entry is outside the project".to_string());
+        return Err(crate::i18n::translate(
+            "workspace.documents_entries.entry-is-outside-the-project",
+            "Entry is outside the project",
+        ));
     }
     Ok(candidate)
 }
@@ -446,7 +470,10 @@ pub(crate) fn resolve_existing_directory(
     }
     let path = resolve_existing_entry(root, relative_path)?;
     if !path.is_dir() {
-        return Err("Paste destination is not a folder".to_string());
+        return Err(crate::i18n::translate(
+            "workspace.documents_entries.paste-destination-is-not-a-folder",
+            "Paste destination is not a folder",
+        ));
     }
     Ok(path)
 }
@@ -459,15 +486,21 @@ pub(crate) fn validate_entry_name(name: &str) -> Result<&str, String> {
         && matches!(components.next(), Some(std::path::Component::Normal(_)))
         && components.next().is_none();
     if !valid {
-        return Err("Use a single file or folder name without path separators".to_string());
+        return Err(crate::i18n::translate(
+            "workspace.documents_entries.use-a-single-file-or-folder-name-without-path-se",
+            "Use a single file or folder name without path separators",
+        ));
     }
     Ok(name)
 }
 
 pub(crate) fn relative_to_root(root: &Path, path: &Path) -> Result<PathBuf, String> {
-    path.strip_prefix(root)
-        .map(Path::to_path_buf)
-        .map_err(|_| "Entry is outside the project".to_string())
+    path.strip_prefix(root).map(Path::to_path_buf).map_err(|_| {
+        crate::i18n::translate(
+            "workspace.documents_entries.entry-is-outside-the-project",
+            "Entry is outside the project",
+        )
+    })
 }
 
 pub(crate) fn unique_copy_destination(
@@ -506,24 +539,30 @@ pub(crate) fn unique_copy_destination(
 
 pub(crate) fn copy_entry_recursive(source: &Path, destination: &Path) -> Result<(), String> {
     let metadata =
-        fs::symlink_metadata(source).map_err(|error| format!("Read entry metadata: {error}"))?;
+        fs::symlink_metadata(source).map_err(|error| crate::i18n::translate_fmt("workspace.documents.read-entry-metadata", "Read entry metadata: {error}", &[("error", &error.to_string())]))?;
     if metadata.file_type().is_symlink() {
-        return Err("Folders containing symbolic links cannot be copied yet".to_string());
+        return Err(crate::i18n::translate(
+            "workspace.documents_entries.folders-containing-symbolic-links-cannot-be-copi",
+            "Folders containing symbolic links cannot be copied yet",
+        ));
     }
     if source.is_file() {
         fs::copy(source, destination)
             .map(|_| ())
-            .map_err(|error| format!("Copy file: {error}"))?;
+            .map_err(|error| crate::i18n::translate_fmt("workspace.documents.copy-file", "Copy file: {error}", &[("error", &error.to_string())]))?;
         return Ok(());
     }
-    fs::create_dir(destination).map_err(|error| format!("Create copied folder: {error}"))?;
-    for entry in fs::read_dir(source).map_err(|error| format!("Read folder: {error}"))? {
-        let entry = entry.map_err(|error| format!("Read folder entry: {error}"))?;
+    fs::create_dir(destination).map_err(|error| crate::i18n::translate_fmt("workspace.documents.create-copied-folder", "Create copied folder: {error}", &[("error", &error.to_string())]))?;
+    for entry in fs::read_dir(source).map_err(|error| crate::i18n::translate_fmt("workspace.documents.read-folder", "Read folder: {error}", &[("error", &error.to_string())]))? {
+        let entry = entry.map_err(|error| crate::i18n::translate_fmt("workspace.documents.read-folder-entry", "Read folder entry: {error}", &[("error", &error.to_string())]))?;
         let metadata = entry
             .file_type()
-            .map_err(|error| format!("Read entry type: {error}"))?;
+            .map_err(|error| crate::i18n::translate_fmt("workspace.documents.read-entry-type", "Read entry type: {error}", &[("error", &error.to_string())]))?;
         if metadata.is_symlink() {
-            return Err("Folders containing symbolic links cannot be copied yet".to_string());
+            return Err(crate::i18n::translate(
+                "workspace.documents_entries.folders-containing-symbolic-links-cannot-be-copi",
+                "Folders containing symbolic links cannot be copied yet",
+            ));
         }
         copy_entry_recursive(&entry.path(), &destination.join(entry.file_name()))?;
     }

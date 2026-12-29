@@ -16,7 +16,7 @@ use crate::theme::Theme;
 use super::super::action::SettingsAction;
 use super::super::settings_view::SettingsView;
 use super::super::widgets::{
-    card_rows, group_label, page_header, secondary_button, setting_row, toggle_row,
+    card_rows, first_group_label, group_label, page_header, secondary_button, setting_row, toggle_row,
 };
 
 pub fn render_agent_models(
@@ -74,8 +74,8 @@ pub fn render_agent_models(
     let mut card_elements = vec![setting_row(
         theme,
         ui_font,
-        "Primary model",
-        Some("Used for fix suggestions and agent tasks."),
+        &crate::i18n::translate("settings.models.primary-model", "Primary model"),
+        Some(&crate::i18n::translate("settings.models.primary-model-desc", "Used for fix suggestions and agent tasks.")),
         primary_select,
     )];
 
@@ -90,7 +90,7 @@ pub fn render_agent_models(
                 ui_font,
                 view_id,
                 edit_hover,
-                "Edit",
+                &crate::i18n::translate("settings.models.edit", "Edit"),
                 SettingsAction::EditCustomModel(idx),
             ))
             .with_child(secondary_button(
@@ -98,7 +98,7 @@ pub fn render_agent_models(
                 ui_font,
                 view_id,
                 remove_hover,
-                "Remove",
+                &crate::i18n::translate("settings.models.remove", "Remove"),
                 SettingsAction::RemoveCustomModel(idx),
             ))
             .finish();
@@ -108,7 +108,7 @@ pub fn render_agent_models(
                 &cm.model_id,
             ))
             .cloned()
-            .unwrap_or_else(|| format!("Custom OpenAI-compatible model: {}", cm.model_id));
+            .unwrap_or_else(|| crate::i18n::translate_fmt("settings.models.custom-openai-compatible-model", "Custom OpenAI-compatible model: {value}", &[("value", &(cm.model_id).to_string())]));
         card_elements.push(setting_row(theme, ui_font, &cm.name, Some(&desc), actions));
     }
 
@@ -119,14 +119,14 @@ pub fn render_agent_models(
         ui_font,
         view_id,
         add_custom_hover,
-        "Add custom model",
+        &crate::i18n::translate("settings.models.add-custom-model-button", "Add custom model"),
         SettingsAction::AddCustomModel,
     );
     card_elements.push(setting_row(
         theme,
         ui_font,
-        "Add custom model",
-        Some("Configure a local or hosted OpenAI-compatible model endpoint (e.g. Ollama, LM Studio)."),
+        &crate::i18n::translate("settings.models.add-custom-model", "Add custom model"),
+        Some(&crate::i18n::translate("settings.models.add-custom-model-desc", "Configure a local or hosted OpenAI-compatible model endpoint (e.g. Ollama, LM Studio).")),
         add_custom_btn,
     ));
 
@@ -143,28 +143,28 @@ pub fn render_agent_models(
         .with_child(page_header(
             theme,
             ui_font,
-            "Models & Keys",
-            "Select your model and optionally supply your own API keys.",
+            &crate::i18n::translate("settings.models.title", "Models & Keys"),
+            &crate::i18n::translate("settings.models.subtitle", "Select your model and optionally supply your own API keys."),
         ))
-        .with_child(group_label(theme, ui_font, "Model routing"))
+        .with_child(first_group_label(theme, ui_font, &crate::i18n::translate("settings.models.routing-group", "Model routing")))
         .with_child(unified_card);
 
     let key_card = render_provider_key_card(view, theme, &active_providers);
     col = col
-        .with_child(group_label(theme, ui_font, "Provider keys"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.models.provider-keys-group", "Provider keys")))
         .with_child(key_card);
 
     // Fallback policy: when a user key is missing or failing, may Dragent's
     // platform keys serve the request? Off = never (policy-safe).
     col = col
-        .with_child(group_label(theme, ui_font, "Fallback"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.models.fallback-group", "Fallback")))
         .with_child(card_rows(theme, vec![toggle_row(
             theme,
             ui_font,
             view_id,
             view.hover("dragent_fallback"),
-            "Dragent provider fallback",
-            Some("If your API key is missing or errors, fall back to Dragent's keys. When off, such requests fail instead of ever using our keys."),
+            &crate::i18n::translate("settings.models.fallback-title", "Dragent provider fallback"),
+            Some(&crate::i18n::translate("settings.models.fallback-desc", "If your API key is missing or errors, fall back to Dragent's keys. When off, such requests fail instead of ever using our keys.")),
             view.app_settings.allow_dragent_fallback,
             SettingsAction::ToggleDragentFallback,
         )]));
@@ -248,7 +248,7 @@ fn model_select_widget(
         ui_font,
         view_id,
         auto_hover,
-        "Auto",
+        &crate::i18n::translate("settings.models.auto", "Auto"),
         current_id == AUTO_MODEL_ID,
         SettingsAction::SelectModel(AUTO_MODEL_ID.to_string()),
     ));
@@ -269,8 +269,8 @@ fn model_select_widget(
 
     let dropdown = Container::new(picker.finish())
         .with_background_color(theme.surface_1())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+        .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .with_padding_left(6.0)
         .with_padding_right(6.0)
         .with_padding_top(6.0)
@@ -308,13 +308,12 @@ fn select_button(
 ) -> Box<dyn Element> {
     let label_owned = label.to_string();
     let chevron = if locked {
-        "🔒"
+        crate::icons::AppIcon::Lock
     } else if is_open {
-        "▴"
+        crate::icons::AppIcon::ChevronUp
     } else {
-        "▾"
+        crate::icons::AppIcon::ChevronDown
     };
-    let chevron_owned = chevron.to_string();
     let border_color = if is_open {
         theme.accent
     } else {
@@ -333,24 +332,14 @@ fn select_button(
             .with_child(
                 Shrinkable::new(
                     1.0,
-                    Text::new(
-                        label_owned.clone(),
-                        ui_font,
-                        crate::theme::type_scale::body(),
-                    )
+                    crate::settings::widgets::title_text(label_owned.clone(), ui_font)
                     .with_color(theme.main_text())
                     .finish(),
                 )
                 .finish(),
             )
             .with_child(
-                Text::new(
-                    chevron_owned.clone(),
-                    ui_font,
-                    crate::theme::type_scale::caption(),
-                )
-                .with_color(theme.sub_text())
-                .finish(),
+                crate::icons::render_icon(chevron, theme.sub_text(), 12.0),
             )
             .finish();
         ConstrainedBox::new(
@@ -435,7 +424,7 @@ fn provider_key_right(view: &SettingsView, theme: &Theme, provider_id: &str) -> 
                     ui_font,
                     view_id,
                     clear_hover,
-                    "Clear",
+                    &crate::i18n::translate("settings.models.clear-key", "Clear"),
                     SettingsAction::ClearProviderKey(provider_id.to_string()),
                 ))
                 .finish(),
@@ -449,12 +438,12 @@ fn provider_key_right(view: &SettingsView, theme: &Theme, provider_id: &str) -> 
 
 fn provider_display_name(provider_id: &str) -> String {
     match provider_id {
-        "anthropic" => "Anthropic".into(),
+        "anthropic" => crate::i18n::translate("settings.models.anthropic", "Anthropic").into(),
         "openai" => "OpenAI".into(),
-        "google" => "Google (Gemini)".into(),
+        "google" => crate::i18n::translate("settings.models.google-gemini", "Google (Gemini)").into(),
         "xai" => "xAI (Grok)".into(),
-        "groq" => "Groq".into(),
-        "cerebras" => "Cerebras".into(),
+        "groq" => crate::i18n::translate("settings.models.groq", "Groq").into(),
+        "cerebras" => crate::i18n::translate("settings.models.cerebras", "Cerebras").into(),
         "openrouter" => "OpenRouter".into(),
         _ => provider_id.to_string(),
     }
@@ -467,7 +456,7 @@ mod tests {
     fn model(provider: &str) -> ModelInfo {
         ModelInfo {
             id: format!("{provider}/model"),
-            name: "Model".to_string(),
+            name: crate::i18n::translate("settings.models.model", "Model").to_string(),
             provider: provider.to_string(),
             context_window: 128_000,
             min_tier: "free".to_string(),

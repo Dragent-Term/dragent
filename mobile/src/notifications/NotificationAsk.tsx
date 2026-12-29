@@ -6,14 +6,15 @@
 import { useEffect, useRef } from "react";
 import { Animated, Easing, Modal, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useLingui } from "@lingui/react";
 import { AppText, Button, DragentMark, Icon, type IconName } from "../components";
 import { useTheme } from "../theme";
 
-const POINTS: { icon: IconName; title: string; text: string }[] = [
-  { icon: "message", title: "When an agent needs you", text: "A question or a permission to approve, wherever you are." },
-  { icon: "check", title: "When work is done", text: "Know the moment an agent finishes, with what it did." },
-  { icon: "agent", title: "Live on your lock screen", text: "Agents at work and waiting, at a glance, as they change." },
-  { icon: "shield", title: "Private", text: "Encrypted on your desktop, opened only on this phone." },
+const POINTS: { icon: IconName; titleId: string; titleDefault: string; textId: string; textDefault: string }[] = [
+  { icon: "message", titleId: "notifications.ask.p1.title", titleDefault: "When an agent needs you", textId: "notifications.ask.p1.text", textDefault: "A question or a permission to approve, wherever you are." },
+  { icon: "check", titleId: "notifications.ask.p2.title", titleDefault: "When work is done", textId: "notifications.ask.p2.text", textDefault: "Know the moment an agent finishes, with what it did." },
+  { icon: "agent", titleId: "notifications.ask.p3.title", titleDefault: "Live on your lock screen", textId: "notifications.ask.p3.text", textDefault: "Agents at work and waiting, at a glance, as they change." },
+  { icon: "shield", titleId: "notifications.ask.p4.title", titleDefault: "Private", textId: "notifications.ask.p4.text", textDefault: "Encrypted on your desktop, opened only on this phone." },
 ];
 
 export function NotificationAsk({
@@ -28,6 +29,7 @@ export function NotificationAsk({
   onLater: () => void;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const insets = useSafeAreaInsets();
   const rise = useRef(new Animated.Value(0)).current;
   const ring = useRef(new Animated.Value(0)).current;
@@ -75,26 +77,26 @@ export function NotificationAsk({
               <Icon name="message" size={14} tone="onAccent" />
             </View>
           </View>
-          <AppText style={styles.title}>Stay in the loop</AppText>
+          <AppText style={styles.title}>{i18n._({ id: "notifications.ask.title", message: "Stay in the loop" })}</AppText>
           <AppText tone="textMuted" style={styles.lead}>
-            Let Dragent tell you when your agents need you, even with the app closed.
+            {i18n._({ id: "notifications.ask.lead", message: "Let Dragent tell you when your agents need you, even with the app closed." })}
           </AppText>
           <View style={styles.points}>
             {POINTS.map((point) => (
-              <View key={point.title} style={styles.point}>
+              <View key={point.titleId} style={styles.point}>
                 <View style={[styles.pointIcon, { backgroundColor: theme.colors.surfaceRaised }]}>
                   <Icon name={point.icon} size={16} tone="text" />
                 </View>
                 <View style={styles.pointText}>
-                  <AppText style={styles.pointTitle}>{point.title}</AppText>
-                  <AppText variant="caption" tone="textMuted">{point.text}</AppText>
+                  <AppText style={styles.pointTitle}>{i18n._({ id: point.titleId, message: point.titleDefault })}</AppText>
+                  <AppText variant="caption" tone="textMuted">{i18n._({ id: point.textId, message: point.textDefault })}</AppText>
                 </View>
               </View>
             ))}
           </View>
-          <Button label="Turn on notifications" loading={pending} disabled={pending} onPress={onAllow} style={styles.allow} />
-          <Button label="Not now" variant="ghost" disabled={pending} onPress={onLater} />
-          <AppText variant="caption" tone="textSubtle" style={styles.foot}>You can change this anytime in Settings.</AppText>
+          <Button label={i18n._({ id: "notifications.enable", message: "Turn on notifications" })} loading={pending} disabled={pending} onPress={onAllow} style={styles.allow} />
+          <Button label={i18n._({ id: "notifications.not-now", message: "Not now" })} variant="ghost" disabled={pending} onPress={onLater} />
+          <AppText variant="caption" tone="textSubtle" style={styles.foot}>{i18n._({ id: "notifications.change-anytime", message: "You can change this anytime in Settings." })}</AppText>
         </Animated.View>
       </View>
     </Modal>

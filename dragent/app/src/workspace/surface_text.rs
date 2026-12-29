@@ -49,9 +49,19 @@ pub(crate) fn empty_conversation(theme: &Theme, font: FamilyId) -> Box<dyn Eleme
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_spacing(7.0)
-            .with_child(heading("Explore the work with your Principal", theme, font))
+            .with_child(heading(
+                &crate::i18n::translate(
+                    "workspace.surface_text.explore-with-principal",
+                    "Explore the work with your Principal",
+                ),
+                theme,
+                font,
+            ))
             .with_child(body_text(
-                "Discuss ideas, compare approaches, and gather requirements. Nothing is scheduled until you explicitly ask to shape and approve a concrete work item.",
+                &crate::i18n::translate(
+                    "workspace.surface_text.explore-hint",
+                    "Discuss ideas, compare approaches, and gather requirements. Nothing is scheduled until you explicitly ask to shape and approve a concrete work item.",
+                ),
                 theme.sub_text(),
                 font,
             ))

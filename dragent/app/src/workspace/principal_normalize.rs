@@ -178,7 +178,9 @@ pub(crate) fn repair_plan_references(result: &mut PrincipalShapeResult) {
             .iter()
             .rposition(|task| reviewer_roles.contains(&task.assigned_role));
         let index = last_review.unwrap_or(result.plan_tasks.len() - 1);
-        result.plan_tasks[index].acceptance_criteria.extend(uncovered);
+        result.plan_tasks[index]
+            .acceptance_criteria
+            .extend(uncovered);
     }
 }
 
@@ -201,7 +203,12 @@ fn resolve_criterion(cited: &str, criteria: &[String]) -> Option<String> {
         return None;
     }
     let only = |matches: Vec<&String>| (matches.len() == 1).then(|| matches[0].clone());
-    if let Some(same) = only(criteria.iter().filter(|c| words(c) == cited_words).collect()) {
+    if let Some(same) = only(
+        criteria
+            .iter()
+            .filter(|c| words(c) == cited_words)
+            .collect(),
+    ) {
         return Some(same);
     }
     let key = normalize_plan_key(cited);
@@ -213,12 +220,20 @@ fn resolve_criterion(cited: &str, criteria: &[String]) -> Option<String> {
             let prefix = key.trim_end_matches(|character: char| character.is_ascii_digit());
             matches!(
                 prefix.trim_end_matches('-'),
-                "" | "ac" | "c" | "criterion" | "criteria" | "acceptance" | "acceptance-criterion"
+                "" | "ac"
+                    | "c"
+                    | "criterion"
+                    | "criteria"
+                    | "acceptance"
+                    | "acceptance-criterion"
                     | "acceptance-criteria"
             )
         });
     if let Some(position) = position {
-        return position.checked_sub(1).and_then(|index| criteria.get(index)).cloned();
+        return position
+            .checked_sub(1)
+            .and_then(|index| criteria.get(index))
+            .cloned();
     }
     if cited_words.len() < 8 {
         return None;
@@ -236,7 +251,10 @@ fn resolve_criterion(cited: &str, criteria: &[String]) -> Option<String> {
 
 pub(crate) fn validate_plan_tasks(result: &PrincipalShapeResult) -> Result<(), String> {
     if result.plan_tasks.is_empty() {
-        return Err("Principal response did not include plan tasks".into());
+        return Err(crate::i18n::translate(
+            "workspace.principal_normalize.principal-response-did-not-include-plan-tasks",
+            "Principal response did not include plan tasks",
+        ));
     }
     let role_names = result
         .proposed_roles
@@ -259,7 +277,10 @@ pub(crate) fn validate_plan_tasks(result: &PrincipalShapeResult) -> Result<(), S
     let mut covered_criteria = HashSet::new();
     for (index, task) in result.plan_tasks.iter().enumerate() {
         if task.key.is_empty() || task.title.is_empty() || task.description.is_empty() {
-            return Err("Principal plan tasks require a key, title, and description".into());
+            return Err(crate::i18n::translate(
+                "workspace.principal_normalize.principal-plan-tasks-require-a-key-title-and-des",
+                "Principal plan tasks require a key, title, and description",
+            ));
         }
         if task_indices.insert(task.key.as_str(), index).is_some() {
             return Err(format!(
@@ -329,10 +350,16 @@ pub(crate) fn validate_plan_tasks(result: &PrincipalShapeResult) -> Result<(), S
         }
     }
     if assigned_roles.len() != role_names.len() {
-        return Err("Every proposed role must own at least one plan task".into());
+        return Err(crate::i18n::translate(
+            "workspace.principal_normalize.every-proposed-role-must-own-at-least-one-plan-t",
+            "Every proposed role must own at least one plan task",
+        ));
     }
     if covered_criteria.len() != criterion_names.len() {
-        return Err("Every acceptance criterion must be covered by the plan".into());
+        return Err(crate::i18n::translate(
+            "workspace.principal_normalize.every-acceptance-criterion-must-be-covered-by-th",
+            "Every acceptance criterion must be covered by the plan",
+        ));
     }
     Ok(())
 }

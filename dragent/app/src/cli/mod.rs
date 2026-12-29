@@ -14,9 +14,12 @@ mod agents;
 pub(crate) mod app_tools;
 mod browser;
 mod capabilities;
+pub(crate) mod chat;
 pub(crate) mod computer;
 pub(crate) mod doctor;
+mod editor;
 mod idempotency;
+mod own_dragent;
 pub mod inbox;
 pub mod instance;
 mod integrations;
@@ -27,10 +30,12 @@ mod panes;
 pub(crate) mod plugins;
 pub(crate) mod presentation;
 pub mod requests;
+mod machine_account;
 pub(crate) mod scope;
 pub mod settings;
 pub(crate) mod setup;
 pub mod shell_setup;
+pub(crate) mod sign_in;
 #[cfg(test)]
 mod skill_evals;
 pub(crate) mod standup;
@@ -40,6 +45,8 @@ pub(crate) use agents::type_into_session;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+pub(crate) use sign_in::{signed_in, signed_out, SIGN_IN_FIRST};
 
 static EXPLICIT_ORGANISATION: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -58,7 +65,9 @@ pub const CLI_ARG: &str = "--dragent-cli";
 
 /// Commands also accepted without [`CLI_ARG`], when the binary is run
 /// directly.
-pub(crate) const COMMANDS: [&str; 36] = [
+pub(crate) const COMMANDS: [&str; 38] = [
+    "chat",
+    "editor",
     "capabilities",
     "requests",
     "computer",
@@ -231,9 +240,11 @@ const KNOWN_COMMANDS: &[&str] = &[
     "integration",
     "work",
     "browser",
+    "chat",
     "computer",
     "panes",
     "pane",
+    "editor",
     "open-url",
     "team",
     "teams",
@@ -281,6 +292,9 @@ pub fn run_if_requested() -> Option<i32> {
     {
         return None;
     }
+    if let Some(code) = own_dragent::hand_over(&args) {
+        return Some(code);
+    }
     // The app binary has no console of its own on Windows (it's a GUI
     // program); write to the terminal that ran the command.
     #[cfg(windows)]
@@ -313,29 +327,47 @@ pub fn run_if_requested() -> Option<i32> {
     })
 }
 
-/// Why a command was refused while signed out.
-pub(crate) const SIGN_IN_FIRST: &str =
-    "You're not signed in to Dragent. Open Dragent and sign in, \
-then run this again: the command line and the MCP server only work while you're signed in.";
+/// Marker prefixing translated help payloads (same pattern as presentation's
+/// `\u{1e}dragent-records:`): dispatch marks help output so presentation can
+/// tell it apart from other text without matching English content, which
+/// breaks once the payload is translated. The marker is stripped before
+/// anything reaches the terminal, a pipe, or `--json`.
+pub(crate) const HELP_MARKER: &str = "\u{1e}dragent-help:";
+
+/// A translated help payload for dispatch to return (marked for presentation).
+pub(crate) fn help_output(id: &str, fallback: &str) -> String {
+    format!("{HELP_MARKER}{}", crate::i18n::translate(id, fallback))
+}
+
+/// A translated help payload with named `{placeholder}` substitution.
+pub(crate) fn help_output_fmt(id: &str, fallback: &str, vars: &[(&str, &str)]) -> String {
+    format!(
+        "{HELP_MARKER}{}",
+        crate::i18n::translate_fmt(id, fallback, vars)
+    )
+}
 
 use dragent_host::outcome::{Failure, Status};
-
-/// [`SIGN_IN_FIRST`] as a structured failure.
-pub(crate) fn signed_out() -> String {
-    Failure::new(Status::NeedsAuth, "signed_out", SIGN_IN_FIRST)
-        .next("Ask the person to open Dragent and sign in, then run the command again.")
-        .encode()
-}
 
 /// The app took request `id` but hadn't answered when the caller stopped
 /// waiting: it may still finish.
 fn no_answer(id: &str) -> String {
-    Failure::new(Status::Timeout, "no_answer", "Dragent didn't answer in time")
-        .request(id)
-        .next(format!(
-            "It may still finish: `dragent requests show {id}` says whether it did and what it answered. Check that before running the command again."
-        ))
-        .encode()
+    let id_str = id.to_string();
+    Failure::new(
+        Status::Timeout,
+        "no_answer",
+        crate::i18n::translate(
+            "cli.dragent-didnt-answer-in-time",
+            "Dragent didn't answer in time",
+        ),
+    )
+    .request(id)
+    .next(crate::i18n::translate_fmt(
+        "cli.it-may-still-finish-requests-show",
+        "It may still finish: `dragent requests show {id}` says whether it did and what it answered. Check that before running the command again.",
+        &[("id", id_str.as_str())],
+    ))
+    .encode()
 }
 
 /// The app's refusal or error for request `id`, keeping its status and code.
@@ -345,28 +377,13 @@ fn app_failure(response: requests::Response, id: &str) -> String {
         None => Failure::new(
             Status::Failed,
             "app_error",
-            response
-                .error
-                .unwrap_or_else(|| "Dragent couldn't do it".into()),
+            response.error.unwrap_or_else(|| {
+                crate::i18n::translate("cli.dragent-couldnt-do-it", "Dragent couldn't do it")
+            }),
         )
         .request(id)
         .encode(),
     }
-}
-
-/// Prefer the app's live identity. When no app answers (including older
-/// versions), retain the saved-session check for offline commands.
-pub(crate) fn signed_in() -> bool {
-    if let Some(identity) = live_identity() {
-        return identity["signed_in"].as_bool() == Some(true);
-    }
-    // Local mode: the demo identity is always signed in, with nothing saved.
-    if crate::api::is_local_mode() {
-        return true;
-    }
-    crate::auth::has_saved_session()
-        && crate::organisation_context::cached_active()
-            .is_some_and(|active| active.context == dragent_paths::organisation_id())
 }
 
 /// Ask the app that owns the session, rather than trusting a stale cache or
@@ -432,7 +449,7 @@ fn sign_in_gate(
         };
     }
     if needs_sign_in(command, rest) && !signed_in() {
-        return Err(signed_out());
+        return Err(sign_in::refuse());
     }
     Ok(())
 }
@@ -455,9 +472,12 @@ pub(crate) fn needs_account() -> String {
     Failure::new(
         Status::NeedsAuth,
         "needs_account",
-        crate::api::NEEDS_ACCOUNT,
+        crate::i18n::translate("cli.needs-a-dragent-account", crate::api::NEEDS_ACCOUNT),
     )
-    .next(crate::api::NEEDS_ACCOUNT_DETAIL)
+    .next(crate::i18n::translate(
+        "cli.dev-build-runs-without-server",
+        crate::api::NEEDS_ACCOUNT_DETAIL,
+    ))
     .encode()
 }
 
@@ -520,9 +540,15 @@ fn service_address_output(
         return Err(Failure::new(
             Status::Unsupported,
             "no_service_address",
-            "this build wasn't made for a Dragent service (no addresses were built in)",
+            crate::i18n::translate(
+                "cli.build-not-made-for-service-no-addresses",
+                "this build wasn't made for a Dragent service (no addresses were built in)",
+            ),
         )
-        .next("Official Dragent releases have them; a local build doesn't.")
+        .next(crate::i18n::translate(
+            "cli.official-releases-have-them-local-doesnt",
+            "Official Dragent releases have them; a local build doesn't.",
+        ))
         .encode());
     };
     if rest.iter().any(|arg| arg == "--json") {
@@ -546,17 +572,25 @@ fn dispatch_command(args: &[String]) -> Result<String, String> {
     };
     // A mistyped command is the caller's to fix, signed in or not.
     if !KNOWN_COMMANDS.contains(&command) {
+        let command_str = command.to_string();
         return Err(Failure::new(
             Status::InvalidInput,
             "unknown_command",
-            format!("unknown command “{command}”. Run `dragent help` to see the commands."),
+            crate::i18n::translate_fmt(
+                "cli.unknown-command-run-dragent-help",
+                "unknown command “{command}”. Run `dragent help` to see the commands.",
+                &[("command", command_str.as_str())],
+            ),
         )
-        .next("`dragent capabilities --json` lists every command this build has.")
+        .next(crate::i18n::translate(
+            "cli.capabilities-list-every-command",
+            "`dragent capabilities --json` lists every command this build has.",
+        ))
         .encode());
     }
     sign_in_gate(command, rest, crate::api::is_local_mode(), signed_in)?;
     match command {
-        "help" | "--help" | "-h" => Ok(HELP.trim_end().to_string()),
+        "help" | "--help" | "-h" => Ok(help_output("cli.help", HELP.trim_end())),
         "version" | "--version" | "-V" => Ok(format!("dragent {}", env!("CARGO_PKG_VERSION"))),
         "capabilities" => capabilities::run(rest),
         "requests" | "request" => request_status(rest),
@@ -576,8 +610,10 @@ fn dispatch_command(args: &[String]) -> Result<String, String> {
         "integrations" | "integration" => integrations::run(rest),
         "work" => work::run(rest),
         "browser" => browser::run(rest),
+        "chat" => chat::run(rest),
         "computer" => computer::run(rest),
         "panes" | "pane" => panes::run(rest),
+        "editor" => editor::run(rest),
         "open-url" => open_url(rest),
         "team" | "teams" => team::run("team", rest),
         "tasks" | "task" => team::run("tasks", rest),
@@ -606,9 +642,16 @@ fn dispatch_command(args: &[String]) -> Result<String, String> {
         other => Err(Failure::new(
             Status::InvalidInput,
             "unknown_command",
-            format!("unknown command “{other}”. Run `dragent help` to see the commands."),
+            crate::i18n::translate_fmt(
+                "cli.unknown-command-run-dragent-help-2",
+                "unknown command “{command}”. Run `dragent help` to see the commands.",
+                &[("command", other)],
+            ),
         )
-        .next("`dragent capabilities --json` lists every command this build has.")
+        .next(crate::i18n::translate(
+            "cli.capabilities-list-every-command-2",
+            "`dragent capabilities --json` lists every command this build has.",
+        ))
         .encode()),
     }
 }
@@ -663,9 +706,14 @@ impl Flags {
             } else if name == "help" {
                 flags.positional.insert(0, "help".into());
             } else {
-                let value = iter
-                    .next()
-                    .ok_or_else(|| format!("--{name} needs a value"))?;
+                let name_str = name.to_string();
+                let value = iter.next().ok_or_else(|| {
+                    crate::i18n::translate_fmt(
+                        "cli.name-needs-a-value",
+                        "--{name} needs a value",
+                        &[("name", name_str.as_str())],
+                    )
+                })?;
                 flags.values.push((name.to_string(), value.clone()));
             }
         }
@@ -711,10 +759,22 @@ impl Flags {
     /// `--prompt` or `--prompt-file`.
     fn prompt(&self) -> Result<String, String> {
         match (self.value("prompt"), self.value("prompt-file")) {
-            (Some(_), Some(_)) => Err("use --prompt or --prompt-file, not both".into()),
+            (Some(_), Some(_)) => Err(crate::i18n::translate(
+                "cli.use-prompt-or-prompt-file-not-both",
+                "use --prompt or --prompt-file, not both",
+            )),
             (Some(text), None) => Ok(text.to_string()),
-            (None, Some(file)) => std::fs::read_to_string(absolute(file))
-                .map_err(|error| format!("couldn't read {file}: {error}")),
+            (None, Some(file)) => {
+                let file_str = file.to_string();
+                std::fs::read_to_string(absolute(file)).map_err(|error| {
+                    let error_str = error.to_string();
+                    crate::i18n::translate_fmt(
+                        "cli.couldnt-read-file-error",
+                        "couldn't read {file}: {error}",
+                        &[("file", file_str.as_str()), ("error", error_str.as_str())],
+                    )
+                })
+            }
             (None, None) => Ok(String::new()),
         }
     }
@@ -790,7 +850,13 @@ fn pretty(value: serde_json::Value) -> String {
 fn agent_key(key: &str) -> Result<String, String> {
     crate::automations::executor::prompt_agent(key)
         .map(|agent| agent.command_key().to_string())
-        .ok_or_else(|| format!("unknown agent “{key}” (see `dragent agents list`)"))
+        .ok_or_else(|| {
+            crate::i18n::translate_fmt(
+                "cli.unknown-agent-see-dragent-agents-list",
+                "unknown agent “{key}” (see `dragent agents list`)",
+                &[("key", key)],
+            )
+        })
 }
 
 // ── Talking to the app ───────────────────────────────────────────────────────
@@ -882,9 +948,15 @@ fn wait_for_answer_within(
             return Err(Failure::new(
                 Status::Unsupported,
                 "request_unreadable",
-                "Dragent couldn't read the request. Update Dragent and try again.",
+                crate::i18n::translate(
+                    "cli.dragent-couldnt-read-request-update",
+                    "Dragent couldn't read the request. Update Dragent and try again.",
+                ),
             )
-            .next("Update the Dragent app so it matches this command line.")
+            .next(crate::i18n::translate(
+                "cli.update-app-to-match-command-line",
+                "Update the Dragent app so it matches this command line.",
+            ))
             .encode());
         }
         if started.elapsed() > claim_wait && requests::withdraw(folder, id) {
@@ -892,12 +964,28 @@ fn wait_for_answer_within(
                 Failure::new(
                     Status::Unavailable,
                     "request_not_taken",
-                    "Dragent didn't take the request: it may be open in another organisation, or have no window open.",
+                    crate::i18n::translate(
+                        "cli.dragent-didnt-take-request",
+                        "Dragent didn't take the request: it may be open in another organisation, or have no window open.",
+                    ),
                 )
-                .next("Compare `dragent status --json` with the organisation you expect; don't switch organisations without asking.")
+                .next(crate::i18n::translate(
+                    "cli.compare-status-json-dont-switch",
+                    "Compare `dragent status --json` with the organisation you expect; don't switch organisations without asking.",
+                ))
             } else {
-                Failure::new(Status::Unavailable, "app_not_open", "Dragent isn't open. Open it, then run this again.")
-                    .next("`dragent open PATH` starts it, if the request needs the app.")
+                Failure::new(
+                    Status::Unavailable,
+                    "app_not_open",
+                    crate::i18n::translate(
+                        "cli.dragent-isnt-open-open-it",
+                        "Dragent isn't open. Open it, then run this again.",
+                    ),
+                )
+                .next(crate::i18n::translate(
+                    "cli.open-path-starts-it",
+                    "`dragent open PATH` starts it, if the request needs the app.",
+                ))
             }
             .encode());
         }
@@ -924,28 +1012,28 @@ struct Saved {
 }
 
 fn saved() -> Result<Saved, String> {
-    let path = dragent_persistence::database_path().map_err(|error| format!("{error:#}"))?;
-    if !path.exists() {
-        return Ok(Saved {
-            projects: Vec::new(),
-            workspaces: Vec::new(),
-        });
-    }
-    let unreadable = |error: anyhow::Error| format!("couldn't read Dragent's data: {error:#}");
-    let mut conn = dragent_persistence::establish_readonly(&path).map_err(unreadable)?;
-    let session = dragent_persistence::load_document_session(&mut conn).map_err(unreadable)?;
-    let catalogue = dragent_persistence::workspace_catalogue::load_local_workspaces(&mut conn)
-        .map_err(unreadable)?;
+    let unreadable = |error: anyhow::Error| {
+        crate::i18n::translate_fmt(
+            "cli.couldnt-read-dragents-data-error",
+            "couldn't read Dragent's data: {error}",
+            &[("error", &format!("{error:#}"))],
+        )
+    };
+    let listing = dragent_persistence::open_workspaces().map_err(unreadable)?;
     let sessions = crate::workspace::project_naming::automation_sessions_root();
     let mut projects: Vec<PathBuf> = Vec::new();
-    for root in session.open_project_roots {
-        if root.is_dir() && !root.starts_with(&sessions) && !projects.contains(&root) {
+    for root in listing.projects {
+        if root.is_dir()
+            && !root.starts_with(&sessions)
+            && !crate::workspace::home::is_home(&root)
+            && !projects.contains(&root)
+        {
             projects.push(root);
         }
     }
     // The sidebar's workspaces, then checkouts only the catalogue knows.
     let mut workspaces: Vec<dragent_persistence::SerializedWorkspace> = Vec::new();
-    for workspace in session.workspaces.into_iter().chain(catalogue) {
+    for workspace in listing.workspaces {
         if workspace.root.is_dir() && !workspaces.iter().any(|known| known.root == workspace.root) {
             workspaces.push(workspace);
         }
@@ -968,10 +1056,10 @@ impl Saved {
             .max_by_key(|workspace| workspace.root.components().count())
     }
 
-    /// The project a workspace belongs to; `None` for session folders.
+    /// The project a workspace belongs to; `None` for session folders and Home.
     fn project_of(&self, root: &Path) -> Option<PathBuf> {
         let sessions = crate::workspace::project_naming::automation_sessions_root();
-        (!root.starts_with(&sessions)).then(|| {
+        (!root.starts_with(&sessions) && !crate::workspace::home::is_home(root)).then(|| {
             crate::workspace::project_naming::sidebar_project_root(
                 &root.to_path_buf(),
                 &self.projects,
@@ -1012,12 +1100,17 @@ fn projects(args: &[String]) -> Result<String, String> {
                 rows,
                 |row| text(row, "path"),
                 |row| format!("{}\t{}", text(row, "name"), text(row, "path")),
-                "No projects are open in Dragent.",
+                &crate::i18n::translate(
+                    "cli.no-projects-are-open-in-dragent",
+                    "No projects are open in Dragent.",
+                ),
             ))
         }
         "add" => add_project(&flags),
-        other => Err(format!(
-            "unknown projects command “{other}” (use list or add)"
+        other => Err(crate::i18n::translate_fmt(
+            "cli.unknown-projects-command-use-list-or-add",
+            "unknown projects command “{command}” (use list or add)",
+            &[("command", other)],
         )),
     }
 }
@@ -1025,31 +1118,60 @@ fn projects(args: &[String]) -> Result<String, String> {
 /// A folder, or a repository URL to clone first (into `--into`, else the
 /// current folder, like `git clone`).
 fn add_project(flags: &Flags) -> Result<String, String> {
-    let source = flags
-        .argument(0)
-        .ok_or("usage: dragent projects add PATH | URL [--into DIR]")?;
+    let source = flags.argument(0).ok_or_else(|| {
+        crate::i18n::translate(
+            "cli.usage-dragent-projects-add-path-url-into-dir",
+            "usage: dragent projects add PATH | URL [--into DIR]",
+        )
+    })?;
     let path = if looks_like_url(source) {
-        let name = crate::workspace::project_naming::clone_target_name(source)
-            .ok_or_else(|| format!("“{source}” doesn't look like a repository URL"))?;
+        let name =
+            crate::workspace::project_naming::clone_target_name(source).ok_or_else(|| {
+                crate::i18n::translate_fmt(
+                    "cli.source-doesnt-look-like-a-repository-url",
+                    "“{source}” doesn't look like a repository URL",
+                    &[("source", source)],
+                )
+            })?;
         let parent = absolute(flags.value("into").unwrap_or("."));
         let target = parent.join(&name);
         if target.exists() {
-            return Err(format!("{} already exists", target.display()));
+            let target_str = target.display().to_string();
+            return Err(crate::i18n::translate_fmt(
+                "cli.target-already-exists",
+                "{target} already exists",
+                &[("target", target_str.as_str())],
+            ));
         }
         // Git's own progress goes to this terminal.
         let status = std::process::Command::new("git")
             .args(["clone", "--", source])
             .arg(&target)
             .status()
-            .map_err(|error| format!("couldn't run git: {error}"))?;
+            .map_err(|error| {
+                let error_str = error.to_string();
+                crate::i18n::translate_fmt(
+                    "cli.couldnt-run-git-error",
+                    "couldn't run git: {error}",
+                    &[("error", error_str.as_str())],
+                )
+            })?;
         if !status.success() {
-            return Err("git clone failed".into());
+            return Err(crate::i18n::translate(
+                "cli.git-clone-failed",
+                "git clone failed",
+            ));
         }
         target
     } else {
         let path = absolute(source);
         if !path.is_dir() {
-            return Err(format!("{} isn't a folder", path.display()));
+            let path_str = path.display().to_string();
+            return Err(crate::i18n::translate_fmt(
+                "cli.path-isnt-a-folder",
+                "{path} isn't a folder",
+                &[("path", path_str.as_str())],
+            ));
         }
         path
     };
@@ -1060,7 +1182,12 @@ fn add_project(flags: &Flags) -> Result<String, String> {
     if flags.quiet {
         return Ok(path.display().to_string());
     }
-    Ok(format!("Added {} to Dragent", path.display()))
+    let path_str = path.display().to_string();
+    Ok(crate::i18n::translate_fmt(
+        "cli.added-path-to-dragent",
+        "Added {path} to Dragent",
+        &[("path", path_str.as_str())],
+    ))
 }
 
 fn looks_like_url(source: &str) -> bool {
@@ -1076,9 +1203,11 @@ fn workspaces(args: &[String]) -> Result<String, String> {
         "list" => list_workspaces(&flags),
         "create" | "new" => create_workspace(&flags),
         "delete" | "remove" => delete_workspace(&flags),
-        "help" => Ok(HELP.trim_end().to_string()),
-        other => Err(format!(
-            "unknown workspaces command “{other}” (use list, create or delete)"
+        "help" => Ok(help_output("cli.workspaces.help", HELP.trim_end())),
+        other => Err(crate::i18n::translate_fmt(
+            "cli.unknown-workspaces-command-use-list-create-or-delete",
+            "unknown workspaces command “{command}” (use list, create or delete)",
+            &[("command", other)],
         )),
     }
 }
@@ -1124,7 +1253,7 @@ fn list_workspaces(flags: &Flags) -> Result<String, String> {
             let project = row["project"]
                 .as_str()
                 .map(|project| project_name(Path::new(project)))
-                .unwrap_or_else(|| "Sessions".into());
+                .unwrap_or_else(|| crate::i18n::translate("cli.sessions", "Sessions"));
             let agents = row["agents"]
                 .as_array()
                 .map(|agents| {
@@ -1149,7 +1278,7 @@ fn list_workspaces(flags: &Flags) -> Result<String, String> {
                 text(row, "path")
             )
         },
-        "No workspaces.",
+        &crate::i18n::translate("cli.no-workspaces", "No workspaces."),
     ))
 }
 
@@ -1164,7 +1293,12 @@ fn chosen_project_at(project: Option<&str>) -> Result<PathBuf, String> {
     if let Some(project) = project {
         let project = absolute(project);
         if !project.is_dir() {
-            return Err(format!("{} isn't a folder", project.display()));
+            let project_str = project.display().to_string();
+            return Err(crate::i18n::translate_fmt(
+                "cli.project-isnt-a-folder",
+                "{project} isn't a folder",
+                &[("project", project_str.as_str())],
+            ));
         }
         return Ok(project);
     }
@@ -1183,7 +1317,10 @@ fn chosen_project_at(project: Option<&str>) -> Result<PathBuf, String> {
     }
     match projects.as_slice() {
         [only] => Ok(only.clone()),
-        _ => Err("pass --project PATH (see `dragent projects list`)".into()),
+        _ => Err(crate::i18n::translate(
+            "cli.pass-project-path-see-dragent-projects-list",
+            "pass --project PATH (see `dragent projects list`)",
+        )),
     }
 }
 
@@ -1191,22 +1328,28 @@ fn create_workspace(flags: &Flags) -> Result<String, String> {
     let project = chosen_project(flags)?;
     let local = flags.on("local");
     if !local && crate::workspace::project_sidebar::detect::find_git_root(&project).is_none() {
-        return Err(format!(
-            "{} isn't a git repository; use --local to work in its folder directly",
-            project.display()
+        let project_str = project.display().to_string();
+        return Err(crate::i18n::translate_fmt(
+            "cli.project-isnt-a-git-repository-use-local",
+            "{project} isn't a git repository; use --local to work in its folder directly",
+            &[("project", project_str.as_str())],
         ));
     }
     let pull_request = match flags.value("pr") {
-        Some(number) => Some(
-            number
-                .trim_start_matches('#')
-                .parse::<u32>()
-                .map_err(|_| format!("--pr takes a pull request number, not “{number}”"))?,
-        ),
+        Some(number) => Some(number.trim_start_matches('#').parse::<u32>().map_err(|_| {
+            crate::i18n::translate_fmt(
+                "cli.pr-takes-a-pull-request-number-not-number",
+                "--pr takes a pull request number, not “{number}”",
+                &[("number", number)],
+            )
+        })?),
         None => None,
     };
     if local && (pull_request.is_some() || flags.value("branch").is_some()) {
-        return Err("--local uses the project's checkout as it is: drop --pr and --branch".into());
+        return Err(crate::i18n::translate(
+            "cli.local-uses-project-checkout-drop-pr-branch",
+            "--local uses the project's checkout as it is: drop --pr and --branch",
+        ));
     }
     let agent = flags.value("agent").map(agent_key).transpose()?;
     let model = flags.value("model").map(str::to_string);
@@ -1227,6 +1370,9 @@ fn create_workspace(flags: &Flags) -> Result<String, String> {
             tags: flags.all("tag"),
             model,
             background: false,
+            chat: false,
+            full_access: false,
+            team: None,
         },
         false,
     )?;
@@ -1241,58 +1387,93 @@ fn create_workspace(flags: &Flags) -> Result<String, String> {
     if flags.quiet {
         return Ok(path);
     }
-    Ok(format!(
-        "Created workspace “{}”{} at {path}{}",
-        response.title.as_deref().unwrap_or("-"),
-        response
-            .branch
-            .as_deref()
-            .map(|branch| format!(" on branch {branch}"))
-            .unwrap_or_default(),
-        match (&response.agent, &response.agent_id) {
-            (Some(agent), Some(id)) => format!(
-                ", with {agent} working in it (agent {})",
-                &id[..8.min(id.len())]
-            ),
-            (Some(agent), None) => format!(", with {agent} working in it"),
-            _ => String::new(),
-        },
+    let title = response.title.as_deref().unwrap_or("-").to_string();
+    let branch_part = response
+        .branch
+        .as_deref()
+        .map(|branch| {
+            crate::i18n::translate_fmt(
+                "cli.on-branch-branch",
+                " on branch {branch}",
+                &[("branch", branch)],
+            )
+        })
+        .unwrap_or_default();
+    let agent_part = match (&response.agent, &response.agent_id) {
+        (Some(agent), Some(id)) => {
+            let short = id[..8.min(id.len())].to_string();
+            crate::i18n::translate_fmt(
+                "cli.with-agent-working-in-it-agent-id",
+                ", with {agent} working in it (agent {id})",
+                &[("agent", agent.as_str()), ("id", short.as_str())],
+            )
+        }
+        (Some(agent), None) => crate::i18n::translate_fmt(
+            "cli.with-agent-working-in-it",
+            ", with {agent} working in it",
+            &[("agent", agent.as_str())],
+        ),
+        _ => String::new(),
+    };
+    Ok(crate::i18n::translate_fmt(
+        "cli.created-workspace-title-at-path-agent",
+        "Created workspace “{title}”{branch} at {path}{agent}",
+        &[
+            ("title", title.as_str()),
+            ("branch", branch_part.as_str()),
+            ("path", path.as_str()),
+            ("agent", agent_part.as_str()),
+        ],
     ))
 }
 
 /// Close a workspace and remove its worktree. Refuses when that would lose
 /// work, unless `--force`.
 fn delete_workspace(flags: &Flags) -> Result<String, String> {
-    let path = absolute(
-        flags
-            .argument(0)
-            .ok_or("usage: dragent workspaces delete PATH [--force]")?,
-    );
+    let path = absolute(flags.argument(0).ok_or_else(|| {
+        crate::i18n::translate(
+            "cli.usage-dragent-workspaces-delete-path-force",
+            "usage: dragent workspaces delete PATH [--force]",
+        )
+    })?);
     let saved = saved()?;
     let workspace = saved
         .workspaces
         .iter()
         .find(|workspace| workspace.root == path)
         .ok_or_else(|| {
-            format!(
-                "{} isn't a workspace in Dragent (see `dragent workspaces list`)",
-                path.display()
+            let path_str = path.display().to_string();
+            crate::i18n::translate_fmt(
+                "cli.path-isnt-a-workspace-in-dragent",
+                "{path} isn't a workspace in Dragent (see `dragent workspaces list`)",
+                &[("path", path_str.as_str())],
             )
         })?;
     let main_checkout = saved.projects.contains(&workspace.root);
     if !flags.on("force") {
         let blockers = delete_blockers(&workspace.root, main_checkout);
         if !blockers.agents.is_empty() {
-            return Err(format!(
-                "agents are still working in it: {}. Stop them, or add --force",
-                blockers.agents.join(", ")
+            let agents = blockers.agents.join(", ");
+            return Err(crate::i18n::translate_fmt(
+                "cli.agents-still-working-stop-or-force",
+                "agents are still working in it: {agents}. Stop them, or add --force",
+                &[("agents", agents.as_str())],
             ));
         }
         let changes = blockers.changes;
         if changes > 0 {
-            return Err(format!(
-                "it has {changes} uncommitted change{} that removing the worktree would lose. Commit them, or add --force",
-                if changes == 1 { "" } else { "s" }
+            let changes_str = changes.to_string();
+            if changes == 1 {
+                return Err(crate::i18n::translate_fmt(
+                    "cli.uncommitted-change-lost-commit-or-force-one",
+                    "it has {changes} uncommitted change that removing the worktree would lose. Commit them, or add --force",
+                    &[("changes", changes_str.as_str())],
+                ));
+            }
+            return Err(crate::i18n::translate_fmt(
+                "cli.uncommitted-change-lost-commit-or-force-other",
+                "it has {changes} uncommitted changes that removing the worktree would lose. Commit them, or add --force",
+                &[("changes", changes_str.as_str())],
             ));
         }
     }
@@ -1306,13 +1487,19 @@ fn delete_workspace(flags: &Flags) -> Result<String, String> {
     if flags.quiet {
         return Ok(path.display().to_string());
     }
+    let title = workspace.title.clone();
     Ok(if main_checkout {
-        format!(
-            "Closed {} in Dragent (it's the project's own checkout, so its files stay)",
-            workspace.title
+        crate::i18n::translate_fmt(
+            "cli.closed-title-in-dragent-files-stay",
+            "Closed {title} in Dragent (it's the project's own checkout, so its files stay)",
+            &[("title", title.as_str())],
         )
     } else {
-        format!("Deleted workspace {} and its worktree", workspace.title)
+        crate::i18n::translate_fmt(
+            "cli.deleted-workspace-title-and-worktree",
+            "Deleted workspace {title} and its worktree",
+            &[("title", title.as_str())],
+        )
     })
 }
 
@@ -1344,7 +1531,10 @@ pub(crate) fn delete_blockers(root: &Path, main_checkout: bool) -> DeleteBlocker
 /// Changed or untracked files in a checkout (0 if git can't tell).
 fn uncommitted_changes(root: &Path) -> usize {
     let mut command = std::process::Command::new("git");
-    command.args(["status", "--porcelain"]).current_dir(root);
+    command
+        .args(["status", "--porcelain"])
+        .envs([dragent_host::GIT_NO_LOCKS])
+        .current_dir(root);
     if let Some(ceilings) = dragent_host::git_ceiling_env() {
         command.env("GIT_CEILING_DIRECTORIES", ceilings);
     }
@@ -1362,7 +1552,12 @@ fn open(args: &[String]) -> Result<String, String> {
     let flags = Flags::parse(args)?;
     let path = absolute(flags.positional.first().map(String::as_str).unwrap_or("."));
     if !path.is_dir() {
-        return Err(format!("{} isn't a folder", path.display()));
+        let path_str = path.display().to_string();
+        return Err(crate::i18n::translate_fmt(
+            "cli.path-isnt-a-folder-2",
+            "{path} isn't a folder",
+            &[("path", path_str.as_str())],
+        ));
     }
     let response = ask_app(requests::Request::Open { path: path.clone() }, true)?;
     if flags.json {
@@ -1371,7 +1566,12 @@ fn open(args: &[String]) -> Result<String, String> {
     if flags.quiet {
         return Ok(path.display().to_string());
     }
-    Ok(format!("Opened {} in Dragent", path.display()))
+    let path_str = path.display().to_string();
+    Ok(crate::i18n::translate_fmt(
+        "cli.opened-path-in-dragent",
+        "Opened {path} in Dragent",
+        &[("path", path_str.as_str())],
+    ))
 }
 
 /// `dragent open-url URL`, the `BROWSER` of Dragent's terminals: the open
@@ -1382,7 +1582,12 @@ fn open_url(args: &[String]) -> Result<String, String> {
         .iter()
         .map(|arg| arg.trim())
         .find(|arg| !arg.is_empty())
-        .ok_or("usage: dragent open-url URL")?;
+        .ok_or_else(|| {
+            crate::i18n::translate(
+                "cli.usage-dragent-open-url-url",
+                "usage: dragent open-url URL",
+            )
+        })?;
     let opened = instance::app_running()
         && ask_app(
             requests::Request::OpenLink {
@@ -1410,11 +1615,14 @@ fn system_open(url: &str) -> Result<(), String> {
     } else {
         std::process::Command::new("xdg-open")
     };
-    command
-        .arg(url)
-        .no_window()
-        .status()
-        .map_err(|error| format!("Couldn't open {url}: {error}"))?;
+    command.arg(url).no_window().status().map_err(|error| {
+        let error_str = error.to_string();
+        crate::i18n::translate_fmt(
+            "cli.couldnt-open-url-error",
+            "Couldn't open {url}: {error}",
+            &[("url", url), ("error", error_str.as_str())],
+        )
+    })?;
     Ok(())
 }
 
@@ -1425,9 +1633,15 @@ fn request_status(args: &[String]) -> Result<String, String> {
         Failure::new(
             Status::InvalidInput,
             "usage",
-            "usage: dragent requests show REQUEST_ID",
+            crate::i18n::translate(
+                "cli.usage-dragent-requests-show-request-id",
+                "usage: dragent requests show REQUEST_ID",
+            ),
         )
-        .next("A timed-out command's failure has the id in request_id.")
+        .next(crate::i18n::translate(
+            "cli.timed-out-command-failure-has-id",
+            "A timed-out command's failure has the id in request_id.",
+        ))
         .encode()
     };
     let words: Vec<&String> = args.iter().filter(|arg| !arg.starts_with("--")).collect();
@@ -1437,11 +1651,11 @@ fn request_status(args: &[String]) -> Result<String, String> {
     let report = match requests::inspect(&requests::folder(), id) {
         requests::State::Queued => serde_json::json!({
             "request_id": id, "state": "queued",
-            "message": "Written, but the app hasn't taken it yet."
+            "message": crate::i18n::translate("cli.request-written-app-hasnt-taken-it", "Written, but the app hasn't taken it yet.")
         }),
         requests::State::InProgress => serde_json::json!({
             "request_id": id, "state": "in_progress",
-            "message": "The app took it and hasn't answered yet."
+            "message": crate::i18n::translate("cli.app-took-it-hasnt-answered", "The app took it and hasn't answered yet.")
         }),
         requests::State::Done(response) => {
             let mut done =
@@ -1455,7 +1669,7 @@ fn request_status(args: &[String]) -> Result<String, String> {
         }
         requests::State::Unknown => serde_json::json!({
             "request_id": id, "state": "unknown",
-            "message": "No such request here: it was never made, its answer was already collected, or it expired (answers are kept a day)."
+            "message": crate::i18n::translate("cli.no-such-request-expired", "No such request here: it was never made, its answer was already collected, or it expired (answers are kept a day).")
         }),
     };
     Ok(pretty(report))
@@ -1488,16 +1702,39 @@ fn status(args: &[String]) -> Result<String, String> {
             "remote_machines": remote_machines,
         })));
     }
-    Ok(format!(
-        "App: {}\nVersion: {}\nOrganisation: {organisation}\nMachine: {} (this computer){}",
-        if running { "running" } else { "not running" },
-        env!("CARGO_PKG_VERSION"),
-        machine["name"].as_str().unwrap_or_default(),
-        if remote_machines > 0 {
-            format!("\nRemote machines: {remote_machines} (`dragent machines list`)")
-        } else {
-            String::new()
-        },
+    let version = env!("CARGO_PKG_VERSION").to_string();
+    let machine_name = machine["name"].as_str().unwrap_or_default().to_string();
+    let remote_part = if remote_machines > 0 {
+        let count = remote_machines.to_string();
+        crate::i18n::translate_fmt(
+            "cli.remote-machines-dragent-machines-list",
+            "\nRemote machines: {count} (`dragent machines list`)",
+            &[("count", count.as_str())],
+        )
+    } else {
+        String::new()
+    };
+    Ok(crate::i18n::translate_fmt(
+        "cli.app-state-version-organisation-machine-remote",
+        "App: {state}\nVersion: {version}\nOrganisation: {organisation}\nMachine: {machine} (this computer){remote}",
+        &[
+            (
+                "state",
+                crate::i18n::translate(
+                    if running {
+                        "cli.app-state-running"
+                    } else {
+                        "cli.app-state-not-running"
+                    },
+                    if running { "running" } else { "not running" },
+                )
+                .as_str(),
+            ),
+            ("version", version.as_str()),
+            ("organisation", organisation.as_str()),
+            ("machine", machine_name.as_str()),
+            ("remote", remote_part.as_str()),
+        ],
     ))
 }
 
@@ -1506,7 +1743,7 @@ fn installed_agents(flags: &Flags) -> String {
     let installed = crate::workspace::detect_prompt_agents();
     let rows = PromptAgent::ALL
         .into_iter()
-        .filter(|agent| *agent == PromptAgent::Dragent || installed.contains(agent))
+        .filter(|agent| crate::agent_offer::is_own(*agent) || installed.contains(agent))
         .map(|agent| {
             serde_json::json!({
                 "key": agent.command_key(),
@@ -1520,7 +1757,7 @@ fn installed_agents(flags: &Flags) -> String {
         rows,
         |row| text(row, "key"),
         |row| format!("{}\t{}", text(row, "key"), text(row, "name")),
-        "No agents found.",
+        &crate::i18n::translate("cli.no-agents-found", "No agents found."),
     )
 }
 

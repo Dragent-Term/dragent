@@ -11,9 +11,8 @@ fn main() {
         (
             [245u8, 245, 247],
             Palette {
-                curtains: [[20, 104, 157], [29, 88, 157], [24, 96, 157]],
+                word: [[20, 104, 157], [29, 88, 157]],
                 stars: [28, 28, 30],
-                curtain_alpha: 0.5,
                 star_alpha: 0.45,
                 haze_alpha: 0.05,
                 light: true,
@@ -23,9 +22,8 @@ fn main() {
         (
             [8u8, 8, 10],
             Palette {
-                curtains: [[0, 194, 255], [193, 227, 254], [96, 210, 255]],
+                word: [[0, 194, 255], [193, 227, 254]],
                 stars: [230, 236, 255],
-                curtain_alpha: 1.0,
                 star_alpha: 1.0,
                 haze_alpha: 0.12,
                 light: false,

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use warpui::{SingletonEntity, TypedActionView, UpdateModel, UpdateView, ViewContext};
 
 use super::pane::WorkspacePane;
+use super::chat_workers::Work;
 use super::project_workspace_creation::{self, WorkspaceNames};
 use super::view::WorkspaceView;
 use super::{ProjectFolderIntent, PromptAgent, WorkspaceAction};
@@ -25,6 +26,23 @@ struct NewWorkspace {
     tags: Vec<String>,
     model: Option<String>,
     background: bool,
+    chat: bool,
+    full_access: bool,
+    /// The team it works for.
+    team: Option<String>,
+}
+
+/// `Request::StartAgent`.
+struct NewAgent {
+    workspace: PathBuf,
+    agent: Option<String>,
+    prompt: String,
+    model: Option<String>,
+    account: dragent_host::agent_accounts::Selection,
+    chat: bool,
+    full_access: bool,
+    /// The team it works for.
+    team: Option<String>,
 }
 
 impl WorkspaceView {
@@ -65,6 +83,9 @@ impl WorkspaceView {
                 tags,
                 model,
                 background,
+                chat,
+                full_access,
+                team,
             } => {
                 match self.cli_agent(agent.as_deref(), &prompt) {
                     Ok(agent) => self.create_workspace_for_cli(
@@ -82,6 +103,9 @@ impl WorkspaceView {
                             tags,
                             model,
                             background,
+                            chat,
+                            full_access,
+                            team,
                         },
                         ctx,
                     ),
@@ -96,14 +120,26 @@ impl WorkspaceView {
                 agent,
                 prompt,
                 model,
-            } => self.start_agent_for_cli(
-                &workspace,
-                agent.as_deref(),
-                &prompt,
-                model.as_deref(),
-                &account,
-                ctx,
-            ),
+                chat,
+                full_access,
+                team,
+            } => {
+                let new = NewAgent {
+                    workspace,
+                    agent,
+                    prompt,
+                    model,
+                    account,
+                    chat,
+                    full_access,
+                    team,
+                };
+                match self.start_agent_for_cli(id, new, ctx) {
+                    Some(answer) => answer,
+                    // Answered when its chat has started.
+                    None => return,
+                }
+            }
             Request::DeleteWorkspace { path } => self.delete_workspace_for_cli(&path, ctx),
             Request::Organisations => self.organisations_for_cli(ctx),
             Request::SwitchOrganisation { organisation } => {
@@ -227,6 +263,11 @@ impl WorkspaceView {
                 // Answered once the page has done it.
                 None => return,
             },
+            Request::PagePreview { html, width } => {
+                // Answered once the page has drawn itself.
+                self.page_preview_for_cli(id.to_string(), &html, width, ctx);
+                return;
+            }
             Request::OpenLink { url } => {
                 self.open_link(&url, ctx);
                 Response::done()
@@ -238,6 +279,12 @@ impl WorkspaceView {
                 arguments,
             } => {
                 self.pane_tool_for_cli(pane.as_deref(), terminal.as_deref(), &tool, &arguments, ctx)
+            }
+            Request::OpenInEditor { pane, terminal, folder, arguments } => {
+                let asker = super::editor_tools::Asker { pane, terminal, folder };
+                self.open_in_editor_for_cli(id, asker, &arguments, ctx);
+                // Answered when the file is found.
+                return;
             }
             Request::StopAgent { pane } => {
                 let closed =
@@ -268,6 +315,8 @@ impl WorkspaceView {
                 &WorkspaceAction::SelectProjectWorkspace { workspace_id },
                 ctx,
             );
+        } else if super::home::is_home(&path) {
+            self.open_home_chat(ctx);
         } else if path.is_dir() {
             self.receive_project_folder(path.clone(), ProjectFolderIntent::OpenFolder, ctx);
         } else {
@@ -294,18 +343,24 @@ impl WorkspaceView {
         if new.background && new.command.is_some() {
             return fail(
                 &id,
-                "A workspace opened in the background can't run a command yet.".into(),
+                crate::i18n::translate(
+                    "workspace.cli_requests.a-workspace-opened-in-the-background-can-t-run-a",
+                    "A workspace opened in the background can't run a command yet.",
+                ),
             );
         }
         if let Some(agent) = new.agent {
-            if let Err(error) = Self::agent_launch(agent, new.model.as_deref()) {
+            if let Err(error) = Self::agent_launch(agent, new.model.as_deref(), new.full_access) {
                 return fail(&id, error);
             }
         }
         if crate::remote_fs::resolve(&new.project).is_some() {
             return fail(
                 &id,
-                "Projects on other machines can't get workspaces from the command line yet.".into(),
+                crate::i18n::translate(
+                    "workspace.cli_requests.projects-on-other-machines-can-t-get-workspaces",
+                    "Projects on other machines can't get workspaces from the command line yet.",
+                ),
             );
         }
         if new.local {
@@ -337,7 +392,7 @@ impl WorkspaceView {
                 .clone()
                 .or_else(|| branch.clone())
                 .unwrap_or_else(|| super::project_naming::worktree_project_name(&root));
-            self.finish_cli_workspace(id, root.clone(), root, branch, title, new, ctx);
+            self.finish_cli_workspace(id, root.clone(), root, branch, title, new, None, ctx);
             return;
         }
         // A multi-repo project materializes a task folder instead of a
@@ -366,6 +421,7 @@ impl WorkspaceView {
         let base_branch = new.base_branch.clone();
         let pull_request = new.pull_request;
         let source = repo.clone();
+        let team = new.team.clone();
         ctx.spawn(
             async move {
                 let names = match (pull_request, branch) {
@@ -378,7 +434,7 @@ impl WorkspaceView {
                         branch: format!("pr-{number}"),
                     },
                     (None, None) => {
-                        project_workspace_creation::generate_names(&naming_prompt, naming_agent)
+                        project_workspace_creation::generate_names(&naming_prompt, naming_agent, &source)
                             .await
                     }
                 };
@@ -397,6 +453,9 @@ impl WorkspaceView {
                     .await
                     .map_err(|error| format!("Could not create task folder: {error}"))??;
                     let init_path = std::path::PathBuf::from(&manifest.task_root);
+                    if let Some(team) = &team {
+                        crate::teams::workers::note_folder(&init_path, team);
+                    }
                     tokio::task::spawn_blocking(move || {
                         super::workspace_setup::init_at_creation(&init_path, true)
                     })
@@ -426,6 +485,10 @@ impl WorkspaceView {
                 })
                 .await
                 .map_err(|error| format!("Could not create worktree: {error}"))??;
+                // A worker's checkout is known as one before anything shows it.
+                if let Some(team) = &team {
+                    crate::teams::workers::note_folder(&path, team);
+                }
                 // wait_for_setup: awaited here so the first agent
                 // starts only after setup completes; otherwise init
                 // keeps running in the background as before.
@@ -451,7 +514,25 @@ impl WorkspaceView {
                     // wait_for_setup set it) in the creation future;
                     // here only the ask-policy prompt is recorded.
                     view.note_creation_setup_prompt(&path, ctx);
-                    view.finish_cli_workspace(id, repo, path, Some(branch), title, new, ctx);
+                    let agent = new.agent.filter(|_| new.chat);
+                    let Some(agent) = agent else {
+                        view.finish_cli_workspace(id, repo, path, Some(branch), title, new, None, ctx);
+                        return;
+                    };
+                    let work = Work {
+                        folder: path.clone(),
+                        agent: agent.command_key().to_string(),
+                        prompt: new.prompt.clone(),
+                        model: new.model.clone(),
+                        account: Default::default(),
+                        team: new.team.clone(),
+                    };
+                    let show = move |view: &mut Self, id, chat, ctx: &mut ViewContext<Self>| {
+                        view.finish_cli_workspace(
+                            id, repo, path, Some(branch), title, new, Some(chat), ctx,
+                        )
+                    };
+                    view.start_chat_worker(id, work, show, ctx);
                 }
                 Err(error) => CliInbox::respond(&id, &Response::failed(error)),
             },
@@ -469,12 +550,17 @@ impl WorkspaceView {
         branch: Option<String>,
         title: String,
         new: NewWorkspace,
+        chat: Option<uuid::Uuid>,
         ctx: &mut ViewContext<Self>,
     ) {
         if !self.open_project_roots.contains(&project) {
             self.open_project_roots.push(project.clone());
         }
-        let opened = if new.background {
+        let opened = if let (Some(chat), Some(agent)) = (chat, new.agent) {
+            let tab = self.worker_chat_tab(chat, agent.command_key(), root.clone(), ctx);
+            self.park_new_surface(root.clone(), title.clone(), tab);
+            Ok(chat)
+        } else if new.background {
             // In the sidebar, its agent at work, without leaving what's in front.
             self.agent_tab(
                 root.clone(),
@@ -482,12 +568,16 @@ impl WorkspaceView {
                 new.agent,
                 &new.prompt,
                 new.model.as_deref(),
+                new.full_access,
                 false,
                 &dragent_host::agent_accounts::Selection::Inherit,
                 ctx,
             )
             .map(|tab| {
                 let pane = tab.pane.pane_uuid(ctx);
+                if let Some(team) = &new.team {
+                    crate::teams::workers::note_session(pane, team);
+                }
                 self.park_new_surface(root.clone(), title.clone(), tab);
                 pane
             })
@@ -574,23 +664,21 @@ impl WorkspaceView {
     /// sidebar, in a tab of its own, without switching to it.
     fn start_agent_for_cli(
         &mut self,
-        workspace: &Path,
-        agent: Option<&str>,
-        prompt: &str,
-        model: Option<&str>,
-        account: &dragent_host::agent_accounts::Selection,
+        id: &str,
+        new: NewAgent,
         ctx: &mut ViewContext<Self>,
-    ) -> Response {
-        let Some(workspace_id) = self.workspace_for(workspace) else {
-            return Response::failed(format!(
+    ) -> Option<Response> {
+        let failed = |why: String| Some(Response::failed(why));
+        let Some(workspace_id) = self.workspace_for(&new.workspace) else {
+            return failed(format!(
                 "{} isn't a workspace in Dragent.",
-                workspace.display()
+                new.workspace.display()
             ));
         };
-        let agent = match self.cli_agent(agent, prompt) {
+        let agent = match self.cli_agent(new.agent.as_deref(), &new.prompt) {
             Ok(Some(agent)) => agent,
-            Ok(None) => return Response::failed("What should the agent do? Pass a prompt."),
-            Err(error) => return Response::failed(error),
+            Ok(None) => return failed("What should the agent do? Pass a prompt.".into()),
+            Err(error) => return failed(error),
         };
         let root = self
             .workspaces
@@ -598,27 +686,53 @@ impl WorkspaceView {
             .find(|known| known.id == workspace_id)
             .map(|known| (known.root.clone(), known.title.clone()));
         let Some((root, title)) = root else {
-            return Response::failed("That workspace closed.");
+            return failed("That workspace closed.".into());
         };
-        match self.add_agent_surface(
+        let started = move |pane: uuid::Uuid, root: PathBuf| Response {
+            ok: true,
+            workspace: Some(root),
+            title: Some(title),
+            agent: Some(agent.command_key().to_string()),
+            agent_id: Some(pane.to_string()),
+            ..Response::default()
+        };
+        if new.chat {
+            let work = Work {
+                folder: root.clone(),
+                agent: agent.command_key().to_string(),
+                prompt: new.prompt,
+                model: new.model,
+                account: new.account,
+                team: new.team,
+            };
+            let show = move |view: &mut Self, id: String, chat, ctx: &mut ViewContext<Self>| {
+                let tab = view.worker_chat_tab(chat, agent.command_key(), root.clone(), ctx);
+                view.add_parked_surface(workspace_id, tab);
+                view.sync_left_panel(ctx);
+                view.save_session(ctx);
+                CliInbox::respond(&id, &started(chat, root));
+            };
+            self.start_chat_worker(id.to_string(), work, show, ctx);
+            return None;
+        }
+        Some(match self.add_agent_surface(
             workspace_id,
             root.clone(),
             agent,
-            prompt,
-            model,
-            account,
+            &new.prompt,
+            new.model.as_deref(),
+            new.full_access,
+            &new.account,
             ctx,
         ) {
-            Ok(pane) => Response {
-                ok: true,
-                workspace: Some(root),
-                title: Some(title),
-                agent: Some(agent.command_key().to_string()),
-                agent_id: Some(pane.to_string()),
-                ..Response::default()
-            },
+            Ok(pane) => {
+                if let Some(team) = &new.team {
+                    crate::teams::workers::note_session(pane, team);
+                }
+                started(pane, root)
+            }
             Err(error) => Response::failed(error),
-        }
+        })
     }
 
     /// `dragent agents stop`: close the tab showing pane `pane` (ending its
@@ -629,6 +743,9 @@ impl WorkspaceView {
         pane: uuid::Uuid,
         ctx: &mut ViewContext<Self>,
     ) -> bool {
+        let pane = super::chat_tabs::pane_of(pane);
+        // Asked for by whoever leads it: not a question for the person.
+        self.chat_tabs.let_go(pane);
         let shows = |tab: &super::view::PaneTab, ctx: &ViewContext<Self>| {
             !tab.pane.is_settings() && tab.pane.pane_uuid(ctx) == pane
         };

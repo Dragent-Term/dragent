@@ -71,9 +71,10 @@ fn allowed_in(dir: &Path) -> std::collections::BTreeSet<SyncAgent> {
 
 fn set_allowed_in(dir: &Path, agent: SyncAgent, on: bool) -> Result<(), String> {
     if !NEEDS_OWN_SETTINGS.contains(&agent) {
-        return Err(format!(
-            "{} gets Dragent's tools at launch; nothing to allow.",
-            agent.label()
+        return Err(crate::i18n::translate_fmt(
+            "integrations.agents.launch-tools",
+            "{agent} gets Dragent's tools at launch; nothing to allow.",
+            &[("agent", agent.label())],
         ));
     }
     let mut agents = allowed_in(dir);
@@ -102,7 +103,7 @@ fn set_allowed_in(dir: &Path, agent: SyncAgent, on: bool) -> Result<(), String> 
 pub fn set_allowed(agent: SyncAgent, on: bool) -> Result<(), String> {
     set_allowed_in(&dragent_paths::home(), agent, on)?;
     let entries = user_servers().ok_or(
-        "Your MCP servers file couldn't be read, so other agents' settings were left as they are.",
+        crate::i18n::translate("integrations.agents.servers-unreadable", "Your MCP servers file couldn't be read, so other agents' settings were left as they are."),
     )?;
     let report = crate::agent::mcp_agent_sync::sync_agents(&entries);
     if let Some(summary) = report.summary() {
@@ -256,9 +257,10 @@ pub fn sync_in_background() {
             .cloned()
             .collect();
         if !removed.is_empty() {
-            crate::cli::agent_skill::add_cleanup_note(&format!(
-                "Removed Dragent's tools from the settings of {}.",
-                removed.join(", ")
+            crate::cli::agent_skill::add_cleanup_note(&crate::i18n::translate_fmt(
+                "integrations.agents.removed-tools",
+                "Removed Dragent's tools from the settings of {agents}.",
+                &[("agents", &removed.join(", "))],
             ));
         }
         // Each connected machine takes out what it wrote into its agents'

@@ -358,14 +358,15 @@ impl Entity for AutomationsView {
 
 fn editor(
     ctx: &mut ViewContext<AutomationsView>,
-    placeholder: &'static str,
+    placeholder: &str,
     ui_font: FamilyId,
     theme: Theme,
     mode: InputMode,
 ) -> ViewHandle<InputEditor> {
+    let placeholder = placeholder.to_string();
     ctx.add_typed_action_view(move |inner| {
         InputEditor::new(
-            placeholder,
+            &placeholder,
             ui_font,
             crate::theme::type_scale::body(),
             theme.main_text(),
@@ -389,17 +390,29 @@ impl AutomationsView {
         mono_font: FamilyId,
         theme: Theme,
     ) -> Self {
-        let search_editor = editor(ctx, "Search", ui_font, theme, plain("automations_search"));
+        let search_editor = editor(
+            ctx,
+            &crate::i18n::translate("automations.search.placeholder", &crate::i18n::translate("workspace.project_sidebar.tab-search", &crate::i18n::translate("automations.search.placeholder", &crate::i18n::translate("workspace.project_sidebar.tab-search", "Search")))),
+            ui_font,
+            theme,
+            plain("automations_search"),
+        );
         let name_editor = editor(
             ctx,
-            "Weekly dependency check",
+            &crate::i18n::translate(
+                "automations.form.name-placeholder",
+                "Weekly dependency check",
+            ),
             ui_font,
             theme,
             plain("automation_name"),
         );
         let prompt_editor = editor(
             ctx,
-            "What should the agent do each time it runs?",
+            &crate::i18n::translate(
+                "automations.form.prompt-placeholder",
+                "What should the agent do each time it runs?",
+            ),
             ui_font,
             theme,
             InputMode::MultiLine {
@@ -409,7 +422,7 @@ impl AutomationsView {
         );
         let branch_search_editor = editor(
             ctx,
-            "Search branches…",
+            &crate::i18n::translate("automations.branch.search-placeholder", &crate::i18n::translate("workspace.view_build.search-branches", &crate::i18n::translate("automations.branch.search-placeholder", "Search branches…"))),
             ui_font,
             theme,
             plain("automation_branch_search"),
@@ -425,29 +438,37 @@ impl AutomationsView {
         });
         let tag_editor = editor(
             ctx,
-            "Add a sidebar group…",
+            &crate::i18n::translate(
+                "automations.workspace.tag-placeholder",
+                "Add a sidebar group…",
+            ),
             ui_font,
             theme,
             plain("automation_tag"),
         );
         let copy_editor = editor(
             ctx,
-            ".env, .env.local",
+            &crate::i18n::translate("automations.workspace.copy-placeholder", ".env, .env.local"),
             ui_font,
             theme,
             plain("automation_copy_files"),
         );
         let watch_query_editor = editor(
             ctx,
-            "What to search for (optional)",
+            &crate::i18n::translate(
+                "automations.watch.query-placeholder",
+                "What to search for (optional)",
+            ),
             ui_font,
             theme,
             plain("automation_watch_query"),
         );
         // Same search field as the prompt screen's agent menu.
+        let agent_search_placeholder =
+            crate::i18n::translate("automations.agent.search-placeholder", &crate::i18n::translate("workspace.view_build.search-agents", &crate::i18n::translate("automations.agent.search-placeholder", "Search agents…")));
         let agent_search_editor = ctx.add_typed_action_view(|inner| {
             let mut editor = InputEditor::new(
-                "Search agents…",
+                agent_search_placeholder.as_str(),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -587,13 +608,12 @@ impl AutomationsView {
     /// The agent "Create with AI" offers first: the last one chosen while
     /// it's still installed (and enabled), else the default.
     pub(crate) fn create_with_ai_agent(&self, app: &AppContext) -> PromptAgent {
-        let autonomy = crate::settings::AppSettings::global().agent.clone();
         AutomationRuntime::as_ref(app)
             .meta(CREATE_WITH_AI_AGENT)
             .and_then(|key| super::executor::prompt_agent(&key))
             .filter(|agent| {
-                (*agent == PromptAgent::Dragent || self.installed_agents.contains(agent))
-                    && !autonomy.is_agent_disabled(agent.command_key())
+                (crate::agent_offer::is_own(*agent) || self.installed_agents.contains(agent))
+                    && crate::agent_offer::offered(agent.command_key())
             })
             .unwrap_or_else(|| self.default_agent())
     }
@@ -616,13 +636,13 @@ impl AutomationsView {
     }
 
     /// A new automation's agent: the configured default when installed and
-    /// enabled, else the first installed and enabled terminal agent, else
-    /// Dragent's own when nothing else qualifies.
+    /// enabled, else the first installed and enabled agent, else the
+    /// usual one, which asks to be set up.
     fn default_agent(&self) -> PromptAgent {
         let autonomy = crate::settings::AppSettings::global().agent.clone();
         let enabled = |agent: &PromptAgent| {
-            (*agent == PromptAgent::Dragent || self.installed_agents.contains(agent))
-                && !autonomy.is_agent_disabled(agent.command_key())
+            (crate::agent_offer::is_own(*agent) || self.installed_agents.contains(agent))
+                && crate::agent_offer::offered(agent.command_key())
         };
         if let Some(key) = autonomy.default_agent.as_deref() {
             if let Some(agent) = super::executor::prompt_agent(key) {
@@ -634,7 +654,7 @@ impl AutomationsView {
         PromptAgent::ALL
             .into_iter()
             .find(|agent| *agent != PromptAgent::Dragent && enabled(agent))
-            .unwrap_or(PromptAgent::Dragent)
+            .unwrap_or(PromptAgent::Claude)
     }
 
     pub(crate) fn mouse_states(&self) -> &RefCell<HashMap<String, MouseStateHandle>> {
@@ -654,19 +674,6 @@ impl AutomationsView {
         self.visible
     }
 
-    /// The app's theme changed: repaint in it.
-    pub(crate) fn set_theme(&mut self, theme: Theme, ctx: &mut ViewContext<Self>) {
-        self.theme = theme;
-        ctx.notify();
-    }
-
-    /// The page's colours, without opening it (previews).
-    #[cfg_attr(target_family = "wasm", allow(dead_code))]
-    pub(crate) fn set_preview_theme(&mut self, theme: Theme, ctx: &mut ViewContext<Self>) {
-        self.theme = theme;
-        ctx.notify();
-    }
-
     /// Called whenever the page opens: what to offer in the pickers.
     pub fn refresh(
         &mut self,
@@ -677,7 +684,7 @@ impl AutomationsView {
         tag_suggestions: Vec<String>,
         ctx: &mut ViewContext<Self>,
     ) {
-        self.theme = theme;
+        self.set_theme(theme, ctx);
         self.projects = projects;
         self.installed_agents = installed_agents;
         self.agents_checking = agents_checking;
@@ -757,7 +764,7 @@ impl AutomationsView {
     }
 
     fn fail(&mut self, error: String) {
-        self.error_is_limit = error == LIMIT_MESSAGE;
+        self.error_is_limit = is_limit_message(&error);
         self.error = Some(error);
     }
 
@@ -823,7 +830,10 @@ impl AutomationsView {
 
     fn start_create(&mut self, template: Option<usize>, ctx: &mut ViewContext<Self>) {
         if AutomationRuntime::as_ref(ctx).at_limit() {
-            self.fail(LIMIT_MESSAGE.into());
+            self.fail(crate::i18n::translate(
+                "automations.limit.message",
+                "The free plan includes 4 automations. Upgrade to Pro for unlimited automations.",
+            ));
             return;
         }
         self.reset_panel_state();
@@ -959,7 +969,10 @@ impl AutomationsView {
             },
             (false, WorkspaceKind::Branch) => {
                 if existing.is_empty() {
-                    return Err("Enter the branch runs should use.".into());
+                    return Err(crate::i18n::translate(
+                        "automations.form.branch-required",
+                        "Enter the branch runs should use.",
+                    ));
                 }
                 WorkspaceMode::ExistingBranch { branch: existing }
             }
@@ -982,16 +995,16 @@ impl AutomationsView {
         let project = if self.form.session {
             PathBuf::new()
         } else {
-            self.form
-                .project
-                .clone()
-                .ok_or_else(|| "Choose a project, or run it as a session.".to_string())?
+            self.form.project.clone().ok_or_else(|| {
+                crate::i18n::translate(
+                    "automations.form.project-required",
+                    "Choose a project, or run it as a session.",
+                )
+            })?
         };
-        let agent = self
-            .form
-            .agent
-            .clone()
-            .ok_or_else(|| "Choose an agent.".to_string())?;
+        let agent = self.form.agent.clone().ok_or_else(|| {
+            crate::i18n::translate("automations.form.agent-required", "Choose an agent.")
+        })?;
         let workspace = self.workspace_mode(ctx)?;
         // A watching automation's schedule is how often it checks.
         let watch = match self.form.watch_service.clone() {
@@ -1009,8 +1022,13 @@ impl AutomationsView {
         } else {
             self.form.schedule()
         };
-        Schedule::parse(&schedule)
-            .map_err(|reason| format!("The schedule isn't valid: {reason}"))?;
+        Schedule::parse(&schedule).map_err(|reason| {
+            crate::i18n::translate_fmt(
+                "automations.form.invalid-schedule",
+                "The schedule isn't valid: {reason}",
+                &[("reason", &reason.to_string())],
+            )
+        })?;
         let now = chrono::Utc::now().timestamp_millis();
         let runtime = AutomationRuntime::as_ref(ctx);
         let mut automation = match self.detail_id().and_then(|id| runtime.automation(&id)) {
@@ -1069,9 +1087,16 @@ impl AutomationsView {
                 self.save_copy_patterns(ctx);
                 if creating {
                     self.panel = None;
-                    self.notice = Some(format!("Created “{}”.", saved.name));
+                    self.notice = Some(crate::i18n::translate_fmt(
+                        "automations.notice.created",
+                        "Created “{name}”.",
+                        &[("name", saved.name.as_str())],
+                    ));
                 } else {
-                    self.notice = Some("Changes saved.".into());
+                    self.notice = Some(crate::i18n::translate(
+                        "automations.notice.saved",
+                        "Changes saved.",
+                    ));
                 }
             }
             Err(error) => self.fail(error),
@@ -1103,9 +1128,17 @@ impl AutomationsView {
                     .read(ctx, |runtime, _| runtime.automation(&id).map(|a| a.name))
                     .unwrap_or_default();
                 self.notice = Some(if enabled {
-                    format!("“{name}” paused.")
+                    crate::i18n::translate_fmt(
+                        "automations.notice.paused",
+                        "“{name}” paused.",
+                        &[("name", name.as_str())],
+                    )
                 } else {
-                    format!("“{name}” resumed.")
+                    crate::i18n::translate_fmt(
+                        "automations.notice.resumed",
+                        "“{name}” resumed.",
+                        &[("name", name.as_str())],
+                    )
                 });
             }
             Err(error) => self.fail(error),
@@ -1120,7 +1153,11 @@ impl AutomationsView {
                 let name = runtime
                     .read(ctx, |runtime, _| runtime.automation(&id).map(|a| a.name))
                     .unwrap_or_default();
-                self.notice = Some(format!("Running “{name}” now."));
+                self.notice = Some(crate::i18n::translate_fmt(
+                    "automations.notice.running",
+                    "Running “{name}” now.",
+                    &[("name", name.as_str())],
+                ));
             }
             Err(error) => self.fail(error),
         }
@@ -1154,7 +1191,10 @@ impl TypedActionView for AutomationsView {
             A::ToggleNewMenu => self.new_menu_open = !self.new_menu_open,
             A::CreateWithAgent(anchor) => {
                 if AutomationRuntime::as_ref(ctx).at_limit() {
-                    self.fail(LIMIT_MESSAGE.into());
+                    self.fail(crate::i18n::translate(
+                        "automations.limit.message",
+                        "The free plan includes 4 automations. Upgrade to Pro for unlimited automations.",
+                    ));
                 } else if self.projects.is_empty() {
                     // Nothing to choose from: it works without a project.
                     self.ai_project = None;
@@ -1234,9 +1274,16 @@ impl TypedActionView for AutomationsView {
             A::RetryAll => {
                 let queued = ctx.update_model(&runtime, |runtime, ctx| runtime.retry_failed(ctx));
                 self.notice = Some(match queued {
-                    0 => "Nothing could be retried.".into(),
-                    1 => "Retrying 1 automation.".into(),
-                    n => format!("Retrying {n} automations."),
+                    0 => crate::i18n::translate(
+                        "automations.retry.none",
+                        "Nothing could be retried.",
+                    ),
+                    1 => crate::i18n::translate("automations.retry-one", "Retrying 1 automation."),
+                    n => crate::i18n::translate_fmt(
+                        "automations.retry-other",
+                        "Retrying {count} automations.",
+                        &[("count", &n.to_string())],
+                    ),
                 });
             }
             A::DismissCliHint => {
@@ -1259,7 +1306,10 @@ impl TypedActionView for AutomationsView {
                     .write(warpui_core::clipboard::ClipboardContent::plain_text(
                         format!("{scheme}://automations/{id}"),
                     ));
-                self.notice = Some("Link copied.".into());
+                self.notice = Some(crate::i18n::translate(
+                    "automations.notice.link-copied",
+                    "Link copied.",
+                ));
             }
             A::CopyRunReply(run_id) => {
                 let reply = AutomationRuntime::as_ref(ctx)
@@ -1269,7 +1319,10 @@ impl TypedActionView for AutomationsView {
                 if let Some(reply) = reply {
                     ctx.clipboard()
                         .write(warpui_core::clipboard::ClipboardContent::plain_text(reply));
-                    self.notice = Some("Reply copied.".into());
+                    self.notice = Some(crate::i18n::translate(
+                        "automations.notice.reply-copied",
+                        "Reply copied.",
+                    ));
                 }
             }
             A::ShowHistory(id) => {
@@ -1349,7 +1402,11 @@ impl TypedActionView for AutomationsView {
                         self.panel = None;
                         self.reset_panel_state();
                     }
-                    self.notice = Some(format!("Deleted “{name}”."));
+                    self.notice = Some(crate::i18n::translate_fmt(
+                        "automations.notice.deleted",
+                        "Deleted “{name}”.",
+                        &[("name", name.as_str())],
+                    ));
                 }
             }
             A::CancelDelete => self.pending_delete = None,
@@ -1373,7 +1430,10 @@ impl TypedActionView for AutomationsView {
                                 self.set_editor_text(&self.prompt_editor.clone(), &prompt, ctx);
                             }
                             self.history_open = false;
-                            self.notice = Some("Prompt restored.".into());
+                            self.notice = Some(crate::i18n::translate(
+                                "automations.notice.prompt-restored",
+                                "Prompt restored.",
+                            ));
                         }
                         Err(error) => self.fail(error),
                     }
@@ -1585,5 +1645,33 @@ impl TypedActionView for AutomationsView {
             self.save(ctx);
         }
         ctx.notify();
+    }
+}
+
+/// The plan-limit error, in English or in the active language: producers
+/// send either the English sentinel or its translation, and both must be
+/// recognised whatever the language is.
+fn is_limit_message(error: &str) -> bool {
+    let limit = crate::i18n::translate(
+        "automations.limit.message",
+        "The free plan includes 4 automations. Upgrade to Pro for unlimited automations.",
+    );
+    error == LIMIT_MESSAGE || error == limit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_limit_message_is_recognised_in_any_language() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("de");
+        assert!(is_limit_message(LIMIT_MESSAGE));
+        assert!(is_limit_message(
+            "Der kostenlose Plan beinhaltet 4 Automatisierungen. Upgrade auf Pro für unbegrenzte Automatisierungen."
+        ));
+        assert!(!is_limit_message("something else"));
+        crate::i18n::set_main_ui_language("en");
     }
 }

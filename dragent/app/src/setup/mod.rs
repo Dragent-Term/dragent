@@ -1,4 +1,5 @@
 pub(crate) mod agent_command;
+mod backdrop;
 pub mod browser_auth_view;
 pub mod checklist_slide;
 pub mod chrome;

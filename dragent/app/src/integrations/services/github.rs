@@ -74,7 +74,7 @@ pub(super) fn verify(connection: &mut Connection) -> Result<Option<String>, Stri
     let token = connection
         .credentials
         .get("token")
-        .ok_or("Enter the Token.")?
+        .ok_or_else(|| crate::i18n::translate("integrations.github.enter-token", "Enter the Token."))?
         .clone();
     dragent_host::github::verify_token(&host, &token).map(Some)
 }

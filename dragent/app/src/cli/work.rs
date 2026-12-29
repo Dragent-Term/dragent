@@ -31,7 +31,7 @@ const ASK_WAIT: Duration = Duration::from_secs(85);
 
 pub fn run(args: &[String]) -> Result<String, String> {
     let Some((tool, arguments)) = parse(args)? else {
-        return Ok(HELP.to_string());
+        return Ok(super::help_output("cli.work.help", HELP));
     };
     let request = requests::Request::WorkTool {
         pane: crate::integrations::policy::helper_pane(),
@@ -44,9 +44,11 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let wait = (tool == "ask").then_some(ASK_WAIT);
     match super::ask_app_within(request, wait)? {
         Some(response) => Ok(text_of(response.data)),
-        None => Ok("The lead hasn't answered yet. Its answer will be typed into this session when \
-                    it comes: carry on with what doesn't depend on it, or stop and wait."
-            .into()),
+        None => Ok(crate::i18n::translate(
+            "cli.work.the-lead-hasn-t-answered-yet-its-answer-will-be",
+            "The lead hasn't answered yet. Its answer will be typed into this session when \
+                     it comes: carry on with what doesn't depend on it, or stop and wait.",
+        )),
     }
 }
 
@@ -63,28 +65,57 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
         "knowledge" => ("knowledge", json!({})),
         "ask" => ("ask", json!({ "text": words(1) })),
         "report" => ("report", json!({ "text": words(1) })),
-        "note" => ("note", json!({ "text": words(1), "kind": flags.value("kind") })),
-        "message" => ("message", json!({ "role": flags.argument(0).unwrap_or_default(), "text": words(2) })),
-        "handoff" => ("handoff", json!({ "role": flags.argument(0).unwrap_or_default(), "text": words(2) })),
+        "note" => (
+            "note",
+            json!({ "text": words(1), "kind": flags.value("kind") }),
+        ),
+        "message" => (
+            "message",
+            json!({ "role": flags.argument(0).unwrap_or_default(), "text": words(2) }),
+        ),
+        "handoff" => (
+            "handoff",
+            json!({ "role": flags.argument(0).unwrap_or_default(), "text": words(2) }),
+        ),
         "submit" | "done" => ("submit", json!({ "summary": summary(&flags, &words(1))? })),
-        other => return Err(format!("unknown work command “{other}”. Run `dragent work help`.")),
+        other => {
+            return Err(crate::i18n::translate_fmt(
+                "cli.work.unknown-work-command-other-run-dragent-work-help",
+                "unknown work command “{other}”. Run `dragent work help`.",
+                &[("other", other)],
+            ));
+        }
     }))
 }
 
 /// `--summary`, `--summary-file` (`-` for stdin), or the words after `submit`.
 fn summary(flags: &Flags, words: &str) -> Result<String, String> {
     match (flags.value("summary"), flags.value("summary-file")) {
-        (Some(_), Some(_)) => Err("use --summary or --summary-file, not both".into()),
+        (Some(_), Some(_)) => Err(crate::i18n::translate(
+            "cli.work.use-summary-or-summary-file-not-both",
+            "use --summary or --summary-file, not both",
+        )),
         (Some(text), None) => Ok(text.to_string()),
         (None, Some("-")) => {
             let mut text = String::new();
             std::io::stdin()
                 .read_to_string(&mut text)
-                .map_err(|error| format!("couldn't read stdin: {error}"))?;
+                .map_err(|error| {
+                    crate::i18n::translate_fmt(
+                        "cli.work.couldn-t-read-stdin-error",
+                        "couldn't read stdin: {error}",
+                        &[("error", &error.to_string())],
+                    )
+                })?;
             Ok(text)
         }
-        (None, Some(file)) => std::fs::read_to_string(super::absolute(file))
-            .map_err(|error| format!("couldn't read {file}: {error}")),
+        (None, Some(file)) => std::fs::read_to_string(super::absolute(file)).map_err(|error| {
+            crate::i18n::translate_fmt(
+                "cli.work.couldn-t-read-file-error",
+                "couldn't read {file}: {error}",
+                &[("file", file), ("error", &error.to_string())],
+            )
+        }),
         (None, None) => Ok(words.to_string()),
     }
 }
@@ -108,20 +139,39 @@ mod tests {
     fn commands_become_the_tools_the_app_runs() {
         assert!(parse(&args(&["help"])).unwrap().is_none());
         assert!(parse(&args(&[])).unwrap().is_none());
-        let (tool, arguments) = parse(&args(&["ask", "Which", "API", "version?"])).unwrap().unwrap();
-        assert_eq!((tool, arguments["text"].as_str()), ("ask", Some("Which API version?")));
-        let (tool, arguments) = parse(&args(&["handoff", "Frontend", "the", "endpoint", "is", "ready"]))
+        let (tool, arguments) = parse(&args(&["ask", "Which", "API", "version?"]))
             .unwrap()
             .unwrap();
+        assert_eq!(
+            (tool, arguments["text"].as_str()),
+            ("ask", Some("Which API version?"))
+        );
+        let (tool, arguments) = parse(&args(&[
+            "handoff", "Frontend", "the", "endpoint", "is", "ready",
+        ]))
+        .unwrap()
+        .unwrap();
         assert_eq!(tool, "handoff");
         assert_eq!(arguments["role"], "Frontend");
         assert_eq!(arguments["text"], "the endpoint is ready");
-        let (tool, arguments) = parse(&args(&["submit", "--summary", "Added /v2/users; tests pass"]))
+        let (tool, arguments) = parse(&args(&[
+            "submit",
+            "--summary",
+            "Added /v2/users; tests pass",
+        ]))
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            (tool, arguments["summary"].as_str()),
+            ("submit", Some("Added /v2/users; tests pass"))
+        );
+        let (_, arguments) = parse(&args(&["note", "Use", "v2", "--kind", "decision"]))
             .unwrap()
             .unwrap();
-        assert_eq!((tool, arguments["summary"].as_str()), ("submit", Some("Added /v2/users; tests pass")));
-        let (_, arguments) = parse(&args(&["note", "Use", "v2", "--kind", "decision"])).unwrap().unwrap();
-        assert_eq!((arguments["text"].as_str(), arguments["kind"].as_str()), (Some("Use v2"), Some("decision")));
+        assert_eq!(
+            (arguments["text"].as_str(), arguments["kind"].as_str()),
+            (Some("Use v2"), Some("decision"))
+        );
         assert!(parse(&args(&["submit", "--summary", "a", "--summary-file", "b"])).is_err());
         assert!(parse(&args(&["fly"])).is_err());
     }

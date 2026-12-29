@@ -40,17 +40,17 @@ pub enum TerminalShortcutPolicy {
 }
 
 impl TerminalShortcutPolicy {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::AppFirst => "App first",
-            Self::TerminalFirst => "Terminal first",
+            Self::AppFirst => crate::i18n::translate("settings.shortcuts.policy-app-first", "App first"),
+            Self::TerminalFirst => crate::i18n::translate("settings.shortcuts.policy-terminal-first", "Terminal first"),
         }
     }
 
-    pub fn description(self) -> &'static str {
+    pub fn description(self) -> String {
         match self {
-            Self::AppFirst => "App shortcuts win over terminal input",
-            Self::TerminalFirst => "Running commands receive keys first",
+            Self::AppFirst => crate::i18n::translate("settings.shortcuts.policy-app-desc", "App shortcuts win over terminal input"),
+            Self::TerminalFirst => crate::i18n::translate("settings.shortcuts.policy-terminal-desc", "Running commands receive keys first"),
         }
     }
 
@@ -72,10 +72,10 @@ pub enum CtrlTabOrder {
 }
 
 impl CtrlTabOrder {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Mru => "Recently used",
-            Self::Creation => "Creation order",
+            Self::Mru => crate::i18n::translate("settings.shortcuts.order-mru", "Recently used"),
+            Self::Creation => crate::i18n::translate("settings.shortcuts.order-creation", "Creation order"),
         }
     }
 }
@@ -96,27 +96,31 @@ pub enum AwakeMode {
 }
 
 impl AwakeMode {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::On => "On",
-            Self::Off => "Off",
-            Self::Auto => "Auto",
-            Self::Timed => "For a while",
+            Self::On => crate::i18n::translate("settings.shortcuts.awake-on", "On"),
+            Self::Off => crate::i18n::translate("settings.shortcuts.awake-off", "Off"),
+            Self::Auto => crate::i18n::translate("settings.shortcuts.awake-auto", "Auto"),
+            Self::Timed => crate::i18n::translate("settings.shortcuts.awake-timed", "For a while"),
         }
     }
 
-    pub fn description(self) -> &'static str {
+    pub fn description(self) -> String {
         match self {
-            Self::On => "Keep the machine awake while Dragent runs",
-            Self::Off => "Let the machine sleep normally",
-            Self::Auto => "Keep awake only while agents are running",
-            Self::Timed => "Keep awake for a set time, then sleep normally",
+            Self::On => crate::i18n::translate("settings.shortcuts.awake-on-desc", "Keep the machine awake while Dragent runs"),
+            Self::Off => crate::i18n::translate("settings.shortcuts.awake-off-desc", "Let the machine sleep normally"),
+            Self::Auto => crate::i18n::translate("settings.shortcuts.awake-auto-desc", "Keep awake only while agents are running"),
+            Self::Timed => crate::i18n::translate("settings.shortcuts.awake-timed-desc", "Keep awake for a set time, then sleep normally"),
         }
     }
 }
 
 // ── Shortcut settings ────────────────────────────────────────────────────────
 
+/// Also works in other apps once the person turns that on, so it is one
+/// hardly any app uses.
+pub const SNAP_WINDOW_CHORD: &str = "ctrl-alt-w";
+pub const DICTATE_CHORD: &str = "cmdorctrl-shift-E";
 // Cmd+[ / Cmd+] on the Mac; Ctrl+[ is Escape in a terminal, so elsewhere the
 // browser-style Alt+arrows. Ctrl+B and Ctrl+K are tmux / readline keys.
 #[cfg(target_os = "macos")]
@@ -236,7 +240,35 @@ pub const DEFAULT_BINDINGS: &[(&str, &str, &str, &str)] = &[
         "Toggle rich multiline input",
         "Agent input",
     ),
+    ("dictate", DICTATE_CHORD, "Dictate", "Agent input"),
+    (
+        "snap-window",
+        SNAP_WINDOW_CHORD,
+        "Picture of the window in front",
+        "Agent input",
+    ),
 ];
+
+/// Draw-time label for a binding. The English label in
+/// [`DEFAULT_BINDINGS`] stays the source; the action id is the key.
+pub fn binding_label(action_id: &str, english: &str) -> String {
+    crate::i18n::translate(
+        &format!("settings.shortcuts.binding-{action_id}"),
+        english,
+    )
+}
+
+/// Draw-time section heading for the binding list.
+pub fn binding_section(section: &str) -> String {
+    let slug = match section {
+        "Tabs & windows" => "tabs-windows",
+        "Search & palettes" => "search-palettes",
+        "Terminal" => "terminal",
+        "Agent input" => "agent-input",
+        _ => return section.to_string(),
+    };
+    crate::i18n::translate(&format!("settings.shortcuts.section-{slug}"), section)
+}
 
 /// Validates a user-entered chord such as `cmdorctrl-shift-P` or `ctrl-g`.
 /// Whitespace separates sequence steps; every step must parse as a
@@ -244,13 +276,13 @@ pub const DEFAULT_BINDINGS: &[(&str, &str, &str, &str)] = &[
 pub fn validate_chord(chord: &str) -> Result<(), String> {
     let chord = chord.trim();
     if chord.is_empty() {
-        return Err("Enter a shortcut like cmdorctrl-t".to_string());
+        return Err(crate::i18n::translate("settings.shortcuts.enter-a-shortcut-like-cmdorctrl-t", "Enter a shortcut like cmdorctrl-t").to_string());
     }
     for step in chord.split_whitespace() {
         warpui::keymap::Keystroke::parse(step)
             .map(|_| ())
             .map_err(|_| {
-                format!("Unknown shortcut “{step}” — use forms like cmdorctrl-t, ctrl-g, shift-tab")
+                crate::i18n::translate_fmt("settings.shortcuts.unknown-shortcut-step-use-forms-like-cmdorctrl-t", "Unknown shortcut “{step}” — use forms like cmdorctrl-t, ctrl-g, shift-tab", &[("step", step.to_string().as_str())])
             })?;
     }
     Ok(())
@@ -398,11 +430,11 @@ pub enum PermissionState {
 }
 
 impl PermissionState {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Granted => "Granted",
-            Self::Denied => "Not granted",
-            Self::Unknown => "Unknown",
+            Self::Granted => crate::i18n::translate("settings.shortcuts.permission-granted", "Granted"),
+            Self::Denied => crate::i18n::translate("settings.shortcuts.permission-denied", "Not granted"),
+            Self::Unknown => crate::i18n::translate("settings.shortcuts.permission-unknown", "Unknown"),
         }
     }
 
@@ -830,6 +862,13 @@ pub struct ComputerUseSettings {
     pub require_confirmation: bool,
     #[serde(default)]
     pub allowed_apps: Vec<String>,
+    /// The person's own: a shortcut that works in every app puts a picture
+    /// of the window in front into the chat last used.
+    #[serde(default)]
+    pub window_shortcut: bool,
+    /// A message about the page in the browser goes with a picture of it.
+    #[serde(default = "default_true")]
+    pub page_with_message: bool,
 }
 
 fn default_true() -> bool {
@@ -842,6 +881,8 @@ impl Default for ComputerUseSettings {
             enabled: false,
             require_confirmation: true,
             allowed_apps: Vec::new(),
+            window_shortcut: false,
+            page_with_message: true,
         }
     }
 }
@@ -896,16 +937,17 @@ pub fn check_computer_use(
     confirmed: bool,
 ) -> Result<(), String> {
     if !settings.enabled {
-        return Err("Computer use is disabled — enable it in Settings → Computer use.".to_string());
+        return Err(crate::i18n::translate("settings.shortcuts.computer-use-is-disabled-enable-it-in-settings-c", "Computer use is disabled — enable it in Settings → Computer use.").to_string());
     }
     if !settings.is_app_allowed(&req.app) {
-        return Err(format!(
-            "“{}” is not in the computer-use allowlist.",
-            req.app
+        return Err(crate::i18n::translate_fmt(
+            "settings.shortcuts.not-in-allowlist",
+            "“{app}” is not in the computer-use allowlist.",
+            &[("app", req.app.as_str())],
         ));
     }
     if settings.require_confirmation && !confirmed {
-        return Err("This computer action needs explicit confirmation.".to_string());
+        return Err(crate::i18n::translate("settings.shortcuts.this-computer-action-needs-explicit-confirmation", "This computer action needs explicit confirmation.").to_string());
     }
     Ok(())
 }
@@ -1112,6 +1154,7 @@ mod tests {
             enabled: true,
             require_confirmation: false,
             allowed_apps: vec![],
+            ..Default::default()
         };
         let res: Result<&str, String> = execute_computer_action(&on, &req, false, || Ok("did it"));
         assert_eq!(res.unwrap(), "did it");

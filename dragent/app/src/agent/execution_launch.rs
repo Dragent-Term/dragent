@@ -125,7 +125,7 @@ pub fn next_stall_attention(
             tool_call_id: None,
             kind: AttentionKind::Failure,
             status: AttentionStatus::Open,
-            summary: "Coordination stalled: work is Executing but no agent is running, nothing is scheduled, and no blocker explains it. Next step: check provider/model status and resume; or cancel the work if it should not continue.".into(),
+            summary: crate::i18n::translate(crate::agent::ids::LAUNCH_STALLED, "Coordination stalled: work is Executing but no agent is running, nothing is scheduled, and no blocker explains it. Next step: check provider/model status and resume; or cancel the work if it should not continue."),
             requested_by: principal,
             assigned_to: vec![owner],
             created_at_unix_ms: now_unix_ms,
@@ -169,8 +169,10 @@ pub fn billing_park_attention(
             tool_call_id: None,
             kind: AttentionKind::Budget,
             status: AttentionStatus::Open,
-            summary: format!(
-                "Billing paused execution for `{route}`: no credential or preflight covers this route. Execution is parked at a safe checkpoint — nothing was cancelled. Next step: add the provider key or switch to the free-tier model in Settings → Models, then coordination resumes with the same agent identities (no duplicate charges)."
+            summary: crate::i18n::translate_fmt(
+                crate::agent::ids::LAUNCH_BILLING_PARKED,
+                "Billing paused execution for `{route}`: no credential or preflight covers this route. Execution is parked at a safe checkpoint — nothing was cancelled. Next step: add the provider key or switch to the free-tier model in Settings → Models, then coordination resumes with the same agent identities (no duplicate charges).",
+                &[("route", route)],
             ),
             requested_by: principal,
             assigned_to: vec![owner],
@@ -264,9 +266,10 @@ pub fn resolve_execution_route(
         return Ok((selected.to_string(), ChargingMode::BringYourOwnKey));
     }
     let Some(billing) = billing else {
-        return Err(
-            "The plan is approved. Sign in or add a provider key before agents can start.".into(),
-        );
+        return Err(crate::i18n::translate(
+            crate::agent::ids::LAUNCH_NO_BILLING,
+            "The plan is approved. Sign in or add a provider key before agents can start.",
+        ));
     };
     if billing.locked_to_free || !billing.has_premium_funds {
         return Ok((
@@ -283,9 +286,10 @@ pub fn resolve_execution_route(
     if !billing.active_model_ids.is_empty()
         && !billing.active_model_ids.iter().any(|id| id == selected)
     {
-        return Err(format!(
-            "The plan is approved. Model '{selected}' is not available on your plan. Available: {}. Pick one in Settings → Models or per role.",
-            billing.active_model_ids.join(", ")
+        return Err(crate::i18n::translate_fmt(
+            crate::agent::ids::LAUNCH_MODEL_UNAVAILABLE,
+            "The plan is approved. Model '{selected}' is not available on your plan. Available: {available}. Pick one in Settings → Models or per role.",
+            &[("selected", selected), ("available", &billing.active_model_ids.join(", "))],
         ));
     }
     Ok((selected.to_string(), ChargingMode::PlatformCredits))
@@ -644,9 +648,10 @@ pub fn next_workspace_launch_action(
                 tool_call_id: None,
                 kind: AttentionKind::Failure,
                 status: AttentionStatus::Open,
-                summary: format!(
-                    "`{}` failed after {} automatic attempts. Resolving this gives it one more attempt — fix whatever blocked it first (e.g. re-authenticate, adjust the contract), then resolve.",
-                    task.title, attempt.attempt_number
+                summary: crate::i18n::translate_fmt(
+                    crate::agent::ids::LAUNCH_RETRIES_EXHAUSTED,
+                    "`{title}` failed after {attempts} automatic attempts. Resolving this gives it one more attempt — fix whatever blocked it first (e.g. re-authenticate, adjust the contract), then resolve.",
+                    &[("title", &task.title), ("attempts", &attempt.attempt_number.to_string())],
                 ),
                 requested_by: principal,
                 // Both may authorize the extra attempt: the Principal through
@@ -831,9 +836,10 @@ pub fn next_workspace_launch_action(
                         tool_call_id: None,
                         kind: AttentionKind::Failure,
                         status: AttentionStatus::Open,
-                        summary: format!(
-                            "`{}` has a write scope but its work contract grants no tools. Next step: add file-editing tools to the contract in Shape, or narrow the scope, then coordination retries automatically.",
-                            task.title
+                        summary: crate::i18n::translate_fmt(
+                            crate::agent::ids::LAUNCH_NO_TOOLS,
+                            "`{title}` has a write scope but its work contract grants no tools. Next step: add file-editing tools to the contract in Shape, or narrow the scope, then coordination retries automatically.",
+                            &[("title", &task.title)],
                         ),
                         requested_by: principal,
                         assigned_to: vec![owner],
@@ -952,9 +958,10 @@ pub fn next_expired_execution_command(
         payload: WorkspaceCommandPayload::FinishAgentExecution {
             attempt_id: attempt.id,
             outcome: ExecutionAttemptStatus::TimedOut,
-            summary: format!(
-                "Execution lease expired before attempt {} completed. You don't need to act: the scheduler retries automatically (up to {} attempts); if retries are exhausted the Principal raises an Attention request for review.",
-                attempt.attempt_number, MAX_AUTOMATIC_EXECUTION_ATTEMPTS,
+            summary: crate::i18n::translate_fmt(
+                crate::agent::ids::LAUNCH_LEASE_EXPIRED,
+                "Execution lease expired before attempt {attempt} completed. You don't need to act: the scheduler retries automatically (up to {max} attempts); if retries are exhausted the Principal raises an Attention request for review.",
+                &[("attempt", &attempt.attempt_number.to_string()), ("max", &MAX_AUTOMATIC_EXECUTION_ATTEMPTS.to_string())],
             ),
             change_summary: None,
         },

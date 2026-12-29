@@ -129,14 +129,14 @@ pub(crate) enum AgentPhase {
 }
 
 impl AgentPhase {
-    fn words(self) -> &'static str {
+    fn words(self) -> String {
         match self {
-            AgentPhase::Working => "Working",
-            AgentPhase::NeedsYou => "Needs you",
-            AgentPhase::Idle => "Idle",
-            AgentPhase::WaitingForMemory => "Waiting for memory",
-            AgentPhase::Paused => "Paused",
-            AgentPhase::Asleep => "Asleep",
+            AgentPhase::Working => crate::i18n::translate("workspace.status_load.phase-working", "Working"),
+            AgentPhase::NeedsYou => crate::i18n::translate("workspace.status_load.phase-needs-you", "Needs you"),
+            AgentPhase::Idle => crate::i18n::translate("workspace.status_load.phase-idle", "Idle"),
+            AgentPhase::WaitingForMemory => crate::i18n::translate("workspace.status_load.phase-waiting-for-memory", "Waiting for memory"),
+            AgentPhase::Paused => crate::i18n::translate("workspace.status_load.phase-paused", "Paused"),
+            AgentPhase::Asleep => crate::i18n::translate("workspace.status_load.phase-asleep", "Asleep"),
         }
     }
 }
@@ -245,12 +245,7 @@ pub(crate) fn render_load_button(
     let share = machine.memory_share();
     let percent = format!("{:.0}%", share * 100.0);
     let samples = machine.cpu.clone();
-    let tip = format!(
-        "Memory {} of {} · Processor {:.0}%",
-        size(machine.memory_used),
-        size(machine.memory_total),
-        machine.cpu_now()
-    );
+    let tip = crate::i18n::translate_fmt("workspace.status_load.memory-tip", "Memory {used} of {total} · Processor {cpu}%", &[("used", &size(machine.memory_used)), ("total", &size(machine.memory_total)), ("cpu", &format!("{:.0}", machine.cpu_now()))]);
     let tight = share >= 0.75;
     let button = Hoverable::new(state(states, "status_load"), move |hover| {
         let hot = open || hover.is_hovered();
@@ -416,14 +411,14 @@ pub(crate) fn load_menu_overlay(
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(2.0)
                     .with_child(
-                        Text::new("Load".to_string(), font, crate::theme::type_scale::large())
+                        Text::new(crate::i18n::translate("workspace.status_load.load", "Load").to_string(), font, crate::theme::type_scale::large())
                             .with_color(theme.main_text())
                             .with_style(semibold)
                             .finish(),
                     )
                     .with_child(
                         Text::new(
-                            "This computer, live".to_string(),
+                            crate::i18n::translate("workspace.status_load.this-computer-live", "This computer, live").to_string(),
                             font,
                             crate::theme::type_scale::small(),
                         )
@@ -482,7 +477,7 @@ pub(crate) fn load_menu_overlay(
                     .with_child(Box::new(Expanded::new(
                         1.0,
                         Text::new(
-                            "Memory".to_string(),
+                            crate::i18n::translate("workspace.shape_view_nav.nav-memory", &crate::i18n::translate("workspace.status_load.memory", "Memory")).to_string(),
                             font,
                             crate::theme::type_scale::small(),
                         )
@@ -512,16 +507,16 @@ pub(crate) fn load_menu_overlay(
                     .with_run_spacing(4.0)
                     .with_child(legend(
                         agents_color,
-                        "Agents",
+                        &crate::i18n::translate("teams.facts.agents", "Agents"),
                         size(agents_bytes),
                         theme,
                         font,
                     ))
                     .with_child(legend(dragent_color, "Dragent", size(dragent), theme, font))
-                    .with_child(legend(other_color, "Other apps", size(other), theme, font))
+                    .with_child(legend(other_color, &crate::i18n::translate("workspace.status_load.other-apps", "Other apps"), size(other), theme, font))
                     .with_child(legend(
                         theme.surface_3(),
-                        "Free",
+                        &crate::i18n::translate("workspace.status_load.free", "Free"),
                         size(machine.memory_total.saturating_sub(machine.memory_used)),
                         theme,
                         font,
@@ -546,7 +541,7 @@ pub(crate) fn load_menu_overlay(
                     .with_child(Box::new(Expanded::new(
                         1.0,
                         Text::new(
-                            "Processor".to_string(),
+                            crate::i18n::translate("workspace.status_load.processor", "Processor").to_string(),
                             font,
                             crate::theme::type_scale::small(),
                         )
@@ -568,7 +563,7 @@ pub(crate) fn load_menu_overlay(
             .with_child(sparkline(&machine.cpu, HISTORY, 8.0, 3.33, 28.0, theme))
             .with_child(
                 Text::new(
-                    "Last minute".to_string(),
+                    crate::i18n::translate("workspace.status_load.last-minute", "Last minute").to_string(),
                     font,
                     crate::theme::type_scale::caption(),
                 )
@@ -606,13 +601,11 @@ pub(crate) fn load_menu_overlay(
                     .with_child(Box::new(Expanded::new(
                         1.0,
                         Text::new(
-                            format!(
-                                "Memory is tight. {} idle agent{} hold{} {}.",
-                                idle.len(),
-                                if idle.len() == 1 { "" } else { "s" },
-                                if idle.len() == 1 { "s" } else { "" },
-                                size(idle_bytes)
-                            ),
+                            if idle.len() == 1 {
+                                crate::i18n::translate_fmt("workspace.status_load.memory-tight-one", "Memory is tight. {count} idle agent holds {size}.", &[("count", &idle.len().to_string()), ("size", &size(idle_bytes))])
+                            } else {
+                                crate::i18n::translate_fmt("workspace.status_load.memory-tight-other", "Memory is tight. {count} idle agents hold {size}.", &[("count", &idle.len().to_string()), ("size", &size(idle_bytes))])
+                            },
                             font,
                             crate::theme::type_scale::small(),
                         )
@@ -621,7 +614,7 @@ pub(crate) fn load_menu_overlay(
                         .finish(),
                     )))
                     .with_child(small_button(
-                        "Sleep them",
+                        &crate::i18n::translate("workspace.status_load.sleep-them", "Sleep them"),
                         WorkspaceAction::LoadSleepAgents(panes),
                         "load_sleep_idle",
                         theme,
@@ -648,7 +641,7 @@ pub(crate) fn load_menu_overlay(
         list = list.with_child(
             Container::new(
                 Text::new(
-                    "No agents running.".to_string(),
+                    crate::i18n::translate("workspace.status_load.no-agents-running", "No agents running.").to_string(),
                     font,
                     crate::theme::type_scale::small(),
                 )
@@ -678,7 +671,7 @@ pub(crate) fn load_menu_overlay(
                 )));
             if let Some(id) = agent.workspace_id {
                 heading = heading.with_child(small_button(
-                    "Sleep workspace",
+                    &crate::i18n::translate("workspace.panel_tabs.sleep-workspace", "Sleep workspace"),
                     WorkspaceAction::SleepProjectWorkspace { workspace_id: id },
                     &format!("load_sleep_ws_{id}"),
                     theme,
@@ -712,20 +705,20 @@ pub(crate) fn load_menu_overlay(
             None => render_icon(AppIcon::Agent, theme.sub_text(), 14.0),
         };
         let pane_id = agent.pane.to_string();
-        let action: Option<(&str, WorkspaceAction)> = match agent.phase {
+        let action: Option<(String, WorkspaceAction)> = match agent.phase {
             AgentPhase::Paused => Some((
-                "Resume",
+                crate::i18n::translate("workspace.status_load.resume", "Resume"),
                 WorkspaceAction::ResumeAgent {
                     id: pane_id.clone(),
                 },
             )),
             AgentPhase::WaitingForMemory => Some((
-                "Start now",
+                crate::i18n::translate("workspace.status_load.start-now", "Start now"),
                 WorkspaceAction::StartAgentAnyway {
                     id: pane_id.clone(),
                 },
             )),
-            AgentPhase::Idle => Some(("Sleep", WorkspaceAction::LoadSleepAgents(vec![agent.pane]))),
+            AgentPhase::Idle => Some((crate::i18n::translate("workspace.status_load.sleep", "Sleep"), WorkspaceAction::LoadSleepAgents(vec![agent.pane]))),
             _ => None,
         };
         let mut right = Flex::row()
@@ -744,7 +737,7 @@ pub(crate) fn load_menu_overlay(
         }
         if let Some((label, act)) = action {
             right = right.with_child(small_button(
-                label,
+                &label,
                 act,
                 &format!("load_act_{}", agent.pane),
                 theme,
@@ -756,7 +749,7 @@ pub(crate) fn load_menu_overlay(
         let tab_id = agent.tab_id;
         let dot = phase_color(agent.phase, theme);
         let name = agent.name.clone();
-        let detail = format!("{} · {}", agent.tool, agent.phase.words());
+        let detail = crate::i18n::translate_fmt("workspace.status_load.agent-detail", "{tool} · {phase}", &[("tool", agent.tool.as_str()), ("phase", &agent.phase.words())]);
         let right = right.finish();
         let line = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -836,7 +829,7 @@ pub(crate) fn load_menu_overlay(
 
     let menu = ConstrainedBox::new(
         Container::new(body.finish())
-            .with_background_color(theme.surface_1())
+            .with_background_color(theme.float_surface())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
             .with_drop_shadow(DropShadow {

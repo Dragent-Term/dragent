@@ -55,11 +55,10 @@ pub(crate) fn exec_search_files(args: &serde_json::Value) -> (String, bool) {
     );
 
     if matches.is_empty() {
+        let pattern_s = format!("{pattern:?}");
+        let root_s = root.to_string_lossy().to_string();
         return (
-            format!(
-                "No files matching {pattern:?} under {}",
-                root.to_string_lossy()
-            ),
+            format!("No files matching {pattern} under {root}", pattern = pattern_s.as_str(), root = root_s.as_str()),
             false,
         );
     }
@@ -121,7 +120,15 @@ pub(crate) fn exec_get_file_info(args: &serde_json::Value) -> (String, bool) {
 
     let meta = match std::fs::symlink_metadata(&resolved) {
         Ok(m) => m,
-        Err(e) => return (format!("Cannot stat {path}: {e}"), true),
+        Err(e) => {
+            return (
+                {
+                    let e_s = e.to_string();
+                    format!("Cannot stat {path}: {error}", path = path.as_str(), error = e_s.as_str())
+                },
+                true,
+            )
+        }
     };
 
     let kind = if meta.is_dir() {
@@ -164,7 +171,10 @@ pub(crate) fn exec_list_allowed_directories(_args: &serde_json::Value) -> (Strin
         .map(|root| root.display().to_string())
         .collect::<Vec<_>>()
         .join("\n");
-    (format!("Allowed read directories:\n{rendered}"), false)
+    (
+        format!("Allowed read directories:\n{dirs}", dirs = rendered.as_str()),
+        false,
+    )
 }
 
 // ── grep ──────────────────────────────────────────────────────────────────────
@@ -185,7 +195,15 @@ pub(crate) fn exec_grep(args: &serde_json::Value) -> (String, bool) {
 
     let re = match regex::Regex::new(pattern) {
         Ok(r) => r,
-        Err(e) => return (format!("Invalid regex pattern: {e}"), true),
+        Err(e) => {
+            return (
+                {
+                    let e_s = e.to_string();
+                    format!("Invalid regex pattern: {error}", error = e_s.as_str())
+                },
+                true,
+            )
+        }
     };
 
     match mode {
@@ -194,7 +212,7 @@ pub(crate) fn exec_grep(args: &serde_json::Value) -> (String, bool) {
             grep_files(&re, Path::new(search_path), &mut files, 0);
             if files.is_empty() {
                 (
-                    format!("No files matching '{pattern}' in {search_path}"),
+                    format!("No files matching '{pattern}' in {path}", pattern = pattern, path = search_path),
                     false,
                 )
             } else {
@@ -206,7 +224,7 @@ pub(crate) fn exec_grep(args: &serde_json::Value) -> (String, bool) {
             grep_count(&re, Path::new(search_path), &mut results, 0);
             if results.is_empty() {
                 (
-                    format!("No matches for '{pattern}' in {search_path}"),
+                    format!("No matches for '{pattern}' in {path}", pattern = pattern, path = search_path),
                     false,
                 )
             } else {
@@ -219,7 +237,7 @@ pub(crate) fn exec_grep(args: &serde_json::Value) -> (String, bool) {
             grep_content(&re, Path::new(search_path), ctx_lines, &mut matches, 0);
             if matches.is_empty() {
                 (
-                    format!("No matches for '{pattern}' in {search_path}"),
+                    format!("No matches for '{pattern}' in {path}", pattern = pattern, path = search_path),
                     false,
                 )
             } else {
@@ -413,7 +431,10 @@ pub(crate) fn exec_search_codebase(args: &serde_json::Value) -> (String, bool) {
     let result = executor.execute(&query, &root_path);
 
     if result.hits.is_empty() {
-        return ("No results found.".to_string(), false);
+        return (
+            "No results found.".to_string(),
+            false,
+        );
     }
 
     let output = result

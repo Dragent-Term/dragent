@@ -22,7 +22,7 @@ use warpui::fonts::Weight;
 use super::super::action::SettingsAction;
 use super::super::settings_view::SettingsView;
 use super::super::widgets::{
-    card_rows, group_label, link_button, page_header, segmented_control,
+    card_rows, group_label, next_card, link_button, page_header, segmented_control,
     select_control_with_scroll, setting_group, setting_row, slider_control, theme_row, toggle_row,
     SegmentOption, SelectItem,
 };
@@ -31,13 +31,13 @@ use warpui_core::elements::Hoverable;
 /// The platform default first (the system font on macOS, bundled Inter
 /// elsewhere), then bundled Inter on macOS, then every installed family
 /// (discovered when the Appearance page opens).
-fn interface_font_options(view: &SettingsView) -> Vec<(Option<String>, String)> {
+pub(super) fn interface_font_options(view: &SettingsView) -> Vec<(Option<String>, String)> {
     let mut opts: Vec<(Option<String>, String)> = vec![(
         None,
         format!("{} (default)", crate::fonts::DEFAULT_UI_FONT_LABEL),
     )];
     #[cfg(target_os = "macos")]
-    opts.push((Some("Inter".to_string()), "Inter".to_string()));
+    opts.push((Some(crate::i18n::translate("settings.appearance.inter", "Inter").to_string()), crate::i18n::translate("settings.appearance.inter", "Inter").to_string()));
     for family in &view.available_ui_fonts {
         let listed = opts.iter().any(|(value, _)| {
             value
@@ -60,7 +60,7 @@ fn font_options(view: &SettingsView) -> Vec<(Option<String>, String)> {
             None,
             format!("{} (default)", crate::fonts::DEFAULT_TERMINAL_FONT_LABEL),
         ),
-        (Some("Fira Code".to_string()), "Fira Code".to_string()),
+        (Some(crate::i18n::translate("settings.appearance.fira-code", "Fira Code").to_string()), crate::i18n::translate("settings.appearance.fira-code", "Fira Code").to_string()),
         (
             Some("JetBrains Mono".to_string()),
             "JetBrains Mono".to_string(),
@@ -116,11 +116,11 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         ui_font,
         id,
         [
-            (Weight::Light, "Light"),
-            (Weight::Normal, "Regular"),
-            (Weight::Medium, "Medium"),
-            (Weight::Semibold, "Semibold"),
-            (Weight::Bold, "Bold"),
+            (Weight::Light, crate::i18n::translate("settings.appearance.weight-light", "Light")),
+            (Weight::Normal, crate::i18n::translate("settings.appearance.weight-regular", "Regular")),
+            (Weight::Medium, crate::i18n::translate("settings.appearance.weight-medium", "Medium")),
+            (Weight::Semibold, crate::i18n::translate("settings.appearance.weight-semibold", "Semibold")),
+            (Weight::Bold, crate::i18n::translate("settings.appearance.weight-bold", "Bold")),
         ]
         .into_iter()
         .map(|(weight, label)| SegmentOption {
@@ -189,9 +189,9 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
     let interface_row = setting_row(
         theme,
         ui_font,
-        "Interface font",
+        &crate::i18n::translate("settings.appearance.interface-font", "Interface font"),
         Some(
-            "Menus, sidebars, settings and every other piece of text that isn't code or a prompt.",
+            &crate::i18n::translate("settings.appearance.menus-sidebars-settings-and-every-other-piece-of", "Menus, sidebars, settings and every other piece of text that isn't code or a prompt."),
         ),
         font_control(
             ui_font_select,
@@ -208,9 +208,9 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             .typography
             .prompt_family
             .clone()
-            .unwrap_or_else(|| "Same as interface".to_string());
+            .unwrap_or_else(|| crate::i18n::translate("settings.appearance.same-as-interface", "Same as interface").to_string());
         let mut prompt_items = vec![SelectItem {
-            label: "Same as interface".to_string(),
+            label: crate::i18n::translate("settings.appearance.same-as-interface", "Same as interface").to_string(),
             selected: settings.typography.prompt_family.is_none(),
             enabled: true,
             hover: view.hover("prompt_font_same"),
@@ -253,8 +253,8 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         rows.push(setting_row(
             theme,
             ui_font,
-            "Prompt font",
-            Some("Only the boxes you write prompts in. A monospace font works well here too."),
+            &crate::i18n::translate("settings.appearance.prompt-font", "Prompt font"),
+            Some(&crate::i18n::translate("settings.appearance.only-the-boxes-you-write-prompts-in-a-monospace", "Only the boxes you write prompts in. A monospace font works well here too.")),
             font_control(
                 prompt_select,
                 stepper(
@@ -267,8 +267,8 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         rows.push(setting_row(
             theme,
             ui_font,
-            "Code font",
-            Some("Editors, diffs, code blocks, paths and commands."),
+            &crate::i18n::translate("settings.appearance.code-font", "Code font"),
+            Some(&crate::i18n::translate("settings.appearance.editors-diffs-code-blocks-paths-and-commands", "Editors, diffs, code blocks, paths and commands.")),
             font_control(
                 code_select,
                 stepper(
@@ -281,8 +281,8 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         rows.push(setting_row(
             theme,
             ui_font,
-            "Terminal font",
-            Some("Terminal output and the command line. Missing fonts fall back to the platform default."),
+            &crate::i18n::translate("settings.appearance.terminal-font", "Terminal font"),
+            Some(&crate::i18n::translate("settings.appearance.terminal-output-and-the-command-line-missing-fon", "Terminal output and the command line. Missing fonts fall back to the platform default.")),
             font_control(
                 terminal_select,
                 stepper("terminal_size", settings.terminal_size(), SettingsAction::SetTerminalFontSize),
@@ -292,8 +292,8 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         rows.push(setting_row(
             theme,
             ui_font,
-            "Monospace font",
-            Some("Code, diffs, file previews and the terminal. Missing fonts fall back to the platform default."),
+            &crate::i18n::translate("settings.appearance.monospace-font", "Monospace font"),
+            Some(&crate::i18n::translate("settings.appearance.code-diffs-file-previews-and-the-terminal-missin", "Code, diffs, file previews and the terminal. Missing fonts fall back to the platform default.")),
             font_control(
                 terminal_select,
                 stepper("terminal_size", settings.terminal_size(), SettingsAction::SetTerminalFontSize),
@@ -305,8 +305,8 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         ui_font,
         id,
         view.hover("separate_fonts"),
-        "Separate fonts",
-        Some("Set the prompt, code and terminal fonts on their own instead of one interface and one monospace font."),
+        &crate::i18n::translate("settings.appearance.separate-fonts", "Separate fonts"),
+        Some(&crate::i18n::translate("settings.appearance.set-the-prompt-code-and-terminal-fonts-on-their", "Set the prompt, code and terminal fonts on their own instead of one interface and one monospace font.")),
         separate,
         SettingsAction::SetSeparateFonts(!separate),
     ));
@@ -332,17 +332,17 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             setting_row(
                 theme,
                 ui_font,
-                "Monospace weight",
+                &crate::i18n::translate("settings.appearance.monospace-weight", "Monospace weight"),
                 Some(
-                    "How heavy code and terminal text draws. Interface text keeps its own weights.",
+                    &crate::i18n::translate("settings.appearance.how-heavy-code-and-terminal-text-draws-interface", "How heavy code and terminal text draws. Interface text keeps its own weights."),
                 ),
                 weight_segmented,
             ),
             setting_row(
                 theme,
                 ui_font,
-                "Terminal line height",
-                Some("Space between terminal lines."),
+                &crate::i18n::translate("settings.appearance.terminal-line-height", "Terminal line height"),
+                Some(&crate::i18n::translate("settings.appearance.space-between-terminal-lines", "Space between terminal lines.")),
                 line_height_slider,
             ),
         ],
@@ -368,22 +368,22 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
     let cursor_card = card_rows(
         theme,
         vec![
-            setting_row(theme, ui_font, "Cursor style", None, cursor_segmented),
+            setting_row(theme, ui_font, &crate::i18n::translate("settings.appearance.cursor-style", "Cursor style"), None, cursor_segmented),
             toggle_row(
                 theme,
                 ui_font,
                 id,
                 view.hover("cursor_blink"),
-                "Cursor blink",
-                Some("Blink the cursor when the terminal is focused."),
+                &crate::i18n::translate("settings.appearance.cursor-blink", "Cursor blink"),
+                Some(&crate::i18n::translate("settings.appearance.cursor-blink-desc", "Blink the cursor when the terminal is focused.")),
                 prefs.cursor_blink,
                 SettingsAction::ToggleCursorBlink,
             ),
             setting_row(
                 theme,
                 ui_font,
-                "Blink rate",
-                Some("Caret and grid blink interval."),
+                &crate::i18n::translate("settings.appearance.blink-rate", "Blink rate"),
+                Some(&crate::i18n::translate("settings.appearance.blink-rate-desc", "Caret and grid blink interval.")),
                 slider_control(
                     theme,
                     ui_font,
@@ -417,9 +417,9 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
     let mut window_rows = vec![setting_row(
         theme,
         ui_font,
-        "Window",
+        &crate::i18n::translate("settings.appearance.window", "Window"),
         Some(
-            "Solid is fully opaque. Translucent lets the background image show through the shell.",
+            &crate::i18n::translate("settings.appearance.solid-is-fully-opaque-translucent-lets-the-backg", "Solid is fully opaque. Translucent lets the background image show through the shell."),
         ),
         segmented_control(
             theme,
@@ -427,13 +427,13 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             id,
             vec![
                 SegmentOption {
-                    label: "Solid".to_string(),
+                    label: crate::i18n::translate("settings.appearance.solid", "Solid").to_string(),
                     selected: material.opaque,
                     hover: view.hover("theme_material_solid"),
                     action: SettingsAction::ThemeMaterialOpaque(true),
                 },
                 SegmentOption {
-                    label: "Translucent".to_string(),
+                    label: crate::i18n::translate("settings.appearance.translucent", "Translucent").to_string(),
                     selected: !material.opaque,
                     hover: view.hover("theme_material_translucent"),
                     action: SettingsAction::ThemeMaterialOpaque(false),
@@ -445,8 +445,8 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         window_rows.push(setting_row(
             theme,
             ui_font,
-            "Opacity",
-            Some("How see-through the glass fill is."),
+            &crate::i18n::translate("settings.appearance.opacity", "Opacity"),
+            Some(&crate::i18n::translate("settings.appearance.how-see-through-the-glass-fill-is", "How see-through the glass fill is.")),
             slider_control(
                 theme,
                 ui_font,
@@ -465,8 +465,8 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             ui_font,
             id,
             view.hover("theme_sidebar_only_glass"),
-            "Sidebar only",
-            Some("Glass only on the sidebar and rail; content stays opaque."),
+            &crate::i18n::translate("settings.appearance.sidebar-only", "Sidebar only"),
+            Some(&crate::i18n::translate("settings.appearance.glass-only-on-the-sidebar-and-rail-content-stays", "Glass only on the sidebar and rail; content stays opaque.")),
             material.sidebar_only,
             SettingsAction::ToggleThemeSidebarOnlyGlass,
         ));
@@ -477,30 +477,35 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(20.0)
         .with_child(page_header(
             theme,
             ui_font,
-            "Appearance",
-            "Colour scheme, themes, text and cursor — everything that changes how the app looks.",
+            &crate::i18n::translate("settings.appearance.title", "Appearance"),
+            &crate::i18n::translate("settings.appearance.colour-scheme-themes-text-and-cursor-everything", "Colour scheme, themes, text and cursor — everything that changes how the app looks."),
         ))
         .with_child(super::appearance_themes::render_color_scheme(view, theme))
-        .with_child(super::appearance_themes::render_theme_library(view, theme))
-        .with_child(group_label(theme, ui_font, "Window"))
+        .with_child(
+            Container::new(super::appearance_themes::render_theme_library(view, theme))
+                .with_padding_top(crate::settings::widgets::SECTION_GAP)
+                .finish(),
+        )
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.appearance.window", "Window")))
         .with_child(window_card)
-        .with_child(group_label(theme, ui_font, "App icon"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.appearance.app-icon", "App icon")))
         .with_child(app_icon_card)
-        .with_child(group_label(theme, ui_font, "Typography"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.editor.typography", "Typography")))
         .with_child(preview_card)
-        .with_child(text_card)
-        .with_child(mono_card)
-        .with_child(group_label(theme, ui_font, "Cursor"))
+        .with_child(next_card(text_card))
+        .with_child(next_card(mono_card))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.appearance.agent-chat", "Agent chat")))
+        .with_child(super::appearance_chat::card(view, theme))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.appearance.cursor", "Cursor")))
         .with_child(cursor_card)
         .finish()
 }
 
 /// A size with − and + beside it, one pixel a step.
-fn size_stepper(
+pub(super) fn size_stepper(
     view: &SettingsView,
     theme: &Theme,
     key: &str,
@@ -531,11 +536,7 @@ fn size_stepper(
         .with_child(
             ConstrainedBox::new(
                 warpui::elements::Align::new(
-                    Text::new(
-                        format!("{} px", size.round() as u32),
-                        ui_font,
-                        crate::theme::type_scale::body(),
-                    )
+                    crate::settings::widgets::title_text(format!("{} px", size.round() as u32), ui_font)
                     .with_color(theme.main_text())
                     .finish(),
                 )
@@ -637,7 +638,7 @@ fn app_icon_picker(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         .with_child(tiles.finish())
         .with_child(
             Text::new(
-                "Changes the icon in the Dock while Dragent is running.".to_string(),
+                crate::i18n::translate("settings.appearance.changes-the-icon-in-the-dock-while-dragent-is-ru", "Changes the icon in the Dock while Dragent is running.").to_string(),
                 ui_font,
                 crate::theme::type_scale::small(),
             )
@@ -693,27 +694,27 @@ fn typography_preview(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(10.0)
         .with_child(sample(
-            "Interface",
+            &crate::i18n::translate("settings.appearance.interface", "Interface"),
             ui_font,
             type_scale::body(),
-            "Sidebars, menus and settings read like this.",
+            &crate::i18n::translate("settings.appearance.sidebars-menus-and-settings-read-like-this", "Sidebars, menus and settings read like this."),
         ));
     if separate {
         column = column.with_child(sample(
-            "Prompt",
+            &crate::i18n::translate("settings.appearance.prompt", "Prompt"),
             crate::fonts::prompt_role(ui_font),
             crate::theme::prompt_font_size(),
-            "Add sign-in with GitHub and keep the session for a week",
+            &crate::i18n::translate("settings.appearance.add-sign-in-with-github-and-keep-the-session-for", "Add sign-in with GitHub and keep the session for a week"),
         ));
         column = column.with_child(sample(
-            "Code",
+            &crate::i18n::translate("settings.appearance.code", "Code"),
             crate::fonts::code_role(ui_font),
             crate::theme::code_font_size(),
             "fn main() { println!(\"Hello, Dragent\"); }",
         ));
     }
     column = column.with_child(sample(
-        "Terminal",
+        &crate::i18n::translate("machines.detail.terminal", "Terminal"),
         crate::fonts::terminal_role(ui_font),
         crate::theme::mono_font_size(),
         "$ cargo test   test result: ok. 128 passed",

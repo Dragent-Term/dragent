@@ -85,7 +85,10 @@ pub(crate) fn generate_streaming(
             system,
             prompt: shaping_continuation_prompt(&content),
             allowed_tools,
-            note: Some("Continuing the interrupted response…".into()),
+            note: Some(crate::i18n::translate(
+                "workspace.principal_stream.continuing-the-interrupted-response",
+                "Continuing the interrupted response…",
+            )),
         })?;
         content.push_str(&continuation.content);
         for call in &continuation.tool_calls {
@@ -97,7 +100,10 @@ pub(crate) fn generate_streaming(
         }
     }
     if content.trim().is_empty() {
-        return Err("Principal stream ended without a response".into());
+        return Err(crate::i18n::translate(
+            "workspace.principal_stream.principal-stream-ended-without-a-response",
+            "Principal stream ended without a response",
+        ));
     }
     finish_response_with_observed(
         &content,
@@ -126,7 +132,7 @@ pub(crate) fn display_text(raw: &str, is_streaming: bool) -> String {
                             .and_then(|m| m.as_str())
                             .filter(|m| !m.trim().is_empty());
                         return match escalation {
-                            Some(escalation) => format!("{message}\n\n**Needs you:** {escalation}"),
+                            Some(escalation) => crate::i18n::translate_fmt("workspace.principal_stream.needs-you-message", "{message}\n\n**Needs you:** {escalation}", &[("message", message), ("escalation", escalation)]),
                             None => message.to_string(),
                         };
                     }
@@ -137,7 +143,7 @@ pub(crate) fn display_text(raw: &str, is_streaming: bool) -> String {
                 .and_then(|m| m.as_str())
                 .filter(|m| !m.trim().is_empty())
             {
-                return format!("**Needs you:** {escalation}");
+                return crate::i18n::translate_fmt("workspace.principal_stream.needs-you-only", "**Needs you:** {escalation}", &[("escalation", escalation)]);
             }
         }
     }
@@ -147,9 +153,8 @@ pub(crate) fn display_text(raw: &str, is_streaming: bool) -> String {
 /// Streaming preview: the `assistant_message` string as far as it has
 /// arrived, with plain prose passed through untouched.
 pub(crate) fn conversational_preview(raw: &str) -> String {
-    const WAITING: &str = "Structuring the work…";
     if raw.trim().is_empty() {
-        return WAITING.into();
+        return crate::i18n::translate("workspace.principal_stream.structuring-work", "Structuring the work…");
     }
     // If the stream is already plain prose, show it directly.
     if !raw.trim_start().starts_with('{') && !raw.trim_start().starts_with("```") {
@@ -163,15 +168,15 @@ pub(crate) fn conversational_preview(raw: &str) -> String {
                 .map(|at| (at, "\"reply_body\"".len()))
         })
     else {
-        return WAITING.into();
+        return crate::i18n::translate("workspace.principal_stream.structuring-work", "Structuring the work…");
     };
     let tail = &raw[key + key_len..];
     let Some(colon) = tail.find(':') else {
-        return WAITING.into();
+        return crate::i18n::translate("workspace.principal_stream.structuring-work", "Structuring the work…");
     };
     let value = tail[colon + 1..].trim_start();
     let Some(value) = value.strip_prefix('"') else {
-        return WAITING.into();
+        return crate::i18n::translate("workspace.principal_stream.structuring-work", "Structuring the work…");
     };
     let mut escaped = false;
     let mut end = None;
@@ -187,7 +192,7 @@ pub(crate) fn conversational_preview(raw: &str) -> String {
     }
     let fragment = &value[..end.unwrap_or(value.len())];
     if fragment.is_empty() {
-        return WAITING.into();
+        return crate::i18n::translate("workspace.principal_stream.structuring-work", "Structuring the work…");
     }
     if end.is_some() {
         serde_json::from_str::<String>(&format!("\"{fragment}\""))
@@ -269,7 +274,7 @@ pub(crate) fn stream_headless_pass(
     let mut task_id = String::new();
     let mut findings_count = 0u32;
     while let Ok(event) = rx.recv() {
-        let event = event.map_err(|error| format!("Principal stream failed: {error}"))?;
+        let event = event.map_err(|error| crate::i18n::translate_fmt("workspace.principal_stream.stream-failed", "Principal stream failed: {error}", &[("error", &error.to_string())]))?;
         use crate::agent::pipeline::AgentEventKind;
         match event.kind {
             AgentEventKind::TextDelta => {
@@ -334,9 +339,12 @@ pub(crate) fn stream_headless_pass(
                     crate::agent::pipeline::post_tool_result(&task_id, &call_id, &output, is_error);
             }
             AgentEventKind::Error => {
-                return Err(event
-                    .error
-                    .unwrap_or_else(|| "Principal stream failed".into()));
+                return Err(event.error.unwrap_or_else(|| {
+                    crate::i18n::translate(
+                        "workspace.principal_stream.principal-stream-failed",
+                        "Principal stream failed",
+                    )
+                }));
             }
             AgentEventKind::ToolCallStarted
             | AgentEventKind::ToolEnd

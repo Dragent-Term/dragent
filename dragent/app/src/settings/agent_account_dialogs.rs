@@ -101,19 +101,19 @@ impl SettingsView {
         let id_error = self.add_id_error(app);
         let id_help = match &id_error {
             Some(error) => Some((error.clone(), true)),
-            None => Some(("Internal key that threads and sessions use to find this account. Allowed: letters, digits, '-' and '_'.".to_string(), false)),
+            None => Some((crate::i18n::translate("settings.agent-dialogs.id-help", "Internal key that threads and sessions use to find this account. Allowed: letters, digits, '-' and '_'."), false)),
         };
         let mut body = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(14.0)
-            .with_child(labelled(theme, ui, "Provider", select, None))
+            .with_child(labelled(theme, ui, &crate::i18n::translate("settings.agent-dialogs.provider", "Provider"), select, None))
             .with_child(labelled(
                 theme,
                 ui,
-                "Name",
+                &crate::i18n::translate("settings.agent-dialogs.name", "Name"),
                 input(theme, &editors.add_name),
                 Some((
-                    "Name shown in the accounts list and model picker. You can skip it."
+                    crate::i18n::translate("settings.agent_account_dialogs.name-shown-in-the-accounts-list-and-model-picker", "Name shown in the accounts list and model picker. You can skip it.")
                         .to_string(),
                     false,
                 )),
@@ -121,14 +121,14 @@ impl SettingsView {
             .with_child(labelled(
                 theme,
                 ui,
-                "Account ID",
+                &crate::i18n::translate("settings.agent_account_dialogs.account-id", "Account ID"),
                 input(theme, &editors.add_id),
                 id_help,
             ))
             .with_child(labelled(
                 theme,
                 ui,
-                "Accent color",
+                &crate::i18n::translate("settings.agent_account_dialogs.accent-color", "Accent color"),
                 accent_control(
                     self,
                     theme,
@@ -137,7 +137,7 @@ impl SettingsView {
                     AccountAction::AddAccent,
                 ),
                 Some((
-                    "Optional tint that marks this account's icon in the model picker.".to_string(),
+                    crate::i18n::translate("settings.agent_account_dialogs.optional-tint-that-marks-this-account-s-icon-in", "Optional tint that marks this account's icon in the model picker.").to_string(),
                     false,
                 )),
             ));
@@ -164,7 +164,7 @@ impl SettingsView {
                     self.view_id,
                     self.hover("accounts-add-cancel"),
                     None,
-                    "Cancel",
+                    &crate::i18n::translate("settings.agent-dialogs.cancel", "Cancel"),
                     Variant::Secondary,
                     Size::Md,
                     true,
@@ -176,10 +176,10 @@ impl SettingsView {
                     self.view_id,
                     self.hover("accounts-add-confirm"),
                     None,
-                    if add.saving {
-                        "Adding…"
+                    &if add.saving {
+                        crate::i18n::translate("settings.integrations.adding", "Adding…")
                     } else {
-                        "Add account"
+                        crate::i18n::translate("settings.agent-dialogs.add-account", "Add account")
                     },
                     Variant::Primary,
                     Size::Md,
@@ -192,8 +192,8 @@ impl SettingsView {
             theme,
             ui,
             AppIcon::User,
-            "Add account",
-            Some("Every account has its own login and its own tab in the model picker."),
+            &crate::i18n::translate("settings.agent_account_dialogs.add-account", "Add account"),
+            Some(&crate::i18n::translate("settings.agent_account_dialogs.every-account-has-its-own-login-and-its-own-tab", "Every account has its own login and its own tab in the model picker.")),
         );
         Some(mui::dialog::<SettingsAction>(
             theme,

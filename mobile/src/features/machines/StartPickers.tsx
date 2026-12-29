@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { useLingui } from "@lingui/react";
 import { AgentMark, AppText, Control, Icon } from "../../components";
 import { useTheme } from "../../theme";
 import { spacing } from "../../theme/tokens";
@@ -15,6 +16,7 @@ export function useStartOptions(
   rpc: RelayRpcClient | null,
   load: (client: RelayRpcClient) => Promise<TaskOptions>,
 ): { options: TaskOptions | null; error: string | null; reload: () => void } {
+  const { i18n } = useLingui();
   const [options, setOptions] = useState<TaskOptions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -24,7 +26,7 @@ export function useStartOptions(
     setError(null);
     load(rpc).then(
       (loaded) => !cancelled && setOptions(loaded),
-      () => !cancelled && setError("Couldn't load the desktop's projects and agents. Check it's online, then try again."),
+      () => !cancelled && setError(i18n._({ id: "machines.start-options.load-error", message: "Couldn't load the desktop's projects and agents. Check it's online, then try again." })),
     );
     return () => {
       cancelled = true;

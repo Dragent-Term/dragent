@@ -6,7 +6,7 @@ use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, Flex, Image,
     MainAxisAlignment, MainAxisSize, ParentElement, Shrinkable, Text,
 };
-use warpui::fonts::FamilyId;
+use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::EntityId;
 use warpui_core::assets::asset_cache::AssetSource;
 use warpui_core::elements::{Hoverable, MouseStateHandle};
@@ -18,15 +18,17 @@ use crate::theme::Theme;
 
 use super::onboarding_flow::OnboardingAction;
 
-pub const INTRO_CONTENT_MAX_WIDTH: f32 = 720.0;
 pub const SETUP_CONTENT_MAX_WIDTH: f32 = 608.0;
 
-pub const INTRO_TITLE_SIZE: f32 = 44.0;
+pub const INTRO_TITLE_SIZE: f32 = 60.0;
 pub const SETUP_TITLE_SIZE: f32 = 24.0;
 pub const SUBTITLE_SIZE: f32 = 18.0;
 pub const BODY_SIZE: f32 = 15.0;
 pub const CAPTION_SIZE: f32 = 13.0;
 pub const EYEBROW_SIZE: f32 = 12.0;
+
+/// The first screen's button: width and height.
+const START_BUTTON: (f32, f32) = (280.0, 62.0);
 
 pub const LOGO_ASSET_PATH: &str = "icons/dragent-icon.png";
 pub const LOGO_SIZE_WELCOME: f32 = 72.0;
@@ -39,7 +41,7 @@ pub fn eyebrow(text: &str, theme: &Theme, ui_font: FamilyId) -> Box<dyn Element>
             ui_font,
             crate::theme::text_size(EYEBROW_SIZE),
         )
-        .with_color(theme.accent),
+        .with_color(theme.accent_ink()),
     )
 }
 
@@ -158,14 +160,6 @@ pub fn status_ping(theme: &Theme, ui_font: FamilyId, label: &str) -> Box<dyn Ele
         .finish()
 }
 
-/// Full-window centered intro (no side column).
-pub fn intro_centered(content: Box<dyn Element>) -> Box<dyn Element> {
-    let constrained = ConstrainedBox::new(content)
-        .with_max_width(INTRO_CONTENT_MAX_WIDTH)
-        .finish();
-    Align::new(constrained).finish()
-}
-
 /// Centered setup column (wider than the intro).
 pub fn setup_centered(content: Box<dyn Element>) -> Box<dyn Element> {
     let constrained = ConstrainedBox::new(content)
@@ -199,9 +193,9 @@ pub fn render_primary_button(
     action: OnboardingAction,
     full_width: bool,
 ) -> Box<dyn Element> {
-    let accent = theme.accent;
-    let fg = theme.accent_text();
-    let hover_accent = theme.foreground;
+    let accent = theme.solid_button_background();
+    let fg = theme.solid_button_text();
+    let hover_accent = theme.solid_button_hover();
     let label_owned = label.to_string();
     Box::new(
         Hoverable::new(hover, move |state| {
@@ -225,10 +219,44 @@ pub fn render_primary_button(
                 .with_padding_bottom(10.0)
                 .with_padding_left(20.0)
                 .with_padding_right(20.0)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+                .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
                 .finish();
 
             stretch_button(button, full_width)
+        })
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action_for(flow_id, action.clone());
+        }),
+    )
+}
+
+/// The first screen's one button: large, so it is seen at a glance.
+pub fn render_start_button(
+    theme: &Theme,
+    ui_font: FamilyId,
+    flow_id: EntityId,
+    hover: MouseStateHandle,
+    label: &str,
+    action: OnboardingAction,
+) -> Box<dyn Element> {
+    let (fill, hovered) = (theme.solid_button_background(), theme.solid_button_hover());
+    let ink = theme.solid_button_text();
+    let label = label.to_string();
+    Box::new(
+        Hoverable::new(hover, move |state| {
+            let text = Text::new(label.clone(), ui_font, crate::theme::text_size(19.0))
+                .with_color(ink)
+                .with_style(Properties::default().weight(Weight::Semibold))
+                .soft_wrap(false);
+            Container::new(
+                ConstrainedBox::new(Align::new(Box::new(text)).finish())
+                    .with_width(START_BUTTON.0)
+                    .with_height(START_BUTTON.1)
+                    .finish(),
+            )
+            .with_background_color(if state.is_hovered() { hovered } else { fill })
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
+            .finish()
         })
         .on_click(move |ctx, _, _| {
             ctx.dispatch_typed_action_for(flow_id, action.clone());
@@ -310,7 +338,7 @@ pub fn render_secondary_button(
                 .with_padding_bottom(10.0)
                 .with_padding_left(20.0)
                 .with_padding_right(20.0)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+                .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
                 .finish();
 
             stretch_button(button, full_width)

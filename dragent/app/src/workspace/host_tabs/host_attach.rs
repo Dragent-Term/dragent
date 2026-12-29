@@ -27,11 +27,11 @@ impl WorkspaceView {
         };
         let plan = self.host_recovery_plan(&pane, ctx);
         let (notice, command) = match plan.resume {
-            Some(resume) if !fresh => (format!("Resuming {}…", plan.name), Some(resume)),
+            Some(resume) if !fresh => (crate::i18n::translate_fmt("workspace.host_tabs.resuming", "Resuming {name}…", &[("name", plan.name.as_str())]), Some(resume)),
             _ if plan.agent.is_some() => {
-                (format!("Starting a new {} session…", plan.name), plan.fresh)
+                (crate::i18n::translate_fmt("workspace.host_tabs.starting-new-session", "Starting a new {name} session…", &[("name", plan.name.as_str())]), plan.fresh)
             }
-            _ => ("Starting a new session…".to_string(), plan.fresh),
+            _ => (crate::i18n::translate("workspace.host_tabs.starting-a-new-session", "Starting a new session…").to_string(), plan.fresh),
         };
         if let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) {
             owned.started_over = false;
@@ -79,9 +79,7 @@ impl WorkspaceView {
         self.relaunch_in_pane(
             tab_id,
             Some(command),
-            format!(
-                "Starting a new {name} session: the previous one had no conversation to resume."
-            ),
+            crate::i18n::translate_fmt("workspace.host_tabs.starting-new-session-detail", "Starting a new {name} session: the previous one had no conversation to resume.", &[("name", name.as_str())]),
             ctx,
         );
         true
@@ -124,20 +122,17 @@ impl WorkspaceView {
         let shell_only = shell_only || resume_failed;
         let plan = self.host_recovery_plan(&pane, ctx);
         let (notice, command) = match (plan.resume, plan.fresh) {
-            (Some(resume), _) if !shell_only => (format!("Resuming {}…", plan.name), Some(resume)),
+            (Some(resume), _) if !shell_only => (crate::i18n::translate_fmt("workspace.host_tabs.resuming", "Resuming {name}…", &[("name", plan.name.as_str())]), Some(resume)),
             _ if shell_only => (
-                format!(
-                    "Couldn't resume {}: started a new shell in its folder.",
-                    plan.name
-                ),
+                crate::i18n::translate_fmt("workspace.host_tabs.couldnt-resume-shell", "Couldn't resume {name}: started a new shell in its folder.", &[("name", plan.name.as_str())]),
                 None,
             ),
             (_, Some(fresh)) if plan.agent.is_some() => (
-                format!("Starting a new {} session…", plan.name),
+                crate::i18n::translate_fmt("workspace.host_tabs.starting-new-session", "Starting a new {name} session…", &[("name", plan.name.as_str())]),
                 Some(fresh),
             ),
             _ => (
-                "The previous terminal session ended: started a new shell.".to_string(),
+                crate::i18n::translate("workspace.host_tabs.the-previous-terminal-session-ended-started-a-ne", "The previous terminal session ended: started a new shell.").to_string(),
                 None,
             ),
         };
@@ -295,7 +290,7 @@ impl WorkspaceView {
                 }
                 self.mark_host_unavailable(
                     tab_id,
-                    "Unable to resume previous session. Check the error above, then retry or start a new session.",
+                    &crate::i18n::translate("workspace.host_tabs.unable-to-resume", "Unable to resume previous session. Check the error above, then retry or start a new session."),
                     ctx,
                 );
                 if !self.start_over_if_unused(tab_id, ctx) {
@@ -318,14 +313,14 @@ impl WorkspaceView {
                     log::warn!("[host-tab] agent keeps crashing; left stopped tab={tab_id}");
                     self.mark_host_unavailable(
                         tab_id,
-                        &format!("{name} crashed again, so it wasn't restarted automatically."),
+                        &crate::i18n::translate_fmt("workspace.host_tabs.crashed-not-restarted", "{name} crashed again, so it wasn't restarted automatically.", &[("name", &format!("{name}"))]),
                         ctx,
                     );
                 }
             }
             HostStreamMsg::RestoreFailed => self.mark_host_unavailable(
                 tab_id,
-                "Session could not be reattached safely because its terminal state is unavailable. No replacement was started.",
+                &crate::i18n::translate("workspace.host_tabs.restore-failed", "Session could not be reattached safely because its terminal state is unavailable. No replacement was started."),
                 ctx,
             ),
             // The worker keeps retrying on its own. Show the reconnecting
@@ -339,7 +334,7 @@ impl WorkspaceView {
                         .map(|remote| remote.machine_id.clone());
                     ctx.update_view(&pane, |tv, tctx| {
                         tv.set_host_notice(
-                            Some("Reconnecting to the original terminal session…".into()),
+                            Some(crate::i18n::translate("workspace.host_tabs.reconnecting-original", "Reconnecting to the original terminal session…")),
                             tctx,
                         );
                         if let Some(machine_id) = &machine_id {
@@ -382,20 +377,14 @@ impl HostRecoveryPlan {
         let mut actions = Vec::new();
         if self.resume.is_some() {
             actions.push(HostRecoveryAction {
-                label: "Retry Resume".into(),
+                label: crate::i18n::translate("workspace.host_tabs.retry-resume", "Retry Resume"),
                 fresh: false,
             });
         }
         let label = match (&self.agent, &self.fresh) {
-            (Some(_), _) => "Start New Session".to_string(),
-            (None, Some(command)) => format!(
-                "Restart {}",
-                command
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or(command.as_str())
-            ),
-            (None, None) => "Start a new session".to_string(),
+            (Some(_), _) => crate::i18n::translate("workspace.host_tabs.start-new-session", "Start New Session"),
+            (None, Some(command)) => crate::i18n::translate_fmt("workspace.host_tabs.restart-command", "Restart {command}", &[("command", command.split_whitespace().next().unwrap_or(command.as_str()))]),
+            (None, None) => crate::i18n::translate("workspace.host_tabs.start-a-new-session", "Start a new session"),
         };
         actions.push(HostRecoveryAction { label, fresh: true });
         actions

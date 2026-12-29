@@ -219,14 +219,17 @@ pub(super) fn parse_coordination_response(content: &str) -> Result<CoordinationT
                 ))),
             }
         })
-        .map_err(|error| format!("Could not parse Principal coordination response: {error}"))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.coordination_principal.could-not-parse-response", "Could not parse Principal coordination response: {error}", &[("error", &error.to_string())]))?;
 
     if !raw.escalate
         && raw.reply_body.trim().is_empty()
         && raw.add_tasks.is_empty()
         && raw.propose_roles.is_empty()
     {
-        return Err("Principal coordination response neither replied, escalated, nor acted".into());
+        return Err(crate::i18n::translate(
+            "workspace.coordination_principal.principal-coordination-response-neither-replied",
+            "Principal coordination response neither replied, escalated, nor acted",
+        ));
     }
 
     Ok(CoordinationTurnResult {

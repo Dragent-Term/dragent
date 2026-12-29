@@ -88,15 +88,29 @@ impl fmt::Display for PhoneAccessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PhoneAccessError::Off(m) => f.write_str(m),
-            PhoneAccessError::SignedOut => f.write_str("Sign in to pair a phone."),
+            PhoneAccessError::SignedOut => f.write_str(&crate::i18n::translate_static(
+                "realtime.phone-access.sign-in",
+                "Sign in to pair a phone.",
+            )),
             PhoneAccessError::Unavailable => {
-                f.write_str("Couldn't start a secure pairing. Try again.")
+                f.write_str(&crate::i18n::translate_static(
+                    "realtime.phone-access.unavailable",
+                    "Couldn't start a secure pairing. Try again.",
+                ))
             }
-            PhoneAccessError::InvalidPhone => f.write_str("That phone's id isn't valid."),
+            PhoneAccessError::InvalidPhone => f.write_str(&crate::i18n::translate_static(
+                "realtime.phone-access.invalid-phone",
+                "That phone's id isn't valid.",
+            )),
             PhoneAccessError::Store(e) => {
                 write!(
                     f,
-                    "Couldn't save this computer's phone security records: {e}"
+                    "{}",
+                    crate::i18n::translate_fmt(
+                        "realtime.phone-access.store",
+                        "Couldn't save this computer's phone security records: {error}",
+                        &[("error", e)],
+                    )
                 )
             }
         }
@@ -105,7 +119,11 @@ impl fmt::Display for PhoneAccessError {
 
 /// The §9 text when the E2EE state can't be opened.
 pub(crate) fn off_message(error: &OpenError) -> String {
-    format!("Phone access is off on this computer: {error}")
+    crate::i18n::translate_fmt(
+        "realtime.phone-access.off",
+        "Phone access is off on this computer: {error}",
+        &[("error", &error.to_string())],
+    )
 }
 
 /// What the v2 pairing QR / link carries besides the code and gateway

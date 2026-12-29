@@ -94,26 +94,26 @@ impl CheckOutcome {
     pub fn words(&self) -> Option<(String, String)> {
         Some(match self {
             CheckOutcome::UpToDate(version) => (
-                "You're up to date!".to_string(),
-                format!("Version {version} is the latest version."),
+                crate::i18n::translate("autoupdate.check.up-to-date", "You're up to date!"),
+                crate::i18n::translate_fmt("autoupdate.check.latest-version", "Version {version} is the latest version.", &[("version", version)]),
             ),
             CheckOutcome::Offline => (
-                "No internet connection".to_string(),
-                "Unable to check for updates. Please check your internet connection.".to_string(),
+                crate::i18n::translate("autoupdate.check.offline-title", "No internet connection"),
+                crate::i18n::translate("autoupdate.check.offline-line", "Unable to check for updates. Please check your internet connection."),
             ),
-            CheckOutcome::Disabled(reason) => ("Updates are off".to_string(), reason.clone()),
+            CheckOutcome::Disabled(reason) => (crate::i18n::translate("autoupdate.check.disabled-title", "Updates are off"), reason.clone()),
             CheckOutcome::Staged(version) => (
-                "An update is ready to install".to_string(),
-                format!("Version {version} installs when you restart from the update button."),
+                crate::i18n::translate("autoupdate.check.staged-title", "An update is ready to install"),
+                crate::i18n::translate_fmt("autoupdate.check.staged-line", "Version {version} installs when you restart from the update button.", &[("version", version)]),
             ),
             CheckOutcome::Busy => (
-                "Already checking for updates".to_string(),
-                "The result shows in the rail when it's in.".to_string(),
+                crate::i18n::translate("autoupdate.check.busy-title", "Already checking for updates"),
+                crate::i18n::translate("autoupdate.check.busy-line", "The result shows in the rail when it's in."),
             ),
             CheckOutcome::Found(_) => return None,
             CheckOutcome::Failed(_) => (
-                "Failed to check for updates".to_string(),
-                "Please try again later.".to_string(),
+                crate::i18n::translate("autoupdate.check.failed-title", "Failed to check for updates"),
+                crate::i18n::translate("autoupdate.check.failed-line", "Please try again later."),
             ),
         })
     }
@@ -140,16 +140,16 @@ pub enum NoticeTone {
 /// Why this build never checks, if it doesn't.
 fn disabled_reason() -> Option<String> {
     if std::env::var_os("DRAGENT_NO_AUTOUPDATE").is_some() {
-        return Some("Updates are turned off by DRAGENT_NO_AUTOUPDATE.".to_string());
+        return Some(crate::i18n::translate("autoupdate.disabled.env-off", "Updates are turned off by DRAGENT_NO_AUTOUPDATE."));
     }
     if cfg!(debug_assertions) && std::env::var_os("DRAGENT_UPDATE_MANIFEST_URL").is_none() {
-        return Some("Updates are off in development builds.".to_string());
+        return Some(crate::i18n::translate("autoupdate.disabled.dev-off", "Updates are off in development builds."));
     }
     if !cfg!(any(target_os = "macos", windows)) {
-        return Some("Updates install on macOS and Windows only for now.".to_string());
+        return Some(crate::i18n::translate("autoupdate.disabled.platform-off", "Updates install on macOS and Windows only for now."));
     }
     if manifest_url().is_none() {
-        return Some("This build has no update source.".to_string());
+        return Some(crate::i18n::translate("autoupdate.disabled.no-source", "This build has no update source."));
     }
     None
 }
@@ -193,7 +193,7 @@ pub fn check_interactive() -> futures::channel::oneshot::Receiver<CheckOutcome> 
                     let _ = sender.send(CheckOutcome::Found(version.to_string()));
                 }
             }),
-            None => Err(CheckError::other("This build has no update source")),
+            None => Err(CheckError::other(&crate::i18n::translate("autoupdate.disabled.no-source-short", "This build has no update source"))),
         };
         CHECK_IN_PROGRESS.store(false, Ordering::Release);
         if let Some(sender) = sender.take() {
@@ -273,7 +273,7 @@ fn run_check(
     let result: Result<Option<String>, CheckError> = {
         let _ = (url, on_found);
         Err(CheckError::other(
-            "Updates install on macOS and Windows only for now",
+            &crate::i18n::translate("autoupdate.disabled.platform-off-short", "Updates install on macOS and Windows only for now"),
         ))
     };
     match &result {
@@ -461,6 +461,7 @@ pub fn start_background() {
         log::info!("[autoupdate] off: {reason}");
         return;
     }
+    remove_installed_downloads(&updates_dir(), env!("CARGO_PKG_VERSION"));
     let Some(url) = manifest_url() else {
         return;
     };
@@ -560,23 +561,23 @@ fn check_once(
         .timeout(Duration::from_secs(30))
         .set("Cache-Control", "no-cache")
         .call()
-        .map_err(|e| request_error("Couldn't check for updates", e))?
+        .map_err(|e| request_error(&crate::i18n::translate("autoupdate.failure.check", "Couldn't check for updates"), e))?
         .into_string()
         .map_err(|e| {
             CheckError {
-                message: "Couldn't check for updates".to_string(),
+                message: crate::i18n::translate("autoupdate.failure.check", "Couldn't check for updates"),
                 offline: true,
                 server: false,
             }
             .logged(&e)
         })?;
     let release = signature::verify_manifest(&body)
-        .map_err(|e| failure("The update list didn't pass verification", e))?;
+        .map_err(|e| failure(&crate::i18n::translate("autoupdate.failure.verify-list", "The update list didn't pass verification"), e))?;
 
     let (Some(latest), Some(cur)) = (parse_version(&release.version), parse_version(current))
     else {
         return Err(failure(
-            "Couldn't read the update's version",
+            &crate::i18n::translate("autoupdate.failure.read-version", "Couldn't read the update's version"),
             format!("latest={} current={current}", release.version),
         ));
     };
@@ -597,12 +598,12 @@ fn check_once(
     let key = platform_key();
     let Some(asset) = release.platforms.get(key) else {
         return Err(failure(
-            "This release has no download for this computer",
+            &crate::i18n::translate("autoupdate.failure.no-download", "This release has no download for this computer"),
             key,
         ));
     };
     if !asset.url.starts_with("https://") {
-        return Err(failure("The update's address isn't secure", &asset.url));
+        return Err(failure(&crate::i18n::translate("autoupdate.failure.insecure-address", "The update's address isn't secure"), &asset.url));
     }
 
     log::info!(
@@ -615,15 +616,15 @@ fn check_once(
     let staged = (|| {
         let downloaded = download(&asset.url, &release.version)?;
         let file = std::fs::File::open(&downloaded)
-            .map_err(|e| failure("Couldn't open the downloaded update", e))?;
+            .map_err(|e| failure(&crate::i18n::translate("autoupdate.failure.open-download", "Couldn't open the downloaded update"), e))?;
         signature::verify_artifact(file, &asset.sha256)
-            .map_err(|e| failure("The download didn't pass verification", e))?;
+            .map_err(|e| failure(&crate::i18n::translate("autoupdate.failure.verify-download", "The download didn't pass verification"), e))?;
         #[cfg(target_os = "macos")]
         mac::apply(&downloaded, &release.version)
-            .map_err(|e| failure("Couldn't install the update", e))?;
+            .map_err(|e| failure(&crate::i18n::translate("autoupdate.failure.install", "Couldn't install the update"), e))?;
         #[cfg(windows)]
         windows::stage(&downloaded, &release.version, &body)
-            .map_err(|e| failure("Couldn't get the update ready", e))?;
+            .map_err(|e| failure(&crate::i18n::translate("autoupdate.failure.get-ready", "Couldn't get the update ready"), e))?;
         Ok::<(), CheckError>(())
     })();
     if let Err(error) = staged {
@@ -657,7 +658,7 @@ impl CheckError {
 fn download(url: &str, version: &str) -> Result<PathBuf, CheckError> {
     use std::io::{Read, Write};
 
-    let words = "Couldn't download the update";
+    let words = &crate::i18n::translate("autoupdate.failure.download", "Couldn't download the update");
     let file_name = url.rsplit('/').next().unwrap_or("update.bin");
     let dir = updates_dir().join(version);
     std::fs::create_dir_all(&dir)
@@ -723,6 +724,18 @@ fn download(url: &str, version: &str) -> Result<PathBuf, CheckError> {
     Ok(dest)
 }
 
+/// Remove downloads of `current` and older versions: this app is already
+/// running from one. A newer one may still be waiting to install.
+fn remove_installed_downloads(dir: &std::path::Path, current: &str) {
+    let Some(current) = parse_version(current) else { return };
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let version = parse_version(&entry.file_name().to_string_lossy());
+        if version.is_some_and(|version| version <= current) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// Best-effort cleanup of updates for other/older versions.
 #[cfg(any(target_os = "macos", windows))]
 fn cleanup_other_versions(keep: &str) {
@@ -768,6 +781,21 @@ mod tests {
         assert!(v("0.2.8") < v("0.2.9-rc.1"));
         assert!(v("0.2.9") < v("0.2.10-rc.1"));
         assert_eq!(v("0.2.9-rc.1+build.5"), v("0.2.9-rc.1"));
+    }
+
+    #[test]
+    fn an_installed_versions_download_goes_and_a_waiting_one_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["0.2.8", "0.2.9-rc.27", "0.2.9", "0.3.0", "old-executables"] {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        remove_installed_downloads(dir.path(), "0.2.9");
+        let mut left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["0.3.0", "old-executables"]);
     }
 
     #[test]

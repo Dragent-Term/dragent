@@ -251,20 +251,17 @@ impl WorkspaceView {
         self.fill_sidebar_worktree_pr(ctx);
     }
 
-    /// Spawn a no-comment PR query for the first sidebar worktree root missing
-    /// from the cache. One root per call keeps background `gh` traffic flat.
+    /// Ask about the next sidebar workspace's pull request, in turn, so every
+    /// row's stage and checks stay current. One root per call keeps
+    /// background `gh` traffic flat.
     pub(crate) fn fill_sidebar_worktree_pr(&mut self, ctx: &mut ViewContext<Self>) {
-        let missing = self
-            .workspaces
-            .iter()
-            .map(|workspace| {
-                workspace
-                    .root
-                    .canonicalize()
-                    .unwrap_or_else(|_| workspace.root.clone())
-            })
-            .find(|root| !self.review_pr_cache.contains_key(root));
-        if let Some(root) = missing {
+        let count = self.workspaces.len();
+        let next = (0..count)
+            .map(|step| (self.sidebar_pr_turn + step) % count)
+            .find(|index| !super::home::is_home(&self.workspaces[*index].root));
+        if let Some(index) = next {
+            self.sidebar_pr_turn = index + 1;
+            let root = self.workspaces[index].root.clone();
             self.spawn_worktree_pr_refresh(root, ctx);
         }
     }
@@ -321,6 +318,9 @@ impl WorkspaceView {
             event.changed_paths.len()
         );
         self.refresh_document_tree(ctx);
+        ctx.update_view(&self.project_sidebar_view, |view, ctx| {
+            view.files_changed(&event.changed_paths, ctx);
+        });
     }
 
     pub(crate) fn refresh_document_tree(&mut self, ctx: &mut ViewContext<Self>) {
@@ -335,6 +335,16 @@ impl WorkspaceView {
             (self.folder_git_model.clone(), self.folder_git_root.clone())
         {
             ctx.update_model(&handle, |model, mctx| model.refresh(model_root, mctx));
+        }
+        self.rescan_document_tree(ctx);
+    }
+
+    /// Read the file list (and an unedited open file) again, leaving git
+    /// alone.
+    pub(crate) fn rescan_document_tree(&mut self, ctx: &mut ViewContext<Self>) {
+        let root = self.document_index_root.clone();
+        if !root.is_dir() {
+            return;
         }
         let (loaded_directories, reload_path) = self.project_sidebar_model.read(ctx, |model, _| {
             (
@@ -383,7 +393,7 @@ impl WorkspaceView {
                 if let Some(preview) = preview {
                     let text = preview.text.clone();
                     let reloaded = ctx.update_model(&sidebar_model, |model, model_ctx| {
-                        model.reload_clean_document(&preview, model_ctx)
+                        model.reload_clean_document(&scanned_root, &preview, model_ctx)
                     });
                     if reloaded {
                         ctx.update_view(&view.project_sidebar_view, |sidebar, sidebar_ctx| {
@@ -536,7 +546,7 @@ impl WorkspaceView {
             .map(str::to_owned)
         else {
             self.explorer_rename_pending = false;
-            self.show_explorer_error("The new file name is invalid.", ctx);
+            self.show_explorer_error(&crate::i18n::translate("workspace.view_explorer.new-file-name-invalid", "The new file name is invalid."), ctx);
             return;
         };
         let root = self.document_index_root.clone();
@@ -593,7 +603,7 @@ impl WorkspaceView {
                         let text = preview.text.clone();
                         let reloaded = ctx
                             .update_model(&view.project_sidebar_model, |model, model_ctx| {
-                                model.reload_clean_document(&preview, model_ctx)
+                                model.reload_clean_document(&root, &preview, model_ctx)
                             });
                         if reloaded {
                             ctx.update_view(&view.project_sidebar_view, |sidebar, sidebar_ctx| {

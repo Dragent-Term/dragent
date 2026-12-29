@@ -127,7 +127,7 @@ pub fn render_header(
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_main_axis_size(MainAxisSize::Max)
                     .with_spacing(8.0)
-                    .with_child(render_icon(AppIcon::TerminalPanel, text_color, 16.0))
+                    .with_child(render_icon(AppIcon::Terminal, text_color, 16.0))
                     .with_child(
                         Expanded::new(
                             1.0,

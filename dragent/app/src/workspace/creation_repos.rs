@@ -50,9 +50,9 @@ pub(crate) enum PrChecks {
 impl PrChecks {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Passing => "Checks passing",
-            Self::Running => "Checks running",
-            Self::Failing => "Checks failing",
+            Self::Passing => crate::i18n::intern_label(crate::i18n::translate("workspace.creation_repos.checks-passing", "Checks passing")),
+            Self::Running => crate::i18n::intern_label(crate::i18n::translate("workspace.creation_repos.checks-running", "Checks running")),
+            Self::Failing => crate::i18n::intern_label(crate::i18n::translate("workspace.creation_repos.checks-failing", "Checks failing")),
         }
     }
 
@@ -126,13 +126,13 @@ impl RepoGitOp {
     /// What the section shows while it runs.
     pub fn progress_label(self) -> &'static str {
         match self {
-            Self::Commit => "Committing…",
-            Self::CommitPush | Self::CommitPushPr => "Committing and pushing…",
-            Self::Push => "Pushing…",
-            Self::CreatePr => "Opening pull request…",
-            Self::Pull => "Pulling…",
-            Self::ViewPr => "Opening pull request…",
-            Self::InitGit => "Initializing…",
+            Self::Commit => crate::i18n::intern_label(crate::i18n::translate("workspace.creation_repos.committing", "Committing…")),
+            Self::CommitPush | Self::CommitPushPr => crate::i18n::intern_label(crate::i18n::translate("workspace.creation_repos.committing-and-pushing", "Committing and pushing…")),
+            Self::Push => crate::i18n::intern_label(crate::i18n::translate("workspace.header_menus.pushing", "Pushing…")),
+            Self::CreatePr => crate::i18n::intern_label(crate::i18n::translate("workspace.creation_repos.opening-pull-request", "Opening pull request…")),
+            Self::Pull => crate::i18n::intern_label(crate::i18n::translate("workspace.creation_repos.pulling", "Pulling…")),
+            Self::ViewPr => crate::i18n::intern_label(crate::i18n::translate("workspace.creation_repos.opening-pull-request", "Opening pull request…")),
+            Self::InitGit => crate::i18n::intern_label(crate::i18n::translate("workspace.creation_repos.initializing", "Initializing…")),
         }
     }
 }
@@ -180,72 +180,72 @@ impl QuickAction {
 /// (publish it), then syncing with its upstream, then the pull request.
 pub(crate) fn quick_action(status: &RepoStatus) -> QuickAction {
     if !status.is_repo {
-        return QuickAction::run("Initialize Git", RepoGitOp::InitGit);
+        return QuickAction::run(&crate::i18n::translate("workspace.project_prompt.initialize-git", "Initialize Git"), RepoGitOp::InitGit);
     }
     if status.branch.is_none() {
         return QuickAction::hint(
-            "Commit",
-            "Check out a branch before pushing or opening a pull request.",
+            &crate::i18n::translate("terminal.git.commit", "Commit"),
+            &crate::i18n::translate("workspace.creation_repos.checkout-branch-first", "Check out a branch before pushing or opening a pull request."),
         );
     }
     let open_pr = status.pull_request.is_some();
     let dirty = status.changed_files > 0;
     if dirty {
         if status.behind > 0 || (!status.has_upstream && !status.has_remote) {
-            return QuickAction::run("Commit", RepoGitOp::Commit);
+            return QuickAction::run(&crate::i18n::translate("workspace.tabs_git.commit-label", "Commit"), RepoGitOp::Commit);
         }
         if open_pr || status.is_default_branch {
-            return QuickAction::run("Commit & push", RepoGitOp::CommitPush);
+            return QuickAction::run(&crate::i18n::translate("workspace.tabs_git.commit-push", "Commit & push"), RepoGitOp::CommitPush);
         }
-        return QuickAction::run("Commit, push & PR", RepoGitOp::CommitPushPr);
+        return QuickAction::run(&crate::i18n::translate("workspace.creation_repos.commit-push-pr", "Commit, push & PR"), RepoGitOp::CommitPushPr);
     }
     if !status.has_upstream {
         if !status.has_remote {
             return QuickAction {
-                label: "Publish repository".into(),
+                label: crate::i18n::translate("workspace.creation_repos.publish-repository", "Publish repository"),
                 kind: QuickKind::Publish,
                 disabled: false,
                 hint: None,
             };
         }
         if status.ahead == 0 && status.ahead_of_default.unwrap_or(0) == 0 {
-            return QuickAction::hint("Push", "No local commits to push.");
+            return QuickAction::hint(&crate::i18n::translate("workspace.header_menus.push", "Push"), &crate::i18n::translate("workspace.creation_repos.no-local-commits-to-push", "No local commits to push."));
         }
         if open_pr || status.is_default_branch {
-            return QuickAction::run("Push", RepoGitOp::Push);
+            return QuickAction::run(&crate::i18n::translate("workspace.header_menus.push", "Push"), RepoGitOp::Push);
         }
-        return QuickAction::run("Push & create PR", RepoGitOp::CreatePr);
+        return QuickAction::run(&crate::i18n::translate("workspace.creation_repos.push-and-create-pr", "Push & create PR"), RepoGitOp::CreatePr);
     }
     if status.ahead > 0 && status.behind > 0 {
         return QuickAction::hint(
-            "Sync branch",
-            "The branch has diverged from its upstream. Rebase or merge first.",
+            &crate::i18n::translate("workspace.creation_repos.sync-branch", "Sync branch"),
+            &crate::i18n::translate("workspace.creation_repos.branch-diverged", "The branch has diverged from its upstream. Rebase or merge first."),
         );
     }
     if status.behind > 0 {
-        return QuickAction::run("Pull", RepoGitOp::Pull);
+        return QuickAction::run(&crate::i18n::translate("workspace.tabs_git.pull", "Pull"), RepoGitOp::Pull);
     }
     if status.ahead > 0 {
         if open_pr || status.is_default_branch {
-            return QuickAction::run("Push", RepoGitOp::Push);
+            return QuickAction::run(&crate::i18n::translate("workspace.header_menus.push", "Push"), RepoGitOp::Push);
         }
-        return QuickAction::run("Push & create PR", RepoGitOp::CreatePr);
+        return QuickAction::run(&crate::i18n::translate("workspace.creation_repos.push-and-create-pr", "Push & create PR"), RepoGitOp::CreatePr);
     }
     if open_pr {
-        return QuickAction::run("View PR", RepoGitOp::ViewPr);
+        return QuickAction::run(&crate::i18n::translate("workspace.creation_repos.view-pr", "View PR"), RepoGitOp::ViewPr);
     }
     if status.ahead_of_default.unwrap_or(0) > 0 && !status.is_default_branch {
-        return QuickAction::run("Create PR", RepoGitOp::CreatePr);
+        return QuickAction::run(&crate::i18n::translate("workspace.header_menus.create-pr", "Create PR"), RepoGitOp::CreatePr);
     }
-    QuickAction::hint("Commit", "The branch is up to date. Nothing to do.")
+    QuickAction::hint(&crate::i18n::translate("workspace.tabs_git.commit-label", "Commit"), &crate::i18n::translate("workspace.creation_repos.branch-up-to-date", "The branch is up to date. Nothing to do."))
 }
 
 /// One entry of a section's action menu, with why it is unavailable.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MenuItem {
-    pub label: &'static str,
+    pub label: String,
     pub op: RepoGitOp,
-    pub disabled_reason: Option<&'static str>,
+    pub disabled_reason: Option<String>,
 }
 
 pub(crate) fn menu_items(status: &RepoStatus) -> Vec<MenuItem> {
@@ -255,55 +255,55 @@ pub(crate) fn menu_items(status: &RepoStatus) -> Vec<MenuItem> {
     let has_branch = status.branch.is_some();
     let can_push_somewhere = status.has_upstream || status.has_remote;
     let commit_reason = if status.changed_files == 0 {
-        Some("No changes to commit.")
+        Some(crate::i18n::translate("workspace.creation_repos.no-changes-to-commit", "No changes to commit."))
     } else {
         None
     };
     let push_reason = if !has_branch {
-        Some("Check out a branch before pushing.")
+        Some(crate::i18n::translate("workspace.creation_repos.checkout-branch-before-pushing", "Check out a branch before pushing."))
     } else if status.behind > 0 {
-        Some("The branch is behind its upstream. Pull first.")
+        Some(crate::i18n::translate("workspace.creation_repos.branch-behind-pull-first", "The branch is behind its upstream. Pull first."))
     } else if !can_push_somewhere {
-        Some("Publish the repository before pushing.")
+        Some(crate::i18n::translate("workspace.creation_repos.publish-before-pushing", "Publish the repository before pushing."))
     } else if status.ahead == 0 && status.has_upstream {
-        Some("No local commits to push.")
+        Some(crate::i18n::translate("workspace.creation_repos.no-local-commits-to-push", "No local commits to push."))
     } else if !status.has_commits {
-        Some("No commits to push yet.")
+        Some(crate::i18n::translate("workspace.creation_repos.no-commits-to-push-yet", "No commits to push yet."))
     } else {
         None
     };
     let mut items = vec![
         MenuItem {
-            label: "Commit",
+            label: crate::i18n::translate("workspace.tabs_git.commit-label", "Commit"),
             op: RepoGitOp::Commit,
             disabled_reason: commit_reason,
         },
         MenuItem {
-            label: "Push",
+            label: crate::i18n::translate("workspace.header_menus.push", "Push"),
             op: RepoGitOp::Push,
             disabled_reason: push_reason,
         },
     ];
     if status.pull_request.is_some() {
         items.push(MenuItem {
-            label: "View PR",
+            label: crate::i18n::translate("workspace.creation_repos.view-pr", "View PR"),
             op: RepoGitOp::ViewPr,
             disabled_reason: None,
         });
     } else {
         let pr_reason = if !has_branch {
-            Some("Check out a branch before creating a pull request.")
+            Some(crate::i18n::translate("workspace.creation_repos.checkout-branch-before-pr", "Check out a branch before creating a pull request."))
         } else if !can_push_somewhere {
-            Some("Publish the repository before creating a pull request.")
+            Some(crate::i18n::translate("workspace.creation_repos.publish-before-pr", "Publish the repository before creating a pull request."))
         } else if status.behind > 0 {
-            Some("The branch is behind its upstream. Pull first.")
+            Some(crate::i18n::translate("workspace.creation_repos.branch-behind-pull-first", "The branch is behind its upstream. Pull first."))
         } else if status.ahead_of_default.unwrap_or(status.ahead) == 0 {
-            Some("No local commits to include in a pull request.")
+            Some(crate::i18n::translate("workspace.creation_repos.no-commits-for-pr", "No local commits to include in a pull request."))
         } else {
             None
         };
         items.push(MenuItem {
-            label: "Create PR",
+            label: crate::i18n::translate("workspace.header_menus.create-pr", "Create PR"),
             op: RepoGitOp::CreatePr,
             disabled_reason: pr_reason,
         });
@@ -474,23 +474,23 @@ pub(crate) fn run_op(root: &Path, op: RepoGitOp, message: &str) -> Result<String
     match op {
         RepoGitOp::InitGit => {
             git_result(root, &["init"])?;
-            return Ok("Initialized a Git repository.".into());
+            return Ok(crate::i18n::translate("workspace.creation_repos.initialized-repo", "Initialized a Git repository."));
         }
         RepoGitOp::Pull => {
             git_result(root, &["pull", "--ff-only"])?;
-            return Ok("Pulled.".into());
+            return Ok(crate::i18n::translate("workspace.creation_repos.pulled", "Pulled."));
         }
         RepoGitOp::ViewPr => return Ok(String::new()),
         _ => {}
     }
-    let mut notice = Vec::new();
+    let mut committed = false;
     if op.includes_commit() {
         if message.trim().is_empty() {
-            return Err("Write a commit message first.".into());
+            return Err(crate::i18n::translate("workspace.tabs_git.write-commit-message-first", "Write a commit message first."));
         }
         git_result(root, &["add", "-A"])?;
         git_result(root, &["commit", "-m", message.trim()])?;
-        notice.push("Committed");
+        committed = true;
     }
     let pushes = matches!(
         op,
@@ -504,7 +504,7 @@ pub(crate) fn run_op(root: &Path, op: RepoGitOp, message: &str) -> Result<String
             let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"])
                 .map(|branch| branch.trim().to_string())
                 .filter(|branch| !branch.is_empty() && branch != "HEAD")
-                .ok_or("Check out a branch before pushing.")?;
+                .ok_or_else(|| crate::i18n::translate("workspace.creation_repos.checkout-branch-before-pushing", "Check out a branch before pushing."))?;
             let remote = git(root, &["remote"])
                 .and_then(|text| {
                     let remotes: Vec<String> = text.lines().map(str::to_string).collect();
@@ -514,19 +514,15 @@ pub(crate) fn run_op(root: &Path, op: RepoGitOp, message: &str) -> Result<String
                         .or_else(|| remotes.first())
                         .cloned()
                 })
-                .ok_or("Publish the repository before pushing.")?;
+                .ok_or_else(|| crate::i18n::translate("workspace.creation_repos.publish-before-pushing", "Publish the repository before pushing."))?;
             git_result(root, &["push", "-u", &remote, &branch])?;
         }
-        notice.push(if notice.is_empty() {
-            "Pushed"
-        } else {
-            "pushed"
-        });
     }
-    Ok(if notice.is_empty() {
-        String::new()
-    } else {
-        format!("{}.", notice.join(" and "))
+    Ok(match (committed, pushes) {
+        (true, true) => crate::i18n::translate("workspace.creation_repos.committed-and-pushed", "Committed and pushed."),
+        (true, false) => crate::i18n::translate("workspace.tabs_git.committed", "Committed."),
+        (false, true) => crate::i18n::translate("workspace.creation_repos.pushed-only", "Pushed."),
+        (false, false) => String::new(),
     })
 }
 
@@ -565,12 +561,7 @@ impl PublishProvider {
     }
 
     pub fn setup_hint(self) -> String {
-        format!(
-            "Install the {} CLI ({}) and sign in with `{} auth login`.",
-            self.label(),
-            self.cli(),
-            self.cli()
-        )
+        crate::i18n::translate_fmt("workspace.creation_repos.install-cli-hint", "Install the {provider} CLI ({cli}) and sign in with `{cli} auth login`.", &[("provider", self.label()), ("cli", self.cli())])
     }
 
     /// The URL git pushes to for `owner/name`.
@@ -610,13 +601,13 @@ fn provider_output(provider: PublishProvider, args: &[&str], cwd: &Path) -> Resu
         .stdin(std::process::Stdio::null())
         .no_window()
         .output()
-        .map_err(|error| format!("Could not start {}: {error}", provider.cli()))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.creation_repos.could-not-start-cli", "Could not start {cli}: {error}", &[("cli", provider.cli()), ("error", &error.to_string())]))?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         Err(if stderr.is_empty() {
-            format!("{} exited with an error.", provider.cli())
+            crate::i18n::translate_fmt("workspace.creation_repos.cli-exited-with-error", "{cli} exited with an error.", &[("cli", provider.cli())])
         } else {
             stderr
         })
@@ -698,7 +689,7 @@ pub(crate) fn split_repository(path: &str) -> Option<(String, String)> {
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn publish(request: &PublishRequest) -> Result<PublishOutcome, String> {
     let (owner, name) =
-        split_repository(&request.repository).ok_or("Enter the repository as owner/name.")?;
+        split_repository(&request.repository).ok_or_else(|| crate::i18n::translate("workspace.creation_repos.enter-owner-name", "Enter the repository as owner/name."))?;
     let path = format!("{owner}/{name}");
     let visibility = if request.private {
         "--private"
@@ -746,7 +737,7 @@ pub(crate) fn publish(request: &PublishRequest) -> Result<PublishOutcome, String
 
 #[cfg(target_family = "wasm")]
 pub(crate) fn publish(_request: &PublishRequest) -> Result<PublishOutcome, String> {
-    Err("Publishing runs on the desktop app.".into())
+    Err(crate::i18n::translate("workspace.creation_repos.publishing-desktop-only", "Publishing runs on the desktop app."))
 }
 
 #[cfg(test)]
@@ -873,9 +864,9 @@ mod tests {
             has_upstream: false,
             ..repo()
         });
-        assert_eq!(items[0].disabled_reason, Some("No changes to commit."));
+        assert_eq!(items[0].disabled_reason.as_deref(), Some("No changes to commit."));
         assert_eq!(
-            items[1].disabled_reason,
+            items[1].disabled_reason.as_deref(),
             Some("Publish the repository before pushing.")
         );
     }

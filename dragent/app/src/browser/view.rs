@@ -39,6 +39,7 @@ use crate::workspace::{InputEditor, InputEditorEvent, InputMode};
 
 mod chrome;
 mod design;
+mod unseen;
 
 /// A page that has not committed within this time is reported as failed.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
@@ -62,10 +63,15 @@ const PHONE_PICTURE_POINTS: f64 = 520.0;
 /// A menu over the page waits at most this long for the page capture drawn
 /// beneath it; after that the page is hidden without one.
 const COVER_WAIT: Duration = Duration::from_millis(300);
+/// How long the live page and its picture overlap when a menu opens or
+/// closes: a few frames, so the two never swap with a gap between them.
+const COVER_OVERLAP: Duration = Duration::from_millis(40);
 /// After a change made from a menu over the page, how long to wait (for the
 /// page to lay out again, and for further presses) before picturing it anew.
 /// Visited pages offered under the address bar while typing.
 const SUGGESTIONS: usize = 6;
+/// A page that leaves again this soon after it came back does so by itself.
+const LEAVES_AGAIN: Duration = Duration::from_secs(5);
 const COVER_RECAPTURE: Duration = Duration::from_millis(120);
 /// Page zoom steps, as in desktop browsers.
 const ZOOM_STEPS: &[f64] = &[0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
@@ -147,6 +153,7 @@ pub enum BrowserAction {
     /// Hand the link the page asked about to its app, or forget it.
     OpenAppLink,
     DismissAppLink,
+    DismissPasskey,
     /// Remove this profile's cookies, cache, site storage and history.
     ClearBrowsingData,
 }
@@ -308,6 +315,7 @@ pub struct BrowserView {
     last_download: Option<String>,
     last_new_tab: Option<String>,
     cover_wait_armed: bool,
+    cover_overlap_armed: bool,
     mouse: RefCell<HashMap<String, MouseStateHandle>>,
     design: crate::browser::design::DesignState,
     design_document: u64,
@@ -326,6 +334,8 @@ pub struct BrowserView {
     profile: PathBuf,
     /// A link the page wants another app to open, waiting for the person.
     app_link: Option<String>,
+    /// The site that asked for a passkey, while its bar is up.
+    passkey_site: Option<String>,
     /// Visited pages matching what is typed in the address bar.
     address_matches: Vec<super::history::Visit>,
     /// The highlighted suggestion, which Enter opens.
@@ -352,6 +362,11 @@ pub struct BrowserView {
         usize,
         String,
     )>,
+    /// A file of the project shown as a page: no bar, no history, and links
+    /// to elsewhere open elsewhere.
+    page_only: bool,
+    /// When a page of the project was last brought back from another site.
+    page_returned: Option<web_time::Instant>,
     replies: async_channel::Sender<EngineReply>,
     #[cfg(target_os = "linux")]
     gtk_pump_armed: bool,
@@ -380,7 +395,7 @@ impl BrowserView {
     ) -> Self {
         let address = ctx.add_typed_action_view(|inner| {
             InputEditor::new(
-                "Search or enter an address",
+                &crate::i18n::translate("browser.view.search-or-enter-an-address", "Search or enter an address"),
                 font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -395,7 +410,7 @@ impl BrowserView {
         });
         ctx.subscribe_to_view(&address, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.address_text = text.clone();
+                view.address_text = text.to_string();
                 if view.address_focused {
                     view.address_matches =
                         super::history::suggest(&view.profile, text, SUGGESTIONS);
@@ -407,7 +422,7 @@ impl BrowserView {
         // The same search field the other agent menus open with.
         let design_search = ctx.add_typed_action_view(|inner| {
             InputEditor::new(
-                "Find an agent or session",
+                &crate::i18n::translate("VIEW_AGENT_PLACEHOLDER", "Find an agent or session"),
                 font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -422,13 +437,13 @@ impl BrowserView {
         });
         ctx.subscribe_to_view(&design_search, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.design_search_text = text.clone();
+                view.design_search_text = text.to_string();
                 ctx.notify();
             }
         });
         let find = ctx.add_typed_action_view(|inner| {
             InputEditor::new(
-                "Find in page",
+                &crate::i18n::translate("VIEW_FIND_PLACEHOLDER", "Find in page"),
                 font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -444,7 +459,7 @@ impl BrowserView {
         ctx.subscribe_to_view(&find, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
                 if *text != view.find_text {
-                    view.find_text = text.clone();
+                    view.find_text = text.to_string();
                     view.run_find(0, ctx);
                 }
             }
@@ -502,6 +517,7 @@ impl BrowserView {
             last_download: None,
             last_new_tab: None,
             cover_wait_armed: false,
+            cover_overlap_armed: false,
             mouse: RefCell::default(),
             design,
             design_document: 0,
@@ -516,6 +532,7 @@ impl BrowserView {
             mobile_drag: Rc::default(),
             profile: PathBuf::new(),
             app_link: None,
+            passkey_site: None,
             address_matches: Vec::new(),
             address_pick: None,
             window_id: ctx.window_id(),
@@ -529,6 +546,8 @@ impl BrowserView {
             import_sources: Vec::new(),
             #[cfg(not(target_family = "wasm"))]
             import_queue: None,
+            page_only: false,
+            page_returned: None,
             replies,
             #[cfg(target_os = "linux")]
             gtk_pump_armed: false,
@@ -538,6 +557,15 @@ impl BrowserView {
         let url = view.session.url.clone();
         view.load(url, ctx);
         view
+    }
+
+    pub(crate) fn show_page_only(&mut self) {
+        self.page_only = true;
+    }
+
+    /// Draw the page again, where it was scrolled to.
+    pub(crate) fn reload_page(&mut self, ctx: &mut ViewContext<Self>) {
+        self.handle_action(&BrowserAction::Reload, ctx);
     }
 
     pub fn pane_uuid(&self) -> uuid::Uuid {
@@ -574,7 +602,7 @@ impl BrowserView {
             return self.title.clone();
         }
         match self.session.url.host_label() {
-            label if label.is_empty() => "Browser".into(),
+            label if label.is_empty() => crate::i18n::translate("VIEW_DEFAULT_TITLE", "Browser").into(),
             label => label,
         }
     }
@@ -621,6 +649,7 @@ impl BrowserView {
             ]),
             "suggestions": self.suggestions.iter().map(BrowserUrl::as_str).collect::<Vec<_>>(),
             "notice": self.notice,
+            "passkey_site": self.passkey_site,
             "design_enabled": self.design.enabled,
             "toolbar_bounds": bounds("toolbar"),
             "controls_bounds": bounds("controls"),
@@ -753,6 +782,10 @@ impl BrowserView {
             // The load timeout starts when navigation really begins; a pane
             // that is not visible yet starts its engine later.
             Some(Ok(())) => self.arm_load_timeout(ctx),
+            // Off screen no frame asks for the engine: an agent does.
+            None if self.surface.borrow().is_unseen() => {
+                let _ = self.surface.borrow().wake.try_send(());
+            }
             None => {}
         }
         ctx.notify();
@@ -770,14 +803,12 @@ impl BrowserView {
                 return;
             }
             // Hidden pages are suspended; judge them once they are shown.
-            if view.surface.borrow().placement.is_none() {
+            if view.surface.borrow().is_idle() {
                 view.arm_load_timeout(ctx);
                 return;
             }
             let host = view.session.url.host_label();
-            view.fail(format!(
-                "{host} didn't respond. Check the address or your connection."
-            ));
+            view.fail(crate::i18n::translate_fmt("VIEW_LOAD_TIMEOUT", "{host} didn't respond. Check the address or your connection.", &[("host", host.to_string().as_str())]));
             view.flush_agent(ctx);
             ctx.emit(BrowserEvent::Changed);
             ctx.notify();
@@ -801,7 +832,7 @@ impl BrowserView {
                 if up {
                     view.show_page(ctx);
                     ctx.emit(BrowserEvent::Changed);
-                } else if view.active {
+                } else if view.runs() {
                     view.poll_server(ctx);
                 }
             },
@@ -850,23 +881,48 @@ impl BrowserView {
             .update(ctx, |editor, editor_ctx| editor.set_text(&text, editor_ctx));
     }
 
+    /// A project's page went to another site: that opens as a link does, and
+    /// the page comes back. A page that sends itself away at once does so
+    /// again when it comes back, so the second time it stays there.
+    fn leaves_the_project(&mut self, url: &str, ctx: &mut ViewContext<Self>) -> bool {
+        if !self.page_only || !url.starts_with("http") || super::file_server::is_ours(url) {
+            return false;
+        }
+        let again = |at: web_time::Instant| at.elapsed() < LEAVES_AGAIN;
+        if self.page_returned.is_some_and(again) {
+            return false;
+        }
+        self.page_returned = Some(web_time::Instant::now());
+        self.with_engine(|engine| {
+            let _ = engine.navigate(&self.session.url);
+        });
+        if let Ok(url) = BrowserUrl::parse(url) {
+            ctx.emit(BrowserEvent::OpenInNewTab(url));
+        }
+        true
+    }
+
     /// Apply what the page reported, then start or release the engine for
     /// the pane's current visibility. Runs whenever the engine or the
     /// presenter wakes the view.
     fn refresh(&mut self, ctx: &mut ViewContext<Self>) {
         let mut changed = false;
-        let (design_messages, document, app_link, zoom_steps, favicon) = {
+        let (design_messages, document, app_link, passkey, zoom_steps, favicon) = {
             let mut page = self.page.borrow_mut();
             (
                 std::mem::take(&mut page.design_messages),
                 page.document_sequence,
                 page.app_link.take(),
+                std::mem::take(&mut page.passkey),
                 std::mem::take(&mut page.zoom_steps),
                 page.favicon.take(),
             )
         };
         if let Some(link) = app_link {
             self.app_link = Some(link);
+        }
+        if passkey {
+            self.passkey_site = Some(self.session.url.host_label());
         }
         for step in zoom_steps {
             self.zoom = next_zoom(self.zoom, step);
@@ -914,6 +970,10 @@ impl BrowserView {
             edited,
         ) = report;
 
+        if responded && !loading {
+            super::surface::picture_under_menu(&self.surface);
+        }
+        let url = url.filter(|url| !self.leaves_the_project(url, ctx));
         if let Some(url) = url {
             if let Ok(url) = BrowserUrl::parse(&url) {
                 if url != self.session.url {
@@ -924,10 +984,16 @@ impl BrowserView {
                         self.favicon_path = self.cached_favicon(url.as_str());
                     }
                     self.session.url = url;
+                    // The sign-in moved on: another way was found.
+                    if !passkey {
+                        self.passkey_site = None;
+                    }
                     changed = true;
                 }
                 // The title still belongs to the previous page; it follows below.
-                super::history::record(&self.profile, self.session.url.as_str(), "");
+                if !self.page_only {
+                    super::history::record(&self.profile, self.session.url.as_str(), "");
+                }
             }
             if !self.address_focused && self.address_text != self.session.url.as_str() {
                 let text = self.session.url.as_str().to_string();
@@ -935,7 +1001,9 @@ impl BrowserView {
             }
         }
         if title != self.title {
-            super::history::retitle(&self.profile, self.session.url.as_str(), &title);
+            if !self.page_only {
+                super::history::retitle(&self.profile, self.session.url.as_str(), &title);
+            }
             self.title = title;
             changed = true;
         }
@@ -966,31 +1034,28 @@ impl BrowserView {
                     self.last_new_tab = Some(url.as_str().to_string());
                     ctx.emit(BrowserEvent::OpenInNewTab(url))
                 }
-                Err(_) => self.notice = Some("Blocked a pop-up window from this page.".into()),
+                Err(_) => self.notice = Some(crate::i18n::translate("VIEW_POPUP_BLOCKED", "Blocked a pop-up window from this page.").into()),
             }
         }
         if let Some(url) = blocked {
             let scheme = url.split(':').next().unwrap_or_default();
             self.notice = Some(if scheme.eq_ignore_ascii_case("file") {
-                "This page tried to open a local file. Browser panes only open web pages.".into()
+                crate::i18n::translate("VIEW_LOCAL_FILE", "This page tried to open a local file. Browser panes only open web pages.").into()
             } else {
-                format!("This page tried to open a {scheme}: link, which browser panes don't open.")
+                crate::i18n::translate_fmt("VIEW_UNSUPPORTED_SCHEME", "This page tried to open a {scheme}: link, which browser panes don't open.", &[("scheme", scheme.to_string().as_str())])
             });
         }
         if let Some(download) = &downloaded {
             self.last_download = Some(match download {
                 Ok(path) => format!("It last downloaded {}.", path.display()),
-                Err(error) => format!("Its last download failed: {error}"),
+                Err(error) => crate::i18n::translate_fmt("browser.view.its-last-download-failed-error", "Its last download failed: {error}", &[("error", error.to_string().as_str())]),
             });
         }
         if let Some(download) = downloaded {
             self.notice = Some(match download {
-                Ok(path) => format!(
-                    "Downloaded {} to your Downloads folder.",
-                    path.file_name()
+                Ok(path) => crate::i18n::translate_fmt("browser.view.downloaded-to-your-downloads-folder", "Downloaded {value} to your Downloads folder.", &[("value", &(path.file_name()
                         .map(|n| n.to_string_lossy())
-                        .unwrap_or_default()
-                ),
+                        .unwrap_or_default()).to_string())]),
                 Err(error) => error,
             });
         }
@@ -1014,13 +1079,13 @@ impl BrowserView {
         let (placement, has_engine) = {
             let mut surface = self.surface.borrow_mut();
             surface.keep_alive = edited;
-            (surface.placement, surface.engine.is_some())
+            (surface.placement.or(surface.unseen), surface.engine.is_some())
         };
         if self.phase == Phase::Page && !has_engine && placement.is_some() && self.parent.is_none()
         {
             // Without a native window there is nothing to embed into; failing
             // stops the surface from asking for an engine every frame.
-            self.fail("The browser isn't available in this window.".into());
+            self.fail(crate::i18n::translate("VIEW_NO_WINDOW", "The browser isn't available in this window.").into());
             changed = true;
         }
         if self.phase == Phase::Page && !has_engine {
@@ -1037,14 +1102,22 @@ impl BrowserView {
                 ) {
                     Ok(mut engine) => {
                         engine.set_dark(self.theme.is_dark);
-                        engine.place(Some(bounds), true);
-                        if self.focused {
+                        if !self.surface.borrow().is_unseen() {
+                            engine.place(Some(bounds), true);
+                        }
+                        if self.focused && !self.surface.borrow().is_unseen() {
                             engine.focus();
                         }
                         if (self.zoom - 1.0).abs() > f64::EPSILON {
                             engine.set_zoom(self.zoom);
                         }
-                        self.surface.borrow_mut().engine = Some(engine);
+                        {
+                            let mut surface = self.surface.borrow_mut();
+                            surface.engine = Some(engine);
+                            if surface.is_unseen() {
+                                surface.sync_engine();
+                            }
+                        }
                         engines::register(&self.surface);
                         self.loading = true;
                         self.committed = false;
@@ -1077,6 +1150,8 @@ impl BrowserView {
             });
         }
 
+        self.arm_cover_overlap(ctx);
+
         if changed {
             ctx.emit(BrowserEvent::Changed);
         }
@@ -1092,6 +1167,28 @@ impl BrowserView {
             self.design_message(&message, ctx);
         }
         ctx.notify();
+    }
+
+    /// End the overlap between the live page and its picture a few frames
+    /// after a menu opened over the page or closed.
+    fn arm_cover_overlap(&mut self, ctx: &mut ViewContext<Self>) {
+        let waiting = {
+            let surface = self.surface.borrow();
+            surface.overlap || surface.lingering.is_some()
+        };
+        if !waiting || self.cover_overlap_armed {
+            return;
+        }
+        self.cover_overlap_armed = true;
+        ctx.spawn(Timer::after(COVER_OVERLAP), |view, _, ctx| {
+            view.cover_overlap_armed = false;
+            {
+                let mut surface = view.surface.borrow_mut();
+                surface.end_overlap();
+                surface.lingering = None;
+            }
+            view.arm_cover_overlap(ctx);
+        });
     }
 
     /// Release a hidden page's engine after a while, unless the user has
@@ -1110,7 +1207,7 @@ impl BrowserView {
             view.idle_timer = None;
             let release = {
                 let surface = view.surface.borrow();
-                surface.placement.is_none() && !surface.keep_alive
+                surface.is_idle() && !surface.keep_alive
             };
             if release {
                 view.release_engine();
@@ -1121,13 +1218,13 @@ impl BrowserView {
 
     #[cfg(target_os = "linux")]
     fn arm_gtk_pump(&mut self, ctx: &mut ViewContext<Self>) {
-        if self.gtk_pump_armed || !self.active || self.surface.borrow().engine.is_none() {
+        if self.gtk_pump_armed || !self.runs() || self.surface.borrow().engine.is_none() {
             return;
         }
         self.gtk_pump_armed = true;
         ctx.spawn(Timer::after(Duration::from_millis(16)), |view, _, ctx| {
             view.gtk_pump_armed = false;
-            if view.active && view.surface.borrow().engine.is_some() {
+            if view.runs() && view.surface.borrow().engine.is_some() {
                 Engine::pump_events();
                 view.arm_gtk_pump(ctx);
             }
@@ -1219,14 +1316,11 @@ impl BrowserView {
         let has_engine = self.surface.borrow().engine.is_some();
         if !has_engine || !matches!(self.phase, Phase::Page) {
             return reply(Err(match &self.phase {
-                Phase::Start => "No page is open in this tab yet.".to_string(),
-                Phase::Probing | Phase::WaitingForServer => format!(
-                    "Waiting for {}: nothing is answering there yet.",
-                    self.session.url.host_label()
-                ),
+                Phase::Start => crate::i18n::translate("browser.view.no-page-is-open-in-this-tab-yet", "No page is open in this tab yet.").to_string(),
+                Phase::Probing | Phase::WaitingForServer => crate::i18n::translate_fmt("browser.view.waiting-for-nothing-is-answering-there-yet", "Waiting for {value}: nothing is answering there yet.", &[("value", &(self.session.url.host_label()).to_string())]),
                 Phase::Failed(message) => message.clone(),
-                Phase::Crashed => "The page stopped unexpectedly. Reload it.".to_string(),
-                Phase::Page => "The page is starting. One moment.".to_string(),
+                Phase::Crashed => crate::i18n::translate("browser.view.the-page-stopped-unexpectedly-reload-it", "The page stopped unexpectedly. Reload it.").to_string(),
+                Phase::Page => crate::i18n::translate("browser.view.the-page-is-starting-one-moment", "The page is starting. One moment.").to_string(),
             }));
         }
         match command {
@@ -1250,9 +1344,18 @@ impl BrowserView {
         }
     }
 
+    /// Picture the page for the person: no agent is at work in it.
+    pub(crate) fn picture(&mut self, command: AgentCommand, reply: AgentReply, ctx: &mut ViewContext<Self>) {
+        match matches!(self.phase, Phase::Page) {
+            true => self.run_agent(command, reply, ctx),
+            false => reply(Err(crate::i18n::translate("browser.view.no-page-is-open-in-this-tab-yet", "No page is open in this tab yet.").to_string())),
+        }
+    }
+
     /// Run a `dragent browser` command in this pane once the page is ready.
     pub fn agent(&mut self, command: AgentCommand, reply: AgentReply, ctx: &mut ViewContext<Self>) {
         self.last_agent_command = Some(std::time::Instant::now());
+        self.run_unseen(ctx);
         match &command {
             AgentCommand::Open(url) => {
                 self.navigate(url.clone(), ctx);
@@ -1271,7 +1374,7 @@ impl BrowserView {
                     return;
                 }
                 if !possible {
-                    return reply(Err("There's no page to go to in that direction.".into()));
+                    return reply(Err(crate::i18n::translate("browser.view.there-s-no-page-to-go-to-in-that-direction", "There's no page to go to in that direction.").into()));
                 }
                 // Answer once the new page has loaded.
                 self.loading = true;
@@ -1306,11 +1409,7 @@ impl BrowserView {
             Phase::Probing => return,
             Phase::Page => None,
             Phase::Start => Some("No page is open. Run `dragent browser open URL`.".to_string()),
-            Phase::WaitingForServer => Some(format!(
-                "Waiting for {}: nothing is answering there yet. Start the server and the page \
-                 opens by itself.",
-                self.session.url.host_label()
-            )),
+            Phase::WaitingForServer => Some(crate::i18n::translate_fmt("browser.view.waiting-for-nothing-is-answering-there-yet-start", "Waiting for {value}: nothing is answering there yet. Start the server and the page opens by itself.", &[("value", &(self.session.url.host_label()).to_string())])),
             Phase::Failed(message) => Some(message.clone()),
             Phase::Crashed => {
                 Some("The page stopped unexpectedly. Run `dragent browser reload`.".to_string())
@@ -1346,8 +1445,8 @@ impl BrowserView {
         } else {
             for (_, reply) in std::mem::take(&mut self.agent_queue) {
                 reply(Err(
-                    "The browser isn't showing a page right now. Open its tab in \
-                           Dragent and try again."
+                    crate::i18n::translate("browser.view.the-browser-isn-t-showing-a-page-right-now-open", "The browser isn't showing a page right now. Open its tab in \
+                           Dragent and try again.")
                         .into(),
                 ));
             }
@@ -1360,7 +1459,7 @@ impl BrowserView {
             AgentCommand::Status => reply(Ok(self.status_text())),
             AgentCommand::Wait { .. } | AgentCommand::Eval { settle: true, .. } => {
                 let Some(script) = command.script() else {
-                    return reply(Err("That command doesn't run in the page.".into()));
+                    return reply(Err(crate::i18n::translate("browser.view.that-command-doesn-t-run-in-the-page", "That command doesn't run in the page.").into()));
                 };
                 let (waiting, limit) = match &command {
                     AgentCommand::Wait { timeout, .. } => (true, *timeout),
@@ -1374,7 +1473,7 @@ impl BrowserView {
                     state: std::sync::Arc::new(std::sync::Mutex::new(PollState {
                         reply: Some(reply),
                         script,
-                        detail: "the page hasn't been checked yet".into(),
+                        detail: crate::i18n::translate("browser.view.the-page-hasn-t-been-checked-yet", "the page hasn't been checked yet").into(),
                         in_flight: false,
                         started: now,
                         waiting,
@@ -1388,12 +1487,12 @@ impl BrowserView {
                         reply(png.and_then(|bytes| {
                             std::fs::write(&path, bytes)
                                 .map(|()| "saved".to_string())
-                                .map_err(|error| format!("Couldn't save the picture: {error}"))
+                                .map_err(|error| crate::i18n::translate_fmt("browser.view.couldn-t-save-the-picture-error", "Couldn't save the picture: {error}", &[("error", error.to_string().as_str())]))
                         }))
                     });
                 match self.surface.borrow().engine.as_ref() {
                     Some(engine) => engine.screenshot_small(PHONE_PICTURE_POINTS, capture),
-                    None => capture(Err("The page isn't on screen.".into())),
+                    None => capture(Err(crate::i18n::translate("VIEW_PAGE_HIDDEN", "The page isn't on screen.").into())),
                 }
             }
             AgentCommand::Screenshot(path) => {
@@ -1409,21 +1508,21 @@ impl BrowserView {
                         reply(png.and_then(|bytes| {
                             std::fs::write(&path, bytes)
                                 .map(|()| {
-                                    format!("Saved a screenshot of the page to {}", path.display())
+                                    format!("{}{}", dragent_host::chat::SCREENSHOT_SAVED, path.display())
                                 })
                                 .map_err(|error| {
-                                    format!("Couldn't save {}: {error}", path.display())
+                                    crate::i18n::translate_fmt("browser.view.couldn-t-save-error", "Couldn't save {value}: {error}", &[("error", error.to_string().as_str()), ("value", &(path.display()).to_string())])
                                 })
                         }))
                     });
                 match self.surface.borrow().engine.as_ref() {
                     Some(engine) => engine.screenshot(capture),
-                    None => capture(Err("The page isn't on screen.".into())),
+                    None => capture(Err(crate::i18n::translate("browser.view.the-page-isn-t-on-screen", "The page isn't on screen.").into())),
                 }
             }
             command => {
                 let Some(script) = command.script() else {
-                    return reply(Err("That command doesn't run in the page.".into()));
+                    return reply(Err(crate::i18n::translate("browser.view.that-command-doesn-t-run-in-the-page", "That command doesn't run in the page.").into()));
                 };
                 let reply = std::sync::Arc::new(std::sync::Mutex::new(Some(reply)));
                 let answer = reply.clone();
@@ -1434,7 +1533,7 @@ impl BrowserView {
                             reply(agent::answer(&command, &raw));
                         }
                     }),
-                    None => Err("The page isn't on screen.".into()),
+                    None => Err(crate::i18n::translate("browser.view.the-page-isn-t-on-screen", "The page isn't on screen.").into()),
                 };
                 if let Err(error) = ran {
                     if let Some(reply) = reply.lock().ok().and_then(|mut reply| reply.take()) {
@@ -1447,16 +1546,13 @@ impl BrowserView {
 
     fn status_text(&self) -> String {
         let state = match &self.phase {
-            Phase::Start => "No page is open.".to_string(),
-            Phase::Probing => "Checking whether the server is up…".to_string(),
-            Phase::WaitingForServer => format!(
-                "Waiting for {}: nothing is answering there yet.",
-                self.session.url.host_label()
-            ),
-            Phase::Page if self.loading => "Loading…".to_string(),
-            Phase::Page => "Loaded.".to_string(),
-            Phase::Failed(message) => format!("Couldn't open the page: {message}"),
-            Phase::Crashed => "The page stopped unexpectedly.".to_string(),
+            Phase::Start => crate::i18n::translate("browser.view.no-page-is-open", "No page is open.").to_string(),
+            Phase::Probing => crate::i18n::translate("browser.view.checking-whether-the-server-is-up", "Checking whether the server is up…").to_string(),
+            Phase::WaitingForServer => crate::i18n::translate_fmt("browser.view.waiting-for-nothing-is-answering-there-yet", "Waiting for {value}: nothing is answering there yet.", &[("value", &(self.session.url.host_label()).to_string())]),
+            Phase::Page if self.loading => crate::i18n::translate("settings.mobile.loading", "Loading…").to_string(),
+            Phase::Page => crate::i18n::translate("browser.view.loaded", "Loaded.").to_string(),
+            Phase::Failed(message) => crate::i18n::translate_fmt("browser.view.couldn-t-open-the-page-message", "Couldn't open the page: {message}", &[("message", message.to_string().as_str())]),
+            Phase::Crashed => crate::i18n::translate("browser.view.the-page-stopped-unexpectedly", "The page stopped unexpectedly.").to_string(),
         };
         let mut lines = vec![];
         if !self.title.trim().is_empty() {
@@ -1502,10 +1598,13 @@ impl BrowserView {
                     "The promise never settled: check the script, or read `dragent browser console`.",
                 )
             };
-            let message = format!(
-                "Waited {:.0} s and {}.",
-                poll.limit.as_secs_f64(),
-                state.detail
+            let message = crate::i18n::translate_fmt(
+                "browser.view.waited-0-s-and",
+                "Waited {secs} s and {detail}.",
+                &[
+                    ("secs", &format!("{:.0}", poll.limit.as_secs_f64())),
+                    ("detail", state.detail.as_str()),
+                ],
             );
             if let Some(reply) = state.reply.take() {
                 reply(Err(agent::failure(
@@ -1694,16 +1793,14 @@ impl BrowserView {
             return;
         };
         if self.surface.borrow().engine.is_none() {
-            self.notice = Some("Open a page first, then import sign-ins.".into());
+            self.notice = Some(crate::i18n::translate("VIEW_NEEDS_PAGE_FOR_IMPORT", "Open a page first, then import sign-ins.").into());
             return;
         }
         if self.import_queue.is_some() {
             return;
         }
         let label = source.label();
-        self.notice = Some(format!(
-            "Reading sign-ins from {label}… Your Mac may ask to allow access in the Keychain."
-        ));
+        self.notice = Some(crate::i18n::translate_fmt("VIEW_READING_SIGNINS", "Reading sign-ins from {label}… Your Mac may ask to allow access in the Keychain.", &[("label", label.to_string().as_str())]));
         let replies = self.replies.clone();
         // The person clicked import: the browser's cookie key may need the Keychain.
         let consent = dragent_host::secrets::Consent::person_clicked();
@@ -1739,8 +1836,10 @@ impl BrowserView {
             }
         };
         if finished {
-            self.notice = Some(format!(
-                "Imported {added} sign-in cookies from {label}. Reloading the page."
+            self.notice = Some(crate::i18n::translate_fmt(
+                "VIEW_IMPORTED_SIGNINS_ONE",
+                "Imported {added} sign-in cookies from {label}. Reloading the page.",
+                &[("added", added.to_string().as_str()), ("label", label.to_string().as_str())],
             ));
             self.with_engine(Engine::reload);
             ctx.notify();
@@ -1791,7 +1890,7 @@ impl BrowserView {
     fn screenshot(&mut self) {
         let site = self.session.url.host_label();
         let stamp = chrono::Local::now().format("%Y-%m-%d at %H.%M.%S");
-        let name: String = format!("Screenshot of {site} {stamp}.png")
+        let name: String = crate::i18n::translate_fmt("browser.view.screenshot-of-site-stamp-png", "Screenshot of {site} {stamp}.png", &[("site", site.to_string().as_str()), ("stamp", stamp.to_string().as_str())])
             .chars()
             .map(|c| {
                 if c.is_control() || "/\\:".contains(c) {
@@ -1805,18 +1904,18 @@ impl BrowserView {
         let save: Box<dyn FnOnce(Result<Vec<u8>, String>)> = Box::new(move |png| {
             let saved = png.and_then(|png| {
                 let folder = super::native::downloads_folder()
-                    .ok_or_else(|| "There's no Downloads folder to save to.".to_string())?;
+                    .ok_or_else(|| crate::i18n::translate("VIEW_NO_DOWNLOADS_DIR", "There's no Downloads folder to save to.").to_string())?;
                 let path = super::native::unique_file(&folder, &name)
-                    .ok_or_else(|| "Couldn't name the screenshot.".to_string())?;
+                    .ok_or_else(|| crate::i18n::translate("VIEW_SCREENSHOT_NAME", "Couldn't name the screenshot.").to_string())?;
                 std::fs::write(&path, &png)
-                    .map_err(|error| format!("Couldn't save the screenshot: {error}"))?;
+                    .map_err(|error| crate::i18n::translate_fmt("VIEW_SCREENSHOT_SAVE", "Couldn't save the screenshot: {error}", &[("error", error.to_string().as_str())]))?;
                 Ok((path, png))
             });
             let _ = replies.try_send(EngineReply::Screenshot(saved));
         });
         match self.surface.borrow().engine.as_ref() {
             Some(engine) => engine.screenshot(save),
-            None => save(Err("The page isn't on screen.".into())),
+            None => save(Err(crate::i18n::translate("browser.view.the-page-isn-t-on-screen", "The page isn't on screen.").into())),
         }
     }
 
@@ -1839,21 +1938,18 @@ impl BrowserView {
                     }]),
                     ..Default::default()
                 });
-                self.notice = Some(format!(
-                    "Saved {} to Downloads and copied it.",
-                    path.file_name()
+                self.notice = Some(crate::i18n::translate_fmt("browser.view.saved-to-downloads-and-copied-it", "Saved {value} to Downloads and copied it.", &[("value", &(path.file_name()
                         .map(|name| name.to_string_lossy())
-                        .unwrap_or_default()
-                ));
+                        .unwrap_or_default()).to_string())]));
             }
             EngineReply::Screenshot(Err(error)) => self.notice = Some(error),
             #[cfg(not(target_family = "wasm"))]
             EngineReply::Cookies { label, read } => match read {
                 Ok(cookies) if cookies.is_empty() => {
-                    self.notice = Some(format!("{label} has no sign-ins to import."));
+                    self.notice = Some(crate::i18n::translate_fmt("VIEW_IMPORT_EMPTY", "{label} has no sign-ins to import.", &[("label", label.to_string().as_str())]));
                 }
                 Ok(cookies) => {
-                    self.notice = Some(format!("Importing sign-ins from {label}…"));
+                    self.notice = Some(crate::i18n::translate_fmt("VIEW_IMPORTING", "Importing sign-ins from {label}…", &[("label", label.to_string().as_str())]));
                     self.import_queue = Some((cookies, 0, label));
                     self.import_next_cookies(ctx);
                 }
@@ -1930,8 +2026,8 @@ impl BrowserView {
         let label = label.to_string();
         Hoverable::new(self.mouse(key), move |state| {
             let (background, color) = match (primary, state.is_hovered()) {
-                (true, false) => (theme.accent, theme.accent_text()),
-                (true, true) => (theme.accent_bg(), theme.accent_text()),
+                (true, false) => (theme.solid_button_background(), theme.solid_button_text()),
+                (true, true) => (theme.accent_bg(), theme.solid_button_text()),
                 (false, false) => (theme.surface_1(), theme.main_text()),
                 (false, true) => (theme.surface_2(), theme.main_text()),
             };
@@ -1950,7 +2046,7 @@ impl BrowserView {
             } else {
                 theme.outline()
             }))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .finish()
         })
         .with_cursor(Cursor::PointingHand)
@@ -1986,15 +2082,63 @@ impl BrowserView {
                 )
                 .with_child(self.text_button(
                     "app-link-cancel",
-                    "Cancel",
+                    &crate::i18n::translate("CHROME_CANCEL", "Cancel"),
                     false,
                     BrowserAction::DismissAppLink,
                 ))
                 .with_child(self.text_button(
                     "app-link-open",
-                    "Open",
+                    &crate::i18n::translate("VIEW_APP_LINK_OPEN", "Open"),
                     true,
                     BrowserAction::OpenAppLink,
+                ))
+                .finish(),
+        )
+        .with_padding_left(12.0)
+        .with_padding_right(6.0)
+        .with_vertical_padding(4.0)
+        .with_background_color(theme.content_background())
+        .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
+        .finish()
+    }
+
+    /// Why nothing happened when the page asked for a passkey, with a way on.
+    fn render_passkey_bar(&self, site: &str) -> Box<dyn Element> {
+        let theme = self.theme;
+        Container::new(
+            Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_spacing(8.0)
+                .with_child(render_icon(
+                    AppIcon::Asset("icons/key.svg"),
+                    theme.sub_text(),
+                    13.0,
+                ))
+                .with_child(
+                    Expanded::new(
+                        1.0,
+                        Text::new(
+                            super::passkeys::prompt(site),
+                            self.font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(theme.main_text())
+                        .soft_wrap(true)
+                        .finish(),
+                    )
+                    .finish(),
+                )
+                .with_child(self.text_button(
+                    "passkey-dismiss",
+                    &crate::i18n::translate("settings.org.dismiss", "Dismiss"),
+                    false,
+                    BrowserAction::DismissPasskey,
+                ))
+                .with_child(self.text_button(
+                    "passkey-external",
+                    &crate::i18n::translate("CHROME_OPEN_EXTERNAL", "Open in your browser"),
+                    true,
+                    BrowserAction::OpenExternally,
                 ))
                 .finish(),
         )
@@ -2125,7 +2269,7 @@ impl BrowserView {
                 Expanded::new(
                     1.0,
                     Text::new(
-                        "Local".to_string(),
+                        crate::i18n::translate("browser.view.local", "Local").to_string(),
                         font,
                         crate::theme::type_scale::heading(),
                     )
@@ -2146,14 +2290,14 @@ impl BrowserView {
             let (icon, title, detail) = if self.servers_scanned {
                 (
                     AppIcon::Globe,
-                    "No local servers",
-                    "Try another browser URL",
+                    crate::i18n::translate("browser.view.no-local-servers", "No local servers"),
+                    crate::i18n::translate("browser.view.try-another-browser-url", "Try another browser URL"),
                 )
             } else {
                 (
                     AppIcon::RefreshCw,
-                    "Scanning local servers",
-                    "Checking localhost ports",
+                    crate::i18n::translate("browser.view.scanning-local-servers", "Scanning local servers"),
+                    crate::i18n::translate("browser.view.checking-localhost-ports", "Checking localhost ports"),
                 )
             };
             Align::new(
@@ -2407,23 +2551,23 @@ impl BrowserView {
                 .finish(),
             Phase::WaitingForServer => self.status_page(
                 AppIcon::Clock,
-                &format!("Waiting for {host}"),
-                "Nothing is answering at this address yet. Start your dev server and this page opens as soon as it's ready.",
+                &crate::i18n::translate_fmt("VIEW_WAITING_FOR", "Waiting for {host}", &[("host", host.to_string().as_str())]),
+                &crate::i18n::translate("VIEW_WAITING_DETAIL", "Nothing is answering at this address yet. Start your dev server and this page opens as soon as it's ready."),
                 None,
                 vec![
-                    self.text_button("waiting-retry", "Try now", false, BrowserAction::Retry),
+                    self.text_button("waiting-retry", &crate::i18n::translate("VIEW_TRY_NOW", "Try now"), false, BrowserAction::Retry),
                 ],
             ),
             Phase::Failed(message) => self.status_page(
                 AppIcon::TriangleAlert,
-                "This page couldn't be opened",
+                &crate::i18n::translate("VIEW_FAILED_TITLE", "This page couldn't be opened"),
                 message,
                 None,
                 vec![
-                    self.text_button("failed-retry", "Try again", true, BrowserAction::Retry),
+                    self.text_button("failed-retry", &crate::i18n::translate("VIEW_RETRY", "Try again"), true, BrowserAction::Retry),
                     self.text_button(
                         "failed-external",
-                        "Open in your browser",
+                        &crate::i18n::translate("browser.view.open-in-your-browser", "Open in your browser"),
                         false,
                         BrowserAction::OpenExternally,
                     ),
@@ -2431,10 +2575,10 @@ impl BrowserView {
             ),
             Phase::Crashed => self.status_page(
                 AppIcon::TriangleAlert,
-                "This page stopped unexpectedly",
-                "The page's process quit, which can happen when a page uses too much memory.",
+                &crate::i18n::translate("VIEW_CRASHED_TITLE", "This page stopped unexpectedly"),
+                &crate::i18n::translate("VIEW_CRASHED_DETAIL", "The page's process quit, which can happen when a page uses too much memory."),
                 None,
-                vec![self.text_button("crashed-reload", "Reload page", true, BrowserAction::Retry)],
+                vec![self.text_button("crashed-reload", &crate::i18n::translate("VIEW_RELOAD_PAGE", "Reload page"), true, BrowserAction::Retry)],
             ),
             Phase::Page if self.mobile => self.render_mobile_page(),
             Phase::Page => BrowserSurface::new(self.surface.clone(), self.theme.content_background()).finish(),
@@ -2643,12 +2787,14 @@ impl View for BrowserView {
         let theme = self.theme;
         let mut column = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_main_axis_alignment(MainAxisAlignment::Start)
-            .with_child(
+            .with_main_axis_alignment(MainAxisAlignment::Start);
+        if !self.page_only {
+            column = column.with_child(
                 Container::new(self.render_bar())
                     .with_background_color(theme.content_background())
                     .finish(),
             );
+        }
         if let Some(tabs) = &self.dock_tabs {
             column = column.with_child(self.render_dock_strip(tabs));
         }
@@ -2657,6 +2803,9 @@ impl View for BrowserView {
         }
         if let Some(link) = &self.app_link {
             column = column.with_child(self.render_app_link(link));
+        }
+        if let Some(site) = &self.passkey_site {
+            column = column.with_child(self.render_passkey_bar(site));
         }
         if let Some(notice) = &self.notice {
             column = column.with_child(self.render_notice(notice));
@@ -2879,23 +3028,24 @@ impl TypedActionView for BrowserView {
                 }
             }
             BrowserAction::DismissAppLink => self.app_link = None,
+            BrowserAction::DismissPasskey => self.passkey_site = None,
             BrowserAction::ClearHistory => {
                 super::history::clear(&self.profile);
                 self.menu_page = MenuPage::Actions;
-                self.notice = Some("Cleared this browser's history.".into());
+                self.notice = Some(crate::i18n::translate("VIEW_HISTORY_CLEARED", "Cleared this browser's history.").into());
             }
             BrowserAction::ClearBrowsingData => {
                 self.menu_open = false;
                 self.menu_page = MenuPage::Actions;
                 let cleared = match self.surface.borrow().engine.as_ref() {
                     Some(engine) => engine.clear_browsing_data(),
-                    None => Err("Open a page first, then clear browsing data.".into()),
+                    None => Err(crate::i18n::translate("VIEW_NEEDS_PAGE_FOR_CLEAR", "Open a page first, then clear browsing data.").into()),
                 };
                 self.notice = Some(match cleared {
                     Ok(()) => {
                         super::history::clear(&self.profile);
                         self.with_engine(Engine::reload);
-                        "Cleared cookies, cached files, site data and history for this organisation's browser.".into()
+                        crate::i18n::translate("VIEW_DATA_CLEARED", "Cleared cookies, cached files, site data and history for this organisation's browser.").into()
                     }
                     Err(error) => error,
                 });
@@ -3177,14 +3327,14 @@ impl PollState {
             Ok(agent::Progress::Waiting(detail)) => self.detail = detail,
             Ok(agent::Progress::Started(id)) => {
                 self.script = agent::in_page(&format!("settled({id})"));
-                self.detail = "the promise hasn't settled".into();
+                self.detail = crate::i18n::translate("browser.view.the-promise-hasn-t-settled", "the promise hasn't settled").into();
             }
             // A page between documents doesn't answer: that's still waiting.
             Err(error)
                 if dragent_host::outcome::Failure::decode(&error)
                     .is_some_and(|failure| failure.code == "page_not_answering") =>
             {
-                self.detail = "the page was navigating".into();
+                self.detail = crate::i18n::translate("browser.view.the-page-was-navigating", "the page was navigating").into();
             }
             Err(error) => {
                 if let Some(reply) = self.reply.take() {

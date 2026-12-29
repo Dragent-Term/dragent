@@ -173,7 +173,10 @@ impl super::session_core_types::TerminalSessionCore {
         // A shell that is still starting has integration installed; its first
         // prompt is on the way, so it is not mistaken for an unintegrated one.
         if !resume.shell_ready && resume.command.is_none() && resume.starting.is_none() {
-            return Err("Shell integration unavailable. Update the machine runtime and open a new terminal.".into());
+            return Err(crate::i18n::translate(
+                crate::terminal::ids::ERR_SHELL_INTEGRATION,
+                "Shell integration unavailable. Update the machine runtime and open a new terminal.",
+            ));
         }
         // Decoded first (see `decode_host_resume`): a failed checkpoint
         // never reaches here, so it cannot alter routing/state.
@@ -761,6 +764,8 @@ impl super::session_core_types::TerminalSessionCore {
     }
 
     pub(crate) fn on_preexec(&mut self, command: String) {
+        #[cfg(not(target_family = "wasm"))]
+        crate::agent::terminal_helper::typed::note(&command);
         self.app_colors = None;
         if std::env::var_os("DRAGENT_LOG_PTY").is_some() {
             log::info!(
@@ -773,7 +778,9 @@ impl super::session_core_types::TerminalSessionCore {
         self.hooks_active = true;
         if let Some(new_cwd) = resolve_cd_target(&self.cwd, &command).map(|cwd| self.local_cwd(cwd))
         {
-            if cwd_changed(&self.cwd, &new_cwd) {
+            // Misspelt, the shell stays where it is.
+            let is_there = self.remote_machine.is_some() || new_cwd.is_dir();
+            if is_there && cwd_changed(&self.cwd, &new_cwd) {
                 self.cwd = new_cwd;
                 self.pending_effects
                     .push(SessionEffect::Ui(TerminalEvent::StatusChanged));

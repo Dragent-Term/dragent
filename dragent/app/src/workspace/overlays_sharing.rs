@@ -209,7 +209,7 @@ impl WorkspaceView {
                     theme_c.sub_text()
                 };
                 Container::new(
-                    Text::new("Cancel".to_string(), ui, crate::theme::type_scale::body())
+                    Text::new(crate::i18n::translate("tasks.form.cancel", "Cancel").to_string(), ui, crate::theme::type_scale::body())
                         .with_color(color)
                         .finish(),
                 )
@@ -229,7 +229,7 @@ impl WorkspaceView {
                 .with_spacing(10.0)
                 .with_child(
                     Text::new(
-                        "Share this terminal".to_string(),
+                        crate::i18n::translate("workspace.overlays_sharing.share-this-terminal", "Share this terminal").to_string(),
                         ui,
                         crate::theme::type_scale::heading(),
                     )
@@ -238,7 +238,7 @@ impl WorkspaceView {
                 )
                 .with_child(
                     Text::new(
-                        "Choose what people see when they join.".to_string(),
+                        crate::i18n::translate("workspace.overlays_sharing.choose-what-people-see-when-they-join", "Choose what people see when they join.").to_string(),
                         ui,
                         crate::theme::type_scale::body(),
                     )
@@ -246,15 +246,15 @@ impl WorkspaceView {
                     .finish(),
                 )
                 .with_child(choice(
-                    "Include scrollback",
-                    "They see everything already in this terminal, then follow along live.",
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.overlays_sharing.include-scrollback", "Include scrollback")),
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.overlays_sharing.they-see-everything-already-in-this-terminal-the", "They see everything already in this terminal, then follow along live.")),
                     "with",
                     true,
                     true,
                 ))
                 .with_child(choice(
-                    "Start on a clean screen",
-                    "They see nothing from before — only output from now on.",
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.overlays_sharing.start-on-a-clean-screen", "Start on a clean screen")),
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.overlays_sharing.they-see-nothing-from-before-only-output-from-no", "They see nothing from before — only output from now on.")),
                     "clean",
                     false,
                     false,
@@ -337,14 +337,14 @@ impl WorkspaceView {
             .with_main_axis_alignment(MainAxisAlignment::End)
             .with_spacing(10.0)
             .with_child(button(
-                "Keep sharing".to_string(),
+                crate::i18n::translate("workspace.overlays_sharing.keep-sharing", "Keep sharing").to_string(),
                 theme.sub_text(),
                 theme.outline(),
                 "cancel",
                 WorkspaceAction::CancelStopSharing,
             ))
             .with_child(button(
-                "End session".to_string(),
+                crate::i18n::translate("workspace.overlays_sharing.end-session", "End session").to_string(),
                 theme.ui_red(),
                 theme.ui_red(),
                 "confirm",
@@ -353,10 +353,12 @@ impl WorkspaceView {
             .finish();
 
         let body = match participant_count {
-            0 => "No one has joined yet. Ending the session will close the link.".to_string(),
-            1 => "1 person is connected. Ending the session will disconnect them and invalidate the link.".to_string(),
-            n => format!(
-                "{n} people are connected. Ending the session will disconnect them and invalidate the link."
+            0 => crate::i18n::translate("workspace.overlays_sharing.no-one-has-joined-yet-ending-the-session-will-cl", "No one has joined yet. Ending the session will close the link.").to_string(),
+            1 => crate::i18n::translate("workspace.overlays_sharing.1-person-is-connected-ending-the-session-will-di", "1 person is connected. Ending the session will disconnect them and invalidate the link.").to_string(),
+            n => crate::i18n::translate_fmt(
+                "workspace.overlays_sharing.count-people-are-connected-ending-the-session-wi",
+                "{count} people are connected. Ending the session will disconnect them and invalidate the link.",
+                &[("count", &n.to_string())],
             ),
         };
         let dialog = Container::new(
@@ -366,7 +368,7 @@ impl WorkspaceView {
                 .with_spacing(12.0)
                 .with_child(
                     Text::new(
-                        "End session?".to_string(),
+                        crate::i18n::translate("workspace.overlays_sharing.end-session-2", "End session?").to_string(),
                         ui,
                         crate::theme::type_scale::heading(),
                     )
@@ -425,9 +427,9 @@ impl WorkspaceView {
         let mut column = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(12.0)
-            .with_child(label("Clone repository", 20.0, theme.main_text()))
+            .with_child(label(&crate::i18n::translate("workspace.add_project.clone-repository", &crate::i18n::translate("workspace.overlays_sharing.clone-repository", &crate::i18n::translate("workspace.add_project.clone-repository", "Clone repository"))), 20.0, theme.main_text()))
             .with_child(label(
-                "Bring an existing repository into Dragent.",
+                &crate::i18n::translate("workspace.overlays_sharing.bring-an-existing-repository-into-dragent", "Bring an existing repository into Dragent."),
                 13.0,
                 theme.sub_text(),
             ))
@@ -436,7 +438,7 @@ impl WorkspaceView {
                     Flex::column()
                         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                         .with_spacing(8.0)
-                        .with_child(label("Repository URL", 12.0, theme.main_text()))
+                        .with_child(label(&crate::i18n::translate("workspace.add_project.repository-url", &crate::i18n::translate("workspace.overlays_sharing.repository-url", "Repository URL")), 12.0, theme.main_text()))
                         .with_child(input(&self.clone_url_editor))
                         .finish(),
                 )
@@ -448,7 +450,7 @@ impl WorkspaceView {
                     Flex::column()
                         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                         .with_spacing(8.0)
-                        .with_child(label("Project directory", 12.0, theme.main_text()))
+                        .with_child(label(&crate::i18n::translate("workspace.overlays_sharing.project-directory", "Project directory"), 12.0, theme.main_text()))
                         .with_child(
                             Flex::row()
                                 .with_spacing(8.0)
@@ -462,7 +464,7 @@ impl WorkspaceView {
                                     self.workspace_view_id,
                                     &self.new_tab_picker_mouse_states,
                                     "clone_browse",
-                                    "Browse",
+                                    &crate::i18n::translate("workspace.overlays_sharing.browse", "Browse"),
                                     WorkspaceAction::BrowseCloneLocation,
                                 ))
                                 .finish(),
@@ -473,13 +475,13 @@ impl WorkspaceView {
                 .finish(),
             );
         let destination = super::project_naming::clone_target_name(&self.clone_url_text)
-            .map(|name| format!("A new folder named {name} will be created here."))
-            .unwrap_or_else(|| "Supports HTTPS and SSH repository URLs.".to_string());
+            .map(|name| crate::i18n::translate_fmt("workspace.overlays_sharing.a-new-folder-named-name-will-be-created-here", "A new folder named {name} will be created here.", &[("name", &format!("{name}"))]))
+            .unwrap_or_else(|| crate::i18n::translate("workspace.overlays_sharing.supports-https-and-ssh-repository-urls", "Supports HTTPS and SSH repository URLs.").to_string());
         column = column.with_child(label(&destination, 12.0, theme.sub_text()));
 
         let footer = if self.clone_busy {
             label(
-                "Cloning repository… This may take a few moments.",
+                &crate::i18n::translate("workspace.overlays_sharing.cloning-repository-this-may-take-a-few-moments", "Cloning repository… This may take a few moments."),
                 13.0,
                 theme.accent,
             )
@@ -493,7 +495,7 @@ impl WorkspaceView {
                     self.workspace_view_id,
                     &self.new_tab_picker_mouse_states,
                     "clone_cancel",
-                    "Cancel",
+                    &crate::i18n::translate("workspace.common.cancel", "Cancel"),
                     WorkspaceAction::CloseAddProjectMenu,
                 ))
                 .with_child(Self::primary_button(
@@ -502,7 +504,7 @@ impl WorkspaceView {
                     self.workspace_view_id,
                     &self.new_tab_picker_mouse_states,
                     "clone_submit",
-                    "Clone repository",
+                    &crate::i18n::translate("workspace.overlays_sharing.clone-repository", "Clone repository"),
                     WorkspaceAction::SubmitAddProjectClone,
                 ))
                 .finish()
@@ -539,7 +541,7 @@ impl WorkspaceView {
                         Expanded::new(
                             1.0,
                             Text::new(
-                                "Create a new project".to_string(),
+                                crate::i18n::translate("workspace.overlays_sharing.create-a-new-project", "Create a new project").to_string(),
                                 ui,
                                 crate::theme::type_scale::headline(),
                             )
@@ -584,7 +586,7 @@ impl WorkspaceView {
             )
             .with_child(
                 Text::new(
-                    "Create a blank folder and initialize it as a Git repository.".to_string(),
+                    crate::i18n::translate("workspace.overlays_sharing.create-a-blank-folder-and-initialize-it-as-a-git", "Create a blank folder and initialize it as a Git repository.").to_string(),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -593,7 +595,7 @@ impl WorkspaceView {
             )
             .with_child(
                 Text::new(
-                    "Project name".to_string(),
+                    crate::i18n::translate("workspace.add_project.project-name", &crate::i18n::translate("workspace.overlays_sharing.project-name", "Project name")).to_string(),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -616,7 +618,7 @@ impl WorkspaceView {
                 },
             ))
             .with_child(
-                Text::new("Location".to_string(), ui, crate::theme::type_scale::body())
+                Text::new(crate::i18n::translate("workspace.add_project.location", &crate::i18n::translate("workspace.overlays_sharing.location", "Location")).to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -690,7 +692,7 @@ impl WorkspaceView {
                         move |state| {
                             Container::new(
                                 Text::new(
-                                    "Cancel".to_string(),
+                                    crate::i18n::translate("workspace.common.cancel", "Cancel"),
                                     ui,
                                     crate::theme::type_scale::body(),
                                 )
@@ -723,7 +725,7 @@ impl WorkspaceView {
                     self.workspace_view_id,
                     &self.new_tab_picker_mouse_states,
                     "create_submit",
-                    "Create project",
+                    crate::i18n::translate("workspace.overlays_sharing.create-project", "Create project"),
                     WorkspaceAction::SubmitCreateProject,
                 ))
                 .finish(),
@@ -760,8 +762,8 @@ impl WorkspaceView {
         let source = self
             .worktree_start_branch
             .as_deref()
-            .map(|branch| format!("branch {branch}"))
-            .unwrap_or_else(|| "the project's current HEAD".to_string());
+            .map(|branch| crate::i18n::translate_fmt("workspace.overlays_sharing.branch-branch", "branch {branch}", &[("branch", &format!("{branch}"))]))
+            .unwrap_or_else(|| crate::i18n::translate("workspace.overlays_sharing.the-project-s-current-head", "the project's current HEAD").to_string());
         let mut column = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(6.0)
@@ -772,7 +774,7 @@ impl WorkspaceView {
                         Expanded::new(
                             1.0,
                             Text::new(
-                                if self.worktree_rename_branch { "Rename branch" } else { "New worktree" }.to_string(),
+                                if self.worktree_rename_branch { crate::i18n::translate("workspace.overlays_sharing.rename-branch", "Rename branch") } else { crate::i18n::translate("automations.workspace.kind-new", &crate::i18n::translate("workspace.overlays_sharing.new-worktree", "New worktree")).to_string() },
                                 ui,
                                 crate::theme::type_scale::headline(),
                             )
@@ -818,9 +820,11 @@ impl WorkspaceView {
             .with_child(
                 Text::new(
                     if self.worktree_rename_branch {
-                        "Rename the checked-out branch on the workspace's machine.".to_string()
-                    } else { format!(
-                        "Check out a new branch as a subfolder under ~/.dragent/worktrees/{project}/, branched from {source}."
+                        crate::i18n::translate("workspace.overlays_sharing.rename-the-checked-out-branch-on-the-workspace-s", "Rename the checked-out branch on the workspace's machine.").to_string()
+                    } else { crate::i18n::translate_fmt(
+                        "workspace.overlays_sharing.check-out-a-new-branch-as-a-subfolder-under-drag",
+                        "Check out a new branch as a subfolder under ~/.dragent/worktrees/{project}/, branched from {source}.",
+                        &[("project", project.as_str()), ("source", source.as_str())],
                     ) },
                     ui,
                     crate::theme::type_scale::body(),
@@ -829,7 +833,7 @@ impl WorkspaceView {
                 .finish(),
             )
             .with_child(
-                Text::new("Branch name".to_string(), ui, crate::theme::type_scale::body())
+                Text::new(crate::i18n::translate("workspace.overlays_sharing.branch-name", "Branch name").to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -865,7 +869,7 @@ impl WorkspaceView {
                         move |state| {
                             Container::new(
                                 Text::new(
-                                    "Cancel".to_string(),
+                                    crate::i18n::translate("workspace.common.cancel", "Cancel"),
                                     ui,
                                     crate::theme::type_scale::body(),
                                 )
@@ -900,14 +904,14 @@ impl WorkspaceView {
                     "worktree_submit",
                     if self.worktree_busy {
                         if self.worktree_rename_branch {
-                            "Renaming…"
+                            crate::i18n::translate("workspace.overlays_sharing.renaming", "Renaming…")
                         } else {
-                            "Creating…"
+                            crate::i18n::translate("reviews.dialog.creating", &crate::i18n::translate("tasks.form.creating", "Creating…")).to_string()
                         }
                     } else if self.worktree_rename_branch {
-                        "Rename branch"
+                        crate::i18n::translate("workspace.overlays_sharing.rename-branch", "Rename branch")
                     } else {
-                        "Create worktree"
+                        crate::i18n::translate("workspace.overlays_sharing.create-worktree", "Create worktree")
                     },
                     WorkspaceAction::SubmitNewWorktree,
                 ))
@@ -944,7 +948,7 @@ impl WorkspaceView {
             .with_spacing(6.0)
             .with_child(
                 Text::new(
-                    "Not a git repository".to_string(),
+                    crate::i18n::translate("workspace.overlays_sharing.not-a-git-repository", "Not a git repository").to_string(),
                     ui,
                     crate::theme::type_scale::headline(),
                 )
@@ -953,8 +957,10 @@ impl WorkspaceView {
             )
             .with_child(
                 Text::new(
-                    format!(
-                        "{path} is not a git checkout. Initialize one so branches, worktrees, and source control work?"
+                    crate::i18n::translate_fmt(
+                        "workspace.overlays_sharing.path-is-not-a-git-checkout-initialize-one-so-bra",
+                        "{path} is not a git checkout. Initialize one so branches, worktrees, and source control work?",
+                        &[("path", path.as_str())],
                     ),
                     ui,
                     crate::theme::type_scale::body(),
@@ -976,7 +982,7 @@ impl WorkspaceView {
                             move |state| {
                                 Container::new(
                                     Text::new(
-                                        "Cancel".to_string(),
+                                        crate::i18n::translate("workspace.common.cancel", "Cancel").to_string(),
                                         ui,
                                         crate::theme::type_scale::body(),
                                     )
@@ -1009,7 +1015,7 @@ impl WorkspaceView {
                         self.workspace_view_id,
                         &self.new_tab_picker_mouse_states,
                         "git_init_confirm",
-                        "Initialize git",
+                        crate::i18n::translate("workspace.overlays_sharing.initialize-git", "Initialize git"),
                         WorkspaceAction::ConfirmGitInit,
                     ))
                     .finish(),

@@ -108,7 +108,11 @@ fn followers() -> MutexGuard<'static, HashMap<Uuid, Arc<Follower>>> {
 /// Never waits for the machine. May start a process: not for the UI thread.
 pub fn view(pane: Uuid, connection: &Arc<RemoteConnection>, target: Target) -> View {
     if target.conversation.is_none() && !agent_transcript::reads_latest(&target.provider) {
-        return View::Unreadable;
+        // It may still report which conversation it is in.
+        return match crate::agent_recovery::builtin(&target.provider) {
+            Some(_) => View::Missing,
+            None => View::Unreadable,
+        };
     }
     let mut all = followers();
     let mut previous = None;

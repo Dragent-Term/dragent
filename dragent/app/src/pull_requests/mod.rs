@@ -4,6 +4,7 @@ mod body;
 mod check_log;
 pub(crate) mod data;
 mod describe;
+mod file_tree;
 mod images;
 mod local;
 mod menus;
@@ -233,6 +234,9 @@ pub struct PullRequestsView {
     pub(crate) description_editor: ViewHandle<InputEditor>,
     pub(crate) description: String,
     pub(crate) base_search: ViewHandle<InputEditor>,
+    /// Narrows the Files tab's tree.
+    pub(crate) file_filter: ViewHandle<InputEditor>,
+    pub(crate) file_query: String,
     pub(crate) body: String,
     pub(crate) title: String,
     pub(crate) base_query: String,
@@ -278,6 +282,7 @@ pub struct PullRequestsView {
     pub(crate) auto_merge: bool,
     pub(crate) split: bool,
     pub(crate) image_preview: bool,
+    /// The Files tab shows its file tree.
     pub(crate) tree: bool,
     pub(crate) collapsed_dirs: HashSet<String>,
     pub(crate) viewed: HashSet<String>,
@@ -342,18 +347,19 @@ impl PullRequestsView {
         let search = make(
             ctx,
             "pr_search",
-            "Search title, branch, author, #number…",
+            &crate::i18n::translate("reviews.search.placeholder", "Search title, branch, author, #number…"),
             false,
         );
-        let composer = make(ctx, "pr_composer", "Write a comment or review…", true);
-        let title_editor = make(ctx, "pr_title", "Pull request title", false);
+        let composer = make(ctx, "pr_composer", &crate::i18n::translate("reviews.composer.placeholder", "Write a comment or review…"), true);
+        let title_editor = make(ctx, "pr_title", &crate::i18n::translate("reviews.title.placeholder", "Pull request title"), false);
         let description_editor = make(
             ctx,
             "pr_description",
-            "What changed, why, and how to check it…",
+            &crate::i18n::translate("reviews.description.placeholder", "What changed, why, and how to check it…"),
             true,
         );
-        let base_search = make(ctx, "pr_base_search", "Search…", false);
+        let base_search = make(ctx, "pr_base_search", &crate::i18n::translate("reviews.picker.search_placeholder", "Search…"), false);
+        let file_filter = make(ctx, "pr_file_filter", &crate::i18n::translate("reviews.files.filter_placeholder", "Filter files…"), false);
         ctx.subscribe_to_view(&search, |v, e, _, ctx| {
             v.query = ctx.update_view(&e, |e, _| e.get_text().into());
             ctx.notify();
@@ -372,6 +378,10 @@ impl PullRequestsView {
         });
         ctx.subscribe_to_view(&base_search, |v, e, _, ctx| {
             v.base_query = ctx.update_view(&e, |e, _| e.get_text().into());
+            ctx.notify();
+        });
+        ctx.subscribe_to_view(&file_filter, |v, e, _, ctx| {
+            v.file_query = ctx.update_view(&e, |e, _| e.get_text().into());
             ctx.notify();
         });
         Self {
@@ -397,7 +407,7 @@ impl PullRequestsView {
             commit_files: None,
             tab: Tab::Overview,
             filter: Filter::All,
-            state: "open".into(),
+            state: crate::i18n::translate("tasks.link.state-open", "open").into(),
             limit: 30,
             query: String::new(),
             server_query: String::new(),
@@ -407,6 +417,8 @@ impl PullRequestsView {
             description_editor,
             description: String::new(),
             base_search,
+            file_filter,
+            file_query: String::new(),
             body: String::new(),
             title: String::new(),
             base_query: String::new(),

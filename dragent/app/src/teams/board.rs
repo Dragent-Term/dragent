@@ -58,13 +58,13 @@ pub(crate) fn column_of(task: &Task, worker: Option<WorkerState>) -> Option<Colu
     })
 }
 
-fn column_title(column: Column) -> &'static str {
+fn column_title(column: Column) -> String {
     match column {
-        Column::UpNext => "Up next",
-        Column::Working => "Working",
-        Column::Reviewing => "In review",
-        Column::NeedsYou => "Needs you",
-        Column::Done => "Done",
+        Column::UpNext => crate::i18n::translate("teams.board.up-next", "Up next"),
+        Column::Working => crate::i18n::translate("teams.board.working", "Working"),
+        Column::Reviewing => crate::i18n::translate("teams.board.in-review", "In review"),
+        Column::NeedsYou => crate::i18n::translate("teams.board.needs-you", "Needs you"),
+        Column::Done => crate::i18n::translate("teams.board.done", "Done"),
     }
 }
 
@@ -175,7 +175,7 @@ fn column_panel(
         cards = cards.with_child(
             Container::new(label(
                 ui,
-                empty_words(column, team),
+                &empty_words(column, team),
                 12.0,
                 theme.disabled_text(),
             ))
@@ -224,7 +224,7 @@ pub(super) fn planning_card(view: &TeamsView, theme: &Theme, team: &Team) -> Box
     ));
     let who = lead
         .map(super::page::agent_label)
-        .unwrap_or_else(|| "The lead".to_string());
+        .unwrap_or_else(|| crate::i18n::translate("teams.board.the-lead", "The lead"));
     let line = |width: f32| -> Box<dyn Element> {
         ConstrainedBox::new(
             Container::new(warpui::elements::Empty::new().finish())
@@ -247,7 +247,7 @@ pub(super) fn planning_card(view: &TeamsView, theme: &Theme, team: &Team) -> Box
                     .with_child(face)
                     .with_child(medium(
                         ui,
-                        &format!("{who} is writing the plan"),
+                        &crate::i18n::translate_fmt("teams.board.writing-plan", "{who} is writing the plan", &[("who", &format!("{who}"))]),
                         12.5,
                         theme.main_text(),
                     ))
@@ -257,7 +257,7 @@ pub(super) fn planning_card(view: &TeamsView, theme: &Theme, team: &Team) -> Box
             .with_child(line(104.0))
             .with_child(label(
                 ui,
-                "Tasks land here as it decides them.",
+                &crate::i18n::translate("teams.board.tasks-land-here", "Tasks land here as it decides them."),
                 11.0,
                 theme.disabled_text(),
             ))
@@ -278,14 +278,22 @@ pub(super) fn planning_card(view: &TeamsView, theme: &Theme, team: &Team) -> Box
     ))
 }
 
-fn empty_words(column: Column, team: &Team) -> &'static str {
+fn empty_words(column: Column, team: &Team) -> String {
     match column {
-        Column::UpNext if team.tasks.is_empty() => "The lead's plan shows here.",
-        Column::UpNext => "Nothing waiting.",
-        Column::Working => "No worker at work.",
-        Column::Reviewing => "No review running.",
-        Column::NeedsYou => "Nothing for you.",
-        Column::Done => "Nothing finished yet.",
+        Column::UpNext if team.tasks.is_empty() => {
+            crate::i18n::translate("teams.board.empty-plan", "The lead's plan shows here.")
+        }
+        Column::UpNext => crate::i18n::translate("teams.board.empty-up-next", "Nothing waiting."),
+        Column::Working => {
+            crate::i18n::translate("teams.board.empty-working", "No worker at work.")
+        }
+        Column::Reviewing => {
+            crate::i18n::translate("teams.board.empty-reviewing", "No review running.")
+        }
+        Column::NeedsYou => {
+            crate::i18n::translate("teams.board.empty-needs-you", "Nothing for you.")
+        }
+        Column::Done => crate::i18n::translate("teams.board.empty-done", "Nothing finished yet."),
     }
 }
 
@@ -347,15 +355,12 @@ fn card(
         )
         .with_child(one_line(view.mono_font, &task.id, 11.5, theme.sub_text()));
     if task.kind == TaskKind::Review {
-        meta = meta.with_child(tag(
-            theme,
-            ui,
-            if task.qa || task.tests_integrated() {
-                "QA"
-            } else {
-                "Review"
-            },
-        ));
+        let tag_label = if task.qa || task.tests_integrated() {
+            crate::i18n::translate("teams.board.qa", "QA")
+        } else {
+            crate::i18n::translate("teams.board.review", "Review")
+        };
+        meta = meta.with_child(tag(theme, ui, &tag_label));
     }
     meta = meta
         .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
@@ -386,7 +391,12 @@ fn card(
     let mut chips = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(6.0);
-    chips = chips.with_child(outline_chip(ui, theme, short_state(&state), state_color));
+    chips = chips.with_child(outline_chip(
+        ui,
+        theme,
+        &short_state(task, team, worker, &state),
+        state_color,
+    ));
     if let Some(model) = task.attempt_model.as_deref().or(task.model.as_deref()) {
         chips = chips.with_child(outline_chip(
             ui,
@@ -485,12 +495,24 @@ fn card(
 }
 
 /// The state words, short enough for a card.
-fn short_state(state: &str) -> &str {
-    match state {
-        "waiting for your approval" => "approval",
-        s if s.starts_with("waits for") => "waiting",
-        "ready to start" => "ready",
-        s => s,
+fn short_state(task: &Task, team: &Team, worker: Option<WorkerState>, full: &str) -> String {
+    use dragent_host::team::TaskStatus;
+    let ready = team.ready_tasks().iter().any(|ready| ready.id == task.id);
+    let pending_waiting = task.status == TaskStatus::Pending
+        && !ready
+        && task
+            .result
+            .as_ref()
+            .and_then(|result| result.verdict)
+            .is_none();
+    if task.status == TaskStatus::Running && worker == Some(WorkerState::NeedsApproval) {
+        crate::i18n::translate("teams.board.state-approval", "approval")
+    } else if pending_waiting {
+        crate::i18n::translate("teams.board.state-waiting", "waiting")
+    } else if task.status == TaskStatus::Pending && ready {
+        crate::i18n::translate("teams.board.state-ready", "ready")
+    } else {
+        full.to_string()
     }
 }
 
@@ -511,7 +533,12 @@ fn add_button(view: &TeamsView, theme: &Theme) -> Box<dyn Element> {
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(6.0)
                 .with_child(render_icon(AppIcon::Plus, color, 13.0))
-                .with_child(label(ui, "Add task", 12.5, color))
+                .with_child(label(
+                    ui,
+                    &crate::i18n::translate("teams.board.add-task", "Add task"),
+                    12.5,
+                    color,
+                ))
                 .finish(),
         )
         .with_border(Border::all(1.0).with_border_color(if state.is_hovered() {
@@ -571,28 +598,45 @@ fn add_form(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn Element> {
             TeamsAction::ToggleNewTaskAfter(task.id.clone()),
         ));
     }
-    let caption = |text: &str| label(ui, text, 11.5, theme.sub_text());
+    let caption = |text: String| label(ui, &text, 11.5, theme.sub_text());
     let mut form = Flex::column()
         .with_main_axis_size(MainAxisSize::Min)
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(8.0)
-        .with_child(semibold(ui, "New task", 13.0, theme.main_text()))
+        .with_child(semibold(
+            ui,
+            crate::i18n::translate("teams.board.new-task", "New task"),
+            13.0,
+            theme.main_text(),
+        ))
         .with_child(full(view, field(theme, &view.task_title_editor, 30.0)))
         .with_child(full(view, field(theme, &view.task_prompt_editor, 80.0)))
-        .with_child(caption("Who does it"))
+        .with_child(caption(crate::i18n::translate(
+            "teams.board.who-does-it",
+            "Who does it",
+        )))
         .with_child(agents.finish());
     if any_after {
         form = form
-            .with_child(caption("Starts after (optional)"))
+            .with_child(caption(crate::i18n::translate(
+                "teams.board.starts-after",
+                "Starts after (optional)",
+            )))
             .with_child(after.finish());
     }
     let when = if team.auto_start {
-        "It starts on its own once what it waits for is done, and the lead is told."
+        crate::i18n::translate(
+            "teams.board.auto-start-on",
+            "It starts on its own once what it waits for is done, and the lead is told.",
+        )
     } else {
-        "The lead is told and starts it; you can also start it from its card."
+        crate::i18n::translate(
+            "teams.board.auto-start-off",
+            "The lead is told and starts it; you can also start it from its card.",
+        )
     };
     form = form
-        .with_child(label(ui, when, 11.5, theme.disabled_text()))
+        .with_child(label(ui, &when, 11.5, theme.disabled_text()))
         .with_child(
             Flex::row()
                 .with_spacing(8.0)
@@ -602,7 +646,7 @@ fn add_form(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn Element> {
                     view.view_id,
                     view.mouse("board-add-save"),
                     Some(AppIcon::Plus),
-                    "Add task",
+                    &crate::i18n::translate("teams.board.add-task", "Add task"),
                     ButtonKind::Primary,
                     (!view.adding_busy).then_some(TeamsAction::AddTask),
                 ))
@@ -612,7 +656,7 @@ fn add_form(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn Element> {
                     view.view_id,
                     view.mouse("board-add-cancel"),
                     None,
-                    "Cancel",
+                    &crate::i18n::translate("teams.board.cancel", "Cancel"),
                     ButtonKind::Ghost,
                     Some(TeamsAction::CancelAddTask),
                 ))
@@ -796,6 +840,13 @@ mod tests {
                 Some(WorkerState::NeedsApproval)
             ),
             Some(Column::NeedsYou)
+        );
+        assert_eq!(
+            column_of(
+                &task(TaskStatus::Running, TaskKind::Work),
+                Some(WorkerState::AsksLead)
+            ),
+            Some(Column::Working)
         );
         assert_eq!(
             column_of(&task(TaskStatus::Blocked, TaskKind::Work), None),

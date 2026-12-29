@@ -38,6 +38,13 @@ impl WorkspaceView {
                 browser.set_theme(new_theme, browser_ctx);
             });
         }
+        // Every agent chat, also those in tabs that aren't shown.
+        for chat in ctx
+            .views_of_type::<crate::chat::tab::ChatTabView>(window)
+            .unwrap_or_default()
+        {
+            ctx.update_view(&chat, |chat, chat_ctx| chat.set_theme(new_theme, chat_ctx));
+        }
 
         let settings = self.settings_view.clone();
         let followed = theme_id.to_string();
@@ -87,6 +94,8 @@ impl WorkspaceView {
         ctx.update_view(&teams, |page, page_ctx| {
             page.set_theme(new_theme, page_ctx);
         });
+        let automations = self.automations_view.clone();
+        ctx.update_view(&automations, |page, page_ctx| page.set_theme(new_theme, page_ctx));
         let tasks = self.tasks_view.clone();
         ctx.update_view(&tasks, |page, page_ctx| page.set_theme(new_theme, page_ctx));
 

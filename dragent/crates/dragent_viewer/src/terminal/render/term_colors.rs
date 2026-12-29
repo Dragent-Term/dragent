@@ -12,14 +12,14 @@ use warpui_core::text_layout::TextStyle;
 use crate::terminal::render::block_output::{find_terminal_links, TerminalLinkKind, FILE_PATH_REGEX};
 use crate::theme::Theme;
 
-/// File paths print in magenta, as ripgrep prints them.
+/// The colour of file paths.
 pub fn file_color(theme: &Theme) -> ColorU {
-    theme.ansi(5)
+    theme.file_link()
 }
 
-/// The `:12`, `:12-40` or `:12:3` after a path, green like ripgrep's line numbers.
+/// The `:12`, `:12-40` or `:12:3` after a path: a part of its name.
 pub fn position_color(theme: &Theme) -> ColorU {
-    theme.ansi(2)
+    file_color(theme)
 }
 
 /// When all of `text` names a file or folder (`src/a.rs`, `a.rs:12`,

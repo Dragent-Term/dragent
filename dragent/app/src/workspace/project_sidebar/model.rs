@@ -178,6 +178,9 @@ pub struct ProjectSidebarModel {
     /// `src/main.rs`).
     document_drafts: HashMap<(PathBuf, PathBuf), PersistedWorkingCopy>,
     workspace_root: PathBuf,
+    /// The file of no open project that is shown, only to be read.
+    outside_file: Option<PathBuf>,
+    member_repositories: Vec<PathBuf>,
     active_base_fingerprint: Option<super::super::project_documents::FileFingerprint>,
     pub document_diff: DocumentDiff,
     document_diff_task: Option<SpawnedFutureHandle>,
@@ -210,10 +213,6 @@ impl ProjectSidebarModel {
         self.git_review_root.as_deref()
     }
 
-    pub fn set_workspace_root(&mut self, root: PathBuf) {
-        self.workspace_root = root;
-    }
-
     pub fn new() -> Self {
         Self {
             projects: Vec::new(),
@@ -237,6 +236,8 @@ impl ProjectSidebarModel {
             git_diff_loading: false,
             document_drafts: HashMap::new(),
             workspace_root: PathBuf::new(),
+            outside_file: None,
+            member_repositories: Vec::new(),
             active_base_fingerprint: None,
             document_diff: DocumentDiff::default(),
             document_diff_task: None,
@@ -391,22 +392,14 @@ impl ProjectSidebarModel {
             self.git_status_again.set(true);
             return;
         }
-        let Some(root) = self
-            .active_cwd
-            .as_ref()
-            .and_then(|cwd| detect::find_git_root(cwd))
-        else {
+        let repositories = self.marked_repositories();
+        if repositories.is_empty() {
             return;
-        };
+        }
         self.git_status_running.set(true);
         let generation = self.project_refresh_generation;
         ctx.spawn(
-            async move {
-                (
-                    detect::git_changed_paths(&root),
-                    detect::git_changed_line_ranges(&root),
-                )
-            },
+            async move { repositories::read_marks(&repositories) },
             move |model, (paths, lines), ctx| {
                 model.git_status_running.set(false);
                 if model.project_refresh_generation == generation {
@@ -449,6 +442,7 @@ impl ProjectSidebarModel {
         self.stash_active_draft();
         self.global_search_results = None;
         self.workspace_root = workspace_root;
+        self.outside_file = None;
         self.preview = None;
         self.buffer = None;
         self.git_file_diff = None;
@@ -544,7 +538,7 @@ impl ProjectSidebarModel {
         self.document_notice = recovered_conflict.then(|| {
             (
                 false,
-                "Recovered draft; the file also changed on disk. Review before saving.".to_string(),
+                crate::i18n::translate("workspace.project_sidebar.model.recovered-draft-the-file-also-changed-on-disk-re", "Recovered draft; the file also changed on disk. Review before saving."),
             )
         });
         if self.document_notice.is_none() {
@@ -645,11 +639,23 @@ impl ProjectSidebarModel {
     /// lightweight rows with complete staged/unstaged diffs when ready.
     pub fn begin_git_multi_diff(&mut self, relative_path: PathBuf, ctx: &mut ModelContext<Self>) {
         self.begin_git_diff(relative_path, ctx);
-        let mut paths = self.git_changed_paths.iter().cloned().collect::<Vec<_>>();
+        // Known for the workspace folder's own repository only.
+        let own = self.active_cwd.as_deref().and_then(detect::find_git_root);
+        let mut paths = if own.as_ref() == Some(&self.workspace_root) {
+            self.git_changed_paths.iter().cloned().collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         paths.sort();
         self.git_multi_diff = Some(Arc::new(crate::git_status::diff_head::GitMultiDiff {
-            title: "Uncommitted Changes".to_string(),
-            subtitle: Some("Loading file details…".to_string()),
+            title: crate::i18n::translate(
+                "workspace.project_sidebar.model.uncommitted-changes",
+                "Uncommitted Changes",
+            ),
+            subtitle: Some(crate::i18n::translate(
+                "workspace.project_sidebar.model.loading-file-details",
+                "Loading file details…",
+            )),
             read_only: false,
             files: paths
                 .into_iter()
@@ -661,7 +667,10 @@ impl ProjectSidebarModel {
                             target: crate::git_status::diff_head::GitDiffTarget::Unstaged,
                             status: 'M',
                         },
-                        diff: Err("Loading diff…".to_string()),
+                        diff: Err(crate::i18n::translate(
+                            "workspace.project_sidebar.model.loading-diff",
+                            "Loading diff…",
+                        )),
                     },
                 )
                 .collect(),
@@ -794,140 +803,6 @@ impl ProjectSidebarModel {
         ctx.emit(SidebarEvent::Changed);
     }
 
-    pub fn replace_document_text(&mut self, text: String, ctx: &mut ModelContext<Self>) -> bool {
-        let changed = {
-            let Some(buffer) = self.buffer.as_mut() else {
-                return false;
-            };
-            if buffer.replace_text(text) {
-                Some((
-                    buffer.document().relative_path.clone(),
-                    buffer.is_dirty(),
-                    buffer.revision(),
-                ))
-            } else {
-                None
-            }
-        };
-        let Some((path, dirty, revision)) = changed else {
-            return false;
-        };
-        self.document_diff = if dirty {
-            DocumentDiff::pending()
-        } else {
-            DocumentDiff::default()
-        };
-        if !dirty {
-            let key = self.draft_key(&path);
-            self.document_drafts.remove(&key);
-        }
-        self.document_notice = None;
-        log::debug!(
-            "[editor-model] changed path={} revision={} dirty={} bytes={}",
-            path.display(),
-            revision,
-            dirty,
-            self.buffer.as_ref().map_or(0, |buffer| buffer.text().len())
-        );
-        self.schedule_document_diff(ctx);
-        ctx.emit(SidebarEvent::Changed);
-        true
-    }
-
-    /// Refresh the active editor after an external refactor changed its file
-    /// on disk. Dirty buffers are intentionally never replaced here.
-    pub fn reload_clean_document(
-        &mut self,
-        preview: &ReadOnlyDocument,
-        ctx: &mut ModelContext<Self>,
-    ) -> bool {
-        if preview.error.is_some() || preview.visual_path.is_some() {
-            return false;
-        }
-        let Some(buffer) = self.buffer.as_mut().filter(|buffer| {
-            buffer.document().relative_path == preview.relative_path && !buffer.is_dirty()
-        }) else {
-            return false;
-        };
-        if !buffer.reload_saved_text(preview.text.clone()) {
-            return false;
-        }
-        self.document_diff_task = None;
-        self.document_diff = DocumentDiff::default();
-        self.document_notice = None;
-        self.active_base_fingerprint = preview.fingerprint;
-        if let Some(active_preview) = self
-            .preview
-            .as_mut()
-            .filter(|active| active.relative_path == preview.relative_path)
-        {
-            active_preview.text = preview.text.clone();
-            active_preview.fingerprint = preview.fingerprint;
-        }
-        let key = self.draft_key(&preview.relative_path);
-        self.document_drafts.remove(&key);
-        ctx.emit(SidebarEvent::Changed);
-        true
-    }
-
-    fn schedule_document_diff(&mut self, ctx: &mut ModelContext<Self>) {
-        if self.document_diff_task.is_some() {
-            return;
-        }
-        let Some(buffer) = self
-            .buffer
-            .as_ref()
-            .filter(|buffer| buffer.is_dirty() && !buffer.capabilities().large_file)
-        else {
-            return;
-        };
-        let path = buffer.document().relative_path.clone();
-        let revision = buffer.revision();
-        let document_base = buffer.base_text().clone();
-        let git_base = self
-            .git_file_diff
-            .as_ref()
-            .filter(|diff| {
-                diff.target == crate::git_status::diff_head::GitDiffTarget::Unstaged
-                    && diff.relative_path == path
-            })
-            .map(|diff| std::sync::Arc::<str>::from(diff.old_text.as_str()));
-        let current = buffer.text().to_string();
-        self.document_diff_task = Some(ctx.spawn(
-            async move {
-                let document_diff = DocumentDiff::between(&document_base, &current);
-                let git_diff = git_base.map(|base| DocumentDiff::between(&base, &current));
-                (path, revision, document_diff, git_diff)
-            },
-            |model, (path, revision, document_diff, git_projection_diff), ctx| {
-                model.document_diff_task = None;
-                let current_matches = model.buffer.as_ref().is_some_and(|buffer| {
-                    buffer.document().relative_path == path && buffer.revision() == revision
-                });
-                if current_matches {
-                    model.document_diff = document_diff;
-                    if let (Some(buffer), Some(file_diff)) =
-                        (model.buffer.as_ref(), model.git_file_diff.as_mut())
-                    {
-                        if file_diff.target == crate::git_status::diff_head::GitDiffTarget::Unstaged
-                            && file_diff.relative_path == path
-                        {
-                            file_diff.new_text = buffer.text().to_string();
-                            if let Some(updated) = git_projection_diff {
-                                file_diff.diff = updated;
-                            }
-                        }
-                    }
-                    ctx.emit(SidebarEvent::DocumentPresentationChanged);
-                } else {
-                    // Coalesce edits made during the diff into one calculation
-                    // over the newest immutable snapshot.
-                    model.schedule_document_diff(ctx);
-                }
-            },
-        ));
-    }
-
     pub fn document_snapshot(
         &self,
     ) -> Option<(
@@ -952,11 +827,11 @@ impl ProjectSidebarModel {
             .map(|buffer| (buffer.document().relative_path.clone(), buffer.revision()))
     }
 
-    pub fn language_document_text(&self, relative_path: &std::path::Path) -> Option<String> {
+    pub fn language_document_text(&self, relative_path: &std::path::Path) -> Option<dragent_document::TextStore> {
         self.buffer
             .as_ref()
             .filter(|buffer| buffer.document().relative_path == relative_path)
-            .map(|buffer| buffer.text().to_string())
+            .map(|buffer| buffer.text().clone())
     }
 
     pub fn language_document_capabilities(
@@ -1099,7 +974,10 @@ impl ProjectSidebarModel {
         {
             buffer.mark_saved();
             self.document_diff = DocumentDiff::default();
-            self.document_notice = Some((true, "File saved".to_string()));
+            self.document_notice = Some((
+                true,
+                crate::i18n::translate("workspace.project_sidebar.model.file-saved", "File saved"),
+            ));
             self.active_base_fingerprint = Some(fingerprint);
         }
         ctx.emit(SidebarEvent::Changed);
@@ -1123,7 +1001,13 @@ impl ProjectSidebarModel {
         let key = self.draft_key(&path);
         self.document_drafts.remove(&key);
         self.document_diff = DocumentDiff::default();
-        self.document_notice = Some((true, "Changes reverted".to_string()));
+        self.document_notice = Some((
+            true,
+            crate::i18n::translate(
+                "workspace.project_sidebar.model.changes-reverted",
+                "Changes reverted",
+            ),
+        ));
         ctx.emit(SidebarEvent::Changed);
         Some(text)
     }
@@ -1479,6 +1363,9 @@ fn classify_error_line(line: &str) -> Option<ErrorLevel> {
     }
     None
 }
+
+mod document_text;
+mod repositories;
 
 #[cfg(test)]
 mod workspace_switch_tests;

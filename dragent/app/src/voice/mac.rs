@@ -9,7 +9,7 @@
 //! NSSpeechRecognitionUsageDescription in the Info.plist, and
 //! `com.apple.security.device.audio-input` in the signed bundle's entitlements
 //! (the hardened runtime denies the mic outright without it — no prompt, no
-//! Privacy pane entry, just silence). See `ensure_microphone_access`.
+//! Privacy pane entry, just silence). See `microphone_access`.
 //!
 //! SEGMENTATION: Apple's recognizer treats a pause as an utterance boundary —
 //! partials reset to the current utterance, and after enough silence the task
@@ -41,9 +41,6 @@ use objc2_speech::{
 
 use super::VoiceEvent;
 
-const VOICE_PERMISSION_HELP: &str =
-    "Open System Settings → Privacy & Security → Microphone and Speech Recognition, then enable Dragent for both.";
-
 /// Microphone (TCC) gate, checked before any audio work.
 ///
 /// The microphone and speech recognition are SEPARATE permissions, and only the
@@ -53,27 +50,17 @@ const VOICE_PERMISSION_HELP: &str =
 /// Asking AVCaptureDevice directly is the only way to tell "no audio yet" from
 /// "no audio, ever". Requires `com.apple.security.device.audio-input` in the
 /// bundle's entitlements, or the status here is permanently Denied.
-pub(crate) fn ensure_microphone_access(tx: &async_channel::Sender<VoiceEvent>) -> bool {
-    let denied = || {
-        let _ = tx.send_blocking(VoiceEvent::Error(
-            format!("Microphone permission denied. {VOICE_PERMISSION_HELP}").into(),
-        ));
-        false
-    };
-
+pub(crate) fn microphone_access() -> Result<(), String> {
     let Some(audio) = (unsafe { AVMediaTypeAudio }) else {
-        let _ = tx.send_blocking(VoiceEvent::Error(
-            "No microphone available on this system.".into(),
-        ));
-        return false;
+        return Err(super::no_microphone_notice());
     };
 
     let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) };
     if status == AVAuthorizationStatus::Authorized {
-        return true;
+        return Ok(());
     }
     if status != AVAuthorizationStatus::NotDetermined {
-        return denied();
+        return Err(super::mic_not_allowed_notice());
     }
 
     // First use: prompt. The completion block lands on an arbitrary dispatch
@@ -86,37 +73,16 @@ pub(crate) fn ensure_microphone_access(tx: &async_channel::Sender<VoiceEvent>) -
         AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &cb);
     }
     match granted_rx.recv_timeout(std::time::Duration::from_secs(60)) {
-        Ok(true) => true,
-        Ok(false) => denied(),
-        Err(_) => {
-            let _ = tx.send_blocking(VoiceEvent::Error(
-                "Timed out waiting for microphone permission.".into(),
-            ));
-            false
-        }
+        Ok(true) => Ok(()),
+        Ok(false) => Err(super::mic_not_allowed_notice()),
+        Err(_) => Err(super::mic_permission_timeout_notice()),
     }
 }
 
-/// Speech-recognition (TCC) gate. Separate permission from the microphone —
-/// requests authorization if undetermined, waiting for the user's answer.
-///
-/// Called UP-FRONT by the voice orchestrator regardless of which engine will
-/// run: the cloud engine doesn't need it, but the on-device fallback does, and
-/// asking now means an engine switch mid-dictation never pops a permission
-/// dialog while the user is talking. Idempotent — once the user has answered,
-/// the callback returns the stored status instantly with no prompt.
-pub(crate) fn ensure_speech_access() -> bool {
-    speech_access_status().is_ok()
-}
-
-/// Inner form with the denial reason, used by `run_session` for its error
-/// message when the on-device engine is the one actually running.
+/// Speech-recognition (TCC) gate: a separate permission from the microphone.
+/// Asks when the person has not answered yet and waits for the answer.
 fn speech_access_status() -> Result<(), String> {
-    let denied = || {
-        Err(format!(
-            "Speech recognition permission denied. {VOICE_PERMISSION_HELP}"
-        ))
-    };
+    let denied = || Err(super::speech_permission_denied_notice());
 
     // Cheap status query FIRST — mirrors the microphone gate above. Calling
     // requestAuthorization unconditionally was the bug behind "stuck on
@@ -133,9 +99,7 @@ fn speech_access_status() -> Result<(), String> {
         return denied();
     }
 
-    // Genuinely first run: prompt, but never block the session for long. The
-    // cloud engine doesn't need this permission, so a slow answer must not
-    // hold dictation hostage — 15s, then carry on without the fallback.
+    // First use: ask, and wait for the answer.
     let (auth_tx, auth_rx) = std::sync::mpsc::channel::<SFSpeechRecognizerAuthorizationStatus>();
     unsafe {
         let cb = RcBlock::new(move |status: SFSpeechRecognizerAuthorizationStatus| {
@@ -143,10 +107,10 @@ fn speech_access_status() -> Result<(), String> {
         });
         SFSpeechRecognizer::requestAuthorization(&cb);
     }
-    match auth_rx.recv_timeout(std::time::Duration::from_secs(15)) {
+    match auth_rx.recv_timeout(std::time::Duration::from_secs(60)) {
         Ok(s) if s == SFSpeechRecognizerAuthorizationStatus::Authorized => Ok(()),
         Ok(_) => denied(),
-        Err(_) => Err("Timed out waiting for speech permission.".into()),
+        Err(_) => Err(super::speech_permission_timeout_notice()),
     }
 }
 
@@ -169,32 +133,22 @@ fn compose(transcript: &str, partial: &str) -> String {
     out
 }
 
-/// Run the on-device dictation session. `seed` is the transcript committed by
-/// a previous engine before a mid-session handoff (empty when starting fresh)
-/// — snapshots stay cumulative across the switch, so the UI keeps every word.
+/// Dictate until told to stop. Every event holds all the text so far.
 pub(crate) fn run_session(
     tx: async_channel::Sender<VoiceEvent>,
     stop_flag: Arc<AtomicBool>,
-    seed: String,
     language: &str,
 ) {
-    // 1. Microphone, before speech recognition: without it the rest of this
-    //    pipeline runs perfectly on an audio stream of pure silence.
-    if !ensure_microphone_access(&tx) {
-        return;
-    }
-
-    // 2. Speech-recognition authorization. Normally already resolved by the
-    //    orchestrator's up-front request (instant, no prompt); this re-check
-    //    is the belt-and-suspenders for direct callers.
-    if let Err(msg) = speech_access_status() {
+    // The microphone before speech recognition: without it the rest runs
+    // perfectly on an audio stream of pure silence.
+    if let Err(msg) = microphone_access().and_then(|()| speech_access_status()) {
         let _ = tx.send_blocking(VoiceEvent::Error(msg));
         return;
     }
 
     unsafe {
         if stop_flag.load(Ordering::Relaxed) {
-            let _ = tx.send_blocking(VoiceEvent::Final(seed));
+            let _ = tx.send_blocking(VoiceEvent::Final(String::new()));
             return;
         }
         let locale_tag = super::recognizer_locale(language);
@@ -203,23 +157,21 @@ pub(crate) fn run_session(
         let Some(recognizer) =
             SFSpeechRecognizer::initWithLocale(SFSpeechRecognizer::alloc(), &locale)
         else {
-            let _ = tx.send_blocking(VoiceEvent::Error(format!(
-                "System speech does not support '{language}'. Choose another language in Settings → Voice.",
+            let _ = tx.send_blocking(VoiceEvent::Error(super::unsupported_language_notice(
+                language,
             )));
             return;
         };
         // Apple may fall back to the keyboard language. Never transcribe a
         // different language silently when the selected locale is unsupported.
         if recognizer.locale().languageCode().to_string() != locale.languageCode().to_string() {
-            let _ = tx.send_blocking(VoiceEvent::Error(format!(
-                "System speech does not support '{language}'. Choose another language in Settings → Voice.",
+            let _ = tx.send_blocking(VoiceEvent::Error(super::unsupported_language_notice(
+                language,
             )));
             return;
         }
         if !recognizer.isAvailable() {
-            let _ = tx.send_blocking(VoiceEvent::Error(
-                "Speech recognition is temporarily unavailable.".into(),
-            ));
+            let _ = tx.send_blocking(VoiceEvent::Error(super::engine_unavailable_notice()));
             return;
         }
 
@@ -228,9 +180,8 @@ pub(crate) fn run_session(
         let format = input.outputFormatForBus(0);
         let mut engine_started = false;
 
-        // The full dictation so far (finalized utterance segments). Seeded
-        // with whatever a previous engine committed before handing off.
-        let committed: Arc<Mutex<String>> = Arc::new(Mutex::new(seed));
+        // The full dictation so far (finalized utterance segments).
+        let committed: Arc<Mutex<String>> = Arc::default();
         // Consecutive segments that ended without producing any text — guards
         // against a hot restart loop if the recognizer keeps erroring.
         let mut empty_segments = 0u32;
@@ -260,9 +211,8 @@ pub(crate) fn run_session(
                 engine.prepare();
                 if let Err(e) = engine.startAndReturnError() {
                     input.removeTapOnBus(0);
-                    let _ = tx.send_blocking(VoiceEvent::Error(format!(
-                        "Could not start microphone: {}. Check System Settings → Privacy & Security → Microphone.",
-                        e.localizedDescription()
+                    let _ = tx.send_blocking(VoiceEvent::Error(super::mic_start_failed_notice(
+                        &e.localizedDescription().to_string(),
                     )));
                     return;
                 }

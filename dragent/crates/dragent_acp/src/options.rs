@@ -54,6 +54,15 @@ pub struct SessionOptions {
     pub effort: Option<Picker>,
 }
 
+/// The effort levels one model takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelEfforts {
+    pub model: String,
+    pub levels: Vec<String>,
+    /// The level it works at when none is chosen.
+    pub usual: Option<String>,
+}
+
 fn text(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::to_string)
 }

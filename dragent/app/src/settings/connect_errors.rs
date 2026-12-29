@@ -79,21 +79,19 @@ pub fn describe(raw: &str, username: Option<&str>, host_label: Option<&str>) -> 
         let target = host_label.unwrap_or("<host>");
         return ConnectError {
             kind: ConnectErrorKind::HostKeyChanged,
-            title: "The machine's host key has changed.".into(),
-            next_step: format!(
-                "That happens after a reinstall, but it can also mean someone is intercepting \
+            title: crate::i18n::translate("settings.connect_errors.the-machine-s-host-key-has-changed", "The machine's host key has changed.").into(),
+            next_step: crate::i18n::translate_fmt("settings.connect_errors.that-happens-after-a-reinstall-but-it-can-also-m", "That happens after a reinstall, but it can also mean someone is intercepting \
                  the connection. If you expected it, remove the old key with \
-                 `ssh-keygen -R {target}`, then connect again."
-            ),
+                 `ssh-keygen -R {target}`, then connect again.", &[("target", target)]),
         };
     }
     if has("too many authentication failures") {
         return ConnectError {
             kind: ConnectErrorKind::TooManyAuthFailures,
-            title: "Too many sign-in attempts failed.".into(),
-            next_step: "The machine stopped accepting sign-ins after too many tries. Use a \
+            title: crate::i18n::translate("settings.connect_errors.too-many-sign-in-attempts-failed", "Too many sign-in attempts failed.").into(),
+            next_step: crate::i18n::translate("settings.connect_errors.the-machine-stopped-accepting-sign-ins-after-too", "The machine stopped accepting sign-ins after too many tries. Use a \
                         fixed identity list (IdentitiesOnly yes in your SSH config, or pick \
-                        one specific key for this machine) so only that key is offered."
+                        one specific key for this machine) so only that key is offered.")
                 .into(),
         };
     }
@@ -109,28 +107,26 @@ pub fn describe(raw: &str, username: Option<&str>, host_label: Option<&str>) -> 
     {
         return ConnectError {
             kind: ConnectErrorKind::BadKey,
-            title: "Your key couldn't be used.".into(),
-            next_step: "The saved key may need a passphrase, be in the wrong format, or have \
+            title: crate::i18n::translate("settings.connect_errors.your-key-couldn-t-be-used", "Your key couldn't be used.").into(),
+            next_step: crate::i18n::translate("settings.connect_errors.the-saved-key-may-need-a-passphrase-be-in-the-wr", "The saved key may need a passphrase, be in the wrong format, or have \
                         open permissions. Re-enter the key or its passphrase in this machine's \
-                        settings."
+                        settings.")
                 .into(),
         };
     }
     if has("permission denied") {
         let next_step = match username.filter(|user| !user.is_empty()) {
-            Some(user) => format!(
-                "Check the username — this attempt used “{user}” — and that the password or \
+            Some(user) => crate::i18n::translate_fmt("settings.connect_errors.check-the-username-this-attempt-used-user-and-th", "Check the username — this attempt used “{user}” — and that the password or \
                  key matches that account. If sign-in keeps failing, the machine may use a \
-                 different account or key than the one saved here."
-            ),
-            None => "Check the username, and that the password or key matches that account. \
+                 different account or key than the one saved here.", &[("user", user)]),
+            None => crate::i18n::translate("settings.connect_errors.check-the-username-and-that-the-password-or-key", "Check the username, and that the password or key matches that account. \
                      If sign-in keeps failing, the machine may use a different account or key \
-                     than the one saved here."
+                     than the one saved here.")
                 .into(),
         };
         return ConnectError {
             kind: ConnectErrorKind::PermissionDenied,
-            title: "The machine refused the sign-in.".into(),
+            title: crate::i18n::translate("settings.connect_errors.the-machine-refused-the-sign-in", "The machine refused the sign-in.").into(),
             next_step,
         };
     }
@@ -138,19 +134,19 @@ pub fn describe(raw: &str, username: Option<&str>, host_label: Option<&str>) -> 
     {
         return ConnectError {
             kind: ConnectErrorKind::HostKeyUnknown,
-            title: "This machine's host key isn't trusted yet.".into(),
-            next_step: "Compare the fingerprint on this machine's page and trust it before \
-                        connecting."
+            title: crate::i18n::translate("settings.connect_errors.this-machine-s-host-key-isn-t-trusted-yet", "This machine's host key isn't trusted yet.").into(),
+            next_step: crate::i18n::translate("settings.connect_errors.compare-the-fingerprint-on-this-machine-s-page-a", "Compare the fingerprint on this machine's page and trust it before \
+                        connecting.")
                 .into(),
         };
     }
     if has("connection refused") {
         return ConnectError {
             kind: ConnectErrorKind::ConnectionRefused,
-            title: "The connection was refused.".into(),
-            next_step: "Nothing accepted the connection on that port. Check that SSH is \
+            title: crate::i18n::translate("settings.connect_errors.the-connection-was-refused", "The connection was refused.").into(),
+            next_step: crate::i18n::translate("settings.connect_errors.nothing-accepted-the-connection-on-that-port-che", "Nothing accepted the connection on that port. Check that SSH is \
                         running on the machine (sshd) and that the port is correct, then try \
-                        again."
+                        again.")
                 .into(),
         };
     }
@@ -161,9 +157,9 @@ pub fn describe(raw: &str, username: Option<&str>, host_label: Option<&str>) -> 
     {
         return ConnectError {
             kind: ConnectErrorKind::DnsFailure,
-            title: "That hostname couldn't be resolved.".into(),
-            next_step: "Check for a typo in the address and that you're connected to the \
-                        network or VPN that can resolve it, then try again."
+            title: crate::i18n::translate("settings.connect_errors.that-hostname-couldn-t-be-resolved", "That hostname couldn't be resolved.").into(),
+            next_step: crate::i18n::translate("settings.connect_errors.check-for-a-typo-in-the-address-and-that-you-re", "Check for a typo in the address and that you're connected to the \
+                        network or VPN that can resolve it, then try again.")
                 .into(),
         };
     }
@@ -174,10 +170,10 @@ pub fn describe(raw: &str, username: Option<&str>, host_label: Option<&str>) -> 
     {
         return ConnectError {
             kind: ConnectErrorKind::TimedOut,
-            title: "The connection timed out.".into(),
-            next_step: "The machine didn't answer in time. Check that the firewall or security \
+            title: crate::i18n::translate("settings.connect_errors.the-connection-timed-out", "The connection timed out.").into(),
+            next_step: crate::i18n::translate("settings.connect_errors.the-machine-didn-t-answer-in-time-check-that-the", "The machine didn't answer in time. Check that the firewall or security \
                         group allows this port, that any VPN is connected, and that the \
-                        machine's address hasn't changed."
+                        machine's address hasn't changed.")
                 .into(),
         };
     }
@@ -188,9 +184,9 @@ pub fn describe(raw: &str, username: Option<&str>, host_label: Option<&str>) -> 
     {
         return ConnectError {
             kind: ConnectErrorKind::Unreachable,
-            title: "The machine couldn't be reached.".into(),
-            next_step: "Your network has no route to it. Check any VPN connection and firewall \
-                        rules, and that the machine's address hasn't changed."
+            title: crate::i18n::translate("settings.connect_errors.the-machine-couldn-t-be-reached", "The machine couldn't be reached.").into(),
+            next_step: crate::i18n::translate("settings.connect_errors.your-network-has-no-route-to-it-check-any-vpn-co", "Your network has no route to it. Check any VPN connection and firewall \
+                        rules, and that the machine's address hasn't changed.")
                 .into(),
         };
     }
@@ -199,45 +195,45 @@ pub fn describe(raw: &str, username: Option<&str>, host_label: Option<&str>) -> 
     if has("glibc") || has("musl") {
         return ConnectError {
             kind: ConnectErrorKind::RuntimeInstall,
-            title: "The workspace runtime couldn't be installed on the machine.".into(),
-            next_step: "The machine's system libraries are too old for the runtime (it needs \
+            title: crate::i18n::translate("settings.connect_errors.the-workspace-runtime-couldn-t-be-installed-on-t", "The workspace runtime couldn't be installed on the machine.").into(),
+            next_step: crate::i18n::translate("settings.connect_errors.the-machine-s-system-libraries-are-too-old-for-t", "The machine's system libraries are too old for the runtime (it needs \
                         glibc 2.31 or newer; musl-based systems aren't supported). Use a newer \
-                        machine, or install a compatible runtime there yourself."
+                        machine, or install a compatible runtime there yourself.")
                 .into(),
         };
     }
     if has("curl or wget") || has("neither curl nor wget") || has("needs curl") {
         return ConnectError {
             kind: ConnectErrorKind::RuntimeInstall,
-            title: "The workspace runtime couldn't be installed on the machine.".into(),
-            next_step: "The install downloads the runtime with curl or wget, and neither was \
-                        found on the machine. Install one there, then try again."
+            title: crate::i18n::translate("settings.connect_errors.the-workspace-runtime-couldn-t-be-installed-on-t", "The workspace runtime couldn't be installed on the machine.").into(),
+            next_step: crate::i18n::translate("settings.connect_errors.the-install-downloads-the-runtime-with-curl-or-w", "The install downloads the runtime with curl or wget, and neither was \
+                        found on the machine. Install one there, then try again.")
                 .into(),
         };
     }
     if has("no space left") || has("disk quota") {
         return ConnectError {
             kind: ConnectErrorKind::RuntimeInstall,
-            title: "The workspace runtime couldn't be installed on the machine.".into(),
-            next_step: "The machine ran out of disk space during the install. Free space \
-                        there, then try again."
+            title: crate::i18n::translate("settings.connect_errors.the-workspace-runtime-couldn-t-be-installed-on-t", "The workspace runtime couldn't be installed on the machine.").into(),
+            next_step: crate::i18n::translate("settings.connect_errors.the-machine-ran-out-of-disk-space-during-the-ins", "The machine ran out of disk space during the install. Free space \
+                        there, then try again.")
                 .into(),
         };
     }
     if has("checksum") || has("sha256") || has("failed to download") || has("couldn't download") {
         return ConnectError {
             kind: ConnectErrorKind::RuntimeInstall,
-            title: "The workspace runtime couldn't be installed on the machine.".into(),
-            next_step: "The download didn't complete or didn't match its checksum. Check the \
-                        machine's internet connection, then try again."
+            title: crate::i18n::translate("settings.connect_errors.the-workspace-runtime-couldn-t-be-installed-on-t", "The workspace runtime couldn't be installed on the machine.").into(),
+            next_step: crate::i18n::translate("settings.connect_errors.the-download-didn-t-complete-or-didn-t-match-its", "The download didn't complete or didn't match its checksum. Check the \
+                        machine's internet connection, then try again.")
                 .into(),
         };
     }
     ConnectError {
         kind: ConnectErrorKind::Other,
-        title: "Couldn't connect to the machine.".into(),
-        next_step: "Check the address, port and network connection, then try again. The full \
-                    log has the details."
+        title: crate::i18n::translate("settings.connect_errors.couldn-t-connect-to-the-machine", "Couldn't connect to the machine.").into(),
+        next_step: crate::i18n::translate("settings.connect_errors.check-the-address-port-and-network-connection-th", "Check the address, port and network connection, then try again. The full \
+                    log has the details.")
             .into(),
     }
 }

@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react";
 import { StyleSheet, View } from "react-native";
 import { AppText, Button } from "../../components";
 import { spacing } from "../../theme/tokens";
@@ -23,9 +24,10 @@ export function SecurityScreen({
   onRemoveDesktop?: (() => void) | undefined;
   onRetry?: (() => void) | undefined;
 }) {
+  const { i18n } = useLingui();
   const title =
     state.kind === "key-changed" && desktopName
-      ? `This desktop's security key changed (${desktopName}).`
+      ? i18n._({ id: "security.key-changed.title-with-name", message: "This desktop's security key changed ({desktopName}).", values: { desktopName } })
       : state.title;
   return (
     <View style={styles.shell} accessibilityRole="alert">
@@ -40,13 +42,13 @@ export function SecurityScreen({
         ) : null}
         <View style={styles.actions}>
           {state.actions.includes("pair-again") ? (
-            <Button label="Pair again" onPress={onPairAgain} />
+            <Button label={i18n._({ id: "security.action.pair-again", message: "Pair again" })} onPress={onPairAgain} />
           ) : null}
           {state.actions.includes("remove-desktop") && onRemoveDesktop ? (
-            <Button label="Remove desktop" variant="ghost" onPress={onRemoveDesktop} />
+            <Button label={i18n._({ id: "security.action.remove-desktop", message: "Remove desktop" })} variant="ghost" onPress={onRemoveDesktop} />
           ) : null}
           {state.actions.includes("retry") && onRetry ? (
-            <Button label="Retry" variant="ghost" onPress={onRetry} />
+            <Button label={i18n._({ id: "security.action.retry", message: "Retry" })} variant="ghost" onPress={onRetry} />
           ) : null}
         </View>
       </View>

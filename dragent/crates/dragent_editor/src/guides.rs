@@ -87,11 +87,11 @@ mod tests {
             Language::Rust,
             "fn main() {\n    if ready {\n        run();\n    }\n}\n",
         );
-        assert_eq!(index.columns(1), &[]);
+        assert!(index.columns(1).is_empty());
         assert_eq!(index.columns(2), &[0]);
         assert_eq!(index.columns(3), &[0, 4]);
         assert_eq!(index.columns(4), &[0]);
-        assert_eq!(index.columns(5), &[]);
+        assert!(index.columns(5).is_empty());
     }
 
     #[test]
@@ -112,7 +112,7 @@ mod tests {
         assert_eq!(index.columns(2), &[0]);
         assert_eq!(index.columns(3), &[0, 4]);
         assert_eq!(index.columns(4), &[0]);
-        assert_eq!(index.columns(5), &[]);
+        assert!(index.columns(5).is_empty());
     }
 
     #[test]

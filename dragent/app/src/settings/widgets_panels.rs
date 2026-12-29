@@ -55,6 +55,17 @@ pub fn page_header(
     title: &str,
     caption: &str,
 ) -> Box<dyn Element> {
+    page_header_over(theme, ui_font, title, caption, 0.0)
+}
+
+/// [`page_header`] in a page whose parts already sit `gap` apart.
+pub fn page_header_over(
+    theme: &Theme,
+    ui_font: FamilyId,
+    title: &str,
+    caption: &str,
+    gap: f32,
+) -> Box<dyn Element> {
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
@@ -65,7 +76,8 @@ pub fn page_header(
                     ui_font,
                     crate::theme::text_size(PAGE_TITLE_SIZE),
                 )
-                .with_color(theme.main_text()),
+                .with_color(theme.main_text())
+                .with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Semibold)),
             ))
             .with_padding_bottom(6.0)
             .finish(),
@@ -79,7 +91,7 @@ pub fn page_header(
                 )
                 .with_color(theme.sub_text()),
             ))
-            .with_padding_bottom(32.0)
+            .with_padding_bottom(crate::settings::widgets::PAGE_HEADER_GAP - gap)
             .finish(),
         )
         .finish()
@@ -172,11 +184,7 @@ pub fn alert_banner(theme: &Theme, ui_font: FamilyId, message: &str) -> Box<dyn 
                 Shrinkable::new(
                     1.0,
                     Box::new(
-                        Text::new(
-                            message.to_string(),
-                            ui_font,
-                            crate::theme::type_scale::body(),
-                        )
+                        crate::settings::widgets::title_text(message.to_string(), ui_font)
                         .with_color(theme.main_text()),
                     ),
                 )
@@ -210,7 +218,7 @@ pub fn empty_state(theme: &Theme, ui_font: FamilyId, title: &str, body: &str) ->
             )
             .with_child(
                 Container::new(Box::new(
-                    Text::new(body.to_string(), ui_font, crate::theme::type_scale::body())
+                    crate::settings::widgets::note_text(body.to_string(), ui_font)
                         .with_color(theme.sub_text()),
                 ))
                 .with_padding_top(8.0)
@@ -226,8 +234,14 @@ pub fn needs_account_state(theme: &Theme, ui_font: FamilyId) -> Box<dyn Element>
     empty_state(
         theme,
         ui_font,
-        crate::api::NEEDS_ACCOUNT,
-        crate::api::NEEDS_ACCOUNT_DETAIL,
+        &crate::i18n::translate(
+            "settings.widgets.needs-account-title",
+            crate::api::NEEDS_ACCOUNT,
+        ),
+        &crate::i18n::translate(
+            "settings.widgets.needs-account-detail",
+            crate::api::NEEDS_ACCOUNT_DETAIL,
+        ),
     )
 }
 
@@ -271,7 +285,7 @@ pub fn circular_avatar(theme: &Theme, ui_font: FamilyId, text: &str) -> Box<dyn 
     Container::new(
         ConstrainedBox::new(
             Align::new(Box::new(
-                Text::new(text_owned, ui_font, crate::theme::type_scale::body())
+                crate::settings::widgets::title_text(text_owned, ui_font)
                     .with_color(theme.main_text()),
             ))
             .finish(),
@@ -333,7 +347,7 @@ pub fn usage_percent_row(
         .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(
-            Text::new(label.to_string(), ui_font, crate::theme::type_scale::body())
+            crate::settings::widgets::title_text(label.to_string(), ui_font)
                 .with_color(theme.main_text())
                 .finish(),
         )
@@ -359,8 +373,8 @@ pub fn usage_percent_row(
     )
     .with_padding_left(crate::settings::widgets::ROW_INSET_X)
     .with_padding_right(crate::settings::widgets::ROW_INSET_X)
-    .with_padding_top(14.0)
-    .with_padding_bottom(14.0)
+    .with_padding_top(crate::settings::widgets::ROW_INSET_Y)
+    .with_padding_bottom(crate::settings::widgets::ROW_INSET_Y)
     .finish()
 }
 
@@ -422,16 +436,12 @@ pub fn usage_progress_row(
         .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(
-            Text::new(label.to_string(), ui_font, crate::theme::type_scale::body())
+            crate::settings::widgets::title_text(label.to_string(), ui_font)
                 .with_color(theme.main_text())
                 .finish(),
         )
         .with_child(
-            Text::new(
-                format!("{} / {}", format_num(used), format_num(max)),
-                ui_font,
-                crate::theme::type_scale::body(),
-            )
+            crate::settings::widgets::note_text(format!("{} / {}", format_num(used), format_num(max)), ui_font)
             .with_color(theme.sub_text())
             .finish(),
         )
@@ -448,7 +458,7 @@ pub fn usage_progress_row(
     )
     .with_padding_left(crate::settings::widgets::ROW_INSET_X)
     .with_padding_right(crate::settings::widgets::ROW_INSET_X)
-    .with_padding_top(14.0)
-    .with_padding_bottom(14.0)
+    .with_padding_top(crate::settings::widgets::ROW_INSET_Y)
+    .with_padding_bottom(crate::settings::widgets::ROW_INSET_Y)
     .finish()
 }

@@ -67,16 +67,19 @@ impl TerminalView {
             }
         } else {
             match &self.cli_chat {
-                None => note("Reading the conversation…", &view),
+                None => note(crate::i18n::translate_static("terminal.cli.reading-conversation", "Reading the conversation…"), &view),
                 Some(chat) if chat.unreadable => note(
-                    "This agent's conversation can't be shown as a chat. Switch back to CLI below.",
+                    crate::i18n::translate_static(
+                        "terminal.cli.unreadable",
+                        "This agent's conversation can't be shown as a chat. Switch back to CLI below.",
+                    ),
                     &view,
                 ),
                 Some(chat) if chat.rows.is_empty() && self.cli_chat_sent.is_none() => {
                     let name = self
                         .cli_chat_provider(app)
                         .map(|p| agent_display_name(&p).to_string())
-                        .unwrap_or_else(|| "The agent".into());
+                        .unwrap_or_else(|| crate::i18n::translate("terminal.cli.the-agent", "The agent"));
                     self.render_agent_welcome(&name, app)
                 }
                 Some(chat) => {
@@ -225,7 +228,7 @@ fn latest_button(theme: &crate::theme::Theme, ui: warpui::fonts::FamilyId) -> Bo
                 13.0,
             ))
             .with_child(
-                Text::new("Latest", ui, crate::theme::type_scale::body())
+                Text::new(crate::i18n::translate_static(crate::terminal::ids::CLI_LATEST, "Latest"), ui, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -283,14 +286,19 @@ fn with_earlier(
     if hidden == 0 {
         return conversation;
     }
-    let label = format!(
-        "Show {} earlier message{}",
-        hidden.min(CHAT_WINDOW),
-        if hidden.min(CHAT_WINDOW) == 1 {
-            ""
+    let shown = hidden.min(CHAT_WINDOW);
+    let label = crate::i18n::translate_fmt(
+        if shown == 1 {
+            "terminal.cli.show-earlier-one"
         } else {
-            "s"
-        }
+            "terminal.cli.show-earlier-other"
+        },
+        if shown == 1 {
+            "Show {count} earlier message"
+        } else {
+            "Show {count} earlier messages"
+        },
+        &[("count", &shown.to_string())],
     );
     let link = EventHandler::new(
         Container::new(

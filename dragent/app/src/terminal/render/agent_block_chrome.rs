@@ -40,7 +40,7 @@ pub(crate) fn build_plan_review(
     use crate::terminal::view::actions::TerminalAction;
 
     let accent = theme.accent;
-    let header = agent_block_header("Agent · Plan", accent, theme, mono);
+    let header = agent_block_header(&crate::i18n::translate(crate::terminal::ids::BLOCK_PLAN_HEADER, "Agent · Plan"), accent, theme, mono);
 
     let plan_text = render_markdown(content, theme, mono);
 
@@ -51,11 +51,11 @@ pub(crate) fn build_plan_review(
                 let mouse_state = ctx.mouse_state(&format!("plan-{block_id}-implement"));
                 let btn_inner = Container::new(
                     Text::new(
-                        "Implement".to_string(),
+                        crate::i18n::translate(crate::terminal::ids::BLOCK_CHROME_IMPLEMENT, "Implement"),
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::large(),
                     )
-                    .with_color(theme.accent_text())
+                    .with_color(theme.solid_button_text())
                     .with_style(warpui::fonts::Properties {
                         weight: warpui::fonts::Weight::Medium,
                         ..Default::default()
@@ -66,10 +66,10 @@ pub(crate) fn build_plan_review(
                 .with_padding_right(12.0)
                 .with_padding_top(5.0)
                 .with_padding_bottom(5.0)
-                .with_background_color(accent)
-                .with_border(warpui_core::scene::Border::all(1.0).with_border_color(accent))
+                .with_background_color(theme.solid_button_background())
+                .with_border(warpui_core::scene::Border::all(1.0).with_border_color(theme.solid_button_background()))
                 .with_corner_radius(warpui_core::scene::CornerRadius::with_all(
-                    warpui_core::scene::Radius::Pixels(4.0),
+                    crate::theme::PILL,
                 ))
                 .finish();
                 let action = TerminalAction::ApprovePlan { plan_id };
@@ -87,7 +87,7 @@ pub(crate) fn build_plan_review(
                 let mouse_state = ctx.mouse_state(&format!("plan-{block_id}-refine"));
                 let btn_inner = Container::new(
                     Text::new(
-                        "Refine".to_string(),
+                        crate::i18n::translate(crate::terminal::ids::BLOCK_CHROME_REFINE, "Refine"),
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::large(),
                     )
@@ -138,14 +138,17 @@ pub(crate) fn build_plan_review(
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_spacing(8.0)
             .with_child(plan_text)
-            .with_child(status_badge("Implementing…", theme.ui_green(), theme, mono))
+            .with_child(status_badge(&crate::i18n::translate(crate::terminal::ids::BLOCK_IMPLEMENTING, "Implementing…"), theme.ui_green(), theme, mono))
             .finish(),
         PlanStatus::Refining => Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_spacing(8.0)
             .with_child(plan_text)
             .with_child(status_badge(
-                "Refining — type your changes below",
+                &crate::i18n::translate(
+                    crate::terminal::ids::BLOCK_REFINING_HINT,
+                    "Refining — type your changes below",
+                ),
                 theme.accent,
                 theme,
                 mono,
@@ -341,23 +344,59 @@ fn activity_group_summary(sub_blocks: &[AgentBlock]) -> String {
 
     let mut parts = Vec::new();
     if files > 0 {
-        let s = if files == 1 { "file" } else { "files" };
-        parts.push(format!("{} {}", files, s));
+        let n = files.to_string();
+        parts.push(if files == 1 {
+            crate::i18n::translate_fmt(
+                crate::terminal::ids::BLOCK_COUNT_FILES_ONE,
+                "{n} file",
+                &[("n", n.as_str())],
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                crate::terminal::ids::BLOCK_COUNT_FILES_OTHER,
+                "{n} files",
+                &[("n", n.as_str())],
+            )
+        });
     }
     if searches > 0 {
-        let s = if searches == 1 { "search" } else { "searches" };
-        parts.push(format!("{} {}", searches, s));
+        let n = searches.to_string();
+        parts.push(if searches == 1 {
+            crate::i18n::translate_fmt(
+                crate::terminal::ids::BLOCK_COUNT_SEARCHES_ONE,
+                "{n} search",
+                &[("n", n.as_str())],
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                crate::terminal::ids::BLOCK_COUNT_SEARCHES_OTHER,
+                "{n} searches",
+                &[("n", n.as_str())],
+            )
+        });
     }
     if tool_steps > 0 {
-        let s = if tool_steps == 1 { "tool" } else { "tools" };
-        parts.push(format!("{} {}", tool_steps, s));
+        let n = tool_steps.to_string();
+        parts.push(if tool_steps == 1 {
+            crate::i18n::translate_fmt(
+                crate::terminal::ids::BLOCK_COUNT_TOOLS_ONE,
+                "{n} tool",
+                &[("n", n.as_str())],
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                crate::terminal::ids::BLOCK_COUNT_TOOLS_OTHER,
+                "{n} tools",
+                &[("n", n.as_str())],
+            )
+        });
     }
 
     if parts.is_empty() {
         if thought_steps > 0 {
-            "Thinking...".to_string()
+            crate::i18n::translate(crate::terminal::ids::BLOCK_THINKING_DOTS, "Thinking...").to_string()
         } else {
-            "Agent Activity".to_string()
+            crate::i18n::translate(crate::terminal::ids::BLOCK_ACTIVITY, "Agent Activity").to_string()
         }
     } else {
         parts.join(", ")
@@ -394,7 +433,7 @@ pub(crate) fn build_activity_group(
     }
 
     let summary = activity_group_summary(sub_blocks);
-    let prefix = if is_working { "Exploring" } else { "Explored" };
+    let prefix = if is_working { crate::i18n::translate(crate::terminal::ids::BLOCK_EXPLORING, "Exploring") } else { crate::i18n::translate(crate::terminal::ids::BLOCK_EXPLORED, "Explored") };
     let chevron = if expanded { "▾" } else { "▸" };
     let header_text = format!("{chevron} {prefix} {summary}");
     let header_color = if is_working {
@@ -517,11 +556,21 @@ pub(crate) fn build_activity_group(
                 AgentBlockKind::ApprovalRequest {
                     command, status, ..
                 } => {
-                    let label = match status {
-                        ApprovalStatus::Approved => "Approved",
-                        ApprovalStatus::ApprovedAlways => "Always allowed",
-                        ApprovalStatus::Rejected => "Rejected",
-                        _ => "Pending",
+                    let label: &str = match status {
+                        ApprovalStatus::Approved => {
+                            crate::i18n::translate_static(crate::terminal::ids::APPROVAL_APPROVED, "Approved")
+                        }
+                        ApprovalStatus::ApprovedAlways => crate::i18n::translate_static(
+                            crate::terminal::ids::APPROVAL_ALWAYS_ALLOWED,
+                            "Always allowed",
+                        ),
+                        ApprovalStatus::Rejected => {
+                            crate::i18n::translate_static(crate::terminal::ids::APPROVAL_REJECTED, "Rejected")
+                        }
+                        _ => &crate::i18n::translate(
+                            crate::terminal::ids::APPROVAL_PENDING,
+                            "Pending",
+                        ),
                     };
                     let badge_color = match status {
                         ApprovalStatus::Rejected => theme.ui_red(),
@@ -532,7 +581,11 @@ pub(crate) fn build_activity_group(
                         .with_spacing(8.0)
                         .with_child(
                             Text::new(
-                                format!("Action: {command}"),
+                                crate::i18n::translate_fmt(
+                                    crate::terminal::ids::APPROVAL_ACTION,
+                                    "Action: {command}",
+                                    &[("command", command)],
+                                ),
                                 mono,
                                 crate::theme::type_scale::body(),
                             )
@@ -577,6 +630,7 @@ fn turn_stats(children: &[AgentBlock]) -> TurnStats {
             tool_id,
             name,
             diff,
+            status,
             ..
         } = &b.kind
         {
@@ -586,6 +640,9 @@ fn turn_stats(children: &[AgentBlock]) -> TurnStats {
             match n.as_str() {
                 "read_file" | "read_multiple_files" => reads += 1,
                 "run_command" => commands += 1,
+                // Refused or failed: nothing was changed.
+                "edit_file" | "batch_edit" | "apply_patch" | "write_file"
+                    if matches!(status, ToolStepStatus::Error) => {}
                 "edit_file" | "batch_edit" | "apply_patch" | "write_file" => {
                     // Persisted diff first — the in-memory registry is empty
                     // after a restart, and without this the receipt loses its
@@ -668,11 +725,18 @@ pub(crate) fn build_turn_group(
             Some(ms),
         );
         match status_note {
-            Some(note) => format!("{chevron} {note} · {receipt}"),
+            Some(note) => {
+                let note = if note == "Failed" {
+                    crate::i18n::translate_static("terminal.blocks.failed", "Failed")
+                } else {
+                    note
+                };
+                format!("{chevron} {note} · {receipt}")
+            }
             None => format!("{chevron} {receipt}"),
         }
     } else {
-        format!("{chevron} Working…")
+        format!("{chevron} {}", crate::i18n::translate(crate::terminal::ids::BLOCK_WORKING, "Working…"))
     };
 
     let shimmer_handle = if is_streaming {

@@ -231,6 +231,10 @@ See https://www.notion.so/warpdev/Debugging-Flex-acc03383be5644a8af29d9c52b1142b
 
         let cross_axis = self.axis.invert();
         let mut cross_axis_max: f32 = 0.0;
+        // Without a bound across there is nothing to stretch to yet: children
+        // are measured first, then stretched to the largest of them.
+        let measures_first = self.cross_axis_alignment == CrossAxisAlignment::Stretch
+            && constraint.max_along(cross_axis).is_infinite();
         // Follow the algorithm specified in Flutter to layout flex elements: https://api.flutter.dev/flutter/widgets/Flex-class.html.
         // At a high level, we take all non-flexible children and render them at an unbounded size
         // along the main axis (keeping the size constraint the cross axis). We use the remaining
@@ -246,7 +250,9 @@ See https://www.notion.so/warpdev/Debugging-Flex-acc03383be5644a8af29d9c52b1142b
             } else {
                 // The child is not flexible. In this case, we want the main axis size constraint
                 // going from 0 to infinity, and:
-                let child_constraint = if self.cross_axis_alignment == CrossAxisAlignment::Stretch {
+                let child_constraint = if self.cross_axis_alignment == CrossAxisAlignment::Stretch
+                    && !measures_first
+                {
                     // The cross axis constraint should be exactly the Flex's width or height.
                     SizeConstraint::tight_on_cross_axis(self.axis, constraint)
                 } else {
@@ -357,6 +363,20 @@ See https://www.notion.so/warpdev/Debugging-Flex-acc03383be5644a8af29d9c52b1142b
                 (Axis::Vertical, _) => vec2f(cross_axis_max, fixed_space),
             }
         };
+
+        if measures_first {
+            let mut across = constraint;
+            match cross_axis {
+                Axis::Horizontal => across.max.set_x(cross_axis_max),
+                Axis::Vertical => across.max.set_y(cross_axis_max),
+            }
+            for child in &mut self.children {
+                let short = child.size().is_some_and(|size| size.along(cross_axis) != cross_axis_max);
+                if short && Self::child_flex(child.as_ref()).is_none() {
+                    child.layout(SizeConstraint::tight_on_cross_axis(self.axis, across), ctx, app);
+                }
+            }
+        }
 
         let max_constraint_size = constraint.max.along(self.axis);
         let allocated_size = size.along(self.axis);

@@ -177,6 +177,8 @@ pub struct TabData {
     pub diff_files: usize,
     pub diff_added: usize,
     pub diff_deleted: usize,
+    /// Its branch holds commits of its own.
+    pub committed: bool,
     /// PR badge for this worktree's branch. None = no PR = hidden.
     pub pr: Option<super::worktree_status::SidebarPrBadge>,
     /// Canonical worktree root these statuses were resolved for.
@@ -274,28 +276,13 @@ pub enum LeftPanelAction {
         project_key: String,
         group: String,
     },
-    /// Fold or unfold a coordination's group.
-    ToggleCoordinationGroup {
-        team_id: String,
-    },
-    /// Pin or unpin a coordination group to the front of its project.
-    TogglePinCoordinationGroup {
-        team_id: String,
-    },
-    /// A subgroup heading (coordination group or folder) dropped onto
+    /// A subgroup heading (a folder) dropped onto
     /// another subgroup in its project: reorder the project's blocks.
-    /// Block ids are `coord:<team>`, `folder:<name>` and `ungrouped`.
+    /// Block ids are `folder:<name>` and `ungrouped`.
     CommitSubgroupDrop {
         project_key: String,
         source: String,
         target: String,
-    },
-    /// A coordination member card dropped onto another member: reorder
-    /// the members within their group.
-    CommitCoordinationMemberDrop {
-        team_id: String,
-        source_tab_id: usize,
-        target_tab_id: usize,
     },
     PreviewWorkspaceDrop(Option<SidebarDragPreview>),
     CommitWorkspaceDrop {
@@ -322,6 +309,7 @@ pub enum LeftPanelAction {
     },
     SetWorkspaceSort(SidebarSortMode),
     ToggleWorkingOnTop,
+    Chats(super::chat_list::SectionAction),
     /// Show only one machine's projects (`All` shows every one).
     SetMachineFilter(super::machine_sidebar::MachineFilter),
 }
@@ -354,28 +342,6 @@ pub(crate) fn order_pinned_first(projects: &mut [ProjectData], pinned: &[String]
             .position(|key| *key == project.key)
             .unwrap_or(usize::MAX)
     });
-}
-
-/// Coordination groups in sidebar order: pinned first (pin order), then
-/// the order the person dragged them into, then the order they arrived in.
-pub(crate) fn order_coordination_groups(
-    mut groups: Vec<super::panel_coordination::SidebarCoordination>,
-    pinned: &[String],
-    order: &[String],
-) -> Vec<super::panel_coordination::SidebarCoordination> {
-    groups.sort_by_key(|group| {
-        (
-            pinned
-                .iter()
-                .position(|key| *key == group.team_id)
-                .unwrap_or(usize::MAX),
-            order
-                .iter()
-                .position(|key| *key == group.team_id)
-                .unwrap_or(usize::MAX),
-        )
-    });
-    groups
 }
 
 /// Is this workspace row pinned? Identity is its root path (`cwd`), the
@@ -537,22 +503,14 @@ pub struct LeftPanelView {
     /// Independently collapsed project containers, keyed by canonical root.
     pub collapsed_project_groups: HashSet<String>,
     pub collapsed_workspace_groups: HashSet<(String, String)>,
-    /// Agent Coordination groups, and those folded (by team id).
-    pub coordination: Vec<super::panel_coordination::SidebarCoordination>,
-    pub collapsed_coordination: HashSet<String>,
-    /// Coordination groups pinned to the front of their project (pin order,
-    /// most recently pinned first), like pinned projects.
-    pub pinned_coordination: Vec<String>,
-    /// Coordination groups in the order the person dragged them into.
-    pub coordination_order: Vec<String>,
-    /// Per-team member order the person dragged members into.
-    pub coordination_member_order: HashMap<String, Vec<usize>>,
-    /// Per-team drag state for reordering coordination headings.
-    pub coordination_drag_states: RefCell<HashMap<String, DraggableState>>,
+    /// The Agent Coordinations with workspaces here.
+    pub coordination: Vec<super::coordination_row::SidebarCoordination>,
+    /// Workspaces made for teams' workers: they have no rows.
+    pub without_rows: HashSet<usize>,
     /// Per-project drag state for reordering folder headings.
     pub workspace_group_drag_states: RefCell<HashMap<String, DraggableState>>,
-    /// Per-project order of its blocks (coordination groups, the
-    /// ungrouped workspaces and named folders) as dragged into place.
+    /// Per-project order of its blocks (the ungrouped
+    /// workspaces and named folders) as dragged into place.
     pub project_child_order: HashMap<String, Vec<String>>,
     pub sidebar_drag_preview: Option<SidebarDragPreview>,
     pub sidebar_drag_target_state: Arc<Mutex<Option<SidebarDragPreview>>>,
@@ -567,6 +525,11 @@ pub struct LeftPanelView {
     pub pinned_project_roots: Vec<String>,
     /// Workspace roots pinned into the Pinned section, pin order.
     pub pinned_workspace_roots: Vec<String>,
+    pub(crate) chats: std::rc::Rc<super::chat_list::Shown>,
+    pub(crate) chats_folded: bool,
+    pub(crate) chats_state: super::chat_list::SectionState,
+    /// Names and pictures of the person's own agents.
+    pub(crate) custom_agents: Vec<super::CustomAgentDefinition>,
     /// Whole project list collapsed (the Projects section header stays).
     pub projects_collapsed: bool,
     pub hidden_projects_collapsed: bool,
@@ -742,6 +705,7 @@ pub(crate) mod truncate_tests {
             diff_files: 0,
             diff_added: 0,
             diff_deleted: 0,
+            committed: false,
             pr: None,
             git_root: None,
             branch: None,
@@ -768,6 +732,7 @@ pub(crate) mod truncate_tests {
             status,
             cli: true,
             activity_known: true,
+            now: Default::default(),
         })
         .collect();
         tab.acknowledge_activity();
@@ -797,6 +762,7 @@ pub(crate) mod truncate_tests {
                 status: Status::Review,
                 cli: true,
                 activity_known: true,
+                now: Default::default(),
             })
             .collect();
         tab.agent_status = Status::Review;
@@ -1015,6 +981,8 @@ struct SidebarUiState {
     collapsed_projects: HashSet<String>,
     collapsed_groups: HashSet<(String, String)>,
     projects_collapsed: bool,
+    #[serde(default)]
+    chats_folded: bool,
     hidden_projects_collapsed: bool,
     /// Older saves: workspaces sorted by name (before the sort menu).
     #[serde(default)]
@@ -1065,6 +1033,7 @@ impl LeftPanelView {
             collapsed_projects: self.collapsed_project_groups.clone(),
             collapsed_groups: self.collapsed_workspace_groups.clone(),
             projects_collapsed: self.projects_collapsed,
+            chats_folded: self.chats_folded,
             hidden_projects_collapsed: self.hidden_projects_collapsed,
             sort_by_name: self.sidebar_sort == SidebarSortMode::Name,
             workspace_sort: Some(self.sidebar_sort),
@@ -1148,6 +1117,7 @@ impl LeftPanelView {
         self.collapsed_project_groups = state.collapsed_projects;
         self.collapsed_workspace_groups = state.collapsed_groups;
         self.projects_collapsed = state.projects_collapsed;
+        self.chats_folded = state.chats_folded;
         self.hidden_projects_collapsed = state.hidden_projects_collapsed;
         self.projects_search_expanded = state.search_expanded;
         self.sidebar_view_mode = if state.compact {

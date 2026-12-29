@@ -132,6 +132,10 @@ impl Drop for WorkspaceView {
         if let Some(terminal) = self.prompt_install_terminal.take() {
             self.close_host_pane_session(terminal.id());
         }
+        let installs: Vec<_> = self.installs.terminals().map(|terminal| terminal.id()).collect();
+        for terminal in installs {
+            self.close_host_pane_session(terminal);
+        }
         for owned in self.host_owned_tabs.values() {
             if let Some(cancel) = &owned.stream {
                 cancel.store(true, std::sync::atomic::Ordering::Release);
@@ -436,7 +440,7 @@ impl View for WorkspaceView {
                     .map(|p| share_sheet::ShareParticipant {
                         id: p.id.0.to_string(),
                         name: if p.display_name.is_empty() {
-                            "Guest".to_string()
+                            crate::i18n::translate("workspace.view_overlays.guest", "Guest").to_string()
                         } else {
                             p.display_name.clone()
                         },
@@ -456,6 +460,7 @@ impl View for WorkspaceView {
             ));
         }
 
+        terminal_column = terminal_column.with_children(self.render_worker_bar(app));
         let mut terminal_column =
             terminal_column.with_child(Shrinkable::new(1.0, terminal).finish());
 
@@ -580,7 +585,9 @@ impl View for WorkspaceView {
         // agent rail, Environment column, docked editor), so its tabs get
         // the whole width and its right-hand controls stay put however the
         // columns below change.
-        let header_workspace_tabs = if !self.workspace_tab_header_visible() {
+        let header_workspace_tabs = if !self.workspace_tab_header_visible()
+            || self.only_workers_here(app)
+        {
             None
         } else {
             Some(self.render_workspace_tab_strip(app, &theme))
@@ -615,7 +622,26 @@ impl View for WorkspaceView {
         // The right sidebar (Environment, Files or Changes, and the editor
         // beside them) runs up into the top bar with a header of its own:
         // the top bar is cut in two at its edge.
-        let empty_editor_shown = right_panel_shown
+        let dock_window_width = app
+            .windows()
+            .platform_window(self.window_id)
+            .map(|window| window.size().x())
+            .unwrap_or(1400.0);
+        // What the panes and the sidebar share: the window right of the left
+        // panel, following the panel's slide.
+        let left_shown = match (settings_active, left_slide) {
+            (true, _) => 0.0,
+            (false, Some(slide)) => slide.shown(),
+            (false, None) => f32::from(u8::from(self.left_panel_visible)),
+        };
+        let left_width = self
+            .left_panel_state
+            .lock()
+            .map(|state| state.size())
+            .unwrap_or(MIN_PANEL_WIDTH)
+            .clamp(MIN_PANEL_WIDTH, (dock_window_width * 0.5).max(MIN_PANEL_WIDTH));
+        let dock_room = dock_window_width - rail_width - left_width * left_shown;
+        let empty_editor_wanted = right_panel_shown
             && explorer_shown
             && !editor_open
             && !start_empty
@@ -624,7 +650,17 @@ impl View for WorkspaceView {
             // beside them: no empty "select a file" pane.
             && !self.sidebar_open_tabs.is_empty()
             && self.sidebar_open_tabs.active != Some(super::project_sidebar::SidebarTab::Review);
+        // In a narrow window the empty pane goes, and the explorer stays.
+        let empty_editor_shown = empty_editor_wanted
+            && (dock_fills || super::dock_fit::empty_editor_fits(dock_room));
         let dock_has_editor = docked_editor_shown || empty_editor_shown;
+        // The person put the file list away: the open file has the sidebar's
+        // whole width. With no file open the list is what there is to see.
+        let explorer_hidden = docked_editor_shown
+            && !self.no_file_picked(app)
+            && self.project_sidebar_view.read(app, |view, _| {
+                view.explorer_hidden() && view.explorer_can_hide()
+            });
         // Review and the card grid stand alone like the browser page: they
         // take the explorer's and editor's room together, so switching to
         // them keeps the sidebar's width (and never grows it past the
@@ -633,6 +669,7 @@ impl View for WorkspaceView {
         let solo_page = right_panel_shown
             && explorer_shown
             && !dock_has_editor
+            && !empty_editor_wanted
             && !start_empty
             && !self.work_item_tab_active;
         let wide_page = browser_page || solo_page;
@@ -640,11 +677,6 @@ impl View for WorkspaceView {
         // about the cards' width; it never grows past the tabbed width.
         let cards_page = solo_page && self.sidebar_open_tabs.is_empty();
         // The sidebar's column widths, inside the bounds their dividers keep.
-        let dock_window_width = app
-            .windows()
-            .platform_window(self.window_id)
-            .map(|window| window.size().x())
-            .unwrap_or(1400.0);
         let sized = |state: &warpui::elements::ResizableStateHandle, min: f32, max_share: f32| {
             let size = state.lock().ok().map(|state| state.size()).unwrap_or(min);
             size.clamp(min, (dock_window_width * max_share).max(min))
@@ -659,13 +691,45 @@ impl View for WorkspaceView {
         } else {
             0.0
         };
+        // Those are the person's widths; what is drawn also fits the window.
+        let fit_dock = move |wished: super::dock_fit::Columns| {
+            if dock_fills {
+                super::dock_fit::Columns {
+                    tree: super::dock_fit::expanded_tree(dock_room, wished.tree),
+                    ..wished
+                }
+            } else if wide_page {
+                super::dock_fit::single_page(dock_room, wished)
+            } else {
+                super::dock_fit::beside_panes(dock_room, wished)
+            }
+        };
+        let super::dock_fit::Columns {
+            tree: dock_tree_width,
+            editor: dock_editor_width,
+        } = fit_dock(super::dock_fit::Columns {
+            tree: dock_tree_width,
+            editor: dock_editor_width,
+        });
+        let dock_limit = super::dock_fit::limit(
+            dock_room,
+            if wide_page {
+                super::environment_panel::MIN_DOCKED_EDITOR_WIDTH
+            } else if dock_has_editor {
+                MIN_RIGHT_PANEL_WIDTH + super::environment_panel::MIN_DOCKED_EDITOR_WIDTH
+            } else {
+                MIN_RIGHT_PANEL_WIDTH
+            },
+        );
         // The sidebar column's full width (plus its two 1pt dividers): the
         // floating Environment card anchors just left of it.
         let environment_float_right_inset = if cards_page {
             super::sidebar_cards_width::width(
                 &self.sidebar_cards_state,
                 dock_tree_width + dock_editor_width,
-            ) + 2.0
+            )
+            .min(dock_limit)
+                + 2.0
         } else {
             dock_tree_width + dock_editor_width + 2.0
         };
@@ -691,10 +755,15 @@ impl View for WorkspaceView {
                 }
             } else {
                 let sidebar = ChildView::new(&self.project_sidebar_view).finish();
-                // A multi-repo workspace's Changes pick their repository
-                // from a bar above the column.
+                // A multi-repo workspace's history picks its repository from
+                // a bar above the column. The changes list them all, and are
+                // the panel's default mode.
+                let history = self.project_sidebar_view.read(app, |view, _| {
+                    view.git_panel_mode != Default::default()
+                });
                 let repo_bar = (self.environment_page
                     == super::environment_panel::EnvironmentPage::Changes
+                    && history
                     && !self.sidebar_open_tabs.is_empty())
                 .then(|| self.render_changes_repo_bar(&theme))
                 .flatten();
@@ -710,9 +779,15 @@ impl View for WorkspaceView {
             // The panes keep their right edge before every right column: a
             // plain line before the Environment overlay, a drag divider before
             // Files and Changes (see below).
-            let right_column = Container::new(right_panel_content)
-                .with_background_color(theme.content_background())
-                .finish();
+            // The position marker goes inside the sizing below: around it, the
+            // row can't see an `Expanded` and lays the page out unbounded.
+            let right_column = SavePosition::new(
+                Container::new(right_panel_content)
+                    .with_background_color(theme.content_background())
+                    .finish(),
+                "workspace_right_panel",
+            )
+            .finish();
             let right_panel = if environment_home {
                 // The summary keeps the creation overlay's measure, its
                 // edge line included.
@@ -726,7 +801,9 @@ impl View for WorkspaceView {
                 let full = dock_tree_width + dock_editor_width;
                 ConstrainedBox::new(right_column)
                     .with_width(
-                        (super::sidebar_cards_width::width(&self.sidebar_cards_state, full) - 1.0)
+                        (super::sidebar_cards_width::width(&self.sidebar_cards_state, full)
+                            .min(dock_limit)
+                            - 1.0)
                             .max(0.0),
                     )
                     .finish()
@@ -741,7 +818,18 @@ impl View for WorkspaceView {
                     .finish()
             };
             if environment_home {
-                work_row = work_row.with_child(dock_divider_line(&theme));
+                // A chat runs into the column without a line between them.
+                let beside_chat = self
+                    .tabs
+                    .iter()
+                    .any(|tab| tab.id == self.active_tab_id && tab.pane.is_chat());
+                work_row = work_row.with_child(if beside_chat {
+                    ConstrainedBox::new(Empty::new().finish())
+                        .with_width(1.0)
+                        .finish()
+                } else {
+                    dock_divider_line(&theme)
+                });
             }
             if !environment_home {
                 // The sidebar's outer edge widens the editor side (the
@@ -755,6 +843,12 @@ impl View for WorkspaceView {
                     // The page widens like the editor side does.
                     let has_editor = dock_has_editor || wide_page;
                     let window_width = dock_window_width;
+                    // The most the dragged column can take.
+                    let outer_room = if has_editor {
+                        dock_limit - dock_tree_width
+                    } else {
+                        dock_limit
+                    };
                     let cards_state = cards_page.then(|| self.sidebar_cards_state.clone());
                     let full_width = dock_tree_width + dock_editor_width;
                     warpui::elements::DragResizeElement::with_axis(
@@ -778,8 +872,14 @@ impl View for WorkspaceView {
                             };
                             if let Ok(mut state) = state.lock() {
                                 let max = (window_width * share).max(min);
-                                let size = state.size().clamp(min, max);
-                                state.set_size((size - delta).clamp(min, max));
+                                // From the width on screen, which may be
+                                // less than the one last asked for.
+                                let size = state.size().clamp(min, max).min(outer_room.max(min));
+                                let new =
+                                    super::dock_fit::dragged(size, delta, min, max, outer_room);
+                                if new != size {
+                                    state.set_size(new);
+                                }
                             }
                             ctx.notify();
                         },
@@ -790,9 +890,9 @@ impl View for WorkspaceView {
                 };
                 work_row = work_row.with_child(outer);
             }
-            work_row = work_row.with_child(
-                warpui::elements::SavePosition::new(right_panel, "workspace_right_panel").finish(),
-            );
+            if !explorer_hidden {
+                work_row = work_row.with_child(right_panel);
+            }
         }
         // An open file docks to the right of the Environment column, with
         // its own width; expanded, the column and editor take the main
@@ -828,8 +928,16 @@ impl View for WorkspaceView {
                     else {
                         return;
                     };
-                    let t = tree.size().clamp(MIN_RIGHT_PANEL_WIDTH, tree_max);
-                    let e = editor.size().clamp(editor_min, editor_max);
+                    let super::dock_fit::Columns { tree: t, editor: e } =
+                        fit_dock(super::dock_fit::Columns {
+                            tree: tree.size().clamp(MIN_RIGHT_PANEL_WIDTH, tree_max),
+                            editor: editor.size().clamp(editor_min, editor_max),
+                        });
+                    let tree_max = if fills {
+                        super::dock_fit::expanded_tree(dock_room, tree_max)
+                    } else {
+                        tree_max
+                    };
                     let (lo, hi) = if fills {
                         (MIN_RIGHT_PANEL_WIDTH - t, tree_max - t)
                     } else {
@@ -839,6 +947,9 @@ impl View for WorkspaceView {
                         )
                     };
                     let d = if lo <= hi { delta.clamp(lo, hi) } else { 0.0 };
+                    if d == 0.0 {
+                        return;
+                    }
                     tree.set_size(t + d);
                     if !fills {
                         editor.set_size(e - d);
@@ -853,9 +964,13 @@ impl View for WorkspaceView {
             let editor = Container::new(pane)
                 .with_background_color(theme.content_background())
                 .finish();
-            work_row = work_row.with_child(divider).with_child(if reserve_main {
+            if !explorer_hidden {
+                work_row = work_row.with_child(divider);
+            }
+            work_row = work_row.with_child(if reserve_main {
+                let explorer = if explorer_hidden { dock_tree_width } else { 0.0 };
                 ConstrainedBox::new(editor)
-                    .with_width(dock_editor_width)
+                    .with_width(dock_editor_width + explorer)
                     .finish()
             } else {
                 Expanded::new(1.0, editor).finish()
@@ -872,6 +987,7 @@ impl View for WorkspaceView {
                     &self.sidebar_cards_state,
                     dock_tree_width + dock_editor_width,
                 )
+                .min(dock_limit)
             } else {
                 dock_tree_width + dock_editor_width
             };

@@ -1,6 +1,5 @@
 use super::app_settings::{AgentBackend, ApprovalMode, ContextScope, EmbeddingsBackend};
 use super::git_settings::{BranchPrefix, DiffView, JiraCasing, ScGroupOrder, ScViewMode};
-use super::voice_settings::VoiceBackend;
 use crate::console::editor_settings::{
     BlockSpacing, CursorStyle, MacOptionAsAlt, Osc52ClipboardAccess, RightClickBehavior,
     TerminalInputPosition,
@@ -41,6 +40,42 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
+    /// Stable id for catalogue keys (never the shown words).
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Account => "account",
+            Self::General => "general",
+            Self::Appearance => "appearance",
+            Self::TerminalInput => "terminal-input",
+            Self::VersionControl => "version-control",
+            Self::KeyboardShortcuts => "keyboard-shortcuts",
+            Self::AgentGeneral => "agent-general",
+            Self::AgentModels => "agent-models",
+            Self::AgentMcp => "agent-mcp",
+            Self::AgentSkills => "agent-skills",
+            Self::AgentCommands => "agent-commands",
+            Self::AgentAccounts => "agent-accounts",
+            Self::Usage => "usage",
+            Self::Editor => "editor",
+            Self::CodeIndex => "code-index",
+            Self::Teams => "teams",
+            Self::Projects => "projects",
+            Self::Members => "members",
+            Self::Billing => "billing",
+            Self::Integrations => "integrations",
+            Self::Privacy => "privacy",
+            Self::Notifications => "notifications",
+            Self::QuickCommands => "quick-commands",
+            Self::Voice => "voice",
+            Self::DeveloperPermissions => "developer-permissions",
+            Self::ComputerUse => "computer-use",
+            Self::RemoteAccess => "remote-access",
+            Self::Mobile => "mobile",
+            Self::Machines => "machines",
+            Self::About => "about",
+        }
+    }
+
     pub fn is_agent(self) -> bool {
         matches!(
             self,
@@ -71,6 +106,7 @@ pub enum SettingsAction {
     TaskHost(super::settings_tasks_hosts::TaskHostAction),
     Notification(super::pages::notifications::NotificationAction),
     QuickCommand(super::pages::quick_commands::QuickCommandAction),
+    Voice(super::pages::voice::VoiceAct),
     Close,
     ClearSettingsSearch,
     ClearCommandAgentSearch,
@@ -261,11 +297,18 @@ pub enum SettingsAction {
     SelectApprovalMode(ApprovalMode),
     /// Minutes before an idle agent is put to sleep; 0 = never.
     SelectIdleSleepMinutes(u32),
+    SelectAgentUpdates(super::app_settings::AgentUpdates),
     ToggleAgenticWorkspace,
+    /// How much of an agent's work chats list.
+    SelectWorkShown(crate::chat::work_shown::WorkShown),
+    ChatBox(super::chat_box::ChatBoxAction),
     ToggleAutoRunSafeCommands,
     ToggleProactiveErrorScanning,
     ToggleAutoFixOnFailure,
     SelectContextScope(ContextScope),
+    /// The agent that helps in the terminal.
+    #[cfg(not(target_family = "wasm"))]
+    TerminalAgent(super::pages::terminal_agent::TerminalAgentAct),
 
     // ── Agent → General (Agents settings) ────────────────────────
     /// `None` = Dragent's chooser decides (Claude-first).
@@ -273,15 +316,16 @@ pub enum SettingsAction {
     /// Add/remove one agent command key from the disabled list.
     ToggleDisabledAgent(String),
     ToggleWorkspaceTrust,
+    ToggleSecretsInChats,
+    ToggleCloseLogins,
     /// General → Confirmations: ask before closing an idle tab.
     ToggleConfirmCloseIdle,
     ToggleServerIsolation,
 
-    // ── Voice ─────────────────────────────────────────────────
-    ToggleVoice,
-    SelectVoiceBackend(VoiceBackend),
-    SelectLanguage(String),
-    ToggleConfirmBeforeInsert,
+    /// UI language (Settings → General → Language). Canonical BCP-47 key or
+    /// `"system"` (follow OS). Persists + broadcasts to all windows and the
+    /// native menu/tray via `AppSettingsChanged` (main language setter).
+    SelectUiLanguage(String),
 
     // ── Shortcuts ─────────────────────────────────────────────
     /// Begin capturing a new chord for `action_id` (keyboard page row).
@@ -318,6 +362,8 @@ pub enum SettingsAction {
     #[cfg(not(target_family = "wasm"))]
     ToggleComputerSkill,
     ToggleComputerUseConfirm,
+    ToggleWindowShortcut,
+    TogglePageWithMessage,
     /// Add the app name in the allowlist editor.
     AllowComputerApp(String),
     RemoveComputerApp(String),
@@ -346,6 +392,10 @@ pub enum SettingsAction {
     SetPromptFontSize(f32),
     SetCodeFontSize(f32),
     SelectPromptFont(Option<String>),
+    /// An agent chat's conversation: its font, text size and width.
+    SelectChatFont(Option<String>),
+    SetChatFontSize(f32),
+    SelectChatWidth(crate::console::editor_settings::ChatWidth),
     SetSeparateFonts(bool),
     /// Percent of font size (120 = 1.2×).
     SetTerminalLineHeight(u32),
@@ -471,8 +521,11 @@ pub enum SettingsAction {
     ToggleFollowSymlinks,
     ToggleShowIgnored,
     ToggleCommitAi,
-    SelectCommitAiAgent(Option<String>),
-    ClearCommitAiAgent,
+    /// The agent that writes commit messages was picked, or its model.
+    #[cfg(not(target_family = "wasm"))]
+    CommitAgent(super::pages::terminal_agent::TerminalAgentAct),
+    /// Back to the agent used in the workspace.
+    ClearCommitAgent,
     AddPrBotOverride,
     RemovePrBotOverride(usize),
     AddOpenInApp,

@@ -129,10 +129,10 @@ use super::view::{LanguageDocumentSyncState, LanguageRequestPurpose};
 
 impl WorkspaceView {
     pub(crate) fn ensure_language_service_client(&mut self, ctx: &mut ViewContext<Self>) -> bool {
-        let workspace_is_trusted = self
-            .document_owner_root
-            .as_deref()
-            .is_some_and(|root| self.workspace_trust.permits(root, super::action_projects::workspace_trust_enforced()));
+        let workspace_is_trusted = self.document_owner_root.as_deref().is_some_and(|root| {
+            self.workspace_trust
+                .permits(root, super::action_projects::workspace_trust_enforced())
+        });
         if !workspace_is_trusted {
             log::info!("[lsp] startup deferred until the workspace is trusted");
             return false;
@@ -199,7 +199,7 @@ impl WorkspaceView {
         if !self.language_services_open || self.language_memory_epoch != epoch {
             return;
         }
-        let root = self.document_owner_root.clone();
+        let root = self.language_root();
         let servers: Vec<(String, u32)> = self
             .language_server_pids
             .iter()
@@ -226,7 +226,9 @@ impl WorkspaceView {
                     .iter()
                     .find(|(server, _)| *server == snapshot.server_id)
                     .map(|(_, bytes)| *bytes)
-                    .filter(|_| snapshot.state == super::language_services_tray::ServiceState::Ready);
+                    .filter(|_| {
+                        snapshot.state == super::language_services_tray::ServiceState::Ready
+                    });
             }
             ctx.notify();
             ctx.spawn(
@@ -270,7 +272,10 @@ impl WorkspaceView {
                             super::language_services_tray::ServiceSnapshot {
                                 server_id: server.id.to_string(),
                                 label: server.display_name.to_string(),
-                                detail: "Available".to_string(),
+                                detail: crate::i18n::translate(
+                                    "workspace.view_language.available",
+                                    "Available",
+                                ),
                                 state: super::language_services_tray::ServiceState::Available,
                                 installable: server.install.is_some(),
                                 memory: None,
@@ -307,7 +312,10 @@ impl WorkspaceView {
                 return;
             };
             let language = dragent_editor::Language::from_path(&relative_path);
-            let trusted = self.workspace_trust.permits(&project_root, super::action_projects::workspace_trust_enforced());
+            let trusted = self.workspace_trust.permits(
+                &project_root,
+                super::action_projects::workspace_trust_enforced(),
+            );
             // Catalog entries are controls, not lifecycle state. The worker is
             // the single source of truth and will emit Starting only after a
             // process exists and initialize has actually been sent.
@@ -319,11 +327,10 @@ impl WorkspaceView {
                     server_id: server.id.to_string(),
                     label: server.display_name.to_string(),
                     detail: if !trusted {
-                        "Trust required"
+                        crate::i18n::translate("workspace.view_language.trust-required", "Trust required")
                     } else {
-                        "Available"
-                    }
-                    .to_string(),
+                        crate::i18n::translate("workspace.view_language.available", "Available")
+                    },
                     state: super::language_services_tray::ServiceState::Available,
                     installable: server.install.is_some(),
                     memory: None,
@@ -820,7 +827,8 @@ impl WorkspaceView {
             // Load the line preview for each reference so the peek panel can
             // show real code context (VS Code-style rows). The active buffer
             // uses the live working copy; other files are read from disk.
-            let mut file_texts: HashMap<PathBuf, Option<String>> = HashMap::new();
+            let mut file_texts: HashMap<PathBuf, Option<dragent_document::TextStore>> =
+                HashMap::new();
             for location in &locations {
                 if file_texts.contains_key(&location.relative_path) {
                     continue;
@@ -838,6 +846,7 @@ impl WorkspaceView {
                     std::fs::read_to_string(root.join(&location.relative_path))
                         .ok()
                         .filter(|text| text.len() <= 1_000_000)
+                        .map(Into::into)
                 };
                 file_texts.insert(location.relative_path.clone(), text);
             }
@@ -942,10 +951,10 @@ impl WorkspaceView {
                 );
                 continue;
             };
-            let Some((updated, _)) = apply_text_edits(&text, 0, &path_edits) else {
+            let Some((updated, _)) = apply_text_edits(&text.into(), 0, &path_edits) else {
                 continue;
             };
-            if let Err(error) = std::fs::write(&absolute_path, updated) {
+            if let Err(error) = std::fs::write(&absolute_path, updated.as_str()) {
                 log::warn!(
                     "[lsp] could not write workspace-edit target={} error={error}",
                     absolute_path.display()
@@ -1155,7 +1164,10 @@ impl WorkspaceView {
                     install_required.push(key.clone());
                     updates.push((
                         key,
-                        "Not installed".to_string(),
+                        crate::i18n::translate(
+                            "workspace.view_language.not-installed",
+                            "Not installed",
+                        ),
                         super::language_services_tray::ServiceState::Unavailable,
                     ));
                 }
@@ -1167,7 +1179,10 @@ impl WorkspaceView {
                     );
                     updates.push((
                         key,
-                        "Downloading".to_string(),
+                        crate::i18n::translate(
+                            "workspace.status_updates.downloading",
+                            "Downloading",
+                        ),
                         super::language_services_tray::ServiceState::Downloading,
                     ));
                 }
@@ -1180,7 +1195,7 @@ impl WorkspaceView {
                     installed.push(key.clone());
                     updates.push((
                         key,
-                        "Installed".to_string(),
+                        crate::i18n::translate("workspace.view_language.installed", "Installed"),
                         super::language_services_tray::ServiceState::Installed,
                     ));
                 }
@@ -1192,7 +1207,10 @@ impl WorkspaceView {
                     );
                     updates.push((
                         key,
-                        "Initializing".to_string(),
+                        crate::i18n::translate(
+                            "workspace.view_language.initializing",
+                            "Initializing",
+                        ),
                         super::language_services_tray::ServiceState::Starting,
                     ));
                 }
@@ -1215,7 +1233,7 @@ impl WorkspaceView {
                     self.refresh_editor_navigation_capabilities(ctx);
                     updates.push((
                         key,
-                        "Ready".to_string(),
+                        crate::i18n::translate("workspace.view_language.ready", "Ready"),
                         super::language_services_tray::ServiceState::Ready,
                     ));
                 }
@@ -1231,7 +1249,10 @@ impl WorkspaceView {
                     self.refresh_editor_navigation_capabilities(ctx);
                     updates.push((
                         key,
-                        "Asleep · wakes when you open its files".to_string(),
+                        crate::i18n::translate(
+                            "workspace.view_language.asleep-wakes-when-you-open-its-files",
+                            "Asleep · wakes when you open its files",
+                        ),
                         super::language_services_tray::ServiceState::Stopped,
                     ));
                 }
@@ -1250,7 +1271,7 @@ impl WorkspaceView {
                     self.refresh_editor_navigation_capabilities(ctx);
                     updates.push((
                         key,
-                        "Stopped".to_string(),
+                        crate::i18n::translate("workspace.view_language.stopped", "Stopped"),
                         super::language_services_tray::ServiceState::Stopped,
                     ));
                 }
@@ -1271,7 +1292,7 @@ impl WorkspaceView {
                     self.language_file_rename_servers.remove(&key);
                     updates.push((
                         key,
-                        format!("Retry {attempt}"),
+                        crate::i18n::translate_fmt("workspace.view_language.retry-attempt", "Retry {attempt}", &[("attempt", &attempt.to_string())]),
                         super::language_services_tray::ServiceState::Starting,
                     ));
                 }
@@ -1288,7 +1309,10 @@ impl WorkspaceView {
                     self.refresh_editor_navigation_capabilities(ctx);
                     updates.push((
                         key,
-                        "Unavailable".to_string(),
+                        crate::i18n::translate(
+                            "workspace.view_language.unavailable",
+                            "Unavailable",
+                        ),
                         super::language_services_tray::ServiceState::Unavailable,
                     ));
                 }
@@ -1361,19 +1385,17 @@ impl WorkspaceView {
         }
         for key in install_required {
             let is_current_root = self
-                .document_owner_root
+                .language_root()
                 .as_ref()
                 .is_some_and(|root| *root == key.project_root);
             if is_current_root && self.language_service_install_prompts.insert(key) {
-                self.language_services_open = true;
-                self.ports_open = false;
-                self.watch_language_server_memory(ctx);
+                self.offer_language_services(ctx);
             }
         }
         if !updates.is_empty() {
             for (key, detail, state) in updates {
                 if self
-                    .document_owner_root
+                    .language_root()
                     .as_ref()
                     .is_some_and(|root| *root != key.project_root)
                 {
@@ -1420,7 +1442,7 @@ impl WorkspaceView {
         &self,
         ctx: &AppContext,
     ) -> Option<(PathBuf, PathBuf, u64)> {
-        let project_root = self.document_owner_root.clone()?;
+        let project_root = self.language_root()?;
         // Language servers run on this Mac against local files; a remote
         // project's files live on its machine.
         if crate::remote_fs::is_remote(&project_root) {

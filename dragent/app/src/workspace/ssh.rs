@@ -13,19 +13,30 @@ impl SshDestination {
     pub fn parse(input: &str) -> Result<Self, String> {
         let input = input.trim();
         if input.is_empty() || input.chars().any(char::is_whitespace) {
-            return Err("Enter an SSH host such as user@example.com.".to_string());
+            return Err(crate::i18n::translate(
+                "workspace.ssh.enter-an-ssh-host-such-as-user-example-com",
+                "Enter an SSH host such as user@example.com.",
+            ));
         }
 
         let (user, host) = match input.rsplit_once('@') {
             Some((user, host)) if !user.is_empty() && !host.is_empty() && !user.contains('@') => {
                 (Some(user.to_string()), host)
             }
-            Some(_) => return Err("Use one username and host, such as user@example.com.".into()),
+            Some(_) => {
+                return Err(crate::i18n::translate(
+                    "workspace.ssh.use-one-username-and-host-such-as-user-example-c",
+                    "Use one username and host, such as user@example.com.",
+                ))
+            }
             None => (None, input),
         };
 
         if user.as_deref().is_some_and(|user| !valid_name(user)) {
-            return Err("The SSH username contains unsupported characters.".into());
+            return Err(crate::i18n::translate(
+                "workspace.ssh.the-ssh-username-contains-unsupported-characters",
+                "The SSH username contains unsupported characters.",
+            ));
         }
 
         let (host, port) = parse_host_and_port(host)?;
@@ -66,24 +77,56 @@ pub fn ssh_config_hosts() -> Vec<SshDestination> {
     };
     let mut visited = HashSet::new();
     let mut config = String::new();
-    read_config_includes(&home.join(".ssh/config"), &home.join(".ssh"), &mut visited, &mut config);
+    read_config_includes(
+        &home.join(".ssh/config"),
+        &home.join(".ssh"),
+        &mut visited,
+        &mut config,
+    );
     parse_ssh_config_hosts(&config)
 }
 
-fn read_config_includes(path: &std::path::Path, base: &std::path::Path, visited: &mut HashSet<std::path::PathBuf>, output: &mut String) {
-    if visited.len() >= 64 || output.len() > 1024 * 1024 { return; }
-    let Ok(path) = path.canonicalize() else { return; };
-    if !visited.insert(path.clone()) { return; }
-    let Ok(config) = std::fs::read_to_string(path) else { return; };
+fn read_config_includes(
+    path: &std::path::Path,
+    base: &std::path::Path,
+    visited: &mut HashSet<std::path::PathBuf>,
+    output: &mut String,
+) {
+    if visited.len() >= 64 || output.len() > 1024 * 1024 {
+        return;
+    }
+    let Ok(path) = path.canonicalize() else {
+        return;
+    };
+    if !visited.insert(path.clone()) {
+        return;
+    }
+    let Ok(config) = std::fs::read_to_string(path) else {
+        return;
+    };
     for line in config.lines() {
-        output.push_str(line); output.push('\n');
+        output.push_str(line);
+        output.push('\n');
         let line = line.split('#').next().unwrap_or_default().trim();
-        if let Some((key,patterns)) = line.split_once(char::is_whitespace).or_else(|| line.split_once('=')) {
+        if let Some((key, patterns)) = line
+            .split_once(char::is_whitespace)
+            .or_else(|| line.split_once('='))
+        {
             if key.eq_ignore_ascii_case("include") {
                 for pattern in patterns.split_whitespace() {
-                    let pattern = pattern.trim_matches(['\"','\'']);
-                    let path = if let Some(rest) = pattern.strip_prefix("~/") { dirs::home_dir().unwrap_or_default().join(rest) } else if std::path::Path::new(pattern).is_absolute() { std::path::PathBuf::from(pattern) } else { base.join(pattern) };
-                    if let Ok(paths) = glob::glob(&path.to_string_lossy()) { for path in paths.flatten() { read_config_includes(&path,base,visited,output); } }
+                    let pattern = pattern.trim_matches(['\"', '\'']);
+                    let path = if let Some(rest) = pattern.strip_prefix("~/") {
+                        dirs::home_dir().unwrap_or_default().join(rest)
+                    } else if std::path::Path::new(pattern).is_absolute() {
+                        std::path::PathBuf::from(pattern)
+                    } else {
+                        base.join(pattern)
+                    };
+                    if let Ok(paths) = glob::glob(&path.to_string_lossy()) {
+                        for path in paths.flatten() {
+                            read_config_includes(&path, base, visited, output);
+                        }
+                    }
                 }
             }
         }
@@ -140,13 +183,19 @@ fn parse_host_and_port(input: &str) -> Result<(String, Option<u16>), String> {
 }
 
 fn parse_bracketed_host(input: &str) -> Result<(String, Option<u16>), String> {
-    let host = input
-        .strip_suffix(']')
-        .ok_or_else(|| "Bracketed IPv6 addresses must end with `]`.".to_string())?;
+    let host = input.strip_suffix(']').ok_or_else(|| {
+        crate::i18n::translate(
+            "workspace.ssh.bracketed-ipv6-addresses-must-end-with",
+            "Bracketed IPv6 addresses must end with `]`.",
+        )
+    })?;
     if valid_ipv6(host) {
         Ok((host.to_string(), None))
     } else {
-        Err("Enter a valid bracketed IPv6 address.".to_string())
+        Err(crate::i18n::translate(
+            "workspace.ssh.enter-a-valid-bracketed-ipv6-address",
+            "Enter a valid bracketed IPv6 address.",
+        ))
     }
 }
 
@@ -154,7 +203,10 @@ fn valid_host(host: &str) -> Result<&str, String> {
     if !host.is_empty() && valid_name(host) {
         Ok(host)
     } else {
-        Err("The SSH host contains unsupported characters.".to_string())
+        Err(crate::i18n::translate(
+            "workspace.ssh.the-ssh-host-contains-unsupported-characters",
+            "The SSH host contains unsupported characters.",
+        ))
     }
 }
 
@@ -174,7 +226,12 @@ fn parse_port(value: &str) -> Result<u16, String> {
         .parse::<u16>()
         .ok()
         .filter(|port| *port > 0)
-        .ok_or_else(|| "Use an SSH port between 1 and 65535.".to_string())
+        .ok_or_else(|| {
+            crate::i18n::translate(
+                "workspace.ssh.use-an-ssh-port-between-1-and-65535",
+                "Use an SSH port between 1 and 65535.",
+            )
+        })
 }
 
 fn shell_quote(value: &str) -> String {

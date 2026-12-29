@@ -1,6 +1,8 @@
 //! Terminal input: focus, editors, attachments, side commands.
 //!
 //! Blocks here are impl TerminalView: same type, same behavior.
+use crate::terminal::suggestion::spoken::Meant;
+use crate::workspace::ErrorNotice;
 
 use super::terminal_helpers::*;
 use super::terminal_side_shell::*;
@@ -208,6 +210,10 @@ impl TerminalView {
             self.effective_input_type(ctx)
         };
         match input_type {
+            DetectedInputType::Agent if self.suggests() => {
+                self.clear_input_after_submit(ctx);
+                self.ask_words(command, ctx);
+            }
             DetectedInputType::Agent => {
                 self.resolve_mention_chips(ctx);
                 // Linked work goes with the message: its details.
@@ -218,6 +224,10 @@ impl TerminalView {
                     crate::workspace::project_links::prompt_with_links(&command, &links)
                 };
                 self.submit_agent_query(command, ctx);
+            }
+            // The shell could only say that there is no such command.
+            DetectedInputType::Shell if history_shell_config.is_none() && self.meant(&command, ctx) == Meant::Agent => {
+                self.say_to_agent(command, ctx);
             }
             DetectedInputType::Shell => {
                 self.submit_shell_command_inner(command, ctx);
@@ -285,9 +295,12 @@ impl TerminalView {
             if self.pending_attachments.len() >= MAX_ATTACHMENTS {
                 self.show_error_notice(
                     (
-                        "Attachment failed".to_string(),
-                        format!("Maximum {MAX_ATTACHMENTS} attachments per message."),
-                    ),
+                        ErrorNotice::AttachmentFailed,
+                        crate::i18n::translate_fmt(
+                            crate::terminal::ids::ERR_ATTACHMENT_MAX,
+                            "Maximum {max} attachments per message.",
+                            &[("max", &MAX_ATTACHMENTS.to_string())],
+                        ),                    ),
                     ctx,
                 );
                 break;
@@ -296,7 +309,7 @@ impl TerminalView {
                 Ok(att) => self.pending_attachments.push(att),
                 Err(msg) => {
                     log::warn!("[mention] {msg}");
-                    self.show_error_notice(("Attachment failed".to_string(), msg), ctx);
+                    self.show_error_notice((ErrorNotice::AttachmentFailed, msg), ctx);
                 }
             }
         }
@@ -435,128 +448,6 @@ impl TerminalView {
             .with_padding_bottom(8.0)
             .with_background_color(theme.surface_1())
             .with_border(Border::top(1.0).with_border_color(theme.outline()))
-            .finish()
-    }
-
-    /// Full-size image carousel overlay (scrim click closes; ‹ › navigate).
-    pub(crate) fn render_image_viewer(&self, current: usize, theme: &Theme) -> Box<dyn Element> {
-        use warpui_core::assets::asset_cache::AssetSource;
-        use warpui_core::image_cache::CacheOption;
-        let mono = self.mono_family;
-
-        let images: Vec<(String, String)> = self
-            .pending_attachments
-            .iter()
-            .filter_map(|a| {
-                a.image_path()
-                    .map(|p| (p.to_string_lossy().into_owned(), a.name().to_string()))
-            })
-            .collect();
-        if images.is_empty() {
-            return warpui::elements::Empty::new().finish();
-        }
-        let current = current.min(images.len() - 1);
-        let (path, name) = images[current].clone();
-
-        let big =
-            warpui::elements::Image::new(AssetSource::LocalFile { path }, CacheOption::Original)
-                .contain()
-                .finish();
-        // Size from the live viewport so the image gets most of the window on
-        // any screen, and the card never overflows small ones.
-        let vw = self.output_viewport_width_px.max(400.0);
-        let vh = self.output_viewport_height_px.max(300.0);
-        let max_w = (vw * 0.92).clamp(320.0, 1600.0);
-        let max_h = (vh * 0.82).clamp(240.0, 1100.0);
-        let picture = Container::new(
-            warpui::elements::ConstrainedBox::new(big)
-                .with_max_width(max_w)
-                .with_max_height(max_h)
-                .with_min_width((max_w * 0.4).min(360.0))
-                .with_min_height((max_h * 0.4).min(260.0))
-                .finish(),
-        )
-        .with_background_color(theme.surface_1())
-        .with_corner_radius(warpui_core::scene::CornerRadius::with_all(
-            warpui_core::scene::Radius::Pixels(8.0),
-        ))
-        .with_uniform_padding(8.0)
-        .finish();
-
-        let nav_btn = |label: &str, action: TerminalAction| -> Box<dyn Element> {
-            let inner = Container::new(
-                Text::new(
-                    label.to_string(),
-                    crate::fonts::ui_role(mono),
-                    crate::theme::type_scale::title(),
-                )
-                .with_color(theme.main_text())
-                .finish(),
-            )
-            .with_padding_left(12.0)
-            .with_padding_right(12.0)
-            .with_padding_top(4.0)
-            .with_padding_bottom(4.0)
-            .with_background_color(theme.surface_2())
-            .with_corner_radius(warpui_core::scene::CornerRadius::with_all(
-                warpui_core::scene::Radius::Pixels(6.0),
-            ))
-            .finish();
-            EventHandler::new(inner)
-                .on_left_mouse_down(move |event_ctx, _app, _pos| {
-                    event_ctx.dispatch_typed_action(action.clone());
-                    DispatchEventResult::StopPropagation
-                })
-                .finish()
-        };
-
-        let mut controls = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(14.0);
-        if images.len() > 1 {
-            controls =
-                controls.with_child(nav_btn("‹", TerminalAction::ImageViewerNav { delta: -1 }));
-        }
-        controls = controls.with_child(
-            Text::new(
-                format!("{name}   ·   {} / {}", current + 1, images.len()),
-                crate::fonts::ui_role(mono),
-                crate::theme::type_scale::body(),
-            )
-            .with_color(theme.sub_text())
-            .finish(),
-        );
-        if images.len() > 1 {
-            controls =
-                controls.with_child(nav_btn("›", TerminalAction::ImageViewerNav { delta: 1 }));
-        }
-        controls = controls.with_child(nav_btn("\u{00d7}", TerminalAction::CloseImageViewer));
-
-        // Clicks inside the card stay in the card; clicks on the scrim close.
-        let card = EventHandler::new(
-            Flex::column()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(12.0)
-                .with_child(picture)
-                .with_child(controls.finish())
-                .finish(),
-        )
-        .on_left_mouse_down(|_event_ctx, _app, _pos| DispatchEventResult::StopPropagation)
-        .finish();
-
-        let scrim = Container::new(warpui::elements::Align::new(card).finish())
-            .with_background_color(warpui::color::ColorU {
-                r: 0,
-                g: 0,
-                b: 0,
-                a: 190,
-            })
-            .finish();
-        EventHandler::new(scrim)
-            .on_left_mouse_down(|event_ctx, _app, _pos| {
-                event_ctx.dispatch_typed_action(TerminalAction::CloseImageViewer);
-                DispatchEventResult::StopPropagation
-            })
             .finish()
     }
 
@@ -728,7 +619,7 @@ impl TerminalView {
             .with_spacing(14.0)
             .with_child(
                 Text::new(
-                    "diagram".to_string(),
+                    crate::i18n::translate(crate::terminal::ids::INPUT_DIAGRAM, "diagram").to_string(),
                     crate::fonts::ui_role(mono),
                     crate::theme::type_scale::body(),
                 )
@@ -824,11 +715,19 @@ impl TerminalView {
 
     /// Route incoming files (picker or drag-and-drop) by input mode: AI tool →
     /// paths into the input text; terminal → pending attachments for the agent.
+    pub(crate) fn say_not_attached(&mut self, why: String, ctx: &mut ViewContext<Self>) {
+        self.show_error_notice((ErrorNotice::AttachmentFailed, why), ctx);
+    }
+
     pub(crate) fn receive_context_files(
         &mut self,
         paths: Vec<std::path::PathBuf>,
         ctx: &mut ViewContext<Self>,
     ) {
+        if self.agent_box_is_open() {
+            self.attach_to_agent_box(paths, ctx);
+            return;
+        }
         if self.showing_cli_chat(ctx) {
             self.add_chat_files(paths, ctx);
             return;
@@ -842,9 +741,12 @@ impl TerminalView {
             if self.pending_attachments.len() >= MAX_ATTACHMENTS {
                 self.show_error_notice(
                     (
-                        "Attachment failed".to_string(),
-                        format!("Maximum {MAX_ATTACHMENTS} attachments per message."),
-                    ),
+                        ErrorNotice::AttachmentFailed,
+                        crate::i18n::translate_fmt(
+                            crate::terminal::ids::ERR_ATTACHMENT_MAX,
+                            "Maximum {max} attachments per message.",
+                            &[("max", &MAX_ATTACHMENTS.to_string())],
+                        ),                    ),
                     ctx,
                 );
                 break;
@@ -853,7 +755,7 @@ impl TerminalView {
                 Ok(att) => self.pending_attachments.push(att),
                 Err(msg) => {
                     log::warn!("[attach] {msg}");
-                    self.show_error_notice(("Attachment failed".to_string(), msg), ctx);
+                    self.show_error_notice((ErrorNotice::AttachmentFailed, msg), ctx);
                 }
             }
         }
@@ -922,9 +824,12 @@ impl TerminalView {
                     if self.pending_attachments.len() >= MAX_ATTACHMENTS {
                         self.show_error_notice(
                             (
-                                "Attachment failed".to_string(),
-                                format!("Maximum {MAX_ATTACHMENTS} attachments per message."),
-                            ),
+                                ErrorNotice::AttachmentFailed,
+                                crate::i18n::translate_fmt(
+                                    crate::terminal::ids::ERR_ATTACHMENT_MAX,
+                                    "Maximum {max} attachments per message.",
+                                    &[("max", &MAX_ATTACHMENTS.to_string())],
+                                ),                            ),
                             ctx,
                         );
                     } else {
@@ -933,7 +838,7 @@ impl TerminalView {
                 }
                 Err(msg) => {
                     log::warn!("[attach-symbol] {msg}");
-                    self.show_error_notice(("Attachment failed".to_string(), msg), ctx);
+                    self.show_error_notice((ErrorNotice::AttachmentFailed, msg), ctx);
                 }
             }
             self.force_agent_input_mode(ctx);

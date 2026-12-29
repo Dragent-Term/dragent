@@ -126,7 +126,7 @@ pub(super) fn macos_codesign_arguments() -> [&'static str; 5] {
         "--strict",
         "--test-requirement",
         // Source: .github/workflows/self-hosted-release.yml notarization Team ID.
-        "=anchor apple generic and certificate leaf[subject.OU] = \"HG9R2F47TR\" and identifier \"com.dragent.app\"",
+        "=anchor apple generic and certificate leaf[subject.OU] = \"HG9R2F47TR\" and identifier \"com.dragent.desktop\"",
     ]
 }
 
@@ -285,7 +285,7 @@ mod tests {
         );
         assert!(args[4].contains("anchor apple generic"));
         assert!(args[4].contains("certificate leaf[subject.OU] = \"HG9R2F47TR\""));
-        assert!(args[4].contains("identifier \"com.dragent.app\""));
+        assert!(args[4].contains("identifier \"com.dragent.desktop\""));
         assert!(macos_verification_succeeded(Some(0))); // good designated signer
         assert!(!macos_verification_succeeded(Some(3))); // valid, other team / requirement
         assert!(!macos_verification_succeeded(Some(1))); // unsigned / tampered

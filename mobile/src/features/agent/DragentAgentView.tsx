@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ActivityIndicator, FlatList, StyleSheet, View, type ListRenderItemInfo } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AppText, Button, DragentMark } from "../../components";
+import { AgentMark, AppText, Button, DragentMark } from "../../components";
 import { useTheme } from "../../theme";
 import { pendingAgentRequest, type AgentRow } from "../../transport/agentConversation";
 import { useSoftKeyboard } from "../../terminal/companion/useSoftKeyboard";
@@ -102,7 +102,7 @@ function entriesOf(rows: readonly AgentRow[]): Entry<AgentRow>[] {
  * the approval, question and plan cards answered in place. `fallback` is
  * shown instead when this desktop can't stream the conversation (an older build).
  */
-export function DragentAgentView({ tabId, fallback, workspaceRoot = null }: { tabId: number; fallback: ReactNode; workspaceRoot?: string | null }) {
+export function DragentAgentView({ tabId, fallback, workspaceRoot = null, chatAgent = null }: { tabId: number; fallback: ReactNode; workspaceRoot?: string | null; chatAgent?: string | null }) {
   const extras = useChatExtras({ tabId, workspaceRoot });
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
@@ -218,8 +218,8 @@ export function DragentAgentView({ tabId, fallback, workspaceRoot = null }: { ta
         </View>
       ) : empty ? (
         <View style={[styles.center, { paddingBottom: dockHeight }]}>
-          <DragentMark size={40} />
-          <AppText style={styles.emptyTitle}>What should Dragent do?</AppText>
+          {chatAgent ? <AgentMark agent={chatAgent} size={40} /> : <DragentMark size={40} />}
+          <AppText style={styles.emptyTitle}>{chatAgent ? "What should the agent do?" : "What should Dragent do?"}</AppText>
           <AppText variant="caption" tone="textMuted" style={styles.centerText}>
             It works in this workspace on your desktop.
           </AppText>

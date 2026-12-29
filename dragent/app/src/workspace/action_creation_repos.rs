@@ -138,7 +138,7 @@ impl WorkspaceView {
             self.creation_expanded_repository = Some(key);
             self.prompt_menu = Some(PromptMenu::CreationRepositoryGit);
             self.prompt_menu_from_environment = true;
-            self.prompt_notice = Some("Write a commit message first.".to_string());
+            self.prompt_notice = Some(crate::i18n::translate("workspace.tabs_git.write-a-commit-message-first", "Write a commit message first.").to_string());
             ctx.notify();
             return;
         }
@@ -161,7 +161,7 @@ impl WorkspaceView {
                     creation_repos::run_op(&run_root, prepare, &message)
                 })
                 .await
-                .unwrap_or_else(|_| Err("The git worker stopped unexpectedly.".to_string()));
+                .unwrap_or_else(|_| Err(crate::i18n::translate("workspace.creation_repos.git-worker-stopped", "The git worker stopped unexpectedly.")));
                 (root, result)
             },
             move |view, (root, result), ctx| {
@@ -192,6 +192,7 @@ impl WorkspaceView {
                     // The running workspace's sections, and its Changes.
                     view.refresh_workspace_repo_statuses(true, ctx);
                     view.sync_folder_git_model(ctx);
+                    view.refresh_repository_model(&root, None, ctx);
                 }
                 ctx.notify();
             },
@@ -360,7 +361,7 @@ impl WorkspaceView {
             return;
         }
         if creation_repos::split_repository(&repository).is_none() {
-            dialog.error = Some("Enter the repository as owner/name.".to_string());
+            dialog.error = Some(crate::i18n::translate("workspace.creation_repos.enter-owner-name", "Enter the repository as owner/name."));
             ctx.notify();
             return;
         }
@@ -379,7 +380,7 @@ impl WorkspaceView {
             async move {
                 tokio::task::spawn_blocking(move || creation_repos::publish(&request))
                     .await
-                    .unwrap_or_else(|_| Err("The publish worker stopped unexpectedly.".to_string()))
+                    .unwrap_or_else(|_| Err(crate::i18n::translate("workspace.creation_repos.publish-worker-stopped", "The publish worker stopped unexpectedly.")))
             },
             |view, result, ctx| {
                 let Some(dialog) = view.creation_publish.as_mut() else {

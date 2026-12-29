@@ -88,13 +88,14 @@ in the last hour unless `--force --yes`.
 /// Help text with this edition's launcher folder filled in, so a Dev build
 /// never points at the installed app's `~/.dragent/bin`.
 fn help_text() -> String {
-    HELP_TEMPLATE
-        .replace(
-            "{launcher_dir}",
-            &shorten(&super::user_bin_dir().display().to_string()),
-        )
-        .trim_end()
-        .to_string()
+    let launcher_dir = shorten(&super::user_bin_dir().display().to_string());
+    super::help_output_fmt(
+        "cli.doctor.help",
+        HELP_TEMPLATE,
+        &[("launcher_dir", launcher_dir.as_str())],
+    )
+    .trim_end()
+    .to_string()
 }
 
 /// This platform's launcher file name.
@@ -135,12 +136,18 @@ const CHECKS: &[(&str, &str)] = &[
     ("browser", "The browser pane control is reachable"),
     ("automations", "Scheduler state and last run errors"),
     ("hangs", "Recent freeze reports"),
-    ("machines", "This computer, and remote machines as the app sees them"),
+    (
+        "machines",
+        "This computer, and remote machines as the app sees them",
+    ),
     (
         "builds",
         "Per-repository Cargo build caches: size per repo and how to clear them",
     ),
-    ("services", "Dragent services on this computer, strays included"),
+    (
+        "services",
+        "Dragent services on this computer, strays included",
+    ),
 ];
 
 /// One check's result. Statuses: `ok`, `warn`, `fail`, `skipped`.
@@ -296,13 +303,21 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             opts.yes = true;
         } else if arg == "--check" || arg == "--project" {
             let name = arg.trim_start_matches("--");
+            let name_owned = name.to_string();
             let value = iter.next().ok_or_else(|| {
                 Failure::new(
                     Status::InvalidInput,
                     "usage",
-                    format!("--{name} needs a value"),
+                    crate::i18n::translate_fmt(
+                        "cli.doctor.name-needs-a-value",
+                        "--{name} needs a value",
+                        &[("name", name_owned.as_str())],
+                    ),
                 )
-                .next("See `dragent doctor --help`.")
+                .next(crate::i18n::translate(
+                    "cli.doctor.see-dragent-doctor-help",
+                    "See `dragent doctor --help`.",
+                ))
                 .encode()
             })?;
             if name == "check" {
@@ -330,31 +345,55 @@ fn parse(args: &[String]) -> Result<Opts, String> {
                     }
                     "project" => opts.project = Some(absolute(value)),
                     _ => {
+                        let name_str = name.to_string();
                         return Err(Failure::new(
                             Status::InvalidInput,
                             "usage",
-                            format!("unknown option `--{name}` (see `dragent doctor --help`)"),
+                            crate::i18n::translate_fmt(
+                                "cli.doctor.unknown-option-name",
+                                "unknown option `--{name}` (see `dragent doctor --help`)",
+                                &[("name", name_str.as_str())],
+                            ),
                         )
-                        .next("See `dragent doctor --help`.")
-                        .encode())
+                        .next(crate::i18n::translate(
+                            "cli.doctor.see-dragent-doctor-help-2",
+                            "See `dragent doctor --help`.",
+                        ))
+                        .encode());
                     }
                 }
             } else {
+                let name_str = name.to_string();
                 return Err(Failure::new(
                     Status::InvalidInput,
                     "usage",
-                    format!("unknown option `--{name}` (see `dragent doctor --help`)"),
+                    crate::i18n::translate_fmt(
+                        "cli.doctor.unknown-option-name-2",
+                        "unknown option `--{name}` (see `dragent doctor --help`)",
+                        &[("name", name_str.as_str())],
+                    ),
                 )
-                .next("See `dragent doctor --help`.")
+                .next(crate::i18n::translate(
+                    "cli.doctor.see-dragent-doctor-help-3",
+                    "See `dragent doctor --help`.",
+                ))
                 .encode());
             }
         } else {
+            let arg_str = arg.to_string();
             return Err(Failure::new(
                 Status::InvalidInput,
                 "usage",
-                format!("unknown argument `{arg}` (see `dragent doctor --help`)"),
+                crate::i18n::translate_fmt(
+                    "cli.doctor.unknown-argument-arg",
+                    "unknown argument `{arg}` (see `dragent doctor --help`)",
+                    &[("arg", arg_str.as_str())],
+                ),
             )
-            .next("See `dragent doctor --help`.")
+            .next(crate::i18n::translate(
+                "cli.doctor.see-dragent-doctor-help-4",
+                "See `dragent doctor --help`.",
+            ))
             .encode());
         }
     }
@@ -362,59 +401,86 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         return Err(Failure::new(
             Status::InvalidInput,
             "usage",
-            "--dry-run, --force and --yes go with --stop-strays or --clear-build-cache",
+            crate::i18n::translate(
+                "cli.doctor.dry-run-force-and-yes-go-with-stop-strays",
+                "--dry-run, --force and --yes go with --stop-strays or --clear-build-cache",
+            ),
         )
-        .next("See `dragent doctor --help`.")
+        .next(crate::i18n::translate(
+            "cli.doctor.see-dragent-doctor-help-5",
+            "See `dragent doctor --help`.",
+        ))
         .encode());
     }
     if opts.clear_build_cache && opts.stop_strays {
         return Err(Failure::new(
             Status::InvalidInput,
             "usage",
-            "use --clear-build-cache or --stop-strays, not both",
+            crate::i18n::translate(
+                "cli.doctor.use-clear-build-cache-or-stop-strays-not-both",
+                "use --clear-build-cache or --stop-strays, not both",
+            ),
         )
-        .next("See `dragent doctor --help`.")
+        .next(crate::i18n::translate(
+            "cli.doctor.see-dragent-doctor-help-6",
+            "See `dragent doctor --help`.",
+        ))
         .encode());
     }
     if opts.json && opts.text {
         return Err(Failure::new(
             Status::InvalidInput,
             "usage",
-            "use --json or --text, not both",
+            crate::i18n::translate(
+                "cli.doctor.use-json-or-text-not-both",
+                "use --json or --text, not both",
+            ),
         )
         .encode());
     }
     if let Some(wanted) = &opts.checks {
         if wanted.is_empty() {
+            let checks_list = CHECKS
+                .iter()
+                .map(|(id, _)| *id)
+                .collect::<Vec<_>>()
+                .join(", ");
             return Err(Failure::new(
                 Status::InvalidInput,
                 "usage",
-                "--check needs at least one check id",
+                crate::i18n::translate(
+                    "cli.doctor.check-needs-at-least-one-check-id",
+                    "--check needs at least one check id",
+                ),
             )
-            .next(format!(
-                "Checks: {}",
-                CHECKS
-                    .iter()
-                    .map(|(id, _)| *id)
-                    .collect::<Vec<_>>()
-                    .join(", ")
+            .next(crate::i18n::translate_fmt(
+                "cli.doctor.checks-checks",
+                "Checks: {checks}",
+                &[("checks", checks_list.as_str())],
             ))
             .encode());
         }
         for id in wanted {
             if !CHECKS.iter().any(|(known, _)| known == id) {
+                let id_str = id.to_string();
+                let checks_list = CHECKS
+                    .iter()
+                    .map(|(id, _)| *id)
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 return Err(Failure::new(
                     Status::InvalidInput,
                     "usage",
-                    format!("unknown check `{id}`"),
+                    crate::i18n::translate_fmt(
+                        "cli.doctor.unknown-check-id",
+                        "unknown check `{id}`",
+                        &[("id", id_str.as_str())],
+                    ),
                 )
-                .next(format!(
-                    "Checks: {}",
-                    CHECKS
-                        .iter()
-                        .map(|(id, _)| *id)
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                .next(crate::i18n::translate_fmt(
+                    "cli.doctor.checks-checks-2",
+                    "Checks: {checks}",
+                    &[("checks", checks_list.as_str())],
                 ))
                 .encode());
             }
@@ -776,42 +842,65 @@ fn check_launcher() -> Check {
         ok(
             "launcher",
             "launcher_current",
-            "The launcher points at this build.".into(),
+            crate::i18n::translate(
+                "cli.doctor.the-launcher-points-at-this-build",
+                "The launcher points at this build.",
+            ),
             evidence,
-            "Nothing to do.",
+            &crate::i18n::translate("cli.doctor.nothing-to-do", "Nothing to do."),
         )
     } else if current {
+        let hint = edition_launcher_hint();
         warn(
             "launcher",
             "launcher_shadowed",
-            "A launcher points at this build, but another copy shadows it somewhere.".into(),
+            crate::i18n::translate(
+                "cli.doctor.a-launcher-points-at-this-build",
+                "A launcher points at this build, but another copy shadows it somewhere.",
+            ),
             evidence,
-            &format!(
-                "Run `dragent` with its full path (`{}`) or remove the shadowing copy; rerun `dragent doctor --check launcher`.",
-                edition_launcher_hint()
+            &crate::i18n::translate_fmt(
+                "cli.doctor.run-dragent-with-its-full-path-hint",
+                "Run `dragent` with its full path (`{hint}`) or remove the shadowing copy; rerun `dragent doctor --check launcher`.",
+                &[("hint", hint.as_str())],
             ),
         )
     } else if seen
         .iter()
         .any(|entry| entry["state"].as_str() != Some("missing"))
     {
+        let detail = stale.first().cloned().unwrap_or_else(|| {
+            crate::i18n::translate("cli.doctor.targets-differ", "targets differ")
+        });
         fail(
             "launcher",
             "launcher_stale",
-            format!("No launcher points at this build ({}).", stale.first().cloned().unwrap_or_else(|| "targets differ".into())),
+            crate::i18n::translate_fmt(
+                "cli.doctor.no-launcher-points-at-this-build-detail",
+                "No launcher points at this build ({detail}).",
+                &[("detail", detail.as_str())],
+            ),
             evidence,
-            "Open the Dragent app once so it writes its launchers, then rerun `dragent doctor --check launcher`.",
+            &crate::i18n::translate(
+                "cli.doctor.open-the-dragent-app-once-so-it-writes",
+                "Open the Dragent app once so it writes its launchers, then rerun `dragent doctor --check launcher`.",
+            ),
         )
     } else {
         let _ = missing;
+        let hint = edition_launcher_hint();
         fail(
             "launcher",
             "launcher_missing",
-            "No dragent launcher is installed.".into(),
+            crate::i18n::translate(
+                "cli.doctor.no-dragent-launcher-is-installed",
+                "No dragent launcher is installed.",
+            ),
             evidence,
-            &format!(
-                "Open the Dragent app once so it writes its launchers (`{}`), then rerun `dragent doctor --check launcher`.",
-                edition_launcher_hint()
+            &crate::i18n::translate_fmt(
+                "cli.doctor.open-the-dragent-app-once-so-it-writes-hint",
+                "Open the Dragent app once so it writes its launchers (`{hint}`), then rerun `dragent doctor --check launcher`.",
+                &[("hint", hint.as_str())],
             ),
         )
     }
@@ -823,25 +912,47 @@ fn check_app() -> Check {
         return fail(
             "app",
             "app_not_open",
-            "Dragent isn't open, so no request could be answered.".into(),
+            crate::i18n::translate(
+                "cli.doctor.dragent-isnt-open-so-no-request",
+                "Dragent isn't open, so no request could be answered.",
+            ),
             json!({ "running": false, "cli_version": cli_version }),
-            "`dragent open PATH` starts it, if the failing path needs the app; rerun `dragent doctor --check app`.",
+            &crate::i18n::translate(
+                "cli.doctor.dragent-open-path-starts-it",
+                "`dragent open PATH` starts it, if the failing path needs the app; rerun `dragent doctor --check app`.",
+            ),
         );
     }
     match super::ask_app_within(super::requests::Request::Whoami, Some(Duration::from_secs(5))) {
-        Ok(Some(_)) => ok(
-            "app",
-            "app_answering",
-            format!("The app is open and answered a request (CLI {cli_version})."),
-            json!({ "running": true, "answering": true, "cli_version": cli_version }),
-            "Nothing to do.",
-        ),
+        Ok(Some(_)) => {
+            let cli_version_str = cli_version.to_string();
+            ok(
+                "app",
+                "app_answering",
+                crate::i18n::translate_fmt(
+                    "cli.doctor.the-app-is-open-and-answered-a-request-cli-version",
+                    "The app is open and answered a request (CLI {cli_version}).",
+                    &[("cli_version", cli_version_str.as_str())],
+                ),
+                json!({ "running": true, "answering": true, "cli_version": cli_version }),
+                &crate::i18n::translate(
+                    "cli.doctor.nothing-to-do-2",
+                    "Nothing to do.",
+                ),
+            )
+        }
         Ok(None) => fail(
             "app",
             "no_answer",
-            "The app is open but didn't answer in time.".into(),
+            crate::i18n::translate(
+                "cli.doctor.the-app-is-open-but-didnt-answer-in-time",
+                "The app is open but didn't answer in time.",
+            ),
             json!({ "running": true, "answering": false, "cli_version": cli_version }),
-            "It may still answer: `dragent requests show` lists recent request ids once a caller reports one. Rerun `dragent doctor --check app`; if it persists, the app's window may be stuck (see the `hangs` check).",
+            &crate::i18n::translate(
+                "cli.doctor.it-may-still-answer-dragent-requests-show",
+                "It may still answer: `dragent requests show` lists recent request ids once a caller reports one. Rerun `dragent doctor --check app`; if it persists, the app's window may be stuck (see the `hangs` check).",
+            ),
         ),
         Err(error) => {
             let failure = Failure::from_error(&error);
@@ -849,17 +960,31 @@ fn check_app() -> Check {
                 fail(
                     "app",
                     "version_mismatch",
-                    "The app didn't understand this command line: CLI and app builds differ.".into(),
+                    crate::i18n::translate(
+                        "cli.doctor.the-app-didnt-understand-this-command-line",
+                        "The app didn't understand this command line: CLI and app builds differ.",
+                    ),
                     json!({ "running": true, "answering": false, "cli_version": cli_version, "code": failure.code }),
-                    "Update the Dragent app so it matches this command line, then rerun `dragent doctor --check app`.",
+                    &crate::i18n::translate(
+                        "cli.doctor.update-the-dragent-app-so-it-matches",
+                        "Update the Dragent app so it matches this command line, then rerun `dragent doctor --check app`.",
+                    ),
                 )
             } else {
+                let code_str = failure.code.to_string();
                 fail(
                     "app",
                     "app_not_answering",
-                    format!("The app is open but the request failed ({}).", failure.code),
+                    crate::i18n::translate_fmt(
+                        "cli.doctor.the-app-is-open-but-the-request-failed-code",
+                        "The app is open but the request failed ({code}).",
+                        &[("code", code_str.as_str())],
+                    ),
                     json!({ "running": true, "answering": false, "cli_version": cli_version, "code": failure.code }),
-                    "Rerun `dragent doctor --check app`; if it persists, compare the organisation in `dragent status --json` with the one you expect.",
+                    &crate::i18n::translate(
+                        "cli.doctor.rerun-dragent-doctor-check-app-if-it-persists",
+                        "Rerun `dragent doctor --check app`; if it persists, compare the organisation in `dragent status --json` with the one you expect.",
+                    ),
                 )
             }
         }
@@ -889,17 +1014,29 @@ fn check_signin(project: Option<&Path>) -> Check {
             return fail(
                 "signin",
                 "signed_out",
-                "This terminal is not signed in to Dragent.".into(),
+                crate::i18n::translate(
+                    "cli.doctor.this-terminal-is-not-signed-in-to-dragent",
+                    "This terminal is not signed in to Dragent.",
+                ),
                 evidence,
-                "Ask the person to open Dragent and sign in, then rerun `dragent doctor --check signin`.",
+                &crate::i18n::translate(
+                    "cli.doctor.ask-the-person-to-open-dragent-and-sign-in",
+                    "Ask the person to open Dragent and sign in, then rerun `dragent doctor --check signin`.",
+                ),
             );
         }
         return ok(
             "signin",
             "signed_in",
-            "Signed in; organisation and terminal context read.".into(),
+            crate::i18n::translate(
+                "cli.doctor.signed-in-organisation-and-terminal-context-read",
+                "Signed in; organisation and terminal context read.",
+            ),
             evidence,
-            "If commands act in the wrong organisation, compare `dragent status --json` with the visible app; never switch organisations silently.",
+            &crate::i18n::translate(
+                "cli.doctor.if-commands-act-in-the-wrong-organisation",
+                "If commands act in the wrong organisation, compare `dragent status --json` with the visible app; never switch organisations silently.",
+            ),
         );
     }
     // The app is closed: only what it saved while signed in (never tokens).
@@ -922,17 +1059,29 @@ fn check_signin(project: Option<&Path>) -> Check {
         return fail(
             "signin",
             "signed_out",
-            "Not signed in (and the app is closed, so this is what it last saved).".into(),
+            crate::i18n::translate(
+                "cli.doctor.not-signed-in-and-the-app-is-closed",
+                "Not signed in (and the app is closed, so this is what it last saved).",
+            ),
             evidence,
-            "Open Dragent and sign in, then rerun `dragent doctor --check signin`.",
+            &crate::i18n::translate(
+                "cli.doctor.open-dragent-and-sign-in-then-rerun",
+                "Open Dragent and sign in, then rerun `dragent doctor --check signin`.",
+            ),
         );
     }
     ok(
         "signin",
         "signed_in_cached",
-        "A sign-in is saved and the app is closed; live identity unchecked.".into(),
+        crate::i18n::translate(
+            "cli.doctor.a-sign-in-is-saved-and-the-app-is-closed",
+            "A sign-in is saved and the app is closed; live identity unchecked.",
+        ),
         evidence,
-        "Open Dragent to verify the live identity with `dragent doctor --check signin`.",
+        &crate::i18n::translate(
+            "cli.doctor.open-dragent-to-verify-the-live-identity",
+            "Open Dragent to verify the live identity with `dragent doctor --check signin`.",
+        ),
     )
 }
 
@@ -944,26 +1093,41 @@ fn check_host() -> Check {
                 ok(
                     "host",
                     "host_reachable",
-                    "The host process answered.".into(),
+                    crate::i18n::translate(
+                        "cli.doctor.the-host-process-answered",
+                        "The host process answered.",
+                    ),
                     json!({ "reachable": true }),
-                    "Nothing to do.",
+                    &crate::i18n::translate("cli.doctor.nothing-to-do-3", "Nothing to do."),
                 )
             } else {
                 fail(
                     "host",
                     "host_unreachable",
-                    "The host endpoint exists but didn't answer.".into(),
+                    crate::i18n::translate(
+                        "cli.doctor.the-host-endpoint-exists-but-didnt-answer",
+                        "The host endpoint exists but didn't answer.",
+                    ),
                     json!({ "reachable": false }),
-                    "Open Dragent (it owns the host) and rerun `dragent doctor --check host`.",
+                    &crate::i18n::translate(
+                        "cli.doctor.open-dragent-it-owns-the-host-and-rerun",
+                        "Open Dragent (it owns the host) and rerun `dragent doctor --check host`.",
+                    ),
                 )
             }
         }
         Err(error) => fail(
             "host",
             "host_unreachable",
-            "Dragent's host isn't reachable.".into(),
+            crate::i18n::translate(
+                "cli.doctor.dragents-host-isnt-reachable",
+                "Dragent's host isn't reachable.",
+            ),
             json!({ "reachable": false, "reason": redact_text(&error) }),
-            "Open Dragent (it owns the host) and rerun `dragent doctor --check host`.",
+            &crate::i18n::translate(
+                "cli.doctor.open-dragent-it-owns-the-host-and-rerun-2",
+                "Open Dragent (it owns the host) and rerun `dragent doctor --check host`.",
+            ),
         ),
     }
 }
@@ -1009,44 +1173,68 @@ fn service_line(report: &dragent_host::strays::ServiceReport) -> String {
         .data_dir
         .as_ref()
         .map(|d| shorten(&d.display().to_string()))
-        .unwrap_or_else(|| "unknown folder".into());
+        .unwrap_or_else(|| crate::i18n::translate("cli.doctor.unknown-folder", "unknown folder"));
     let standing = match &report.standing {
-        Standing::Current => "current".to_string(),
-        Standing::Unknown { reason } => format!("not judged ({reason})"),
-        Standing::Stray { reason } => format!("STRAY ({reason})"),
+        Standing::Current => crate::i18n::translate("cli.doctor.current", "current"),
+        Standing::Unknown { reason } => {
+            let reason_str = reason.to_string();
+            crate::i18n::translate_fmt(
+                "cli.doctor.not-judged-reason",
+                "not judged ({reason})",
+                &[("reason", reason_str.as_str())],
+            )
+        }
+        Standing::Stray { reason } => {
+            let reason_str = reason.to_string();
+            crate::i18n::translate_fmt(
+                "cli.doctor.stray-reason",
+                "STRAY ({reason})",
+                &[("reason", reason_str.as_str())],
+            )
+        }
     };
     let inside = if process.inside.is_empty() {
         if report.is_stray() {
             report.inside_text()
         } else {
-            "no child processes".to_string()
+            crate::i18n::translate("cli.doctor.no-child-processes", "no child processes")
         }
     } else {
-        format!(
-            "{} inside: {}",
-            process.inside.len(),
-            process
-                .inside
-                .iter()
-                .map(|inner| inner.what.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
+        let count_str = process.inside.len().to_string();
+        let list = process
+            .inside
+            .iter()
+            .map(|inner| inner.what.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        crate::i18n::translate_fmt(
+            "cli.doctor.count-inside-list",
+            "{count} inside: {list}",
+            &[("count", count_str.as_str()), ("list", list.as_str())],
         )
     };
-    format!(
-        "pid {} {} · {} edition · {}{} · started {} · {} · {}",
-        process.pid,
-        process.kind.label(),
-        report.edition,
-        folder,
-        if report.data_dir_exists {
-            ""
-        } else {
-            " (gone)"
-        },
-        started_text(process.started_at_unix),
-        standing,
-        inside,
+    let gone_suffix = if report.data_dir_exists {
+        String::new()
+    } else {
+        crate::i18n::translate("cli.doctor.gone-suffix", " (gone)")
+    };
+    let pid_str = process.pid.to_string();
+    let kind_str = process.kind.label().to_string();
+    let edition_str = report.edition.to_string();
+    let started_str = started_text(process.started_at_unix);
+    crate::i18n::translate_fmt(
+        "cli.doctor.pid-pid-kind-edition-folder-gone-started-standing-inside",
+        "pid {pid} {kind} · {edition} edition · {folder}{gone} · started {started} · {standing} · {inside}",
+        &[
+            ("pid", pid_str.as_str()),
+            ("kind", kind_str.as_str()),
+            ("edition", edition_str.as_str()),
+            ("folder", folder.as_str()),
+            ("gone", gone_suffix.as_str()),
+            ("started", started_str.as_str()),
+            ("standing", standing.as_str()),
+            ("inside", inside.as_str()),
+        ],
     )
 }
 
@@ -1054,18 +1242,28 @@ fn check_builds() -> Check {
     // Read-only inventory of the organisation's per-repository Cargo build
     // caches (regenerable `target` folders worktree terminals build into).
     // Never fails the report: an absent or unreadable cache is just empty.
-    let root = dragent_paths::organisation_dir().join(dragent_host::build_cache::BUILD_CACHE_DIRNAME);
+    let root =
+        dragent_paths::organisation_dir().join(dragent_host::build_cache::BUILD_CACHE_DIRNAME);
     let repos = survey_build_cache(&root);
     let total: u64 = repos.iter().map(|repo| repo.bytes).sum();
     let mut summary = if repos.is_empty() {
-        "No Cargo build caches.".to_string()
+        crate::i18n::translate("cli.doctor.no-cargo-build-caches", "No Cargo build caches.")
     } else {
-        format!(
-            "{} repo{}, {} total.",
-            repos.len(),
-            if repos.len() == 1 { "" } else { "s" },
-            mb(total),
-        )
+        let count_str = repos.len().to_string();
+        let total_str = mb(total);
+        if repos.len() == 1 {
+            crate::i18n::translate_fmt(
+                "cli.doctor.repo-count-total-one",
+                "{count} repo, {total} total.",
+                &[("count", count_str.as_str()), ("total", total_str.as_str())],
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                "cli.doctor.repo-count-total-other",
+                "{count} repos, {total} total.",
+                &[("count", count_str.as_str()), ("total", total_str.as_str())],
+            )
+        }
     };
     for repo in &repos {
         summary.push_str(&format!("\n    {}: {}", repo.name, mb(repo.bytes)));
@@ -1079,7 +1277,10 @@ fn check_builds() -> Check {
             "repos": repos.iter().map(|repo| json!({"repo": repo.name, "bytes": repo.bytes})).collect::<Vec<_>>(),
             "total_bytes": total,
         }),
-        "Clear them with `dragent doctor --clear-build-cache` (--dry-run first).",
+        &crate::i18n::translate(
+            "cli.doctor.clear-them-with-dragent-doctor-clear-build-cache",
+            "Clear them with `dragent doctor --clear-build-cache` (--dry-run first).",
+        ),
     )
 }
 
@@ -1096,16 +1297,28 @@ struct BuildCacheRepo {
 
 /// Inventory `root` (`build-cache/`): one entry per repository folder.
 fn survey_build_cache(root: &Path) -> Vec<BuildCacheRepo> {
-    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
     let mut repos = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
         if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
             continue;
         }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()).map(str::to_string) else { continue };
+        let Some(name) = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(str::to_string)
+        else {
+            continue;
+        };
         let (bytes, newest_write) = walk_cache(&path);
-        repos.push(BuildCacheRepo { name, bytes, newest_write });
+        repos.push(BuildCacheRepo {
+            name,
+            bytes,
+            newest_write,
+        });
     }
     repos.sort_by(|a, b| b.bytes.cmp(&a.bytes));
     repos
@@ -1117,7 +1330,9 @@ fn walk_cache(dir: &Path) -> (u64, Option<std::time::SystemTime>) {
     let mut newest: Option<std::time::SystemTime> = None;
     let mut stack = vec![dir.to_path_buf()];
     while let Some(next) = stack.pop() {
-        let Ok(meta) = std::fs::symlink_metadata(&next) else { continue };
+        let Ok(meta) = std::fs::symlink_metadata(&next) else {
+            continue;
+        };
         if meta.file_type().is_symlink() {
             continue;
         }
@@ -1125,7 +1340,9 @@ fn walk_cache(dir: &Path) -> (u64, Option<std::time::SystemTime>) {
             newest = Some(newest.map_or(modified, |current| current.max(modified)));
         }
         if meta.is_dir() {
-            let Ok(entries) = std::fs::read_dir(&next) else { continue };
+            let Ok(entries) = std::fs::read_dir(&next) else {
+                continue;
+            };
             for entry in entries.flatten() {
                 stack.push(entry.path());
             }
@@ -1145,7 +1362,8 @@ fn mb(bytes: u64) -> String {
 }
 
 fn clear_build_cache(opts: &Opts, json: bool) -> Result<String, String> {
-    let root = dragent_paths::organisation_dir().join(dragent_host::build_cache::BUILD_CACHE_DIRNAME);
+    let root =
+        dragent_paths::organisation_dir().join(dragent_host::build_cache::BUILD_CACHE_DIRNAME);
     let now = std::time::SystemTime::now();
     let repos = survey_build_cache(&root);
     let recent: Vec<&BuildCacheRepo> = repos
@@ -1159,41 +1377,85 @@ fn clear_build_cache(opts: &Opts, json: bool) -> Result<String, String> {
     // unless scripted); otherwise they are kept.
     let mut results = Vec::new();
     let mut lines = Vec::new();
-    if opts.force && !recent.is_empty() && !opts.dry_run && !opts.yes
-        && !confirm(&format!(
-            "Remove {} recently-built build cache{} ({} regenerable)? A build may still be writing into them.",
-            recent.len(),
-            if recent.len() == 1 { "" } else { "s" },
-            recent.iter().map(|repo| repo.bytes).sum::<u64>() / (1024 * 1024),
-        ))
+    if opts.force
+        && !recent.is_empty()
+        && !opts.dry_run
+        && !opts.yes
+        && !confirm(&{
+            let count_str = recent.len().to_string();
+            let mb_total =
+                (recent.iter().map(|repo| repo.bytes).sum::<u64>() / (1024 * 1024)).to_string();
+            if recent.len() == 1 {
+                crate::i18n::translate_fmt(
+                    "cli.doctor.remove-recently-built-build-cache-one",
+                    "Remove {count} recently-built build cache ({mb} regenerable)? A build may still be writing into them.",
+                    &[("count", count_str.as_str()), ("mb", mb_total.as_str())],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "cli.doctor.remove-recently-built-build-cache-other",
+                    "Remove {count} recently-built build caches ({mb} regenerable)? A build may still be writing into them.",
+                    &[("count", count_str.as_str()), ("mb", mb_total.as_str())],
+                )
+            }
+        })
     {
         return Err(Failure::new(
             Status::InvalidInput,
             "not_confirmed",
-            "recently-built caches kept (pass --yes with --force)",
+            crate::i18n::translate(
+                "cli.doctor.recently-built-caches-kept-pass-yes-with-force",
+                "recently-built caches kept (pass --yes with --force)",
+            ),
         )
         .encode());
     }
     for repo in &repos {
         let is_recent = recent.iter().any(|kept| kept.name == repo.name);
         if is_recent && !opts.force {
-            lines.push(format!("kept (recently built): {} ({})", repo.name, mb(repo.bytes)));
+            let name_str = repo.name.to_string();
+            let size_str = mb(repo.bytes);
+            lines.push(crate::i18n::translate_fmt(
+                "cli.doctor.kept-recently-built-name-size",
+                "kept (recently built): {name} ({size})",
+                &[("name", name_str.as_str()), ("size", size_str.as_str())],
+            ));
             results.push(json!({"repo": repo.name, "outcome": "kept", "detail": "recently built"}));
             continue;
         }
         if opts.dry_run {
-            lines.push(format!("would_remove: {} ({})", repo.name, mb(repo.bytes)));
+            let name_str = repo.name.to_string();
+            let size_str = mb(repo.bytes);
+            lines.push(crate::i18n::translate_fmt(
+                "cli.doctor.would-remove-name-size",
+                "would_remove: {name} ({size})",
+                &[("name", name_str.as_str()), ("size", size_str.as_str())],
+            ));
             results.push(json!({"repo": repo.name, "outcome": "would_remove", "detail": ""}));
             continue;
         }
         match std::fs::remove_dir_all(root.join(&repo.name)) {
             Ok(()) => {
-                lines.push(format!("removed: {} ({})", repo.name, mb(repo.bytes)));
+                let name_str = repo.name.to_string();
+                let size_str = mb(repo.bytes);
+                lines.push(crate::i18n::translate_fmt(
+                    "cli.doctor.removed-name-size",
+                    "removed: {name} ({size})",
+                    &[("name", name_str.as_str()), ("size", size_str.as_str())],
+                ));
                 results.push(json!({"repo": repo.name, "outcome": "removed", "bytes": repo.bytes}));
             }
             Err(error) => {
-                lines.push(format!("failed: {} ({error})", repo.name));
-                results.push(json!({"repo": repo.name, "outcome": "failed", "detail": error.to_string()}));
+                let name_str = repo.name.to_string();
+                let error_str = error.to_string();
+                lines.push(crate::i18n::translate_fmt(
+                    "cli.doctor.failed-name-error",
+                    "failed: {name} ({error})",
+                    &[("name", name_str.as_str()), ("error", error_str.as_str())],
+                ));
+                results.push(
+                    json!({"repo": repo.name, "outcome": "failed", "detail": error.to_string()}),
+                );
             }
         }
     }
@@ -1204,12 +1466,30 @@ fn clear_build_cache(opts: &Opts, json: bool) -> Result<String, String> {
         }))
         .unwrap_or_default());
     }
-    let mut out = format!(
-        "{} build cache{}{}.\n",
-        repos.len(),
-        if repos.len() == 1 { "" } else { "s" },
-        if opts.dry_run { " (dry run: nothing removed)" } else { "" },
-    );
+    let mut out = {
+        let count_str = repos.len().to_string();
+        let dry_note = if opts.dry_run {
+            crate::i18n::translate(
+                "cli.doctor.dry-run-nothing-removed",
+                " (dry run: nothing removed)",
+            )
+        } else {
+            String::new()
+        };
+        if repos.len() == 1 {
+            crate::i18n::translate_fmt(
+                "cli.doctor.build-cache-count-one",
+                "{count} build cache{dry}.\n",
+                &[("count", count_str.as_str()), ("dry", dry_note.as_str())],
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                "cli.doctor.build-cache-count-other",
+                "{count} build caches{dry}.\n",
+                &[("count", count_str.as_str()), ("dry", dry_note.as_str())],
+            )
+        }
+    };
     for line in lines {
         out.push_str(&line);
         out.push('\n');
@@ -1220,11 +1500,29 @@ fn clear_build_cache(opts: &Opts, json: bool) -> Result<String, String> {
 fn check_services() -> Check {
     let reports = dragent_host::strays::survey();
     let strays = reports.iter().filter(|r| r.is_stray()).count();
-    let mut summary = format!(
-        "{} Dragent service{} running, {strays} stray.",
-        reports.len(),
-        if reports.len() == 1 { "" } else { "s" },
-    );
+    let mut summary = {
+        let count_str = reports.len().to_string();
+        let strays_str = strays.to_string();
+        if reports.len() == 1 {
+            crate::i18n::translate_fmt(
+                "cli.doctor.dragent-service-count-one",
+                "{count} Dragent service running, {strays} stray.",
+                &[
+                    ("count", count_str.as_str()),
+                    ("strays", strays_str.as_str()),
+                ],
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                "cli.doctor.dragent-service-count-other",
+                "{count} Dragent services running, {strays} stray.",
+                &[
+                    ("count", count_str.as_str()),
+                    ("strays", strays_str.as_str()),
+                ],
+            )
+        }
+    };
     for report in &reports {
         summary.push_str("\n    ");
         summary.push_str(&service_line(report));
@@ -1234,14 +1532,23 @@ fn check_services() -> Check {
         "strays": strays,
     });
     if strays == 0 {
-        ok("services", "no_strays", summary, evidence, "Nothing to do.")
+        ok(
+            "services",
+            "no_strays",
+            summary,
+            evidence,
+            &crate::i18n::translate("cli.doctor.nothing-to-do-4", "Nothing to do."),
+        )
     } else {
         warn(
             "services",
             "strays_running",
             summary,
             evidence,
-            "`dragent doctor --stop-strays --dry-run` shows what would stop; then `dragent doctor --stop-strays`. Strays with shells or agents inside need `--force`.",
+            &crate::i18n::translate(
+                "cli.doctor.stop-strays-dry-run-shows-what-would-stop",
+                "`dragent doctor --stop-strays --dry-run` shows what would stop; then `dragent doctor --stop-strays`. Strays with shells or agents inside need `--force`.",
+            ),
         )
     }
 }
@@ -1284,23 +1591,38 @@ fn stop_strays(opts: &Opts, json: bool) -> Result<String, String> {
     let forced_ok = busy.is_empty()
         || opts.dry_run
         || opts.yes
-        || confirm(&format!(
-            "Stop {} stray service(s) with shells or agents inside? Their processes end.",
-            busy.len()
-        ));
+        || confirm(&{
+            let count_str = busy.len().to_string();
+            crate::i18n::translate_fmt(
+                "cli.doctor.stop-stray-services-with-shells",
+                "Stop {count} stray service(s) with shells or agents inside? Their processes end.",
+                &[("count", count_str.as_str())],
+            )
+        });
     let mut results = Vec::new();
     let mut lines = Vec::new();
     for (report, verdict) in &actions {
         let pid = report.process.pid;
         let (outcome, detail) = match verdict {
             Verdict::Keep => ("kept", "current".to_string()),
-            Verdict::NeedsForce => (
-                "skipped",
-                format!("{}; --force to stop", report.inside_text()),
-            ),
-            Verdict::Stop if report.busy() && !forced_ok => {
-                ("skipped", "not confirmed (pass --yes with --force)".into())
+            Verdict::NeedsForce => {
+                let inside = report.inside_text();
+                (
+                    "skipped",
+                    crate::i18n::translate_fmt(
+                        "cli.doctor.inside-force-to-stop",
+                        "{inside}; --force to stop",
+                        &[("inside", inside.as_str())],
+                    ),
+                )
             }
+            Verdict::Stop if report.busy() && !forced_ok => (
+                "skipped",
+                crate::i18n::translate(
+                    "cli.doctor.not-confirmed-pass-yes-with-force",
+                    "not confirmed (pass --yes with --force)",
+                ),
+            ),
             Verdict::Stop if opts.dry_run => ("would_stop", String::new()),
             Verdict::Stop => match dragent_host::strays::stop(pid, opts.force) {
                 Ok(()) => ("stopped", String::new()),
@@ -1332,18 +1654,61 @@ fn stop_strays(opts: &Opts, json: bool) -> Result<String, String> {
         }))
         .unwrap_or_default());
     }
-    let mut out = format!(
-        "{} Dragent service{}; {kept} current (never stopped), {} stray{}{}.\n",
-        reports.len(),
-        if reports.len() == 1 { "" } else { "s" },
-        actions.len(),
-        if actions.len() == 1 { "" } else { "s" },
-        if opts.dry_run {
-            " (dry run: nothing stopped)"
+    let mut out = {
+        let reports_str = reports.len().to_string();
+        let kept_str = kept.to_string();
+        let actions_str = actions.len().to_string();
+        let dry_note = if opts.dry_run {
+            crate::i18n::translate(
+                "cli.doctor.dry-run-nothing-stopped",
+                " (dry run: nothing stopped)",
+            )
         } else {
-            ""
-        },
-    );
+            String::new()
+        };
+        match (reports.len() == 1, actions.len() == 1) {
+            (true, true) => crate::i18n::translate_fmt(
+                "cli.doctor.stray-summary-one-one",
+                "{reports} Dragent service; {kept} current (never stopped), {actions} stray{dry}.\n",
+                &[
+                    ("reports", reports_str.as_str()),
+                    ("kept", kept_str.as_str()),
+                    ("actions", actions_str.as_str()),
+                    ("dry", dry_note.as_str()),
+                ],
+            ),
+            (true, false) => crate::i18n::translate_fmt(
+                "cli.doctor.stray-summary-one-other",
+                "{reports} Dragent service; {kept} current (never stopped), {actions} strays{dry}.\n",
+                &[
+                    ("reports", reports_str.as_str()),
+                    ("kept", kept_str.as_str()),
+                    ("actions", actions_str.as_str()),
+                    ("dry", dry_note.as_str()),
+                ],
+            ),
+            (false, true) => crate::i18n::translate_fmt(
+                "cli.doctor.stray-summary-other-one",
+                "{reports} Dragent services; {kept} current (never stopped), {actions} stray{dry}.\n",
+                &[
+                    ("reports", reports_str.as_str()),
+                    ("kept", kept_str.as_str()),
+                    ("actions", actions_str.as_str()),
+                    ("dry", dry_note.as_str()),
+                ],
+            ),
+            (false, false) => crate::i18n::translate_fmt(
+                "cli.doctor.stray-summary-other-other",
+                "{reports} Dragent services; {kept} current (never stopped), {actions} strays{dry}.\n",
+                &[
+                    ("reports", reports_str.as_str()),
+                    ("kept", kept_str.as_str()),
+                    ("actions", actions_str.as_str()),
+                    ("dry", dry_note.as_str()),
+                ],
+            ),
+        }
+    };
     for line in lines {
         out.push_str(&line);
         out.push('\n');
@@ -1355,11 +1720,12 @@ fn check_agents() -> Check {
     let installed = crate::workspace::detect_prompt_agents();
     let mut agents: Vec<Value> = crate::workspace::PromptAgent::ALL
         .into_iter()
+        .filter(|agent| *agent != crate::workspace::PromptAgent::Dragent || crate::agent_offer::is_own(*agent))
         .map(|agent| {
             json!({
                 "key": agent.command_key(),
                 "name": agent.label(),
-                "installed": agent == crate::workspace::PromptAgent::Dragent
+                "installed": crate::agent_offer::is_own(agent)
                     || installed.contains(&agent),
             })
         })
@@ -1393,12 +1759,19 @@ fn check_agents() -> Check {
             }
         }
         Err(error) => {
+            let error_str = redact_text(&error);
             return fail(
                 "agents",
                 "accounts_unreadable",
-                "Provider account metadata couldn't be read.".into(),
-                json!({ "installed": launchable, "reason": redact_text(&error) }),
-                "Check the account store is readable, then rerun `dragent doctor --check agents`.",
+                crate::i18n::translate(
+                    "cli.doctor.provider-account-metadata-couldnt-be-read",
+                    "Provider account metadata couldn't be read.",
+                ),
+                json!({ "installed": launchable, "reason": error_str }),
+                &crate::i18n::translate(
+                    "cli.doctor.check-the-account-store-is-readable",
+                    "Check the account store is readable, then rerun `dragent doctor --check agents`.",
+                ),
             );
         }
     }
@@ -1407,25 +1780,56 @@ fn check_agents() -> Check {
         fail(
             "agents",
             "no_agents",
-            "No agent CLI is installed.".into(),
+            crate::i18n::translate(
+                "cli.doctor.no-agent-cli-is-installed",
+                "No agent CLI is installed.",
+            ),
             evidence,
-            "Install one of the agents (`dragent agents list` shows what this build starts), then rerun `dragent doctor --check agents`.",
+            &crate::i18n::translate(
+                "cli.doctor.install-one-of-the-agents",
+                "Install one of the agents (`dragent agents list` shows what this build starts), then rerun `dragent doctor --check agents`.",
+            ),
         )
     } else if !broken.is_empty() {
+        let count_str = broken.len().to_string();
+        let summary = if broken.len() == 1 {
+            crate::i18n::translate_fmt(
+                "cli.doctor.provider-account-binding-one",
+                "{count} provider account binding fails closed.",
+                &[("count", count_str.as_str())],
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                "cli.doctor.provider-account-binding-other",
+                "{count} provider account bindings fail closed.",
+                &[("count", count_str.as_str())],
+            )
+        };
         warn(
             "agents",
             "account_binding_broken",
-            format!("{} provider account binding{} fail{} closed.", broken.len(), if broken.len() == 1 { "" } else { "s" }, if broken.len() == 1 { "s" } else { "" }),
+            summary,
             json!({ "installed": launchable, "agents": agents, "accounts": accounts, "broken": broken }),
-            "Rebind with `dragent agents accounts default --agent KEY --account ID|system|inherit`, or remove the stale entry with `dragent agents accounts remove ID`; rerun `dragent doctor --check agents`.",
+            &crate::i18n::translate(
+                "cli.doctor.rebind-with-dragent-agents-accounts-default",
+                "Rebind with `dragent agents accounts default --agent KEY --account ID|system|inherit`, or remove the stale entry with `dragent agents accounts remove ID`; rerun `dragent doctor --check agents`.",
+            ),
         )
     } else {
+        let launchable_str = launchable.to_string();
         ok(
             "agents",
             "agents_ready",
-            format!("{launchable} agent CLIs installed; provider accounts resolve."),
+            crate::i18n::translate_fmt(
+                "cli.doctor.launchable-agent-clis-installed",
+                "{launchable} agent CLIs installed; provider accounts resolve.",
+                &[("launchable", launchable_str.as_str())],
+            ),
             evidence,
-            "Nothing to do. A missing executable for one agent only matters when that agent should run: install it, then rerun this check.",
+            &crate::i18n::translate(
+                "cli.doctor.nothing-to-do-a-missing-executable",
+                "Nothing to do. A missing executable for one agent only matters when that agent should run: install it, then rerun this check.",
+            ),
         )
     }
 }
@@ -1444,17 +1848,31 @@ fn check_mcp() -> Check {
         fail(
             "mcp",
             "mcp_no_tools",
-            "`dragent mcp` lists no tools.".into(),
+            crate::i18n::translate(
+                "cli.doctor.dragent-mcp-lists-no-tools",
+                "`dragent mcp` lists no tools.",
+            ),
             evidence,
-            "Check `dragent integrations list`; rerun `dragent doctor --check mcp`.",
+            &crate::i18n::translate(
+                "cli.doctor.check-dragent-integrations-list",
+                "Check `dragent integrations list`; rerun `dragent doctor --check mcp`.",
+            ),
         )
     } else {
+        let count_str = names.len().to_string();
         ok(
             "mcp",
             "mcp_lists_tools",
-            format!("`dragent mcp` lists {} tools.", names.len()),
+            crate::i18n::translate_fmt(
+                "cli.doctor.dragent-mcp-lists-count-tools",
+                "`dragent mcp` lists {count} tools.",
+                &[("count", count_str.as_str())],
+            ),
             evidence,
-            "Nothing to do. A failing tool call is about that call's service or permission, not the transport: rerun the exact call, then check `integrations`.",
+            &crate::i18n::translate(
+                "cli.doctor.nothing-to-do-a-failing-tool-call",
+                "Nothing to do. A failing tool call is about that call's service or permission, not the transport: rerun the exact call, then check `integrations`.",
+            ),
         )
     }
 }
@@ -1541,33 +1959,74 @@ fn check_skills() -> Check {
         ok(
             "skills",
             "skills_off",
-            "No Dragent skill is installed for other agents; agents started from Dragent get them per launch.".into(),
+            crate::i18n::translate(
+                "cli.doctor.no-dragent-skill-is-installed-for-other-agents",
+                "No Dragent skill is installed for other agents; agents started from Dragent get them per launch.",
+            ),
             evidence,
-            "Nothing to do. To use one outside Dragent, install it in Settings → Skills.",
+            &crate::i18n::translate(
+                "cli.doctor.nothing-to-do-to-use-one-outside-dragent",
+                "Nothing to do. To use one outside Dragent, install it in Settings → Skills.",
+            ),
         )
     } else if materialized < total {
+        let materialized_str = materialized.to_string();
+        let total_str = total.to_string();
         warn(
             "skills",
             "bundle_not_materialized",
-            format!("This build's skills aren't fully materialized yet ({materialized}/{total})."),
+            crate::i18n::translate_fmt(
+                "cli.doctor.this-builds-skills-arent-fully-materialized",
+                "This build's skills aren't fully materialized yet ({materialized}/{total}).",
+                &[
+                    ("materialized", materialized_str.as_str()),
+                    ("total", total_str.as_str()),
+                ],
+            ),
             evidence,
-            "Open Dragent once (it materializes the bundle), then rerun `dragent doctor --check skills`.",
+            &crate::i18n::translate(
+                "cli.doctor.open-dragent-once-it-materializes-the-bundle",
+                "Open Dragent once (it materializes the bundle), then rerun `dragent doctor --check skills`.",
+            ),
         )
     } else if stale > 0 {
+        let stale_str = stale.to_string();
+        let summary = if stale == 1 {
+            crate::i18n::translate_fmt(
+                "cli.doctor.installed-skill-lags-one",
+                "{stale} installed skill lags this build; untouched files update on sync.",
+                &[("stale", stale_str.as_str())],
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                "cli.doctor.installed-skill-lags-other",
+                "{stale} installed skills lag this build; untouched files update on sync.",
+                &[("stale", stale_str.as_str())],
+            )
+        };
         warn(
             "skills",
             "skills_stale",
-            format!("{stale} installed skill{} lag{} this build; untouched files update on sync.", if stale == 1 { "" } else { "s" }, if stale == 1 { "s" } else { "" }),
+            summary,
             evidence,
-            "Customized copies stay as they are (yours win). Untouched files update with a newer Dragent; compare with the bundled copy, then rerun `dragent doctor --check skills`.",
+            &crate::i18n::translate(
+                "cli.doctor.customized-copies-stay-as-they-are",
+                "Customized copies stay as they are (yours win). Untouched files update with a newer Dragent; compare with the bundled copy, then rerun `dragent doctor --check skills`.",
+            ),
         )
     } else {
         ok(
             "skills",
             "skills_current",
-            "Bundled skills materialized; installed copies current or customized.".into(),
+            crate::i18n::translate(
+                "cli.doctor.bundled-skills-materialized",
+                "Bundled skills materialized; installed copies current or customized.",
+            ),
             evidence,
-            "Nothing to do. A customized copy is yours as a whole: compare it with the bundled one before blaming the build.",
+            &crate::i18n::translate(
+                "cli.doctor.nothing-to-do-a-customized-copy-is-yours",
+                "Nothing to do. A customized copy is yours as a whole: compare it with the bundled one before blaming the build.",
+            ),
         )
     }
 }
@@ -1575,31 +2034,52 @@ fn check_skills() -> Check {
 fn check_desktop() -> Check {
     let os = std::env::consts::OS;
     if !matches!(os, "macos" | "windows" | "linux") {
+        let os_str = os.to_string();
         return skipped(
             "desktop",
             "desktop_unsupported",
-            format!("Desktop control isn't supported on {os}."),
-            "Nothing to check on this platform.",
+            crate::i18n::translate_fmt(
+                "cli.doctor.desktop-control-isnt-supported-on-os",
+                "Desktop control isn't supported on {os}.",
+                &[("os", os_str.as_str())],
+            ),
+            &crate::i18n::translate(
+                "cli.doctor.nothing-to-check-on-this-platform",
+                "Nothing to check on this platform.",
+            ),
         );
     }
     // Preflight: the exact request shape the backend validates, without
     // contacting the app. A rejection here is a build problem, not a permission one.
     if let Err(error) = dragent_computer::Request::from_tool("permissions", &json!({})) {
+        let error_str = redact_text(&error);
         return fail(
             "desktop",
             "desktop_preflight_failed",
-            "The permissions check itself doesn't validate.".into(),
-            json!({ "os": os, "reason": redact_text(&error) }),
-            "Update Dragent, then rerun `dragent doctor --check desktop`.",
+            crate::i18n::translate(
+                "cli.doctor.the-permissions-check-itself-doesnt-validate",
+                "The permissions check itself doesn't validate.",
+            ),
+            json!({ "os": os, "reason": error_str }),
+            &crate::i18n::translate(
+                "cli.doctor.update-dragent-then-rerun-desktop",
+                "Update Dragent, then rerun `dragent doctor --check desktop`.",
+            ),
         );
     }
     if !app_running_readonly() {
         return fail(
             "desktop",
             "app_not_open",
-            "Desktop permissions need the app, which isn't open.".into(),
+            crate::i18n::translate(
+                "cli.doctor.desktop-permissions-need-the-app-which-isnt-open",
+                "Desktop permissions need the app, which isn't open.",
+            ),
             json!({ "os": os, "preflight": "valid" }),
-            "`dragent open PATH` starts it (desktop control must also be enabled in Settings, by the person), then rerun `dragent doctor --check desktop`.",
+            &crate::i18n::translate(
+                "cli.doctor.dragent-open-path-starts-it-desktop",
+                "`dragent open PATH` starts it (desktop control must also be enabled in Settings, by the person), then rerun `dragent doctor --check desktop`.",
+            ),
         );
     }
     let request = super::requests::Request::ComputerTool {
@@ -1614,25 +2094,45 @@ fn check_desktop() -> Check {
         Ok(Some(response)) => ok(
             "desktop",
             "desktop_permissions",
-            "Desktop permissions answered.".into(),
+            crate::i18n::translate(
+                "cli.doctor.desktop-permissions-answered",
+                "Desktop permissions answered.",
+            ),
             json!({ "os": os, "answer": response.data }),
-            "When an action is refused, read the refusal's code (`dragent capabilities --json` lists computer codes); only the person grants OS permissions.",
+            &crate::i18n::translate(
+                "cli.doctor.when-an-action-is-refused-read-the-refusals-code",
+                "When an action is refused, read the refusal's code (`dragent capabilities --json` lists computer codes); only the person grants OS permissions.",
+            ),
         ),
         Ok(None) => fail(
             "desktop",
             "no_answer",
-            "Desktop permissions didn't answer in time.".into(),
+            crate::i18n::translate(
+                "cli.doctor.desktop-permissions-didnt-answer-in-time",
+                "Desktop permissions didn't answer in time.",
+            ),
             json!({ "os": os }),
-            "Rerun `dragent doctor --check desktop`; if it persists, the app's window may be stuck (see the `hangs` check).",
+            &crate::i18n::translate(
+                "cli.doctor.rerun-dragent-doctor-check-desktop-if-it-persists",
+                "Rerun `dragent doctor --check desktop`; if it persists, the app's window may be stuck (see the `hangs` check).",
+            ),
         ),
         Err(error) => {
             let failure = Failure::from_error(&error);
+            let code_str = failure.code.to_string();
             fail(
                 "desktop",
                 "desktop_unavailable",
-                format!("Desktop permissions couldn't be read ({}).", failure.code),
+                crate::i18n::translate_fmt(
+                    "cli.doctor.desktop-permissions-couldnt-be-read-code",
+                    "Desktop permissions couldn't be read ({code}).",
+                    &[("code", code_str.as_str())],
+                ),
                 json!({ "os": os, "code": failure.code }),
-                "Open Dragent with desktop control enabled in Settings, then rerun `dragent doctor --check desktop`.",
+                &crate::i18n::translate(
+                    "cli.doctor.open-dragent-with-desktop-control-enabled",
+                    "Open Dragent with desktop control enabled in Settings, then rerun `dragent doctor --check desktop`.",
+                ),
             )
         }
     }
@@ -1643,9 +2143,15 @@ fn check_browser() -> Check {
         return fail(
             "browser",
             "app_not_open",
-            "The browser pane needs the app, which isn't open.".into(),
+            crate::i18n::translate(
+                "cli.doctor.the-browser-pane-needs-the-app-which-isnt-open",
+                "The browser pane needs the app, which isn't open.",
+            ),
             json!({ "reachable": false }),
-            "`dragent open PATH` starts it, then rerun `dragent doctor --check browser` from a Dragent terminal.",
+            &crate::i18n::translate(
+                "cli.doctor.dragent-open-path-starts-it-then-rerun-browser",
+                "`dragent open PATH` starts it, then rerun `dragent doctor --check browser` from a Dragent terminal.",
+            ),
         );
     }
     if std::env::var("DRAGENT_HOST_TERMINAL_ID")
@@ -1656,9 +2162,15 @@ fn check_browser() -> Check {
         return fail(
             "browser",
             "no_calling_pane",
-            "This terminal doesn't belong to a Dragent workspace, so there is no browser pane of yours.".into(),
+            crate::i18n::translate(
+                "cli.doctor.this-terminal-doesnt-belong-to-a-dragent-workspace",
+                "This terminal doesn't belong to a Dragent workspace, so there is no browser pane of yours.",
+            ),
             json!({ "reachable": false }),
-            "Run this from a Dragent terminal (one whose environment names its pane), then rerun `dragent doctor --check browser`.",
+            &crate::i18n::translate(
+                "cli.doctor.run-this-from-a-dragent-terminal",
+                "Run this from a Dragent terminal (one whose environment names its pane), then rerun `dragent doctor --check browser`.",
+            ),
         );
     }
     let request = super::requests::Request::BrowserTool {
@@ -1680,26 +2192,46 @@ fn check_browser() -> Check {
             ok(
                 "browser",
                 "browser_reachable",
-                "The browser pane control answered.".into(),
+                crate::i18n::translate(
+                    "cli.doctor.the-browser-pane-control-answered",
+                    "The browser pane control answered.",
+                ),
                 json!({ "reachable": true, "status": short }),
-                "Nothing to do. A failing page is about its server or address, not the pane: rerun the exact `dragent browser` command.",
+                &crate::i18n::translate(
+                    "cli.doctor.nothing-to-do-a-failing-page",
+                    "Nothing to do. A failing page is about its server or address, not the pane: rerun the exact `dragent browser` command.",
+                ),
             )
         }
         Ok(None) => fail(
             "browser",
             "no_answer",
-            "The browser pane didn't answer in time.".into(),
+            crate::i18n::translate(
+                "cli.doctor.the-browser-pane-didnt-answer-in-time",
+                "The browser pane didn't answer in time.",
+            ),
             json!({ "reachable": false }),
-            "Rerun `dragent doctor --check browser`; if it persists, the app's window may be stuck (see the `hangs` check).",
+            &crate::i18n::translate(
+                "cli.doctor.rerun-dragent-doctor-check-browser-if-it-persists",
+                "Rerun `dragent doctor --check browser`; if it persists, the app's window may be stuck (see the `hangs` check).",
+            ),
         ),
         Err(error) => {
             let failure = Failure::from_error(&error);
+            let code_str = failure.code.to_string();
             fail(
                 "browser",
                 "browser_unavailable",
-                format!("The browser pane couldn't be reached ({}).", failure.code),
+                crate::i18n::translate_fmt(
+                    "cli.doctor.the-browser-pane-couldnt-be-reached-code",
+                    "The browser pane couldn't be reached ({code}).",
+                    &[("code", code_str.as_str())],
+                ),
                 json!({ "reachable": false, "code": failure.code }),
-                "Rerun from a Dragent terminal while the app is open: `dragent doctor --check browser`.",
+                &crate::i18n::translate(
+                    "cli.doctor.rerun-from-a-dragent-terminal-while-the-app-is-open",
+                    "Rerun from a Dragent terminal while the app is open: `dragent doctor --check browser`.",
+                ),
             )
         }
     }
@@ -1711,32 +2243,49 @@ fn check_automations(project: Option<&Path>) -> Check {
         return ok(
             "automations",
             "no_automations",
-            "No automations are defined.".into(),
+            crate::i18n::translate(
+                "cli.doctor.no-automations-are-defined",
+                "No automations are defined.",
+            ),
             json!({ "count": 0, "project": project.map(|path| shorten(&path.display().to_string())) }),
-            "Nothing to do.",
+            &crate::i18n::translate("cli.doctor.nothing-to-do-5", "Nothing to do."),
         );
     }
     let store = match dragent_automations::Store::open(&path) {
         Ok(store) => store,
         Err(error) => {
+            let error_str = redact_text(&format!("{error:#}"));
             return fail(
                 "automations",
                 "store_unreadable",
-                "The automation store couldn't be read.".into(),
-                json!({ "reason": redact_text(&format!("{error:#}")) }),
-                "Check the store file is readable, then rerun `dragent doctor --check automations`.",
+                crate::i18n::translate(
+                    "cli.doctor.the-automation-store-couldnt-be-read",
+                    "The automation store couldn't be read.",
+                ),
+                json!({ "reason": error_str }),
+                &crate::i18n::translate(
+                    "cli.doctor.check-the-store-file-is-readable-automations",
+                    "Check the store file is readable, then rerun `dragent doctor --check automations`.",
+                ),
             );
         }
     };
     let mut automations = match store.list_automations() {
         Ok(automations) => automations,
         Err(error) => {
+            let error_str = redact_text(&format!("{error:#}"));
             return fail(
                 "automations",
                 "store_unreadable",
-                "Automations couldn't be listed.".into(),
-                json!({ "reason": redact_text(&format!("{error:#}")) }),
-                "Check the store file is readable, then rerun `dragent doctor --check automations`.",
+                crate::i18n::translate(
+                    "cli.doctor.automations-couldnt-be-listed",
+                    "Automations couldn't be listed.",
+                ),
+                json!({ "reason": error_str }),
+                &crate::i18n::translate(
+                    "cli.doctor.check-the-store-file-is-readable-automations-2",
+                    "Check the store file is readable, then rerun `dragent doctor --check automations`.",
+                ),
             );
         }
     };
@@ -1786,20 +2335,64 @@ fn check_automations(project: Option<&Path>) -> Check {
         "project": project.map(|path| shorten(&path.display().to_string())),
     });
     if !failed.is_empty() {
+        let count_str = failed.len().to_string();
+        let summary = if failed.len() == 1 {
+            crate::i18n::translate_fmt(
+                "cli.doctor.automation-run-failed-last-one",
+                "{count} automation run failed last.",
+                &[("count", count_str.as_str())],
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                "cli.doctor.automation-run-failed-last-other",
+                "{count} automation runs failed last.",
+                &[("count", count_str.as_str())],
+            )
+        };
         warn(
             "automations",
             "run_failed",
-            format!("{} automation run{} failed last.", failed.len(), if failed.len() == 1 { "" } else { "s" }),
+            summary,
             evidence,
-            "Read the run with `dragent automations runs ID --limit 1`, fix what its error names, and let the schedule (or `dragent automations run ID`) try again; rerun `dragent doctor --check automations`.",
+            &crate::i18n::translate(
+                "cli.doctor.read-the-run-with-dragent-automations-runs-id",
+                "Read the run with `dragent automations runs ID --limit 1`, fix what its error names, and let the schedule (or `dragent automations run ID`) try again; rerun `dragent doctor --check automations`.",
+            ),
         )
     } else {
+        let count_str = automations.len().to_string();
+        let enabled_str = enabled.to_string();
+        let scheduler_str = scheduler.to_string();
+        let summary = if automations.len() == 1 {
+            crate::i18n::translate_fmt(
+                "cli.doctor.automation-count-enabled-scheduler-one",
+                "{count} automation ({enabled} enabled); scheduler {scheduler}; no failing last runs.",
+                &[
+                    ("count", count_str.as_str()),
+                    ("enabled", enabled_str.as_str()),
+                    ("scheduler", scheduler_str.as_str()),
+                ],
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                "cli.doctor.automation-count-enabled-scheduler-other",
+                "{count} automations ({enabled} enabled); scheduler {scheduler}; no failing last runs.",
+                &[
+                    ("count", count_str.as_str()),
+                    ("enabled", enabled_str.as_str()),
+                    ("scheduler", scheduler_str.as_str()),
+                ],
+            )
+        };
         ok(
             "automations",
             "automations_ok",
-            format!("{} automation{} ({} enabled); scheduler {scheduler}; no failing last runs.", automations.len(), if automations.len() == 1 { "" } else { "s" }, enabled),
+            summary,
             evidence,
-            "Nothing to do. An automation that never runs while the app is closed is expected: the scheduler lives in the app.",
+            &crate::i18n::translate(
+                "cli.doctor.nothing-to-do-an-automation-that-never-runs",
+                "Nothing to do. An automation that never runs while the app is closed is expected: the scheduler lives in the app.",
+            ),
         )
     }
 }
@@ -1811,43 +2404,69 @@ fn check_machines() -> Check {
     let registry = match dragent_host::machine_registry::MachineRegistry::load() {
         Ok(registry) => registry,
         Err(error) => {
+            let error_str = redact_text(&error);
             return fail(
                 "machines",
                 "machines_unreadable",
-                "The list of remote machines couldn't be read.".into(),
-                json!({ "this_computer": here, "reason": redact_text(&error) }),
-                "Check the machines file is readable (Settings → Machines lists them), then rerun `dragent doctor --check machines`.",
-            )
+                crate::i18n::translate(
+                    "cli.doctor.the-list-of-remote-machines-couldnt-be-read",
+                    "The list of remote machines couldn't be read.",
+                ),
+                json!({ "this_computer": here, "reason": error_str }),
+                &crate::i18n::translate(
+                    "cli.doctor.check-the-machines-file-is-readable",
+                    "Check the machines file is readable (Settings → Machines lists them), then rerun `dragent doctor --check machines`.",
+                ),
+            );
         }
     };
     if registry.machines.is_empty() {
         return ok(
             "machines",
             "local_only",
-            "Every check ran on this computer; no remote machines are added.".into(),
+            crate::i18n::translate(
+                "cli.doctor.every-check-ran-on-this-computer-no-remote-machines",
+                "Every check ran on this computer; no remote machines are added.",
+            ),
             json!({ "this_computer": here }),
-            "Nothing to do.",
+            &crate::i18n::translate("cli.doctor.nothing-to-do-6", "Nothing to do."),
         );
     }
     let live = app_running_readonly()
         .then(|| {
-            super::ask_app_within(super::requests::Request::Machines, Some(Duration::from_secs(5)))
-                .ok()
-                .flatten()
+            super::ask_app_within(
+                super::requests::Request::Machines,
+                Some(Duration::from_secs(5)),
+            )
+            .ok()
+            .flatten()
         })
         .flatten()
         .and_then(|response| response.data)
         .and_then(|data| data["machines"].as_array().cloned());
     let Some(live) = live else {
+        let count_str = registry.machines.len().to_string();
+        let summary = if registry.machines.len() == 1 {
+            crate::i18n::translate_fmt(
+                "cli.doctor.remote-machine-added-one",
+                "{count} remote machine added; whether they're connected is known only to the open app.",
+                &[("count", count_str.as_str())],
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                "cli.doctor.remote-machine-added-other",
+                "{count} remote machines added; whether they're connected is known only to the open app.",
+                &[("count", count_str.as_str())],
+            )
+        };
         return skipped(
             "machines",
             "app_not_open",
-            format!(
-                "{} remote machine{} added; whether they're connected is known only to the open app.",
-                registry.machines.len(),
-                if registry.machines.len() == 1 { "" } else { "s" }
+            summary,
+            &crate::i18n::translate(
+                "cli.doctor.open-dragent-then-rerun-machines",
+                "Open Dragent, then rerun `dragent doctor --check machines`.",
             ),
-            "Open Dragent, then rerun `dragent doctor --check machines`.",
         );
     };
     let rows: Vec<Value> = registry
@@ -1873,17 +2492,31 @@ fn check_machines() -> Check {
         ok(
             "machines",
             "machines_known",
-            "Checks ran on this computer; remote machines are listed with their state.".into(),
+            crate::i18n::translate(
+                "cli.doctor.checks-ran-on-this-computer-remote-machines",
+                "Checks ran on this computer; remote machines are listed with their state.",
+            ),
             evidence,
-            "A remote project's terminals, files and git run on its machine: when one fails, check that machine here first.",
+            &crate::i18n::translate(
+                "cli.doctor.a-remote-projects-terminals-files-and-git",
+                "A remote project's terminals, files and git run on its machine: when one fails, check that machine here first.",
+            ),
         )
     } else {
+        let failing_list = failing.join(", ");
         warn(
             "machines",
             "machine_connection_issue",
-            format!("A remote machine has a connection issue: {}.", failing.join(", ")),
+            crate::i18n::translate_fmt(
+                "cli.doctor.a-remote-machine-has-a-connection-issue-failing",
+                "A remote machine has a connection issue: {failing}.",
+                &[("failing", failing_list.as_str())],
+            ),
             evidence,
-            "Reconnect it in Settings → Machines (the person's step; Dragent never reconnects a machine on its own), then repeat what failed.",
+            &crate::i18n::translate(
+                "cli.doctor.reconnect-it-in-settings-machines",
+                "Reconnect it in Settings → Machines (the person's step; Dragent never reconnects a machine on its own), then repeat what failed.",
+            ),
         )
     }
 }
@@ -1894,9 +2527,12 @@ fn check_hangs() -> Check {
         return ok(
             "hangs",
             "no_hang_reports",
-            "No freeze reports exist.".into(),
+            crate::i18n::translate(
+                "cli.doctor.no-freeze-reports-exist",
+                "No freeze reports exist.",
+            ),
             json!({ "count": 0 }),
-            "Nothing to do.",
+            &crate::i18n::translate("cli.doctor.nothing-to-do-7", "Nothing to do."),
         );
     };
     let mut newest: Option<(String, i64)> = None;
@@ -1922,17 +2558,39 @@ fn check_hangs() -> Check {
         None => ok(
             "hangs",
             "no_hang_reports",
-            "No freeze reports exist.".into(),
+            crate::i18n::translate(
+                "cli.doctor.no-freeze-reports-exist-2",
+                "No freeze reports exist.",
+            ),
             json!({ "count": 0 }),
-            "Nothing to do.",
+            &crate::i18n::translate("cli.doctor.nothing-to-do-8", "Nothing to do."),
         ),
-        Some((path, at_ms)) => ok(
-            "hangs",
-            "hang_reported",
-            format!("{count} freeze report{}; newest noted.", if count == 1 { "" } else { "s" }),
-            json!({ "count": count, "newest": shorten(&path), "at_ms": at_ms }),
-            "Only paths and timestamps are shown here. If the freeze repeats, sample the app while it is stuck and attach the newest report to feedback (`dragent feedback --draft` first).",
-        ),
+        Some((path, at_ms)) => {
+            let count_str = count.to_string();
+            let summary = if count == 1 {
+                crate::i18n::translate_fmt(
+                    "cli.doctor.freeze-report-one",
+                    "{count} freeze report; newest noted.",
+                    &[("count", count_str.as_str())],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "cli.doctor.freeze-report-other",
+                    "{count} freeze reports; newest noted.",
+                    &[("count", count_str.as_str())],
+                )
+            };
+            ok(
+                "hangs",
+                "hang_reported",
+                summary,
+                json!({ "count": count, "newest": shorten(&path), "at_ms": at_ms }),
+                &crate::i18n::translate(
+                    "cli.doctor.only-paths-and-timestamps-are-shown-here",
+                    "Only paths and timestamps are shown here. If the freeze repeats, sample the app while it is stuck and attach the newest report to feedback (`dragent feedback --draft` first).",
+                ),
+            )
+        }
     }
 }
 
@@ -2055,16 +2713,41 @@ fn render(report: &Value, checks: &[Check], opts: &Opts, json: bool) -> String {
 }
 
 fn render_text(report: &Value, checks: &[Check]) -> String {
-    let mut out = format!(
-        "Doctor · {} · {} check{}\n",
-        report["status"].as_str().unwrap_or("ok"),
-        checks.len(),
-        if checks.len() == 1 { "" } else { "s" },
-    );
+    let status_str = report["status"].as_str().unwrap_or("ok").to_string();
+    let count_str = checks.len().to_string();
+    let mut out = if checks.len() == 1 {
+        crate::i18n::translate_fmt(
+            "cli.doctor.doctor-status-check-count-one",
+            "Doctor · {status} · {count} check\n",
+            &[
+                ("status", status_str.as_str()),
+                ("count", count_str.as_str()),
+            ],
+        )
+    } else {
+        crate::i18n::translate_fmt(
+            "cli.doctor.doctor-status-check-count-other",
+            "Doctor · {status} · {count} checks\n",
+            &[
+                ("status", status_str.as_str()),
+                ("count", count_str.as_str()),
+            ],
+        )
+    };
     for check in checks {
-        out.push_str(&format!(
-            "[{}] {}: {}\n  {}\n",
-            check.status, check.id, check.summary, check.next
+        let status = check.status.to_string();
+        let id = check.id.to_string();
+        let summary = check.summary.to_string();
+        let next = check.next.to_string();
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.doctor.check-status-id-summary-next",
+            "[{status}] {id}: {summary}\n  {next}\n",
+            &[
+                ("status", status.as_str()),
+                ("id", id.as_str()),
+                ("summary", summary.as_str()),
+                ("next", next.as_str()),
+            ],
         ));
     }
     let failing: Vec<&str> = checks
@@ -2073,7 +2756,12 @@ fn render_text(report: &Value, checks: &[Check]) -> String {
         .map(|check| check.id)
         .collect();
     if !failing.is_empty() {
-        out.push_str(&format!("Failing: {}\n", failing.join(", ")));
+        let failing_list = failing.join(", ");
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.doctor.failing-failing",
+            "Failing: {failing}\n",
+            &[("failing", failing_list.as_str())],
+        ));
     }
     out.trim_end().to_string()
 }
@@ -2165,18 +2853,29 @@ mod tests {
 
     #[test]
     fn clear_build_cache_parses_and_conflicts_with_stop_strays() {
-        assert!(parse(&args(&["--clear-build-cache"])).unwrap().clear_build_cache);
+        assert!(
+            parse(&args(&["--clear-build-cache"]))
+                .unwrap()
+                .clear_build_cache
+        );
         let opts = parse(&args(&["--clear-build-cache", "--dry-run"])).unwrap();
         assert!(opts.clear_build_cache && opts.dry_run);
         assert!(parse(&args(&["--clear-build-cache", "--stop-strays"])).is_err());
         // The new check is a known id.
-        assert!(parse(&args(&["--check", "builds"])).unwrap().checks == Some(vec!["builds".to_string()]));
+        assert!(
+            parse(&args(&["--check", "builds"])).unwrap().checks
+                == Some(vec!["builds".to_string()])
+        );
     }
 
     #[test]
     fn build_cache_survey_counts_bytes_and_clear_dry_run_removes_nothing() {
         let root = std::env::temp_dir().join(format!("doctor-builds-{}", uuid::Uuid::new_v4()));
-        let repo = root.join("demo-12345678").join("worktrees").join("wt-1").join("target");
+        let repo = root
+            .join("demo-12345678")
+            .join("worktrees")
+            .join("wt-1")
+            .join("target");
         std::fs::create_dir_all(&repo).unwrap();
         std::fs::write(repo.join("blob"), vec![7u8; 3000]).unwrap();
         let surveyed = survey_build_cache(&root);

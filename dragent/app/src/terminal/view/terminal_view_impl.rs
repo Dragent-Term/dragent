@@ -99,6 +99,7 @@ use crate::theme::{Theme, INPUT_FONT_SIZE, TERMINAL_PADDING_LEFT};
 use crate::workspace::persistence::PersistedBlock;
 use crate::workspace::{InputEditor, InputEditorEvent, InputMode, DEFAULT_SESSION_TITLE};
 
+use super::paint_index::BlockListPlacement;
 use super::terminal_view::*;
 use crate::terminal::view::actions::TerminalAction;
 
@@ -153,69 +154,74 @@ impl View for TerminalView {
                 self.output_viewport_height_px.max(1.0)
             };
 
-            // Compute which entries are visible given the current logical scroll position.
-            let viewport_state = match input_position {
-                crate::console::editor_settings::TerminalInputPosition::PinToTop => {
-                    ViewportState::compute_inverted(
-                        &self.block_height_index,
-                        *self.block_scroll_pos.lock().unwrap(),
+            // Where the list sits, worked out once the text to draw is held.
+            let place = |index: &BlockHeightIndex| {
+                // Compute which entries are visible given the current logical scroll position.
+                let viewport_state = match input_position {
+                    crate::console::editor_settings::TerminalInputPosition::PinToTop => {
+                        ViewportState::compute_inverted(
+                            index,
+                            *self.block_scroll_pos.lock().unwrap(),
+                            viewport_h,
+                        )
+                    }
+                    crate::console::editor_settings::TerminalInputPosition::StartAtTop => {
+                        ViewportState::compute_waterfall(
+                            index,
+                            *self.block_scroll_pos.lock().unwrap(),
+                            viewport_h,
+                        )
+                    }
+                    crate::console::editor_settings::TerminalInputPosition::PinToBottom => {
+                        ViewportState::compute(
+                            index,
+                            *self.block_scroll_pos.lock().unwrap(),
+                            viewport_h,
+                        )
+                    }
+                };
+                // Height the block-list element paints against: the exact
+                // rendered content height in start-at-top (so short content
+                // top-aligns and the input sits under it), the available
+                // height otherwise. Floored at 1px so an empty pane still
+                // reports a layout size to the resize channel.
+                let element_viewport_h = if input_position.is_start_at_top() {
+                    crate::terminal::view::terminal_input_position::waterfall_output_height_px(
+                        viewport_state.visible_content_height_px,
                         viewport_h,
                     )
-                }
-                crate::console::editor_settings::TerminalInputPosition::StartAtTop => {
-                    ViewportState::compute_waterfall(
-                        &self.block_height_index,
-                        *self.block_scroll_pos.lock().unwrap(),
-                        viewport_h,
-                    )
-                }
-                crate::console::editor_settings::TerminalInputPosition::PinToBottom => {
-                    ViewportState::compute(
-                        &self.block_height_index,
-                        *self.block_scroll_pos.lock().unwrap(),
-                        viewport_h,
-                    )
+                    .max(1.0)
+                } else {
+                    viewport_h
+                };
+                let partial_first_px = if is_block_list_virtualization_enabled() {
+                    viewport_state
+                        .visible_entries
+                        .first()
+                        .map(|e| e.partial_offset_px)
+                        .unwrap_or(0.0)
+                } else {
+                    viewport_state.scroll_offset_px
+                };
+                BlockListPlacement {
+                    viewport: viewport_state,
+                    first_entry_offset_px: partial_first_px,
+                    element_height_px: element_viewport_h,
+                    total_height_px: index.total_height_px(),
                 }
             };
-            // Height the block-list element paints against: the exact
-            // rendered content height in start-at-top (so short content
-            // top-aligns and the input sits under it), the available
-            // height otherwise. Floored at 1px so an empty pane still
-            // reports a layout size to the resize channel.
-            let element_viewport_h = if input_position.is_start_at_top() {
-                crate::terminal::view::terminal_input_position::waterfall_output_height_px(
-                    viewport_state.visible_content_height_px,
-                    viewport_h,
-                )
-                .max(1.0)
-            } else {
-                viewport_h
-            };
-            let partial_first_px = if is_block_list_virtualization_enabled() {
-                viewport_state
-                    .visible_entries
-                    .first()
-                    .map(|e| e.partial_offset_px)
-                    .unwrap_or(0.0)
-            } else {
-                viewport_state.scroll_offset_px
-            };
-            // Scrollable range = content + a bottom gap, so the last block can always
-            // be scrolled clear of the input bar instead of ending flush against it.
-            let total_height_px =
-                self.block_height_index.total_height_px() + BLOCK_LIST_BOTTOM_GAP_PX;
 
             let build_t0 = std::env::var_os("DRAGENT_LOG_PTY")
                 .is_some()
                 .then(web_time::Instant::now);
+            let (inner_child, use_block_list, placement) =
+                self.build_block_list_child(place, inverted, app);
+            let element_viewport_h = placement.element_height_px;
+            let partial_first_px = placement.first_entry_offset_px;
             start_at_top_output_h = element_viewport_h;
-            let (inner_child, use_block_list) = self.build_block_list_child(
-                &viewport_state.visible_entries,
-                partial_first_px,
-                element_viewport_h,
-                inverted,
-                app,
-            );
+            // Scrollable range = content + a bottom gap, so the last block can always
+            // be scrolled clear of the input bar instead of ending flush against it.
+            let total_height_px = placement.total_height_px + BLOCK_LIST_BOTTOM_GAP_PX;
             if let Some(t0) = build_t0 {
                 // This build runs under the shared core lock (model.read → with_core),
                 // so its duration is how long each render blocks the PTY reader.
@@ -224,13 +230,14 @@ impl View for TerminalView {
                     log::info!(
                         "[render] block-list build held core lock {:.1}ms (visible_entries={})",
                         ms,
-                        viewport_state.visible_entries.len(),
+                        placement.viewport.visible_entries.len(),
                     );
                 }
             }
 
             let pane_view_id = self.pane_view_id;
             let block_selected_text = self.block_selected_text.clone();
+            let highlight_end = self.highlight_end.clone();
             let on_block_selection = move |args: SelectionUpdateArgs,
                                            ctx: &mut warpui::EventContext,
                                            _app: &AppContext| {
@@ -252,12 +259,15 @@ impl View for TerminalView {
             // Phase 1.5 block-list path: Scrollable → BlockListScrollAdapter → SelectableArea → visible Flex.
             // Bootstrap/grid path: legacy ClippedScrollable (unchanged).
             let scrollable: Box<dyn Element> = if use_block_list {
+                let pressed = self.agent_show.pressed.clone();
                 let selectable_output = SelectableArea::new(
                     self.block_selectable_handle.clone(),
                     on_block_selection,
                     inner_child,
                 )
-                .on_selection_updated(|event_ctx, _app, cursor_pos| {
+                .on_selection_updated(move |event_ctx, _app, cursor_pos| {
+                    super::agent_show::dragged_to(&pressed, cursor_pos);
+                    highlight_end.set(cursor_pos);
                     event_ctx.dispatch_typed_action(TerminalAction::DragSelectScrollCheck {
                         cursor_y: cursor_pos.y(),
                     });
@@ -272,13 +282,16 @@ impl View for TerminalView {
                 // on every empty pane; pin-to-top is the same when short).
                 // With no range, the wheel is left to the pane.
                 let wheel_has_range = crate::terminal::viewport::has_scroll_range(
-                    self.block_height_index.total_height_px(),
+                    placement.total_height_px,
                     viewport_h,
                 );
+                // Nor is there a bar to show then: the room below the last
+                // block is only for what has to be scrolled.
+                let scrolled_height_px = if wheel_has_range { total_height_px } else { element_viewport_h };
                 let adapter = BlockListScrollAdapter::new(
                     selectable_output,
                     self.block_scroll_pos.clone(),
-                    total_height_px,
+                    scrolled_height_px,
                     partial_first_px,
                     !mouse_passthrough && wheel_has_range,
                     inverted,
@@ -300,12 +313,15 @@ impl View for TerminalView {
                 .finish()
             } else {
                 // Bootstrap / no-integration mode: keep old ClippedScrollable.
+                let pressed = self.agent_show.pressed.clone();
                 let selectable_output = SelectableArea::new(
                     self.block_selectable_handle.clone(),
                     on_block_selection,
                     inner_child,
                 )
-                .on_selection_updated(|event_ctx, _app, cursor_pos| {
+                .on_selection_updated(move |event_ctx, _app, cursor_pos| {
+                    super::agent_show::dragged_to(&pressed, cursor_pos);
+                    highlight_end.set(cursor_pos);
                     event_ctx.dispatch_typed_action(TerminalAction::DragSelectScrollCheck {
                         cursor_y: cursor_pos.y(),
                     });
@@ -341,7 +357,9 @@ impl View for TerminalView {
             // and the newest block already sits at the visual top.
             let scroll_area: Box<dyn Element> =
                 if self.sticky_headers_enabled && !self.docked_backdrop_enabled && !inverted {
-                    if let Some(ref info) = self.sticky_header {
+                    // With no room under it, it would cover the agent's card.
+                    let pinned = self.sticky_header.as_ref();
+                    if let Some(info) = pinned.filter(|_| self.output_viewport_height_px > BLOCK_HEADER_HEIGHT) {
                         let render_ctx = self.block_render_context(app);
                         let sticky_el = build_sticky_block_header(info, &render_ctx);
                         let sticky_content = if let Some((filter_id, filter)) = self
@@ -597,6 +615,10 @@ impl View for TerminalView {
         if let Some(heal_strip) = self.render_self_heal_strip(app) {
             input_group_children.push(heal_strip);
         }
+        input_group_children.extend(self.render_account(app));
+        if let Some(card) = self.render_suggestion(app) {
+            input_group_children.push(SavePosition::new(card, super::terminal_tour::ASK_BOX).for_single_frame().finish());
+        }
         // `!`-command output card, pinned directly above the AI input.
         if let Some(side_card) = self.render_side_command_card() {
             input_group_children.push(side_card);
@@ -637,7 +659,7 @@ impl View for TerminalView {
                 self.chat_model_picker(app)
                     .map(|_| self.render_model_selector(app, &theme, self.mono_family)),
             );
-            input_group_children.push(panel);
+            input_group_children.push(crate::voice::place(self.pane_view_id, panel));
         } else {
             input_group_children.push(self.render_command_input_box(app));
         }
@@ -660,11 +682,16 @@ impl View for TerminalView {
                 .with_child(input_group)
                 .with_child(Box::new(Expanded::new(1.0, output_area))),
             crate::console::editor_settings::TerminalInputPosition::StartAtTop => pane_col
-                .with_child(
+                // Its height is from the last measured input group. When that
+                // has grown since (the agent's card opened), the output gives
+                // way: the input never leaves the pane. All the space is
+                // offered to it first; the filler gets what it leaves.
+                .with_child(Box::new(warpui::elements::Shrinkable::new(
+                    10_000.0,
                     ConstrainedBox::new(output_area)
                         .with_height(start_at_top_output_h.max(1.0))
                         .finish(),
-                )
+                )))
                 .with_child(input_group)
                 .with_child(Box::new(Expanded::new(1.0, {
                     let filler: Box<dyn Element> =
@@ -709,6 +736,7 @@ impl View for TerminalView {
         // before the toast/viewer/confirm-modal overlays below, so those stay
         // crisp and untinted on top of it.
         let root = self.with_terminal_scrim(root);
+        let root = self.with_quote_bar(root, app);
         let root = self.with_copied_toast(root);
 
         // Overlay the commit-error toast if one is pending.
@@ -729,14 +757,6 @@ impl View for TerminalView {
             root
         };
 
-        // Image viewer carousel overlays the pane when open.
-        let root = if let Some(idx) = self.image_viewer {
-            let viewer = self.render_image_viewer(idx, &theme);
-            Box::new(Stack::new().with_child(root).with_child(viewer)) as Box<dyn Element>
-        } else {
-            root
-        };
-
         // Full-size Mermaid diagram viewer overlays the pane when open.
         let root = if let Some((ref path, width, height)) = self.diagram_viewer {
             let viewer =
@@ -748,6 +768,7 @@ impl View for TerminalView {
 
         // Confirmation guards overlay everything (close-confirm and pending
         // destructive-action modals) — shared with the alt-screen path.
+        let root = self.with_open_page(root);
         let root = self.overlay_phone_control(root);
         let root = self.overlay_host_wait(root);
         let root = self.overlay_confirm_modals(root, theme);

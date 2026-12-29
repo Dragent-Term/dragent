@@ -189,7 +189,11 @@ pub(crate) fn agent_command_output(id: &str) -> Option<String> {
     let log = task.log.try_lock().ok()?;
     let tail = utf8_suffix(&log, 32 * 1024);
     Some(if tail.len() < log.len() {
-        format!("Earlier output omitted from live preview.\n{tail}")
+        crate::i18n::translate_fmt(
+            crate::agent::ids::BG_PREVIEW_TRUNCATED,
+            "Earlier output omitted from live preview.\n{tail}",
+            &[("tail", tail)],
+        )
     } else {
         tail.to_string()
     })
@@ -322,11 +326,12 @@ pub fn kill_command(task_id: &str) -> bool {
         (task.pid, task.log.clone())
     };
     if let Ok(mut b) = log.lock() {
-        b.push_str(
-            "
-[process killed]
-",
-        );
+        b.push('\n');
+        b.push_str(&crate::i18n::translate(
+            crate::agent::ids::BG_PROCESS_KILLED,
+            "[process killed]",
+        ));
+        b.push('\n');
     }
     #[cfg(unix)]
     unsafe {
@@ -440,8 +445,10 @@ pub(crate) fn spawn_child(
             });
         }
     }
-    cmd.spawn()
-        .map_err(|e| format!("Failed to spawn '{command}': {e}"))
+    cmd.spawn().map_err(|e| {
+        let e_s = e.to_string();
+        format!("Failed to spawn '{command}': {e}", command = command, e = e_s.as_str())
+    })
 }
 
 pub(crate) fn start_io_threads(

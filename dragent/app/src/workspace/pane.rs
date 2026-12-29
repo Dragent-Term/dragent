@@ -9,6 +9,7 @@ use warpui::{EntityId, ReadView, UpdateView, ViewContext, ViewHandle};
 
 use crate::agent::TabSessionKind;
 use crate::browser::BrowserView;
+use crate::chat::tab::ChatTabView;
 use crate::console::ai_toolbar::AiTool;
 use crate::settings::SettingsView;
 use crate::terminal::TerminalView;
@@ -29,6 +30,8 @@ pub enum WorkspacePane {
     Settings(ViewHandle<SettingsView>),
     /// A web page, opened and arranged like a terminal.
     Browser(ViewHandle<BrowserView>),
+    /// A conversation with an agent that runs on the host.
+    Chat(ViewHandle<ChatTabView>),
 }
 
 impl WorkspacePane {
@@ -37,6 +40,7 @@ impl WorkspacePane {
             WorkspacePane::Terminal(pane) => pane.id(),
             WorkspacePane::Settings(pane) => pane.id(),
             WorkspacePane::Browser(pane) => pane.id(),
+            WorkspacePane::Chat(pane) => pane.id(),
         }
     }
 
@@ -50,6 +54,7 @@ impl WorkspacePane {
                 SurfaceDescriptor::application_singleton(SurfaceKind::Settings).id
             }
             WorkspacePane::Browser(pane) => pane.read(ctx, |p, _| p.surface_descriptor().id),
+            WorkspacePane::Chat(_) => self.surface_descriptor(ctx).id,
         }
     }
 
@@ -69,6 +74,9 @@ impl WorkspacePane {
                 SurfaceDescriptor::application_singleton(SurfaceKind::Settings)
             }
             WorkspacePane::Browser(pane) => pane.read(ctx, |p, _| p.surface_descriptor()),
+            WorkspacePane::Chat(pane) => {
+                pane.read(ctx, |p, _| super::chat_tabs::surface_descriptor(p))
+            }
         }
     }
 
@@ -78,6 +86,10 @@ impl WorkspacePane {
 
     pub fn is_browser(&self) -> bool {
         matches!(self, WorkspacePane::Browser(_))
+    }
+
+    pub fn is_chat(&self) -> bool {
+        matches!(self, WorkspacePane::Chat(_))
     }
 
     #[cfg(test)]
@@ -284,6 +296,7 @@ impl WorkspacePane {
             WorkspacePane::Terminal(pane) => ctx.focus(pane),
             WorkspacePane::Settings(pane) => ctx.focus(pane),
             WorkspacePane::Browser(pane) => ctx.focus(pane),
+            WorkspacePane::Chat(pane) => ctx.focus(pane),
         }
     }
 
@@ -293,6 +306,9 @@ impl WorkspacePane {
                 ctx.update_view(pane, |p, pane_ctx| p.set_theme(theme, pane_ctx));
             }
             WorkspacePane::Browser(pane) => {
+                ctx.update_view(pane, |p, pane_ctx| p.set_theme(theme, pane_ctx));
+            }
+            WorkspacePane::Chat(pane) => {
                 ctx.update_view(pane, |p, pane_ctx| p.set_theme(theme, pane_ctx));
             }
             WorkspacePane::Settings(_) => {}
@@ -312,6 +328,9 @@ impl WorkspacePane {
             WorkspacePane::Browser(pane) => {
                 ctx.update_view(pane, |view, pane_ctx| view.set_active(active, pane_ctx));
             }
+            WorkspacePane::Chat(pane) => {
+                ctx.update_view(pane, |view, pane_ctx| view.set_active(active, pane_ctx));
+            }
             WorkspacePane::Settings(_) => {}
         }
     }
@@ -321,6 +340,7 @@ impl WorkspacePane {
             WorkspacePane::Terminal(pane) => pane.read(ctx, |p, _| p.pane_uuid()),
             WorkspacePane::Settings(_) => SETTINGS_PANE_UUID,
             WorkspacePane::Browser(pane) => pane.read(ctx, |p, _| p.pane_uuid()),
+            WorkspacePane::Chat(pane) => pane.read(ctx, |p, _| p.pane_uuid()),
         }
     }
 
@@ -332,20 +352,21 @@ impl WorkspacePane {
             WorkspacePane::Browser(pane) => {
                 pane.read(ctx, |p, _| p.project_root().unwrap_or_default())
             }
+            WorkspacePane::Chat(pane) => pane.read(ctx, |p, _| p.folder().to_path_buf()),
         }
     }
 
     pub fn shell_title<C: ReadView>(&self, ctx: &C) -> Option<String> {
         match self {
             WorkspacePane::Terminal(pane) => pane.read(ctx, |p, c| p.shell_title(c)),
-            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) => None,
+            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) | WorkspacePane::Chat(_) => None,
         }
     }
 
     pub fn last_command<C: ReadView>(&self, ctx: &C) -> Option<String> {
         match self {
             WorkspacePane::Terminal(pane) => pane.read(ctx, |p, c| p.last_command(c)),
-            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) => None,
+            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) | WorkspacePane::Chat(_) => None,
         }
     }
 
@@ -365,6 +386,7 @@ impl WorkspacePane {
             WorkspacePane::Terminal(pane) => pane.read(ctx, |p, c| p.display_title(c)),
             WorkspacePane::Settings(_) => "Settings".to_string(),
             WorkspacePane::Browser(pane) => pane.read(ctx, |p, _| p.title()),
+            WorkspacePane::Chat(pane) => pane.read(ctx, |p, _| p.title()),
         }
     }
 
@@ -372,13 +394,14 @@ impl WorkspacePane {
         match self {
             WorkspacePane::Terminal(pane) => pane.read(_ctx, |p, c| p.is_running(c)),
             WorkspacePane::Settings(_) | WorkspacePane::Browser(_) => false,
+            WorkspacePane::Chat(pane) => pane.read(_ctx, |p, _| p.working()),
         }
     }
 
     pub fn active_ai_tool<C: ReadView>(&self, ctx: &C) -> Option<AiTool> {
         match self {
             WorkspacePane::Terminal(pane) => pane.read(ctx, |p, c| p.active_ai_tool(c)),
-            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) => None,
+            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) | WorkspacePane::Chat(_) => None,
         }
     }
 
@@ -388,7 +411,9 @@ impl WorkspacePane {
     pub fn tab_session_kind<C: ReadView>(&self, ctx: &C) -> TabSessionKind {
         match self {
             WorkspacePane::Terminal(pane) => pane.read(ctx, |p, _| p.tab_session_kind),
-            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) => TabSessionKind::Shell,
+            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) | WorkspacePane::Chat(_) => {
+                TabSessionKind::Shell
+            },
         }
     }
 
@@ -398,7 +423,7 @@ impl WorkspacePane {
     pub fn agent_id<C: ReadView>(&self, ctx: &C) -> Option<String> {
         match self {
             WorkspacePane::Terminal(pane) => pane.read(ctx, |p, _| p.agent_id.clone()),
-            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) => None,
+            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) | WorkspacePane::Chat(_) => None,
         }
     }
 
@@ -414,7 +439,7 @@ impl WorkspacePane {
     ) -> Option<crate::terminal::model::terminal_session_core::ActiveClearGap> {
         match self {
             WorkspacePane::Terminal(pane) => pane.read(ctx, |p, c| p.active_clear_gap(c)),
-            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) => None,
+            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) | WorkspacePane::Chat(_) => None,
         }
     }
 }

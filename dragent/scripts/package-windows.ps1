@@ -48,7 +48,9 @@ if ($Build) {
     Write-Host "Building dragent ($Profile, $RustTarget) ..."
     Push-Location $Root
     rustup target add $RustTarget
-    cargo build -p dragent -p dragent_host --profile $Profile --target $RustTarget
+    # Dictation builds its recognizer with CMake.
+    $env:PATH += ";" + (& (Join-Path $PSScriptRoot "cmake.ps1"))
+    cargo build -p dragent -p dragent_host --features dragent/local-speech --profile $Profile --target $RustTarget
     Pop-Location
     $Built = Join-Path $Root "target\$RustTarget\$Profile\dragent.exe"
 }

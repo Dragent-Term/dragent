@@ -306,11 +306,11 @@ pub fn build_block_filter_bar(
 
     // Match count / regex error indicator.
     let (count_text, count_color) = if regex_error {
-        ("Invalid regex".to_string(), theme.ansi_red())
+        (crate::i18n::translate(crate::terminal::ids::BLOCK_FILTER_INVALID, "Invalid regex").to_string(), theme.ansi_red())
     } else if query_empty {
         (String::new(), theme.disabled_text())
     } else if match_count == 0 {
-        ("No matches".to_string(), theme.disabled_text())
+        (crate::i18n::translate(crate::terminal::ids::BLOCK_FILTER_NO_MATCHES, "No matches"), theme.disabled_text())
     } else {
         let current = ctx
             .block_filter_match_index
@@ -415,7 +415,7 @@ pub fn build_block_filter_bar(
         .with_padding_right(7.0)
         .with_padding_top(6.0)
         .with_padding_bottom(6.0)
-        .with_background_color(theme.surface_2())
+        .with_background_color(theme.popover_background())
         .with_border(Border::all(1.0).with_border_color(theme.outline()))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
         .finish();
@@ -451,7 +451,10 @@ fn block_menu_item(
     let mono = ctx.mono;
     let mouse_state = ctx.mouse_state(&key);
     let label = label.to_string();
-    let is_danger = label == "Terminate process";
+    let is_danger = label == crate::i18n::translate(
+            crate::terminal::ids::BLOCK_MENU_TERMINATE,
+            crate::i18n::translate_static(crate::terminal::ids::BLOCK_MENU_TERMINATE, "Terminate process"),
+        );
 
     Hoverable::new(mouse_state, move |state| {
         let hovered = state.is_hovered();
@@ -511,21 +514,33 @@ pub fn build_block_options_menu(
     command: String,
     filter_active: bool,
     running: bool,
+    asks: bool,
     ctx: &BlockRenderContext<'_>,
 ) -> Box<dyn Element> {
     let theme = ctx.theme;
     let filter_label = if filter_active {
-        "Hide filter"
+        crate::i18n::translate(crate::terminal::ids::BLOCK_MENU_HIDE_FILTER, "Hide filter")
     } else {
-        "Filter output"
+        crate::i18n::translate(crate::terminal::ids::BLOCK_MENU_FILTER, "Filter output")
     };
 
-    let col = Flex::column()
-        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+    let mut col = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
+    if asks {
+        col = col
+            .with_child(block_menu_item(
+                format!("bmenu_ask:{block_id}"),
+                AppIcon::Agent,
+                &crate::i18n::translate("terminal.suggest.ask-about", "Ask about this"),
+                TerminalAction::AskAboutBlock { block_id },
+                ctx,
+            ))
+            .with_child(block_menu_divider(theme));
+    }
+    let col = col
         .with_child(block_menu_item(
             format!("bmenu_copycmd:{block_id}"),
             AppIcon::Copy,
-            "Copy command",
+            &crate::i18n::translate(crate::terminal::ids::BLOCK_MENU_COPY_CMD, "Copy command"),
             TerminalAction::CopyWithConfirmation {
                 key: block_copy_key(block_id),
                 text: command,
@@ -535,14 +550,17 @@ pub fn build_block_options_menu(
         .with_child(block_menu_item(
             format!("bmenu_copyout:{block_id}"),
             AppIcon::Copy,
-            "Copy output",
+            &crate::i18n::translate(crate::terminal::ids::BLOCK_MENU_COPY_OUT, "Copy output"),
             TerminalAction::CopyBlockOutput { block_id },
             ctx,
         ))
         .with_child(block_menu_item(
             format!("bmenu_copyboth:{block_id}"),
             AppIcon::Copy,
-            "Copy command & output",
+            &crate::i18n::translate(
+                crate::terminal::ids::BLOCK_MENU_COPY_BOTH,
+                "Copy command & output",
+            ),
             TerminalAction::CopyBlockCommandAndOutput { block_id },
             ctx,
         ))
@@ -550,14 +568,14 @@ pub fn build_block_options_menu(
         .with_child(block_menu_item(
             format!("bmenu_top:{block_id}"),
             AppIcon::ArrowUp,
-            "Scroll to top",
+            &crate::i18n::translate(crate::terminal::ids::BLOCK_MENU_TOP, "Scroll to top"),
             TerminalAction::ScrollBlockToTop { block_id },
             ctx,
         ))
         .with_child(block_menu_item(
             format!("bmenu_bot:{block_id}"),
             AppIcon::ArrowDown,
-            "Scroll to bottom",
+            &crate::i18n::translate(crate::terminal::ids::BLOCK_MENU_BOTTOM, "Scroll to bottom"),
             TerminalAction::ScrollBlockToBottom { block_id },
             ctx,
         ))
@@ -565,7 +583,7 @@ pub fn build_block_options_menu(
         .with_child(block_menu_item(
             format!("bmenu_filter:{block_id}"),
             AppIcon::Search,
-            filter_label,
+            &filter_label,
             TerminalAction::ToggleBlockFilter { block_id },
             ctx,
         ))
@@ -585,7 +603,7 @@ pub fn build_block_options_menu(
     let body = Container::new(col)
         .with_padding_top(4.0)
         .with_padding_bottom(4.0)
-        .with_background_color(theme.surface_2())
+        .with_background_color(theme.popover_background())
         .with_border(Border::all(1.0).with_border_color(theme.outline()))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
         .finish();
@@ -636,25 +654,31 @@ pub fn build_link_options_menu(hint: &LinkHint, ctx: &BlockRenderContext<'_>) ->
 
     let items: Vec<Box<dyn Element>> = if is_url {
         vec![
-            item("open", AppIcon::Share, "Open in Browser", open),
+            item("open", AppIcon::Share, &crate::i18n::translate(crate::terminal::ids::BLOCK_MENU_OPEN_BROWSER, "Open in Browser"), open),
             item(
                 "external",
                 AppIcon::Globe,
-                "Open in External Browser",
+                &crate::i18n::translate(
+                    crate::terminal::ids::BLOCK_MENU_OPEN_EXTERNAL,
+                    "Open in External Browser",
+                ),
                 external,
             ),
-            item("copy", AppIcon::Copy, "Copy Link", copy),
+            item("copy", AppIcon::Copy, &crate::i18n::translate(crate::terminal::ids::BLOCK_MENU_COPY_LINK, "Copy Link"), copy),
         ]
     } else if is_folder {
         vec![
-            item("reveal", AppIcon::FolderOpen, "Reveal in Finder", reveal),
-            item("copy", AppIcon::Copy, "Copy Path", copy),
+            item("reveal", AppIcon::FolderOpen, &crate::i18n::translate(
+                    crate::terminal::ids::BLOCK_MENU_REVEAL,
+                    "Reveal in Finder",
+                ), reveal),
+            item("copy", AppIcon::Copy, &crate::i18n::translate(crate::terminal::ids::BLOCK_MENU_COPY_PATH, "Copy Path"), copy),
         ]
     } else {
         vec![
-            item("open", AppIcon::Code, "Open in Editor", open),
-            item("reveal", AppIcon::FolderOpen, "Reveal in Finder", reveal),
-            item("copy", AppIcon::Copy, "Copy Path", copy),
+            item("open", AppIcon::Code, &crate::i18n::translate(crate::terminal::ids::BLOCK_MENU_OPEN_EDITOR, "Open in Editor"), open),
+            item("reveal", AppIcon::FolderOpen, crate::i18n::translate_static(crate::terminal::ids::BLOCK_MENU_REVEAL, "Reveal in Finder"), reveal),
+            item("copy", AppIcon::Copy, crate::i18n::translate_static(crate::terminal::ids::BLOCK_MENU_COPY_PATH, "Copy Path"), copy),
         ]
     };
     let mut col = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
@@ -666,7 +690,7 @@ pub fn build_link_options_menu(hint: &LinkHint, ctx: &BlockRenderContext<'_>) ->
     let body = Container::new(col)
         .with_padding_top(4.0)
         .with_padding_bottom(4.0)
-        .with_background_color(theme.surface_2())
+        .with_background_color(theme.popover_background())
         .with_border(Border::all(1.0).with_border_color(theme.outline()))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
         .finish();
@@ -676,69 +700,39 @@ pub fn build_link_options_menu(hint: &LinkHint, ctx: &BlockRenderContext<'_>) ->
         .finish()
 }
 
-pub fn render_fix_button(
-    block_id: usize,
-    heal_state: &crate::agent::self_heal::BlockHealState,
-    ctx: &BlockRenderContext<'_>,
-) -> Box<dyn Element> {
-    use crate::agent::self_heal::BlockHealState;
-    let theme = ctx.theme;
-    let mono = ctx.mono;
-    let analyzing = matches!(heal_state, BlockHealState::Analyzing);
-    let label = if analyzing { "Fix…" } else { "Fix" };
-    let label_color = if analyzing {
-        theme.disabled_text()
-    } else {
-        theme.accent
-    };
-    let mouse_state = ctx.mouse_state(&format!("fix_btn:{block_id}"));
-
-    let btn = Hoverable::new(mouse_state, move |state| {
-        let hovered = state.is_hovered() && !analyzing;
-        let bg_color = if hovered {
-            ColorU::new(label_color.r, label_color.g, label_color.b, 18)
-        } else {
-            ColorU::new(0, 0, 0, 0)
+/// "Fix": the agent looks at what went wrong and suggests what to do. `None`
+/// while help in the terminal is switched off.
+pub fn render_fix_button(block_id: usize, ctx: &BlockRenderContext<'_>) -> Option<Box<dyn Element>> {
+    if !crate::settings::AppSettings::global().agent.terminal_agent.enabled {
+        return None;
+    }
+    let (theme, mono) = (ctx.theme, ctx.mono);
+    let busy = ctx.fixing == Some(block_id);
+    let button = Hoverable::new(ctx.mouse_state(&format!("fix_btn:{block_id}")), move |state| {
+        let hovered = state.is_hovered() && !busy;
+        let ink = if busy { theme.disabled_text() } else { theme.accent };
+        let label = match busy {
+            true => crate::i18n::translate(crate::terminal::ids::BLOCK_FIXING, "Fix…"),
+            false => crate::i18n::translate(crate::terminal::ids::BLOCK_FIX, "Fix"),
         };
-        let border_color = if hovered {
-            label_color
-        } else {
-            theme.outline()
-        };
-
-        Container::new(
-            Text::new(
-                label.to_string(),
-                crate::fonts::ui_role(mono),
-                crate::theme::type_scale::body(),
-            )
-            .with_color(label_color)
-            .with_style(warpui::fonts::Properties {
-                weight: warpui::fonts::Weight::Medium,
-                ..Default::default()
-            })
-            .finish(),
-        )
-        .with_padding_left(8.0)
-        .with_padding_right(8.0)
-        .with_padding_top(5.0)
-        .with_padding_bottom(5.0)
-        .with_background_color(bg_color)
-        .with_border(Border::all(1.0).with_border_color(border_color))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
-        .finish()
-    });
-
-    let btn: Box<dyn Element> = if analyzing {
-        btn.finish()
-    } else {
-        btn.with_cursor(Cursor::PointingHand)
-            .on_click(move |event_ctx, _app, _pos| {
-                event_ctx.dispatch_typed_action(TerminalAction::AnalyzeBlock { block_id });
-            })
+        let label = Text::new(label, crate::fonts::ui_role(mono), crate::theme::type_scale::body())
+            .with_color(ink)
+            .with_style(warpui::fonts::Properties { weight: warpui::fonts::Weight::Medium, ..Default::default() });
+        Container::new(label.finish())
+            .with_horizontal_padding(8.0)
+            .with_vertical_padding(5.0)
+            .with_background_color(ColorU::new(ink.r, ink.g, ink.b, if hovered { 18 } else { 0 }))
+            .with_border(Border::all(1.0).with_border_color(if hovered { ink } else { theme.outline() }))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
             .finish()
-    };
-    btn
+    });
+    if busy {
+        return Some(button.finish());
+    }
+    let button = button.with_cursor(Cursor::PointingHand).on_click(move |event_ctx, _app, _pos| {
+        event_ctx.dispatch_typed_action(TerminalAction::AutoFixBlock { block_id });
+    });
+    Some(button.finish())
 }
 
 /// A block's working folder for its header, with the home directory shown as
@@ -940,8 +934,9 @@ pub fn build_block_header_widget(
 
         // Fix button — only on completed failed blocks (not signal exits).
         if is_error_status(block.status) {
-            let fix_btn = render_fix_button(block_id, heal_state, ctx);
-            right_side = right_side.with_child(fix_btn);
+            if let Some(fix_btn) = render_fix_button(block_id, ctx) {
+                right_side = right_side.with_child(fix_btn);
+            }
         }
     }
 

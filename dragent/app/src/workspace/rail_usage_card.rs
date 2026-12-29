@@ -23,7 +23,9 @@ use warpui_core::event::DispatchedEvent;
 use warpui_core::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, DropShadow, Radius};
 
-use super::app_rail::RailUsage;
+use super::spread_row::SpreadRow;
+use super::usage_ring::RailUsage;
+use super::usage_words::{resets_in, window_name};
 use super::WorkspaceAction;
 use crate::icons::{render_icon, AppIcon};
 use crate::theme::{text_size, Theme};
@@ -88,20 +90,20 @@ fn window_minutes(label: &str) -> Option<i64> {
 }
 
 /// "2d 4h", "2h 10m", "35m", "<1m".
-fn duration(seconds: i64) -> String {
+pub(crate) fn duration(seconds: i64) -> String {
     let (days, hours, minutes) = (
         seconds / 86_400,
         seconds % 86_400 / 3_600,
         seconds % 3_600 / 60,
     );
     if days > 0 {
-        format!("{days}d {hours}h")
+        crate::i18n::translate_fmt("workspace.rail_usage_card.days-hours", "{days}d {hours}h", &[("days", &days.to_string()), ("hours", &hours.to_string())])
     } else if hours > 0 {
-        format!("{hours}h {minutes}m")
+        crate::i18n::translate_fmt("workspace.status_awake.hours-minutes-short", "{hours}h {minutes}m", &[("hours", &format!("{hours}")), ("minutes", &format!("{minutes}"))])
     } else if minutes > 0 {
-        format!("{minutes}m")
+        crate::i18n::translate_fmt("workspace.status_awake.minutes-short", "{minutes}m", &[("minutes", &format!("{minutes}"))])
     } else {
-        "<1m".into()
+        crate::i18n::translate("workspace.status_awake.less-than-minute", "<1m")
     }
 }
 
@@ -127,18 +129,18 @@ pub(crate) fn pace(window: &Window, now: i64) -> Option<Pace> {
     };
     let delta = (used - expected_used).round() as i64;
     let delta = match delta {
-        d if d > 0 => format!("{d}% in deficit"),
-        d if d < 0 => format!("{}% in reserve", -d),
+        d if d > 0 => crate::i18n::translate_fmt("workspace.rail_usage_card.in-deficit", "{amount}% in deficit", &[("amount", &d.to_string())]),
+        d if d < 0 => crate::i18n::translate_fmt("workspace.rail_usage_card.in-reserve", "{amount}% in reserve", &[("amount", &(-d).to_string())]),
         _ => String::new(),
     };
     let outlook = match status {
-        PaceStatus::Ahead | PaceStatus::OnTrack => "Lasts until reset".to_string(),
-        PaceStatus::Behind if used >= 100.0 => "Limit reached".to_string(),
+        PaceStatus::Ahead | PaceStatus::OnTrack => crate::i18n::translate("workspace.rail_usage_card.lasts-until-reset", "Lasts until reset"),
+        PaceStatus::Behind if used >= 100.0 => crate::i18n::translate("workspace.rail_usage_card.limit-reached", "Limit reached"),
         PaceStatus::Behind => {
             let per_second = projected / length as f64;
             let runs_out = ((100.0 - used) / per_second) as i64;
             if runs_out < reset - now {
-                format!("Runs out in {}", duration(runs_out))
+                crate::i18n::translate_fmt("workspace.rail_usage_card.runs-out-in", "Runs out in {when}", &[("when", &duration(runs_out))])
             } else {
                 String::new()
             }
@@ -162,14 +164,6 @@ pub(crate) fn ordered_windows(windows: &[Window]) -> Vec<&Window> {
     let mut rows: Vec<&Window> = windows.iter().collect();
     rows.sort_by_key(rank);
     rows
-}
-
-fn row_label(label: &str) -> &str {
-    if label == "5-hour" {
-        "5h"
-    } else {
-        label
-    }
 }
 
 /// Bar fill by what is left: green, then orange, then red.
@@ -211,8 +205,7 @@ fn label(
     medium: bool,
 ) -> Box<dyn Element> {
     let text = Text::new(value.into(), font, text_size(size))
-        .with_color(color)
-        .soft_wrap(false);
+        .with_color(color);
     if medium {
         text.with_style(Properties::default().weight(Weight::Medium))
             .finish()
@@ -221,13 +214,9 @@ fn label(
     }
 }
 
-fn spread(left: Box<dyn Element>, right: Box<dyn Element>) -> Box<dyn Element> {
-    Flex::row()
-        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_child(left)
-        .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-        .with_child(right)
-        .finish()
+/// One at each end of the row, or one under the other when they don't fit.
+pub(super) fn spread(left: Box<dyn Element>, right: Box<dyn Element>) -> Box<dyn Element> {
+    Box::new(SpreadRow::apart(left, right))
 }
 
 fn dot(color: ColorU) -> Box<dyn Element> {
@@ -244,57 +233,67 @@ fn dot(color: ColorU) -> Box<dyn Element> {
 
 /// "● Weekly · outer   ● 5h · inner", each dot in its ring's tone.
 fn legend(ring: &RailUsage, theme: &Theme, font: FamilyId) -> Box<dyn Element> {
-    let mut row = Flex::row()
-        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_spacing(12.0);
+    let mut entries = Vec::new();
     for (index, remaining) in ring.rings.iter().take(2).enumerate() {
         let name = ring
             .ring_labels
             .get(index)
-            .map(|label| row_label(label))
+            .map(|label| window_name(label))
             .unwrap_or_default();
-        let place = if index == 0 { "outer" } else { "inner" };
-        row = row.with_child(
+        let place = if index == 0 {
+            crate::i18n::translate("workspace.rail_usage_card.outer-ring", "outer")
+        } else {
+            crate::i18n::translate("workspace.rail_usage_card.inner-ring", "inner")
+        };
+        entries.push(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(5.0)
-                .with_child(dot(super::app_rail::remaining_color(theme, *remaining)))
-                .with_child(label(
-                    format!("{name} · {place}"),
+                .with_child(dot(super::usage_ring::remaining_color(theme, *remaining)))
+                .with_child(Shrinkable::new(1.0, label(
+                    crate::i18n::translate_fmt("workspace.rail_usage_card.ring-legend", "{name} · {place}", &[("name", name.as_str()), ("place", place.as_str())]),
                     font,
                     SMALL,
                     theme.sub_text(),
                     false,
-                ))
+                )).finish())
                 .finish(),
         );
     }
-    row.finish()
+    entries
+        .into_iter()
+        .reduce(|outer, inner| Box::new(SpreadRow::together(outer, inner, 12.0)))
+        .unwrap_or_else(|| Empty::new().finish())
 }
 
-fn limit_row(window: &Window, now: i64, theme: &Theme, font: FamilyId) -> Box<dyn Element> {
+pub(super) fn limit_row(
+    window: &Window,
+    now: i64,
+    theme: &Theme,
+    font: FamilyId,
+) -> Box<dyn Element> {
     let remaining = (100.0 - window.used_percent).clamp(0.0, 100.0);
-    let left = Flex::row()
-        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_spacing(6.0)
-        .with_child(label(
-            row_label(&window.label),
+    let left = SpreadRow::together(
+        label(
+            window_name(&window.label),
             font,
             SMALL,
             theme.main_text(),
             true,
-        ))
-        .with_child(label(
-            format!("{remaining:.0}% left"),
+        ),
+        label(
+            crate::i18n::translate_fmt("workspace.rail_usage_card.percent-left", "{percent}% left", &[("percent", &format!("{remaining:.0}"))]),
             font,
             SMALL,
             theme.main_text(),
             false,
-        ))
-        .finish();
+        ),
+        6.0,
+    );
+    let left = Box::new(left);
     let resets = window
         .resets_at
-        .map(|at| format!("Resets {}", crate::settings::usage::resets_in(at, now)))
+        .map(|at| crate::i18n::translate_fmt("workspace.header_usage.resets", "Resets {when}", &[("when", resets_in(at, now).as_str())]))
         .unwrap_or_default();
     let pace = pace(window, now);
     let marker = pace
@@ -357,7 +356,7 @@ fn details_toggle(
                 ink,
                 12.0,
             ))
-            .with_child(label("Details", font, SMALL, ink, false))
+            .with_child(label(crate::i18n::translate("workspace.rail_usage_card.details", "Details"), font, SMALL, ink, false))
             .finish()
     })
     .with_cursor(Cursor::PointingHand)
@@ -373,8 +372,8 @@ fn recent_rows(recent: &[Recent; 3], theme: &Theme, font: FamilyId) -> Box<dyn E
         .with_spacing(ROW_GAP);
     for ((name, _), totals) in RECENT_RANGES.iter().zip(recent) {
         let sessions = match totals.sessions {
-            1 => "1 recent session".to_string(),
-            n => format!("{n} recent sessions"),
+            1 => crate::i18n::translate("workspace.rail_usage_card.one-recent-session", "1 recent session"),
+            n => crate::i18n::translate_fmt("workspace.rail_usage_card.recent-sessions", "{count} recent sessions", &[("count", &n.to_string())]),
         };
         rows = rows.with_child(
             Flex::column()
@@ -383,7 +382,7 @@ fn recent_rows(recent: &[Recent; 3], theme: &Theme, font: FamilyId) -> Box<dyn E
                 .with_child(spread(
                     label(*name, font, SMALL, theme.main_text(), true),
                     label(
-                        format!("{} tokens", compact_count(totals.tokens)),
+                        crate::i18n::translate_fmt("workspace.rail_usage_card.tokens", "{count} tokens", &[("count", &compact_count(totals.tokens))]),
                         font,
                         SMALL,
                         theme.sub_text(),
@@ -433,23 +432,18 @@ pub(crate) fn usage_card(props: CardProps<'_>) -> Box<dyn Element> {
         details_open,
         now,
     } = props;
-    let mut header = Flex::row()
-        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_child(
-            Shrinkable::new(
-                1.0,
-                label(ring.label.clone(), ui, UI, theme.main_text(), true),
-            )
-            .finish(),
-        )
-        .with_child(Expanded::new(1.0, Empty::new().finish()).finish());
-    if let Some(plan) = ring.plan.as_deref().filter(|plan| !plan.is_empty()) {
-        header = header.with_child(label(plan_label(plan), ui, SMALL, theme.sub_text(), false));
-    }
+    let title = label(ring.label.clone(), ui, UI, theme.main_text(), true);
+    let header = match ring.plan.as_deref().filter(|plan| !plan.is_empty()) {
+        Some(plan) => spread(
+            title,
+            label(plan_label(plan), ui, SMALL, theme.sub_text(), false),
+        ),
+        None => title,
+    };
     let mut card = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(SECTION_GAP)
-        .with_child(header.finish());
+        .with_child(header);
     let windows = ordered_windows(&ring.windows);
     if windows.is_empty() || ring.failed {
         card = card.with_child(
@@ -469,7 +463,7 @@ pub(crate) fn usage_card(props: CardProps<'_>) -> Box<dyn Element> {
         }
         for line in &ring.lines {
             rows = rows.with_child(spread(
-                label(line.label.clone(), ui, SMALL, theme.sub_text(), false),
+                label(window_name(&line.label), ui, SMALL, theme.sub_text(), false),
                 label(line.value.clone(), ui, SMALL, theme.main_text(), false),
             ));
         }
@@ -530,7 +524,7 @@ pub(crate) fn usage_card_overlay(props: CardProps<'_>) -> (Box<dyn Element>, Off
         .entry("rail-usage-card".into())
         .or_default()
         .clone();
-    let inset = super::app_rail::ring_inset(props.ring);
+    let inset = super::usage_ring::ring_inset(props.ring);
     let tag = props.ring.tag();
     let bridged = Container::new(usage_card(props))
         .with_padding_left((super::app_rail::SIDE_OFFSET - inset).max(0.0))
@@ -670,6 +664,8 @@ pub(crate) fn sample_rings(now: i64) -> Vec<RailUsage> {
                 .collect(),
             ring_labels: shown.iter().map(|w| w.label.clone()).collect(),
             windows,
+            leads: true,
+            known: true,
             alternate: false,
             failed: false,
             note: None,
@@ -720,11 +716,54 @@ pub(crate) fn usage_card_preview(
     view_id: EntityId,
     claude: bool,
 ) -> Box<dyn Element> {
+    let ring = sample_rings(now())[usize::from(claude)].clone();
+    card_preview(ui, theme, view_id, ring, claude)
+}
+
+/// Cursor's card with everything long at once: names, times and lines.
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
+pub(crate) fn usage_card_long_preview(
+    ui: FamilyId,
+    theme: &Theme,
+    view_id: EntityId,
+) -> Box<dyn Element> {
+    let now = now();
+    // The sample rail draws Claude's ring, so the card hangs from that one.
+    let mut ring = sample_rings(now)[1].clone();
+    let window = |label: &str, used: f64, resets_in: i64| Window {
+        label: label.into(),
+        used_percent: used,
+        resets_at: Some(now + resets_in),
+    };
+    let soon = 20 * 3600 - 30;
+    ring.label = format!(
+        "Cursor · {}",
+        super::usage_words::account_name("System login")
+    );
+    ring.windows = vec![
+        window("5-hour", 98.0, 4 * 3600 + 46 * 60),
+        window("Monthly", 6.0, soon),
+        window("Monthly · Auto", 11.0, soon),
+        window("Monthly · Other models", 0.0, soon),
+        window("Monthly · A model with a very long name of its own", 40.0, soon),
+    ];
+    ring.lines = vec![dragent_host::agent_usage::UsageLine {
+        label: "Extra usage".into(),
+        value: "$1,250.00 of $10,000.00 a month".into(),
+    }];
+    card_preview(ui, theme, view_id, ring, true)
+}
+
+fn card_preview(
+    ui: FamilyId,
+    theme: &Theme,
+    view_id: EntityId,
+    ring: RailUsage,
+    details_open: bool,
+) -> Box<dyn Element> {
     use super::app_rail::{render_app_rail, RailOrg, RailProps, RAIL_WIDTH};
     const HEIGHT: f32 = 520.0;
     let now = now();
-    let rings = sample_rings(now);
-    let ring = rings[usize::from(claude)].clone();
     let states = States::default();
     let rail = render_app_rail(RailProps {
         theme,
@@ -735,7 +774,7 @@ pub(crate) fn usage_card_preview(
         automation_failures: 0,
         teams_needing_you: 0,
         teams_working: false,
-        usage: std::rc::Rc::new(rings),
+        usage: std::rc::Rc::new(super::usage_ring::UsageRings::sample(now)),
         usage_open: Some(ring.tag()),
         usage_menu_open: false,
         org: RailOrg {
@@ -769,7 +808,7 @@ pub(crate) fn usage_card_preview(
         states: &states,
         ring: &ring,
         recent: Some(recent),
-        details_open: claude,
+        details_open,
         now,
     });
     let page = Flex::row()
@@ -866,7 +905,7 @@ mod tests {
         ];
         let labels: Vec<_> = ordered_windows(&windows)
             .iter()
-            .map(|w| row_label(&w.label))
+            .map(|w| window_name(&w.label))
             .collect();
         assert_eq!(labels, ["5h", "Weekly", "Monthly spend"]);
     }
@@ -878,80 +917,5 @@ mod tests {
         assert_eq!(duration(2 * 86_400 + 3 * 3600 + 59), "2d 3h");
         assert_eq!(duration(2 * 3600 + 600), "2h 10m");
         assert_eq!(duration(30), "<1m");
-    }
-
-    #[test]
-    fn rings_put_weekly_outside_five_hour_inside_and_mark_other_accounts() {
-        use super::super::action::PromptAgent;
-        use dragent_host::agent_usage::{AccountUsage, Usage};
-        let now = 1_000_000;
-        let account =
-            |account: &str, label: &str, default: bool, windows: Vec<Window>| AccountUsage {
-                provider: "claude".into(),
-                account: account.into(),
-                label: label.into(),
-                default,
-                usage: (!windows.is_empty()).then(|| Usage {
-                    provider: "claude".into(),
-                    account: account.into(),
-                    windows,
-                    plan: Some("pro".into()),
-                    updated_at: now,
-                    note: None,
-                    lines: Vec::new(),
-                }),
-            };
-        let accounts = [
-            account(
-                "work",
-                "Work",
-                false,
-                vec![window("5-hour", 10.0, now + 60)],
-            ),
-            account(
-                "system",
-                "System login",
-                true,
-                vec![
-                    window("5-hour", 2.0, now + 60),
-                    window("Weekly", 18.0, now + 60),
-                ],
-            ),
-        ];
-        let installed = std::collections::HashSet::from([PromptAgent::Claude]);
-        let rings = super::super::app_rail::usage_rings(&accounts, &installed, now);
-        assert_eq!(rings.len(), 2);
-        assert_eq!(rings[0].ring_labels, ["Weekly", "5-hour"]);
-        assert!((rings[0].rings[0] - 0.82).abs() < 1e-4 && (rings[0].rings[1] - 0.98).abs() < 1e-4);
-        assert_eq!(
-            (rings[0].label.as_str(), rings[0].alternate),
-            ("Claude · System login", false)
-        );
-        assert_eq!(
-            (rings[1].label.as_str(), rings[1].alternate),
-            ("Claude · Work", true)
-        );
-
-        // An installed agent's default account with no reading: a failed ring.
-        let empty = [account("system", "System login", true, Vec::new())];
-        let rings = super::super::app_rail::usage_rings(&empty, &installed, now);
-        assert!(rings[0].failed && rings[0].label == "Claude");
-        assert!(super::super::app_rail::usage_rings(&empty, &Default::default(), now).is_empty());
-
-        // A live-check note (e.g. needs sign-in) gives a failed ring even when
-        // the agent isn't marked installed, and the card shows the note.
-        let mut noted = account("work", "Work", false, Vec::new());
-        noted.usage = Some(Usage {
-            provider: "claude".into(),
-            account: "work".into(),
-            windows: Vec::new(),
-            plan: None,
-            updated_at: now,
-            note: Some("Sign in to Claude Code".into()),
-            lines: Vec::new(),
-        });
-        let rings = super::super::app_rail::usage_rings(&[noted], &Default::default(), now);
-        assert!(rings[0].failed);
-        assert_eq!(pending_text(&rings[0]), "Sign in to Claude Code");
     }
 }

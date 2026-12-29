@@ -173,6 +173,16 @@ pub fn start() {
         if swept.folders > 0 {
             log::info!("[sweep] freed {} MB from {} idle build folders", swept.bytes / (1024 * 1024), swept.folders);
         }
+        // Windows has no `lsof`, and refuses to delete a file that is open.
+        let cleared = crate::leftovers_sweep::sweep(
+            &dragent_paths::home(),
+            SystemTime::now(),
+            |dir| !cfg!(windows) && in_use(dir),
+            |root| dragent_index::get_manager().remove_index(root),
+        );
+        if cleared != Default::default() {
+            log::info!("[leftovers] cleared data of deleted folders: {cleared:?}");
+        }
         std::thread::sleep(SWEEP_EVERY);
     });
 }

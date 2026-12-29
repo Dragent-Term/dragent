@@ -4,6 +4,11 @@ use dragent_workspace_model::DocumentRef;
 use similar::{ChangeTag, TextDiff};
 use std::sync::Arc;
 
+mod lines;
+mod text;
+pub use lines::{LineChange, LineWidths};
+pub use text::TextStore;
+
 pub const MAX_DIFF_LINES: usize = 5_000;
 
 /// These are feature-policy thresholds, not file-opening limits. A local
@@ -24,6 +29,8 @@ pub const LANGUAGE_SERVER_MAX_LINE_CHARS: usize = 20_000;
 pub struct DocumentCapabilities {
     pub byte_size: usize,
     pub line_count: usize,
+    /// While a document is edited this may be longer than its longest line,
+    /// never shorter, and never on the wrong side of a limit.
     pub longest_line_chars: usize,
     pub large_file: bool,
     pub extreme_file: bool,
@@ -40,51 +47,53 @@ impl DocumentCapabilities {
             "Large file mode: expensive language and rendering features are reduced for responsiveness.",
         )
     }
+
+    /// This is intentionally a single source of truth so individual views do
+    /// not grow unrelated size checks and arbitrary hard limits.
+    pub(crate) fn for_size(byte_size: usize, line_count: usize, longest_line_chars: usize) -> Self {
+        let large_file = byte_size >= LARGE_FILE_BYTES
+            || line_count >= LARGE_FILE_LINES
+            || longest_line_chars > LANGUAGE_SERVER_MAX_LINE_CHARS;
+        let extreme_file =
+            byte_size >= EXTREME_FILE_BYTES || longest_line_chars >= text::EXTREME_LINE_CHARS;
+
+        Self {
+            byte_size,
+            line_count,
+            longest_line_chars,
+            large_file,
+            extreme_file,
+            // Large-file rendering is viewport based: only visible rows are
+            // tokenized, so keep the existing syntax/theme palette even for
+            // extreme files. The expensive whole-buffer caches remain disabled
+            // independently below.
+            syntax_highlighting: true,
+            // Language servers auto-enable for EVERY document: the sync pipeline
+            // is async and debounced (75ms, background worker), so a large buffer
+            // no longer needs to be excluded. Large-file mode still reduces
+            // folding, guides and the minimap.
+            language_server: true,
+            folding: !large_file,
+            indentation_guides: !large_file,
+            minimap: !large_file,
+        }
+    }
 }
 
-/// Derive feature policy from the loaded text. This is intentionally a
-/// single source of truth so individual views do not grow unrelated size
-/// checks and arbitrary hard limits.
+/// Derive feature policy from the loaded text.
 pub fn capabilities_for_text(text: &str) -> DocumentCapabilities {
-    let byte_size = text.len();
-    let line_count = text.bytes().filter(|byte| *byte == b'\n').count() + 1;
-    let longest_line_chars = text
-        .split('\n')
-        .map(|line| line.chars().count())
-        .max()
-        .unwrap_or(0);
-    let large_file = byte_size >= LARGE_FILE_BYTES
-        || line_count >= LARGE_FILE_LINES
-        || longest_line_chars > LANGUAGE_SERVER_MAX_LINE_CHARS;
-    let extreme_file = byte_size >= EXTREME_FILE_BYTES || longest_line_chars >= 100_000;
-
-    DocumentCapabilities {
-        byte_size,
-        line_count,
-        longest_line_chars,
-        large_file,
-        extreme_file,
-        // Large-file rendering is viewport based: only visible rows are
-        // tokenized, so keep the existing syntax/theme palette even for
-        // extreme files. The expensive whole-buffer caches remain disabled
-        // independently below.
-        syntax_highlighting: true,
-        // Language servers auto-enable for EVERY document: the sync pipeline
-        // is async and debounced (75ms, background worker), so a large buffer
-        // no longer needs to be excluded. Large-file mode still reduces
-        // folding, guides and the minimap.
-        language_server: true,
-        folding: !large_file,
-        indentation_guides: !large_file,
-        minimap: !large_file,
-    }
+    DocumentCapabilities::for_size(
+        text.len(),
+        text.bytes().filter(|byte| *byte == b'\n').count() + 1,
+        text::longest_line(text),
+    )
 }
 
 #[derive(Clone, Debug)]
 pub struct DocumentBuffer {
     document: DocumentRef,
     base_text: Arc<str>,
-    text: String,
+    text: TextStore,
     revision: u64,
     saved_revision: u64,
     capabilities: DocumentCapabilities,
@@ -92,14 +101,15 @@ pub struct DocumentBuffer {
 
 impl DocumentBuffer {
     pub fn new(document: DocumentRef, text: String) -> Self {
-        let capabilities = capabilities_for_text(&text);
+        let base_text: Arc<str> = Arc::from(text);
+        let text = TextStore::from_shared(base_text.clone());
         Self {
             document,
-            base_text: Arc::from(text.as_str()),
+            capabilities: text.capabilities(),
+            base_text,
             text,
             revision: 0,
             saved_revision: 0,
-            capabilities,
         }
     }
 
@@ -107,7 +117,8 @@ impl DocumentBuffer {
         &self.document
     }
 
-    pub fn text(&self) -> &str {
+    /// The text; reading it as one `&str` joins it, see [`TextStore`].
+    pub fn text(&self) -> &TextStore {
         &self.text
     }
 
@@ -127,12 +138,15 @@ impl DocumentBuffer {
         self.capabilities
     }
 
-    pub fn replace_text(&mut self, text: String) -> bool {
+    pub fn replace_text(&mut self, text: impl Into<TextStore>) -> bool {
+        let text = text.into();
         if self.text == text {
+            // Sharing the editor's pieces makes the next comparison instant.
+            self.text = text;
             return false;
         }
         self.text = text;
-        self.capabilities = capabilities_for_text(&self.text);
+        self.capabilities = self.text.capabilities();
         self.revision = self.revision.wrapping_add(1);
         true
     }
@@ -141,33 +155,33 @@ impl DocumentBuffer {
     /// written to disk. External refactors use this path so the editor updates
     /// immediately without turning the synchronized text into an unsaved
     /// working copy.
-    pub fn reload_saved_text(&mut self, text: String) -> bool {
+    pub fn reload_saved_text(&mut self, text: impl Into<TextStore>) -> bool {
+        let text = text.into();
         if self.text == text {
             return false;
         }
         self.text = text;
-        self.base_text = Arc::from(self.text.as_str());
-        self.capabilities = capabilities_for_text(&self.text);
+        self.base_text = self.text.joined().clone();
+        self.capabilities = self.text.capabilities();
         self.revision = self.revision.wrapping_add(1);
         self.saved_revision = self.revision;
         true
     }
 
     pub fn revert(&mut self) {
-        self.text.clear();
-        self.text.push_str(&self.base_text);
+        self.text = TextStore::from_shared(self.base_text.clone());
         self.revision = self.revision.wrapping_add(1);
         self.saved_revision = self.revision;
-        self.capabilities = capabilities_for_text(&self.text);
+        self.capabilities = self.text.capabilities();
     }
 
     pub fn mark_saved(&mut self) {
-        self.base_text = Arc::from(self.text.as_str());
+        self.base_text = self.text.joined().clone();
         self.saved_revision = self.revision;
     }
 
     pub fn diff(&self) -> DocumentDiff {
-        if self.capabilities.large_file && self.base_text.as_ref() != self.text.as_str() {
+        if self.capabilities.large_file && self.text != *self.base_text {
             // A full diff is an O(document-size) allocation-heavy operation.
             // Keep dirty-state semantics without making every keystroke in a
             // large file re-diff the entire document.
@@ -513,7 +527,7 @@ mod tests {
     #[test]
     fn tracks_edits_and_compact_diff() {
         let mut buffer = DocumentBuffer::new(document(), "one\ntwo\nthree\n".into());
-        buffer.replace_text("one\nchanged\nthree\n".into());
+        buffer.replace_text("one\nchanged\nthree\n");
         let diff = buffer.diff();
         assert!(buffer.is_dirty());
         assert!(diff.hunks[0]
@@ -530,7 +544,7 @@ mod tests {
     fn reloading_a_saved_snapshot_keeps_the_buffer_clean() {
         let mut buffer = DocumentBuffer::new(document(), "old\n".into());
 
-        assert!(buffer.reload_saved_text("new\n".into()));
+        assert!(buffer.reload_saved_text("new\n"));
         assert_eq!(buffer.text(), "new\n");
         assert_eq!(buffer.base_text().as_ref(), "new\n");
         assert!(!buffer.is_dirty());
@@ -697,7 +711,7 @@ mod tests {
     #[test]
     fn revert_clears_dirty_state() {
         let mut buffer = DocumentBuffer::new(document(), "before".into());
-        buffer.replace_text("after".into());
+        buffer.replace_text("after");
         buffer.revert();
         assert_eq!(buffer.text(), "before");
         assert!(!buffer.is_dirty());
@@ -712,8 +726,8 @@ mod tests {
             let unit = "export const value = { nested: [1, 2, 3], enabled: true };\n";
             let source = unit.repeat(target_bytes.div_ceil(unit.len()));
             let mut buffer = DocumentBuffer::new(document(), source);
-            let mut edited = buffer.text().to_owned();
-            edited.insert(edited.len() / 2, 'x');
+            let mut edited = buffer.text().clone();
+            edited.insert(edited.len_chars() / 2, "x");
 
             let replace_started = Instant::now();
             assert!(buffer.replace_text(edited));

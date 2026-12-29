@@ -12,6 +12,9 @@ use std::sync::{OnceLock, RwLock};
 
 use sha2::{Digest, Sha256};
 
+#[cfg(not(target_family = "wasm"))]
+pub mod gone;
+
 /// Which kind of build this is.
 ///
 /// Release builds come only from the release workflow, which compiles with
@@ -44,7 +47,8 @@ pub fn is_dev() -> bool {
 }
 
 /// Keychain service for the app's own secrets (provider keys, E2EE keys,
-/// MCP and integration tokens).
+/// MCP and integration tokens). A label, not the bundle identifier: it stays
+/// the same when that changes, or saved secrets would no longer be found.
 pub fn keychain_service() -> &'static str {
     match EDITION {
         Edition::Release => "com.dragent.app",
@@ -262,7 +266,12 @@ pub const PTY_HANDOFF_VARS: [&str; 5] = [
 /// Variables naming the Dragent terminal a process runs in. The `dragent`
 /// command and agent wrappers read them; the app and its background
 /// services must not carry another terminal's identity.
-pub const HOST_TERMINAL_VARS: [&str; 2] = ["DRAGENT_HOST_WORKSPACE_ID", "DRAGENT_HOST_TERMINAL_ID"];
+pub const HOST_TERMINAL_VARS: [&str; 3] =
+    ["DRAGENT_HOST_WORKSPACE_ID", "DRAGENT_HOST_TERMINAL_ID", AGENT_COMMAND_ENV];
+
+/// Set for an agent Dragent started: the `dragent` command of the Dragent
+/// that did. Its shell may find another edition's first.
+pub const AGENT_COMMAND_ENV: &str = "DRAGENT_AGENT_COMMAND";
 
 /// The names in `present` that belong to any of `groups` (pure; see
 /// [`strip_inherited_vars`]). Windows variable names ignore case.
@@ -391,6 +400,18 @@ pub fn organisation_dir_for(id: &str) -> PathBuf {
 
 pub fn organisation_dir() -> PathBuf {
     organisation_dir_for(&organisation_id())
+}
+
+/// Where chats without a project work.
+pub fn chats_home() -> PathBuf {
+    organisation_dir().join("home")
+}
+
+/// `path` is [`chats_home`] or inside it, however it is spelled. It is no
+/// project, and belongs to none a folder above it may be. Reads the disk.
+pub fn in_chats_home(path: &Path) -> bool {
+    let home = chats_home();
+    path.starts_with(&home) || home.canonicalize().is_ok_and(|real| path.starts_with(real))
 }
 
 #[cfg(test)]

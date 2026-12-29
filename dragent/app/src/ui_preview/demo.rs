@@ -237,12 +237,15 @@ fn settings_state(state: &str) -> Vec<crate::settings::SettingsAction> {
         ],
         // The preview before Dragent's skills go into the shared folders.
         "skills_confirm" => vec![A::InstallAgentSkill("dragent-browser".into())],
-        "voice_legacy" => Vec::new(),
-        "voice_system" => vec![A::SelectVoiceBackend(
-            crate::settings::voice_settings::VoiceBackend::System,
-        )],
+        "voice_words" => Vec::new(),
+        "voice_system" => vec![A::Voice(crate::settings::pages::voice::VoiceAct::UseSystem)],
         "mcp_form" => vec![A::ShowMcpForm(None)],
-        "behavior_agents" => Vec::new(),
+        "behavior_agents" | "behavior_closed" => Vec::new(),
+        "behavior_helper" => vec![A::TogglePicker(crate::settings::pages::terminal_agent::MENU.into())],
+        "writer_menu" => vec![A::TogglePicker(crate::settings::pages::commit_agent::MENU.into())],
+        "writer_picked" => vec![A::CommitAgent(crate::settings::pages::terminal_agent::TerminalAgentAct::Agent(
+            crate::workspace::PromptAgent::OpenCode,
+        ))],
         "behavior_picker" => vec![A::TogglePicker("default_agent".into())],
         "computer_reset" => vec![A::RequestComputerPermissionReset],
         "skills_menu" => crate::agent::skill_discovery::skills_for_scope(None)
@@ -519,15 +522,9 @@ impl DemoViews {
                     "dark"
                 }
                 .into();
-                // The search inputs cache their colours: re-theme them too.
-                let themed = view.theme();
-                for editor in view.agent_accounts.editors.all().map(|e| e.clone()) {
-                    c.update_view(&editor, |e, ectx| e.set_theme(themed, ectx));
-                }
-                for editor in [view.search_editor.clone(), view.projects_search_editor.clone()] {
-                    c.update_view(&editor, |e, ectx| e.set_theme(themed, ectx));
-                }
+                view.retheme_settings_editors(c);
                 // A dialog from an earlier scene would cover this one.
+                view.pending_agent_change = None;
                 view.mcp_form = None;
                 view.skill_draft = None;
                 view.expanded_skill = None;
@@ -545,13 +542,21 @@ impl DemoViews {
                         view.ensure_git_editors(c)
                     }
                     SettingsSection::ComputerUse => view.refresh_computer_permissions(c),
+                    SettingsSection::Voice => {
+                        view.ensure_voice_fields(c);
+                        view.voice_page.microphones = vec![("desk".into(), "Desk microphone".into())];
+                    }
                     SettingsSection::CodeIndex => view.ensure_ignore_editor(c),
                     SettingsSection::Projects => view.keep_project_selected(c),
                     _ => {}
                 }
-                if matches!(scene, DemoScene::SettingsAfter(SettingsSection::Voice, "voice_legacy")) {
-                    view.app_settings.voice.stt_model = "whisper-1".into();
-                    view.app_settings.voice.user_models = vec!["custom-whisper-small".into()];
+                if matches!(scene, DemoScene::SettingsAfter(SettingsSection::Voice, "voice_words")) {
+                    view.app_settings.voice.words = vec![
+                        crate::settings::voice_settings::Word {
+                            word: "Kubernetes".into(),
+                            heard_as: vec!["cooper netties".into()],
+                        },
+                    ];
                 }
                 for action in &actions {
                     view.handle_action(action, c);
@@ -594,10 +599,11 @@ impl DemoViews {
                 }
                 // Behavior's agent sections sit below the fold.
                 use warpui_core::units::IntoPixels as _;
-                let behavior = matches!(scene, DemoScene::SettingsAfter(_, state) if state.starts_with("behavior") || state.starts_with("accounts_new_chat"));
+                let behavior = matches!(scene, DemoScene::SettingsAfter(_, state) if (state.starts_with("behavior") && !matches!(state, "behavior_helper" | "behavior_closed_light")) || state.starts_with("accounts_new_chat"));
                 // Appearance's Typography group sits under the theme grid.
                 let typography = matches!(scene, DemoScene::SettingsAfter(_, state) if state.starts_with("typography"));
-                let offset = if behavior { 880.0 } else if typography { 1900.0 } else { 0.0 };
+                let writer = matches!(scene, DemoScene::SettingsAfter(_, state) if state.starts_with("writer"));
+                let offset = if behavior || writer { 880.0 } else if typography { 1900.0 } else { 0.0 };
                 view.content_scroll.scroll_to(offset.into_pixels());
                 c.notify();
             });
@@ -740,7 +746,7 @@ impl DemoViews {
             WindowPreviewScreen::Home => {}
             WindowPreviewScreen::Automations => {
                 ctx.update_view(&self.automations, |view, c| {
-                    view.set_preview_theme(theme, c)
+                    view.set_theme(theme, c)
                 });
             }
             WindowPreviewScreen::Settings => {
@@ -770,14 +776,13 @@ impl DemoViews {
             }
             ThemedScreen::Automations => {
                 ctx.update_view(&self.automations, |view, c| {
-                    view.set_preview_theme(theme, c)
+                    view.set_theme(theme, c)
                 });
             }
             ThemedScreen::Settings => {
                 self.prepare(DemoScene::Settings(SettingsSection::General), ctx);
                 ctx.update_view(&self.settings, |view, c| {
-                    view.theme_id = theme_id.into();
-                    c.notify();
+                    view.follow_theme(theme_id, c);
                 });
             }
         }

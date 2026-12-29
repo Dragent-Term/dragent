@@ -1,5 +1,6 @@
 import { ResourceRow as MachineRowShell, countLabel } from "../../components/ResourceRow";
 import type { ReactNode } from "react";
+import { useLingui } from "@lingui/react";
 import {
   AgentMark,
   BrowserMark,
@@ -9,37 +10,57 @@ import {
   type AgentDotState,
 } from "../../components";
 import type { MachineSummary, RelayTab } from "../../transport/relayCatalog";
+import { shownAgent } from "../../transport/relayCatalog";
 import {
   countNeeds,
   mostUrgent,
-  needLabel,
-  needsSummary,
   statusDot,
+  type Need,
   type NeedCounts,
 } from "../../machines/attention";
 
+type TFn = (id: string, message: string, values?: Record<string, string | number>) => string;
+
+/** Localized `needLabel` (machines/attention carries the English-only original). */
+export function needLabelLocalized(t: TFn, need: Need, counts: NeedCounts): string {
+  if (need === "needs_input") return t("machines.attention.needs-input", "{count, plural, one {# needs input} other {# need input}}", { count: counts.needsInput });
+  if (need === "failed") return t("machines.attention.failed", "{count} failed", { count: counts.failed });
+  return t("machines.attention.to-review", "{count} to review", { count: counts.review });
+}
+
+/** Localized `needsSummary`. */
+export function needsSummaryLocalized(t: TFn, counts: NeedCounts): string | null {
+  const parts = (["needs_input", "failed", "review"] as const)
+    .filter((need) => (need === "needs_input" ? counts.needsInput : need === "failed" ? counts.failed : counts.review) > 0)
+    .map((need) => needLabelLocalized(t, need, counts));
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 export { ResourceRow as MachineRowShell, countLabel } from "../../components/ResourceRow";
 
-function lastSeenLabel(lastSeenAt: number): string {
+function lastSeenLabel(t: TFn, lastSeenAt: number): string {
   const age = Date.now() - lastSeenAt;
-  if (!Number.isFinite(age) || age < 0) return "seen just now";
-  if (age < 60_000) return "seen just now";
+  if (!Number.isFinite(age) || age < 0) return t("machines.rows.seen-just-now", "seen just now");
+  if (age < 60_000) return t("machines.rows.seen-just-now", "seen just now");
   const minutes = Math.floor(age / 60_000);
-  if (minutes < 60) return `last seen ${minutes}m ago`;
+  if (minutes < 60) return t("machines.rows.last-seen-minutes", "last seen {count}m ago", { count: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `last seen ${hours}h ago`;
-  return `last seen ${Math.floor(hours / 24)}d ago`;
+  if (hours < 24) return t("machines.rows.last-seen-hours", "last seen {count}h ago", { count: hours });
+  return t("machines.rows.last-seen-days", "last seen {count}d ago", { count: Math.floor(hours / 24) });
 }
 
 /** §6.3: a same-account desktop this phone has no pin for. No name, no catalog. */
 export function PairDesktopRow({ onPair }: { onPair: () => void }) {
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   return (
     <MachineRowShell
       icon="monitor"
       dot="idle"
-      title="Pair this desktop to open it"
-      detail="Same-account desktop · not paired on this phone"
-      accessibilityLabel="Pair this desktop to open it, same-account desktop, not paired on this phone"
+      title={t("machines.rows.pair-title", "Pair this desktop to open it")}
+      detail={t("machines.rows.pair-detail", "Same-account desktop · not paired on this phone")}
+      accessibilityLabel={t("machines.rows.pair-accessibility", "Pair this desktop to open it, same-account desktop, not paired on this phone")}
       onPress={onPair}
       fullBleed
     />
@@ -57,27 +78,30 @@ export function MachineRow({
   needs?: NeedCounts | undefined;
   onOpen: (deviceId: string) => void;
 }) {
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const urgent = machine.online && needs ? mostUrgent(needs) : null;
-  const summary = machine.online && needs ? needsSummary(needs) : null;
+  const summary = machine.online && needs ? needsSummaryLocalized(t, needs) : null;
   // Online and offline both say so under the name, mirroring each other.
   const detail = machine.online
-    ? `Online · ${machine.platform}`
-    : `Offline · ${machine.platform} · ${lastSeenLabel(machine.last_seen_at)}`;
+    ? t("machines.rows.online-platform", "Online · {platform}", { platform: machine.platform })
+    : t("machines.rows.offline-platform", "Offline · {platform} · {lastSeen}", { platform: machine.platform, lastSeen: lastSeenLabel(t, machine.last_seen_at) });
   return (
     <MachineRowShell
       icon="monitor"
       dot={machine.online ? "online" : "idle"}
       title={machine.name}
-      detail={machine.version ? `${detail} · v${machine.version}` : detail}
-      accessibilityLabel={`${machine.name}, ${machine.online ? "online" : "offline"}, ${machine.platform}${summary ? `, ${summary}` : ""}`}
+      detail={machine.version ? t("machines.rows.detail-version", "{detail} · v{version}", { detail, version: machine.version }) : detail}
+      accessibilityLabel={t("machines.rows.machine-accessibility", "{name}, {state}, {platform}{summary}", { name: machine.name, state: machine.online ? t("machines.rows.online", "online") : t("machines.rows.offline", "offline"), platform: machine.platform, summary: summary ? t("machines.rows.machine-accessibility-summary", ", {summary}", { summary }) : "" })}
       onPress={() => onOpen(machine.device_id)}
       fullBleed
       trailing={
         urgent && needs ? (
           <StatusBadge
-            label={needLabel(urgent, needs)}
+            label={needLabelLocalized(t, urgent, needs)}
             tone={urgent === "review" ? "success" : "danger"}
-            accessibilityLabel={summary ?? needLabel(urgent, needs)}
+            accessibilityLabel={summary ?? needLabelLocalized(t, urgent, needs)}
           />
         ) : undefined
       }
@@ -99,17 +123,19 @@ export function LiveProjectRow({
   needs?: NeedCounts | undefined;
   onOpen: () => void;
 }) {
-  const summary = needs ? needsSummary(needs) : null;
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
+  const summary = needs ? needsSummaryLocalized(t, needs) : null;
   const detail =
-    `${countLabel(workspaceCount, "workspace", "workspaces")} · ` +
-    countLabel(tabCount, "open tab", "open tabs");
+    t("machines.rows.project-detail", "{workspaces} · {tabs}", { workspaces: t("machines.rows.workspace-count", "{count, plural, one {# workspace} other {# workspaces}}", { count: workspaceCount }), tabs: t("machines.rows.open-tab-count", "{count, plural, one {# open tab} other {# open tabs}}", { count: tabCount }) });
   return (
     <MachineRowShell
       icon="folder"
       dot={needs ? statusDot(needs) : null}
       title={name}
       detail={detail}
-      accessibilityLabel={`${name}, ${summary ? `${summary}, ` : ""}${detail}`}
+      accessibilityLabel={t("machines.rows.project-accessibility", "{name}, {summary}{detail}", { name, summary: summary ? t("machines.rows.comma-summary", "{summary}, ", { summary }) : "", detail })}
       onPress={onOpen}
     />
   );
@@ -129,15 +155,18 @@ export function LiveWorkspaceRow({
   needs?: NeedCounts | undefined;
   onOpen: () => void;
 }) {
-  const summary = needs ? needsSummary(needs) : null;
-  const detail = `${branch} · ${countLabel(tabCount, "open tab", "open tabs")}`;
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
+  const summary = needs ? needsSummaryLocalized(t, needs) : null;
+  const detail = t("machines.rows.workspace-detail", "{branch} · {tabs}", { branch, tabs: t("machines.rows.open-tab-count", "{count, plural, one {# open tab} other {# open tabs}}", { count: tabCount }) });
   return (
     <MachineRowShell
       icon="branch"
       dot={needs ? statusDot(needs) : null}
       title={name}
       detail={detail}
-      accessibilityLabel={`${name}, branch ${branch}, ${summary ? `${summary}, ` : ""}${detail}`}
+      accessibilityLabel={t("machines.rows.workspace-accessibility", "{name}, branch {branch}, {summary}{detail}", { name, branch, summary: summary ? t("machines.rows.comma-summary", "{summary}, ", { summary }) : "", detail })}
       onPress={onOpen}
     />
   );
@@ -147,15 +176,16 @@ function liveAgentDot(tab: RelayTab): AgentDotState {
   return statusDot(countNeeds([tab])) ?? "idle";
 }
 
-function liveTabKindLabel(tab: RelayTab): string {
-  if (tab.kind === "agent") return tab.agent_kind ? `${tab.agent_kind} tab` : "Agent tab";
-  if (tab.kind === "terminal") return tab.agent_kind ? `Terminal · ${tab.agent_kind}` : "Terminal tab";
-  if (tab.kind === "browser") return "Browser tab";
-  return "Settings tab";
+function liveTabKindLabel(t: TFn, tab: RelayTab): string {
+  const agent = shownAgent(tab);
+  if (tab.kind === "agent") return agent ? t("machines.rows.agent-kind-tab", "{agent} tab", { agent }) : t("machines.rows.agent-tab", "Agent tab");
+  if (tab.kind === "terminal") return tab.agent_kind ? t("machines.rows.terminal-kind", "Terminal · {agent}", { agent: tab.agent_kind }) : t("machines.rows.terminal-tab", "Terminal tab");
+  if (tab.kind === "browser") return t("machines.rows.browser-tab", "Browser tab");
+  return t("machines.rows.settings-tab", "Settings tab");
 }
 
 function liveTabMark(tab: RelayTab): ReactNode {
-  const agent = (tab.agent_kind ?? "").trim().toLowerCase();
+  const agent = (shownAgent(tab) ?? "").trim().toLowerCase();
   if (tab.kind === "agent" || (tab.kind === "terminal" && agent !== "")) {
     if (agent !== "") {
       return <AgentMark agent={agent} size={22} />;
@@ -176,10 +206,13 @@ export function LiveTabRow({
   context: string;
   onOpen: () => void;
 }) {
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const dot = liveAgentDot(tab);
-  const kindLabel = liveTabKindLabel(tab);
+  const kindLabel = liveTabKindLabel(t, tab);
   const live = dot !== "idle" ? agentStateLabel(dot) : null;
-  const detail = `${context} · ${kindLabel}${live ? ` · ${live}` : ""}`;
+  const detail = t("machines.rows.tab-detail", "{context} · {kind}{live}", { context, kind: kindLabel, live: live ? t("machines.rows.tab-detail-live", " · {live}", { live }) : "" });
   const mark = liveTabMark(tab);
   return (
     <MachineRowShell
@@ -188,7 +221,7 @@ export function LiveTabRow({
       dot={dot}
       title={tab.title || kindLabel}
       detail={detail}
-      accessibilityLabel={`${kindLabel}: ${tab.title || kindLabel}, ${detail}`}
+      accessibilityLabel={t("machines.rows.tab-accessibility", "{kind}: {title}, {detail}", { kind: kindLabel, title: tab.title || kindLabel, detail })}
       onPress={onOpen}
     />
   );

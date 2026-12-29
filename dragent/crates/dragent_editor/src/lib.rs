@@ -12,12 +12,13 @@ mod language;
 mod language_services;
 mod line_changes;
 mod syntax_highlight;
+mod syntax_tree;
 
 pub use breakpoints::{Breakpoint, BreakpointRegistry, BreakpointState, BreakpointStore};
 pub use buffer_search::{find_buffer_matches, BufferMatch, BufferSearchOptions};
-pub use comment_context::comment_style_at;
+pub use comment_context::{comment_style_at, comments_follow_structure};
 pub use file_kind::FileKind;
-pub use folding::{FoldIndex, FoldParser, FoldRegion, FoldRegionKind, FoldState};
+pub use folding::{FoldIndex, FoldRegion, FoldRegionKind, FoldState};
 pub use guides::IndentGuideIndex;
 pub use highlighting::{HighlightSpan, HighlightState, LexicalHighlighter, TokenKind};
 pub use intelligence::{
@@ -35,3 +36,4 @@ pub use syntax_highlight::{
     grammar_for, grammar_for_fence, highlight_document, highlight_document_cached,
     DocumentHighlights,
 };
+pub use syntax_tree::SyntaxTree;

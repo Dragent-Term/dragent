@@ -33,8 +33,8 @@ pub fn render_members(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
         view,
         theme,
         app,
-        "Members",
-        "Invite teammates, assign roles, and manage who can access this organisation.",
+        &crate::i18n::translate("settings.org.members-title", "Members"),
+        &crate::i18n::translate("settings.org.members-caption", "Invite teammates, assign roles, and manage who can access this organisation."),
         |view, theme, store, account| members_body(view, theme, store, account),
     )
 }
@@ -44,8 +44,8 @@ pub fn render_teams(view: &SettingsView, theme: &Theme, app: &AppContext) -> Box
         view,
         theme,
         app,
-        "Teams",
-        "Group the organisation's members into teams.",
+        &crate::i18n::translate("settings.org.teams-title", "Teams"),
+        &crate::i18n::translate("settings.org.teams-caption", "Group the organisation's members into teams."),
         |view, theme, store, _| teams_body(view, theme, store),
     )
 }
@@ -55,8 +55,8 @@ pub fn render_billing(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
         view,
         theme,
         app,
-        "Billing & Usage",
-        "The organisation's plan, your usage this cycle, and credits.",
+        &crate::i18n::translate("settings.org.billing-title", "Billing & Usage"),
+        &crate::i18n::translate("settings.org.billing-caption", "The organisation's plan, your usage this cycle, and credits."),
         |view, theme, store, account| billing_body(view, theme, store, account),
     )
 }
@@ -75,7 +75,6 @@ fn org_page(
     let mut col = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(4.0)
         .with_child(page_header(theme, ui, title, caption));
 
     if crate::api::is_local_mode() {
@@ -89,8 +88,8 @@ fn org_page(
             .with_child(empty_state(
                 theme,
                 ui,
-                "Sign in to manage your organisation",
-                "Organisations, teammates, and billing belong to your Dragent account.",
+                &crate::i18n::translate("settings.org.signin-title", "Sign in to manage your organisation"),
+                &crate::i18n::translate("settings.org.signin-desc", "Organisations, teammates, and billing belong to your Dragent account."),
             ))
             .with_child(
                 Container::new(
@@ -99,7 +98,7 @@ fn org_page(
                         ui,
                         view.view_id,
                         view.hover("org_signin"),
-                        "Sign in with browser",
+                        &crate::i18n::translate("settings.org.signin-button", "Sign in with browser"),
                         SettingsAction::SignIn,
                     ))
                     .left()
@@ -117,14 +116,17 @@ fn org_page(
     if store.organizations.is_none() {
         col = col.with_children(messages(view, theme, store));
         let (headline, detail) = if store.loading || store.error.is_none() {
-            ("Loading your organisation…", "")
+            (
+                crate::i18n::translate("settings.org.loading-org", "Loading your organisation…"),
+                String::new(),
+            )
         } else {
             (
-                "Couldn't load your organisation",
-                "Check your connection and try again.",
+                crate::i18n::translate("settings.org.load-failed", "Couldn't load your organisation").to_string(),
+                crate::i18n::translate("settings.org.load-failed-desc", "Check your connection and try again.").to_string(),
             )
         };
-        col = col.with_child(empty_state(theme, ui, headline, detail));
+        col = col.with_child(empty_state(theme, ui, &headline, &detail));
         if !store.loading {
             col = col.with_child(
                 Container::new(secondary_button(
@@ -132,7 +134,7 @@ fn org_page(
                     ui,
                     view.view_id,
                     view.hover("org_retry"),
-                    "Try again",
+                    &crate::i18n::translate("settings.org.try-again", "Try again"),
                     SettingsAction::OrgRefresh,
                 ))
                 .with_padding_top(12.0)
@@ -152,8 +154,8 @@ fn org_page(
             .with_child(empty_state(
                 theme,
                 ui,
-                "You're not in an organisation",
-                "Create one above, or accept an invitation from a teammate.",
+                &crate::i18n::translate("settings.org.no-org-title", "You're not in an organisation"),
+                &crate::i18n::translate("settings.org.no-org-desc", "Create one above, or accept an invitation from a teammate."),
             ))
             .finish();
     }
@@ -180,15 +182,15 @@ fn org_context(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Box<dyn 
                         capitalize(if b.tier.is_empty() { "free" } else { &b.tier })
                     )
                 })
-                .unwrap_or_else(|| "Loading plan…".into());
+                .unwrap_or_else(|| crate::i18n::translate("settings.org.loading-plan-context", "Loading plan…").into());
             (
                 org.name.clone(),
                 format!("{}  \u{00B7}  {plan}", role.label()),
             )
         }
         None => (
-            "No organisation".to_string(),
-            "Create or join one to collaborate.".to_string(),
+            crate::i18n::translate("settings.org.no-org-name", "No organisation").to_string(),
+            crate::i18n::translate("settings.org.no-org-hint", "Create or join one to collaborate.").to_string(),
         ),
     };
 
@@ -221,10 +223,10 @@ fn org_context(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Box<dyn 
             ui,
             id,
             view.hover("org_refresh"),
-            if store.loading {
-                "Refreshing…"
+            &if store.loading {
+                crate::i18n::translate("settings.org.refreshing", "Refreshing…")
             } else {
-                "Refresh"
+                crate::i18n::translate("settings.org.refresh", "Refresh")
             },
             SettingsAction::OrgRefresh,
         ))
@@ -233,10 +235,10 @@ fn org_context(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Box<dyn 
             ui,
             id,
             view.hover("org_switcher"),
-            if view.org.switcher_open {
-                "Close"
+            &if view.org.switcher_open {
+                crate::i18n::translate("settings.org.close-switcher", "Close")
             } else {
-                "Switch organisation"
+                crate::i18n::translate("settings.org.switch-organisation", "Switch organisation")
             },
             SettingsAction::OrgToggleSwitcher,
         ))
@@ -253,7 +255,8 @@ fn org_context(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Box<dyn 
             .with_child(actions)
             .finish(),
     )
-    .with_uniform_padding(16.0)
+    .with_horizontal_padding(crate::settings::widgets::ROW_INSET_X)
+            .with_vertical_padding(crate::settings::widgets::ROW_INSET_Y)
     .finish();
 
     if !view.org.switcher_open && store.active.is_some() {
@@ -264,21 +267,21 @@ fn org_context(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Box<dyn 
     for org in store.organizations.iter().flatten() {
         let current = store.active.as_ref().is_some_and(|a| a.id == org.id);
         let trailing = if current {
-            pill(ui, "Current", theme.accent)
+            pill(ui, &crate::i18n::translate("settings.org.current", "Current"), theme.accent)
         } else if store.is_busy("switch") {
-            label(ui, "Switching…", 12.5, theme.sub_text())
+            label(ui, &crate::i18n::translate("settings.org.switching", "Switching…"), 12.5, theme.sub_text())
         } else {
             secondary_button(
                 theme,
                 ui,
                 id,
                 view.hover(&format!("org_switch_{}", org.id)),
-                "Switch",
+                &crate::i18n::translate("settings.org.switch", "Switch"),
                 SettingsAction::OrgSwitch(org.id.clone()),
             )
         };
         rows.push(list_row(
-            two_line(theme, ui, &org.name, OrgRole::parse(&org.role).label()),
+            two_line(theme, ui, &org.name, &OrgRole::parse(&org.role).label()),
             trailing,
         ));
     }
@@ -302,10 +305,10 @@ fn create_org_row(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Box<d
                 ui,
                 id,
                 view.hover("org_create"),
-                if store.is_busy("org_create") {
-                    "Creating…"
+                &if store.is_busy("org_create") {
+                    crate::i18n::translate("settings.org.creating", "Creating…")
                 } else {
-                    "Create organisation"
+                    crate::i18n::translate("settings.org.create-organisation", "Create organisation")
                 },
                 SettingsAction::OrgCreate,
             ))
@@ -314,7 +317,7 @@ fn create_org_row(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Box<d
                 ui,
                 id,
                 view.hover("org_create_cancel"),
-                "Cancel",
+                &crate::i18n::translate("settings.org.cancel", "Cancel"),
                 SettingsAction::OrgToggleCreate,
             ))
             .finish(),
@@ -323,7 +326,7 @@ fn create_org_row(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Box<d
             ui,
             id,
             view.hover("org_create_open"),
-            "+ New organisation",
+            &crate::i18n::translate("settings.org.new-organisation", "+ New organisation"),
             SettingsAction::OrgToggleCreate,
         ),
     };
@@ -346,7 +349,7 @@ fn my_invitations(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<B
         .map(|inv| {
             let key = format!("respond:{}", inv.id);
             let buttons: Box<dyn Element> = if store.is_busy(&key) {
-                label(ui, "Working…", 12.5, theme.sub_text())
+                label(ui, &crate::i18n::translate("settings.org.working-invite", "Working…"), 12.5, theme.sub_text())
             } else {
                 Flex::row()
                     .with_main_axis_size(MainAxisSize::Min)
@@ -356,7 +359,7 @@ fn my_invitations(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<B
                         ui,
                         id,
                         view.hover(&format!("inv_accept_{}", inv.id)),
-                        "Accept",
+                        &crate::i18n::translate("settings.org.accept", "Accept"),
                         SettingsAction::OrgRespondInvitation {
                             id: inv.id.clone(),
                             accept: true,
@@ -367,7 +370,7 @@ fn my_invitations(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<B
                         ui,
                         id,
                         view.hover(&format!("inv_reject_{}", inv.id)),
-                        "Decline",
+                        &crate::i18n::translate("settings.org.decline", "Decline"),
                         SettingsAction::OrgRespondInvitation {
                             id: inv.id.clone(),
                             accept: false,
@@ -375,10 +378,7 @@ fn my_invitations(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<B
                     ))
                     .finish()
             };
-            let text = format!(
-                "You've been invited to join an organisation as {}.",
-                OrgRole::parse(&inv.role).label()
-            );
+            let text = crate::i18n::translate_fmt("settings.org.you-ve-been-invited-to-join-an-organisation-as", "You've been invited to join an organisation as {value}.", &[("value", &(OrgRole::parse(&inv.role).label()).to_string())]);
             Container::new(tinted(
                 theme.accent,
                 list_row(label(ui, &text, 13.0, theme.main_text()), buttons),
@@ -398,7 +398,7 @@ fn messages(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box<dyn
             ui,
             view.view_id,
             view.hover("org_dismiss"),
-            "Dismiss",
+            &crate::i18n::translate("settings.org.dismiss", "Dismiss"),
             SettingsAction::OrgDismissMessage,
         )
     };
@@ -447,16 +447,16 @@ fn members_body(
     out.push(group_label(
         theme,
         ui,
-        &format!("Members  \u{00B7}  {}", members.len()),
+        &crate::i18n::translate_fmt("settings.org.members", "Members  ·  {value}", &[("value", &(members.len()).to_string())]),
     ));
     if members.is_empty() {
         out.push(muted(
             ui,
             theme,
-            if store.loading {
-                "Loading members…"
+            &if store.loading {
+                crate::i18n::translate("settings.org.loading-members", "Loading members…")
             } else {
-                "No members found."
+                crate::i18n::translate("settings.org.no-members", "No members found.")
             },
         ));
     } else {
@@ -484,21 +484,21 @@ fn members_body(
                 vec![setting_row(
                     theme,
                     ui,
-                    "Leave organisation",
-                    Some(if armed {
-                        "Click again to confirm. You'll lose access until someone invites you back."
+                    &crate::i18n::translate("settings.org.leave-title", "Leave organisation"),
+                    Some(&if armed {
+                        crate::i18n::translate("settings.org.leave-armed-desc", "Click again to confirm. You'll lose access until someone invites you back.")
                     } else {
-                        "You'll lose access to its members, teams, and shared credits."
+                        crate::i18n::translate("settings.org.leave-desc", "You'll lose access to its members, teams, and shared credits.")
                     }),
                     if store.is_busy("leave") {
-                        label(ui, "Leaving…", 12.5, theme.sub_text())
+                        label(ui, &crate::i18n::translate("settings.org.leaving", "Leaving…"), 12.5, theme.sub_text())
                     } else {
                         danger_button(
                             theme,
                             ui,
                             id,
                             view.hover("org_leave"),
-                            if armed { "Confirm leave" } else { "Leave" },
+                            &if armed { crate::i18n::translate("settings.org.confirm-leave", "Confirm leave") } else { crate::i18n::translate("settings.org.leave-button", "Leave") },
                             SettingsAction::OrgLeave,
                         )
                     },
@@ -509,12 +509,12 @@ fn members_body(
         );
     }
 
-    out.push(group_label(theme, ui, "Invitations"));
+    out.push(group_label(theme, ui, &crate::i18n::translate("settings.org.invitations-group", "Invitations")));
     if !store.is_paid() {
         out.push(upgrade_gate(
             view,
             theme,
-            "invite teammates",
+            &crate::i18n::translate("settings.org.action-invite-teammates", "invite teammates"),
             role == OrgRole::Owner,
         ));
         return out;
@@ -523,7 +523,7 @@ fn members_body(
         out.push(muted(
             ui,
             theme,
-            "Only an admin or owner can invite members or view sent invitations.",
+            &crate::i18n::translate("settings.org.invite-no-permission", "Only an admin or owner can invite members or view sent invitations."),
         ));
         return out;
     }
@@ -548,10 +548,10 @@ fn members_body(
                 ui,
                 id,
                 view.hover("org_invite"),
-                if store.is_busy("invite") {
-                    "Sending…"
+                &if store.is_busy("invite") {
+                    crate::i18n::translate("settings.org.sending-invite", "Sending…")
                 } else {
-                    "Send invite"
+                    crate::i18n::translate("settings.org.send-invite", "Send invite")
                 },
                 SettingsAction::OrgInvite,
             ))
@@ -563,11 +563,12 @@ fn members_body(
         invite_rows.push(
             Container::new(label(
                 ui,
-                "No invitations sent yet.",
+                &crate::i18n::translate("settings.org.no-invites", "No invitations sent yet."),
                 12.5,
                 theme.sub_text(),
             ))
-            .with_uniform_padding(16.0)
+            .with_horizontal_padding(crate::settings::widgets::ROW_INSET_X)
+            .with_vertical_padding(crate::settings::widgets::ROW_INSET_Y)
             .finish(),
         );
     }
@@ -595,7 +596,7 @@ fn member_row(
         member.email.clone()
     };
     let joined = if member.created_at > 0 {
-        format!("Joined {}", format_date(member.created_at))
+        crate::i18n::translate_fmt("settings.org.joined", "Joined {value}", &[("value", &(format_date(member.created_at)).to_string())])
     } else {
         String::new()
     };
@@ -610,9 +611,9 @@ fn member_row(
     let busy = store.is_busy(&format!("role:{}", member.user_id))
         || store.is_busy(&format!("remove:{}", member.user_id));
     let trailing: Box<dyn Element> = if their_role == OrgRole::Owner {
-        pill(ui, "Owner", theme.accent)
+        pill(ui, &crate::i18n::translate("settings.org.owner", "Owner"), theme.accent)
     } else if busy {
-        label(ui, "Saving…", 12.5, theme.sub_text())
+        label(ui, &crate::i18n::translate("settings.org.saving", "Saving…"), 12.5, theme.sub_text())
     } else if my_role.can_manage() && !is_me {
         let uid = member.user_id.clone();
         let armed = view.org.confirm.as_deref() == Some(format!("remove:{uid}").as_str());
@@ -635,12 +636,12 @@ fn member_row(
                 ui,
                 id,
                 view.hover(&format!("org_remove_{}", member.user_id)),
-                if armed { "Confirm remove" } else { "Remove" },
+                &if armed { crate::i18n::translate("settings.org.confirm-remove", "Confirm remove").to_string() } else { crate::i18n::translate("settings.org.remove-member", "Remove") },
                 SettingsAction::OrgRemoveMember(member.user_id.clone()),
             ))
             .finish()
     } else {
-        pill(ui, their_role.label(), theme.sub_text())
+        pill(ui, &their_role.label(), theme.sub_text())
     };
     list_row(identity, trailing)
 }
@@ -665,14 +666,14 @@ fn invitation_row(
     }
     let key = format!("cancel:{}", inv.id);
     let trailing = if store.is_busy(&key) {
-        label(ui, "Cancelling…", 12.5, theme.sub_text())
+        label(ui, &crate::i18n::translate("settings.org.cancelling", "Cancelling…"), 12.5, theme.sub_text())
     } else if inv.is_open() {
         secondary_button(
             theme,
             ui,
             view.view_id,
             view.hover(&format!("inv_cancel_{}", inv.id)),
-            "Cancel",
+            &crate::i18n::translate("settings.org.cancel", "Cancel"),
             SettingsAction::OrgCancelInvitation(inv.id.clone()),
         )
     } else {
@@ -714,11 +715,11 @@ fn teams_body(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box<d
     let mut out = Vec::new();
 
     if !store.is_paid() {
-        out.push(group_label(theme, ui, "Teams"));
+        out.push(group_label(theme, ui, &crate::i18n::translate("settings.org.teams-gate-group", "Teams")));
         out.push(upgrade_gate(
             view,
             theme,
-            "create teams",
+            &crate::i18n::translate("settings.org.action-create-teams", "create teams"),
             role == OrgRole::Owner,
         ));
         return out;
@@ -727,7 +728,7 @@ fn teams_body(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box<d
     let teams: &[Team] = store.teams.as_deref().unwrap_or_default();
     if role.can_manage() {
         if let Some(editors) = &view.org.editors {
-            out.push(group_label(theme, ui, "New team"));
+            out.push(group_label(theme, ui, &crate::i18n::translate("settings.org.new-team-group", "New team")));
             let form = Wrap::row()
                 .with_main_axis_size(MainAxisSize::Max)
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -739,10 +740,10 @@ fn teams_body(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box<d
                     ui,
                     id,
                     view.hover("team_create"),
-                    if store.is_busy("team_create") {
-                        "Creating…"
+                    &if store.is_busy("team_create") {
+                        crate::i18n::translate("settings.org.creating-team", "Creating…").to_string()
                     } else {
-                        "Create team"
+                        crate::i18n::translate("settings.org.create-team", "Create team")
                     },
                     SettingsAction::TeamCreate,
                 ))
@@ -757,17 +758,17 @@ fn teams_body(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box<d
     out.push(group_label(
         theme,
         ui,
-        &format!("Teams  \u{00B7}  {}", teams.len()),
+        &crate::i18n::translate_fmt("settings.org.teams", "Teams  ·  {value}", &[("value", &(teams.len()).to_string())]),
     ));
     if teams.is_empty() {
         out.push(empty_state(
             theme,
             ui,
-            "No teams yet",
-            if role.can_manage() {
-                "Create a team to group members of this organisation."
+            &crate::i18n::translate("settings.org.no-teams", "No teams yet"),
+            &if role.can_manage() {
+                crate::i18n::translate("settings.org.no-teams-manage", "Create a team to group members of this organisation.")
             } else {
-                "An admin or owner can create teams for this organisation."
+                crate::i18n::translate("settings.org.no-teams-readonly", "An admin or owner can create teams for this organisation.")
             },
         ));
         return out;
@@ -777,7 +778,7 @@ fn teams_body(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box<d
         .map(|team| {
             let key = format!("team:{}", team.id);
             let trailing = if store.is_busy(&key) {
-                label(ui, "Deleting…", 12.5, theme.sub_text())
+                label(ui, &crate::i18n::translate("settings.org.deleting-team", "Deleting…"), 12.5, theme.sub_text())
             } else if role.can_manage() {
                 let armed = view.org.confirm.as_deref() == Some(key.as_str());
                 danger_button(
@@ -785,7 +786,7 @@ fn teams_body(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box<d
                     ui,
                     id,
                     view.hover(&format!("team_delete_{}", team.id)),
-                    if armed { "Confirm delete" } else { "Delete" },
+                    &if armed { crate::i18n::translate("settings.org.confirm-delete-team", "Confirm delete") } else { crate::i18n::translate("settings.org.delete-team", "Delete").to_string() },
                     SettingsAction::TeamDelete(team.id.clone()),
                 )
             } else {
@@ -807,11 +808,11 @@ fn billing_body(
     account: Option<&AccountData>,
 ) -> Vec<Box<dyn Element>> {
     let ui = view.ui_font;
-    let mut out = vec![group_label(theme, ui, "Plan")];
+    let mut out = vec![group_label(theme, ui, &crate::i18n::translate("settings.org.plan-group", "Plan"))];
     out.extend(plan_section(view, theme, store));
-    out.push(group_label(theme, ui, "Your usage"));
+    out.push(group_label(theme, ui, &crate::i18n::translate("settings.org.usage-group", "Your usage")));
     out.push(usage_card(view, theme, account));
-    out.push(group_label(theme, ui, "Credits"));
+    out.push(group_label(theme, ui, &crate::i18n::translate("settings.org.credits-group", "Credits")));
     out.extend(credits_section(view, theme, store, account));
     out
 }
@@ -821,13 +822,13 @@ fn plan_section(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box
     let id = view.view_id;
     let is_owner = store.active_role() == OrgRole::Owner;
     let Some(billing) = &store.billing else {
-        return vec![muted(ui, theme, "Loading plan…")];
+        return vec![muted(ui, theme, &crate::i18n::translate("settings.org.loading-plan-section", "Loading plan…"))];
     };
     if !billing.enabled {
         return vec![muted(
             ui,
             theme,
-            "Organisation billing isn't available on this deployment right now.",
+            &crate::i18n::translate("settings.org.billing-unavailable", "Organisation billing isn't available on this deployment right now."),
         )];
     }
 
@@ -836,7 +837,7 @@ fn plan_section(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_main_axis_size(MainAxisSize::Min)
             .with_spacing(4.0)
-            .with_child(label(ui, "Current plan", 12.0, theme.sub_text()))
+            .with_child(label(ui, &crate::i18n::translate("settings.org.current-plan", "Current plan"), 12.0, theme.sub_text()))
             .with_child(label(
                 ui,
                 &capitalize(&billing.tier),
@@ -850,7 +851,7 @@ fn plan_section(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box
         {
             details = details.with_child(label(
                 ui,
-                &format!("Renews {renews}"),
+                &crate::i18n::translate_fmt("settings.org.renews-renews", "Renews {renews}", &[("renews", renews.to_string().as_str())]),
                 12.0,
                 theme.sub_text(),
             ));
@@ -867,7 +868,7 @@ fn plan_section(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box
         rows.push(
             Container::new(label(
                 ui,
-                "Every member gets their own AI-credit allowance at this tier automatically as they join or leave.",
+                &crate::i18n::translate("settings.org.allowance-note", "Every member gets their own AI-credit allowance at this tier automatically as they join or leave."),
                 12.0,
                 theme.sub_text(),
             ))
@@ -881,17 +882,17 @@ fn plan_section(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box
             rows.push(setting_row(
                 theme,
                 ui,
-                "Subscription",
-                Some("Update the payment method, download invoices, or cancel."),
+                &crate::i18n::translate("settings.org.subscription-title", "Subscription"),
+                Some(&crate::i18n::translate("settings.org.subscription-desc", "Update the payment method, download invoices, or cancel.")),
                 accent_outline_button(
                     theme,
                     ui,
                     id,
                     view.hover("billing_portal"),
-                    if store.is_busy("portal") {
-                        "Opening…"
+                    &if store.is_busy("portal") {
+                        crate::i18n::translate("settings.org.opening-portal", "Opening…")
                     } else {
-                        "Manage subscription"
+                        crate::i18n::translate("settings.org.manage-subscription", "Manage subscription")
                     },
                     SettingsAction::BillingOpenPortal,
                 ),
@@ -904,7 +905,7 @@ fn plan_section(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box
         return vec![muted(
             ui,
             theme,
-            "This organisation is on the Free plan. Ask an owner to upgrade — only the owner can start a subscription.",
+            &crate::i18n::translate("settings.org.free-no-owner", "This organisation is on the Free plan. Ask an owner to upgrade — only the owner can start a subscription."),
         )];
     }
 
@@ -913,7 +914,7 @@ fn plan_section(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box
         return vec![muted(
             ui,
             theme,
-            "No plans are available to purchase right now.",
+            &crate::i18n::translate("settings.org.no-plans", "No plans are available to purchase right now."),
         )];
     }
     let monthly_for = |tier: &str| {
@@ -929,9 +930,9 @@ fn plan_section(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box
         .max()
         .unwrap_or(0);
     let annual_label = if best_saving > 0 {
-        format!("Annual  \u{00B7}  save {best_saving}%")
+        crate::i18n::translate_fmt("settings.org.annual-save-best-saving", "Annual  \u{00B7}  save {best_saving}%", &[("best_saving", best_saving.to_string().as_str())])
     } else {
-        "Annual".to_string()
+        crate::i18n::translate("settings.org.annual", "Annual").to_string()
     };
     let interval = segmented_control(
         theme,
@@ -939,7 +940,7 @@ fn plan_section(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box
         id,
         vec![
             SegmentOption {
-                label: "Monthly".into(),
+                label: crate::i18n::translate("settings.org.monthly", "Monthly").into(),
                 selected: !view.org.show_annual,
                 hover: view.hover("billing_monthly"),
                 action: SettingsAction::BillingShowAnnual(false),
@@ -963,7 +964,7 @@ fn plan_section(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box
                 240.0,
                 label(
                     ui,
-                    "Upgrade to invite teammates and create teams. Every current and future member becomes a billed seat at this tier.",
+                    &crate::i18n::translate("settings.org.upgrade-intro", "Upgrade to invite teammates and create teams. Every current and future member becomes a billed seat at this tier."),
                     12.5,
                     theme.sub_text(),
                 ),
@@ -998,7 +999,7 @@ fn plan_section(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box
                         24.0,
                         theme.main_text(),
                     ))
-                    .with_child(label(ui, "/ seat / mo", 12.0, theme.sub_text()))
+                    .with_child(label(ui, &crate::i18n::translate("settings.org.per-seat", "/ seat / mo"), 12.0, theme.sub_text()))
                     .finish(),
             );
         let fine_print = if plan.is_annual() {
@@ -1006,15 +1007,16 @@ fn plan_section(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box
                 .map(|m| plan.annual_saving_percent(m))
                 .unwrap_or(0);
             if saving > 0 {
-                format!(
-                    "{} billed yearly  \u{00B7}  save {saving}%",
-                    usd(plan.price_cents)
+                crate::i18n::translate_fmt(
+                    "settings.org.billed-yearly-save",
+                    "{price} billed yearly  \u{00B7}  save {saving}%",
+                    &[("price", usd(plan.price_cents).as_str()), ("saving", saving.to_string().as_str())],
                 )
             } else {
-                format!("{} billed yearly", usd(plan.price_cents))
+                crate::i18n::translate_fmt("settings.org.billed-yearly", "{price} billed yearly", &[("price", usd(plan.price_cents).as_str())])
             }
         } else {
-            "Billed monthly".to_string()
+            crate::i18n::translate("settings.org.billed-monthly", "Billed monthly").to_string()
         };
         body = body
             .with_child(label(ui, &fine_print, 11.5, theme.sub_text()))
@@ -1024,10 +1026,10 @@ fn plan_section(view: &SettingsView, theme: &Theme, store: &OrgStore) -> Vec<Box
                     ui,
                     id,
                     view.hover(&format!("subscribe_{}", plan.id)),
-                    if busy {
-                        "Opening checkout…"
+                    &if busy {
+                        crate::i18n::translate("settings.org.opening-checkout-sub", "Opening checkout…")
                     } else {
-                        "Subscribe"
+                        crate::i18n::translate("settings.org.subscribe", "Subscribe")
                     },
                     SettingsAction::BillingSubscribe(plan.id.clone()),
                 ))
@@ -1047,7 +1049,7 @@ fn usage_card(
 ) -> Box<dyn Element> {
     let ui = view.ui_font;
     let Some(data) = account else {
-        return muted(ui, theme, "Loading usage…");
+        return muted(ui, theme, &crate::i18n::translate("settings.org.loading-usage", "Loading usage…"));
     };
     let meter = |name: &str, resets_at: i64| {
         if resets_at > 0 {
@@ -1065,7 +1067,7 @@ fn usage_card(
         rows.push(usage_percent_row(
             theme,
             ui,
-            &meter("Plan allowance", p.resets_at),
+            &meter(&crate::i18n::translate("settings.org.plan-allowance", "Plan allowance"), p.resets_at),
             p.used_mc,
             p.cap_mc.max(1),
             theme.accent,
@@ -1075,7 +1077,7 @@ fn usage_card(
     rows.push(usage_percent_row(
         theme,
         ui,
-        &meter("Free allowance", f.resets_at),
+        &meter(&crate::i18n::translate("settings.org.free-allowance", "Free allowance"), f.resets_at),
         f.used_mc,
         f.cap_mc.max(1),
         theme.accent,
@@ -1083,7 +1085,7 @@ fn usage_card(
     rows.push(
         Container::new(label(
             ui,
-            "Your plan allowance is spent first, then the free allowance, then credits.",
+            &crate::i18n::translate("settings.org.spend-order", "Your plan allowance is spent first, then the free allowance, then credits."),
             12.0,
             theme.sub_text(),
         ))
@@ -1111,17 +1113,17 @@ fn credits_section(
         let org_name = store
             .active
             .as_ref()
-            .map(|a| a.name.as_str())
-            .unwrap_or("this organisation");
+            .map(|a| a.name.clone())
+            .unwrap_or_else(|| crate::i18n::translate("settings.org.this-organisation", "this organisation"));
         let balance_note =
-            format!("Credits belong to {org_name}, never expire, and are separate from your plan.");
+            crate::i18n::translate_fmt("settings.org.credits-belong-to-org-name-never-expire-and-are", "Credits belong to {org_name}, never expire, and are separate from your plan.", &[("org_name", org_name.as_str())]);
         out.push(card_rows(
             theme,
             vec![
                 setting_row(
                     theme,
                     ui,
-                    "Credit balance",
+                    &crate::i18n::translate("settings.org.credit-balance", "Credit balance"),
                     Some(balance_note.as_str()),
                     label(
                         ui,
@@ -1135,8 +1137,8 @@ fn credits_section(
                     ui,
                     id,
                     view.hover("credit_usage"),
-                    "Use credits when limits are reached",
-                    Some("Turns on automatically when you buy credits. When off, requests stop once your allowance is used up."),
+                    &crate::i18n::translate("settings.org.use-credits", "Use credits when limits are reached"),
+                    Some(&crate::i18n::translate("settings.org.use-credits-desc", "Turns on automatically when you buy credits. When off, requests stop once your allowance is used up.")),
                     data.usage.allow_credit_usage,
                     SettingsAction::ToggleCreditUsage,
                 ),
@@ -1147,7 +1149,7 @@ fn credits_section(
     let packs: Vec<_> = store.packs.iter().filter(|p| p.purchasable).collect();
     if packs.is_empty() {
         out.push(
-            Container::new(muted(ui, theme, "Credit packs aren't available right now."))
+            Container::new(muted(ui, theme, &crate::i18n::translate("settings.org.no-packs", "Credit packs aren't available right now.")))
                 .with_padding_top(12.0)
                 .finish(),
         );
@@ -1155,7 +1157,7 @@ fn credits_section(
     }
     out.push(intro_container(label(
         ui,
-        "Buy credits — 1 credit = 1¢ of model usage. Larger packs include bonus credits. Checkout opens in your browser; your balance updates here when the payment goes through.",
+        &crate::i18n::translate("settings.org.buy-intro", "Buy credits — 1 credit = 1¢ of model usage. Larger packs include bonus credits. Checkout opens in your browser; your balance updates here when the payment goes through."),
         12.5,
         theme.sub_text(),
     )));
@@ -1191,10 +1193,10 @@ fn credits_section(
                     ui,
                     id,
                     view.hover(&format!("buy_{}", pack.id)),
-                    if busy {
-                        "Opening checkout…"
+                    &if busy {
+                        crate::i18n::translate("settings.org.opening-checkout-pack", "Opening checkout…").to_string()
                     } else {
-                        "Buy credits"
+                        crate::i18n::translate("settings.org.buy-credits", "Buy credits")
                     },
                     SettingsAction::BuyCredits(pack.id.clone()),
                 ))
@@ -1223,16 +1225,16 @@ fn upgrade_gate(
         .with_spacing(4.0)
         .with_child(label(
             ui,
-            "This organisation is on the Free plan, which is local-only.",
+            &crate::i18n::translate("settings.org.free-local-only", "This organisation is on the Free plan, which is local-only."),
             13.0,
             theme.main_text(),
         ))
         .with_child(label(
             ui,
             &if is_owner {
-                format!("Upgrade to a paid plan to {what}.")
+                crate::i18n::translate_fmt("settings.org.upgrade-to-a-paid-plan-to-what", "Upgrade to a paid plan to {what}.", &[("what", what.to_string().as_str())])
             } else {
-                format!("Ask an owner to upgrade the plan to {what}.")
+                crate::i18n::translate_fmt("settings.org.ask-an-owner-to-upgrade-the-plan-to-what", "Ask an owner to upgrade the plan to {what}.", &[("what", what.to_string().as_str())])
             },
             12.5,
             theme.sub_text(),
@@ -1244,7 +1246,7 @@ fn upgrade_gate(
             ui,
             view.view_id,
             view.hover(&format!("upgrade_{what}")),
-            "See plans",
+            &crate::i18n::translate("settings.org.see-plans", "See plans"),
             SettingsAction::SelectSection(SettingsSection::Billing),
         )
     } else {
@@ -1325,9 +1327,9 @@ fn tinted(color: ColorU, child: Box<dyn Element>) -> Box<dyn Element> {
 fn tile(theme: &Theme, body: Box<dyn Element>) -> Box<dyn Element> {
     ConstrainedBox::new(
         Container::new(body)
-            .with_border(Border::all(1.0).with_border_color(theme.outline()))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
-            .with_uniform_padding(16.0)
+            .with_background_color(theme.surface_1())
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
+            .with_uniform_padding(20.0)
             .finish(),
     )
     .with_width(236.0)

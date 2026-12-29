@@ -1,8 +1,39 @@
 use super::action::SettingsAction;
 use super::settings_view::SettingsView;
+use crate::workspace::{InputEditor, InputMode};
 use warpui::ViewContext;
 
 impl SettingsView {
+    pub(crate) fn ensure_ignore_editor(&mut self, ctx: &mut ViewContext<Self>) {
+        if self.ignore_patterns_editor.is_some() {
+            return;
+        }
+        let ui = self.ui_font;
+        let theme = self.theme();
+        let initial = dragent_index::walk::global_ignore_path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .unwrap_or_default();
+        let editor = ctx.add_typed_action_view(move |inner| {
+            InputEditor::new_secure(
+                "node_modules/\ndist/\n*.log",
+                ui,
+                crate::theme::type_scale::body(),
+                theme.main_text(),
+                theme.disabled_text(),
+                theme.accent,
+                theme,
+                InputMode::MultiLine {
+                    key: "index_ignore_patterns".to_string(),
+                    max_height: 160,
+                },
+                inner.focus_handle(),
+                false,
+                &initial,
+            )
+        });
+        self.ignore_patterns_editor = Some(editor);
+    }
+
     pub(crate) fn handle_index(&mut self, action: &SettingsAction, ctx: &mut ViewContext<Self>) {
         match action {
             SettingsAction::ToggleIndexList => {
@@ -21,9 +52,15 @@ impl SettingsView {
                 let manager = dragent_index::get_manager();
                 manager.set_enabled(on);
                 self.index_status_message = Some(if on {
-                    "Indexing enabled — rebuilding watchers…".to_string()
+                    crate::i18n::translate(
+                        "settings.index.indexing-enabled-rebuilding-watchers",
+                        "Indexing enabled — rebuilding watchers…",
+                    )
                 } else {
-                    "Indexing disabled. Existing indexes are kept on disk.".to_string()
+                    crate::i18n::translate(
+                        "settings.index.indexing-disabled-existing-indexes-are-kept-on-d",
+                        "Indexing disabled. Existing indexes are kept on disk.",
+                    )
                 });
                 if on {
                     self.arm_index_poll(ctx);
@@ -42,8 +79,10 @@ impl SettingsView {
                 let manager = dragent_index::get_manager();
                 manager.set_respect_gitignore(respect);
                 manager.reindex_all();
-                self.index_status_message =
-                    Some("Re-indexing with the new ignore rules…".to_string());
+                self.index_status_message = Some(crate::i18n::translate(
+                    "settings.index.re-indexing-with-the-new-ignore-rules",
+                    "Re-indexing with the new ignore rules…",
+                ));
             }
             SettingsAction::SelectEmbeddingsBackend(backend) => {
                 // Cloud has no backend yet — the UI marks it disabled, and this
@@ -56,17 +95,33 @@ impl SettingsView {
             }
             SettingsAction::ReindexRepo(root) => {
                 dragent_index::get_manager().reindex(root);
-                self.index_status_message = Some(format!(
-                    "Re-indexing {}…",
-                    root.file_name().and_then(|n| n.to_str()).unwrap_or("repo")
+                self.index_status_message = Some(crate::i18n::translate_fmt(
+                    "settings.index.reindexing-repo",
+                    "Re-indexing {value}…",
+                    &[(
+                        "value",
+                        &root
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("repo")
+                            .to_string(),
+                    )],
                 ));
                 self.arm_index_poll(ctx);
             }
             SettingsAction::DeleteIndex(root) => {
                 dragent_index::get_manager().remove_index(root);
-                self.index_status_message = Some(format!(
-                    "Deleted the index for {}. Re-open the folder in a terminal to rebuild it.",
-                    root.file_name().and_then(|n| n.to_str()).unwrap_or("repo")
+                self.index_status_message = Some(crate::i18n::translate_fmt(
+                    "settings.index.deleted-index",
+                    "Deleted the index for {value}. Re-open the folder in a terminal to rebuild it.",
+                    &[(
+                        "value",
+                        &root
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("repo")
+                            .to_string(),
+                    )],
                 ));
                 self.index_list_page = 0;
                 ctx.notify();
@@ -87,18 +142,25 @@ impl SettingsView {
                         match write {
                             Ok(()) => {
                                 dragent_index::get_manager().reindex_all();
-                                self.index_status_message =
-                                    Some("Ignore patterns saved — re-indexing…".to_string());
+                                self.index_status_message = Some(crate::i18n::translate(
+                                    "settings.index.ignore-patterns-saved-re-indexing",
+                                    "Ignore patterns saved — re-indexing…",
+                                ));
                             }
                             Err(e) => {
-                                self.index_status_message =
-                                    Some(format!("Could not save ignore patterns: {e}"));
+                                self.index_status_message = Some(crate::i18n::translate_fmt(
+                                    "settings.index.could-not-save-ignore-patterns-e",
+                                    "Could not save ignore patterns: {e}",
+                                    &[("e", &e.to_string())],
+                                ));
                             }
                         }
                     }
                     None => {
-                        self.index_status_message =
-                            Some("Could not locate the config directory.".to_string());
+                        self.index_status_message = Some(crate::i18n::translate(
+                            "settings.index.could-not-locate-the-config-directory",
+                            "Could not locate the config directory.",
+                        ));
                     }
                 }
             }

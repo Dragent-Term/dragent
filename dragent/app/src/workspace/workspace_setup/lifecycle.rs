@@ -143,6 +143,9 @@ pub(super) fn load_merged_at(root: &Path) -> Option<WorkspaceConfig> {
     // reads below wait on the machine. Render/refresh paths use
     // [`load_merged_at_peek`] or [`WorkspaceView::with_effective_config`].
     let _guard = dragent_host::ui_thread::blocking("workspace config load");
+    if crate::workspace::home::is_home(root) {
+        return None;
+    }
     if !crate::remote_fs::is_remote(root) {
         return dragent_workspace_setup::config::load_merged(root)
             .ok()
@@ -281,6 +284,9 @@ fn merge_remote_peek(
 /// last-known/nothing); `Some(None)` means known to have no config.
 /// Local roots answer from the mtime memo without re-reading.
 pub(super) fn load_merged_at_peek(root: &Path) -> Option<Option<WorkspaceConfig>> {
+    if crate::workspace::home::is_home(root) {
+        return Some(None);
+    }
     if !crate::remote_fs::is_remote(root) {
         return Some(local_merged_memoized(root));
     }

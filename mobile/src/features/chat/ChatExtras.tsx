@@ -8,6 +8,7 @@ import { ActivityIndicator, Image, ScrollView, StyleSheet, View, useWindowDimens
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { File, FileMode } from "expo-file-system";
+import { useLingui } from "@lingui/react";
 import { AppText, Control, Icon, SelectPopover } from "../../components";
 import { useTheme } from "../../theme";
 import { useMachine } from "../../machines/MachineContext";
@@ -44,6 +45,7 @@ export interface Attachment {
  */
 export function useChatExtras({ tabId, workspaceRoot }: { tabId: number | null; workspaceRoot: string | null }) {
   const { rpc } = useMachine();
+  const { i18n } = useLingui();
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -56,7 +58,7 @@ export function useChatExtras({ tabId, workspaceRoot }: { tabId: number | null; 
   const send = useCallback(
     async (picked: { uri: string; name: string; size: number | null; image: boolean }[]) => {
       if (!rpc) {
-        setNotice("Your desktop isn't connected.");
+        setNotice(i18n._({ id: "chat.extras.not-connected", message: "Your desktop isn't connected." }));
         return;
       }
       for (const file of picked) {
@@ -66,8 +68,8 @@ export function useChatExtras({ tabId, workspaceRoot }: { tabId: number | null; 
         try {
           const source = new File(file.uri);
           size = size || source.size || 0;
-          if (size <= 0) throw new Error("This file is empty.");
-          if (size > MAX_UPLOAD_BYTES) throw new Error(`${file.name} is larger than 50 MB.`);
+          if (size <= 0) throw new Error(i18n._({ id: "chat.extras.file-empty", message: "This file is empty." }));
+          if (size > MAX_UPLOAD_BYTES) throw new Error(i18n._({ id: "chat.extras.file-too-large", message: "{fileName} is larger than 50 MB.", values: { fileName: file.name } }));
           setAttachments((current) => [...current, { key, name: file.name, uri: file.uri, image: file.image, progress: 0, path: null, error: null }]);
           handle = source.open(FileMode.ReadOnly);
           const open = handle;
@@ -84,7 +86,7 @@ export function useChatExtras({ tabId, workspaceRoot }: { tabId: number | null; 
           if (!cancelled.current.has(key)) patch(key, { progress: 1, path: saved.path });
         } catch (error) {
           if (cancelled.current.has(key)) continue;
-          const message = error instanceof Error && error.message ? error.message : "It didn't reach your desktop.";
+          const message = error instanceof Error && error.message ? error.message : i18n._({ id: "chat.extras.upload-failed", message: "It didn't reach your desktop." });
           setAttachments((current) =>
             current.some((item) => item.key === key)
               ? current.map((item) => (item.key === key ? { ...item, error: message } : item))
@@ -96,7 +98,7 @@ export function useChatExtras({ tabId, workspaceRoot }: { tabId: number | null; 
         }
       }
     },
-    [rpc, patch],
+    [rpc, patch, i18n],
   );
 
   const addPhotos = useCallback(async () => {
@@ -168,12 +170,12 @@ export function useChatExtras({ tabId, workspaceRoot }: { tabId: number | null; 
       try {
         setModels(await setChatModel(rpc, tabId, choice.id, choice.effort));
       } catch {
-        setNotice("The model didn't change. Try again.");
+        setNotice(i18n._({ id: "chat.extras.model-change-failed", message: "The model didn't change. Try again." }));
       } finally {
         setSwitching(false);
       }
     },
-    [rpc, tabId, models],
+    [rpc, tabId, models, i18n],
   );
 
   return {
@@ -189,13 +191,14 @@ export type ChatExtras = ReturnType<typeof useChatExtras>;
 /** The row under the message box: + (attach) and the model. */
 export function ChatExtrasBar({ extras, children }: { extras: ChatExtras; children?: ReactNode }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const { models } = extras;
   const current = models?.current ? models.choices.find((c) => c.id === models.current!.id && c.effort === models.current!.effort) : null;
   return (
     <View style={styles.bar}>
       <Control
         accessibilityRole="button"
-        accessibilityLabel="Attach"
+        accessibilityLabel={i18n._({ id: "chat.extras.attach", message: "Attach" })}
         accessibilityState={{ expanded: extras.menuOpen }}
         onPress={() => extras.setMenuOpen(!extras.menuOpen)}
         hitSlop={6}
@@ -206,20 +209,20 @@ export function ChatExtrasBar({ extras, children }: { extras: ChatExtras; childr
       {children}
       {models?.available && models.choices.length > 0 ? (
         <SelectPopover
-          label="Model"
-          caption="MODEL"
+          label={i18n._({ id: "chat.extras.model", message: "Model" })}
+          caption={i18n._({ id: "chat.extras.model-caption", message: "MODEL" })}
           options={models.choices.map((choice) => ({ id: modelKey(choice.id, choice.effort), label: choice.label }))}
           value={models.current ? modelKey(models.current.id, models.current.effort) : ""}
           onChange={(key) => void extras.pickModel(key)}
           open={extras.modelMenu}
           onOpenChange={extras.setModelMenu}
           searchable={models.choices.length > 8}
-          searchPlaceholder="Find a model"
-          triggerLabel={extras.switching ? "Switching…" : current?.label ?? models.current?.id ?? "Model"}
+          searchPlaceholder={i18n._({ id: "chat.extras.find-model", message: "Find a model" })}
+          triggerLabel={extras.switching ? i18n._({ id: "chat.extras.switching", message: "Switching…" }) : current?.label ?? models.current?.id ?? i18n._({ id: "chat.extras.model", message: "Model" })}
           pill
         />
       ) : models?.locked ? (
-        <AppText variant="caption" tone="textMuted">Auto (free plan)</AppText>
+        <AppText variant="caption" tone="textMuted">{i18n._({ id: "chat.extras.auto-free", message: "Auto (free plan)" })}</AppText>
       ) : null}
     </View>
   );
@@ -228,6 +231,7 @@ export function ChatExtrasBar({ extras, children }: { extras: ChatExtras; childr
 /** Above the message box: the attach menu, attached files, and `@` suggestions. */
 export function ChatExtrasTray({ extras, draft, onDraft }: { extras: ChatExtras; draft: string; onDraft: (text: string) => void }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const { rpc } = useMachine();
   const mention = extras.workspaceRoot ? mentionAtEnd(draft) : null;
   const query = mention?.query ?? null;
@@ -262,11 +266,11 @@ export function ChatExtrasTray({ extras, draft, onDraft }: { extras: ChatExtras;
       {query !== null ? (
         <View style={[styles.card, { backgroundColor: theme.colors.surfaceRaised, borderColor: theme.colors.border }]}>
           {query.length === 0 ? (
-            <AppText variant="caption" tone="textMuted">Type to find a file in this workspace.</AppText>
+            <AppText variant="caption" tone="textMuted">{i18n._({ id: "chat.extras.type-to-find", message: "Type to find a file in this workspace." })}</AppText>
           ) : searching && found.length === 0 ? (
             <ActivityIndicator size="small" color={theme.colors.textMuted} />
           ) : found.length === 0 ? (
-            <AppText variant="caption" tone="textMuted">{`No file matches “${query}”.`}</AppText>
+            <AppText variant="caption" tone="textMuted">{i18n._({ id: "chat.extras.no-match", message: "No file matches “{query}”.", values: { query } })}</AppText>
           ) : (
             // A short scrolling list: the card must fit above the message
             // box with the keyboard open, however many files match.
@@ -281,7 +285,7 @@ export function ChatExtrasTray({ extras, draft, onDraft }: { extras: ChatExtras;
               <Control
                 key={file.path}
                 accessibilityRole="button"
-                accessibilityLabel={`Reference ${relative(file.path)}`}
+                accessibilityLabel={i18n._({ id: "chat.extras.reference-file", message: "Reference {path}", values: { path: relative(file.path) } })}
                 onPress={() => onDraft(completeMention(draft, file.path, extras.workspaceRoot))}
                 style={({ pressed }) => [styles.suggestion, pressed ? { backgroundColor: theme.colors.selection } : null]}
               >
@@ -298,13 +302,13 @@ export function ChatExtrasTray({ extras, draft, onDraft }: { extras: ChatExtras;
       ) : null}
       {extras.menuOpen ? (
         <View style={[styles.card, styles.menu, { backgroundColor: theme.colors.surfaceRaised, borderColor: theme.colors.border }]}>
-          <MenuRow icon="image" label="Photos & screenshots" hint="From your photo library" onPress={() => void extras.addPhotos()} />
-          <MenuRow icon="files" label="Files" hint="From this phone or iCloud" onPress={() => void extras.addFiles()} />
+          <MenuRow icon="image" label={i18n._({ id: "chat.extras.photos", message: "Photos & screenshots" })} hint={i18n._({ id: "chat.extras.photos-hint", message: "From your photo library" })} onPress={() => void extras.addPhotos()} />
+          <MenuRow icon="files" label={i18n._({ id: "chat.extras.files", message: "Files" })} hint={i18n._({ id: "chat.extras.files-hint", message: "From this phone or iCloud" })} onPress={() => void extras.addFiles()} />
           {extras.workspaceRoot ? (
             <MenuRow
               icon="file"
-              label="File in this workspace"
-              hint="Reference it with @"
+              label={i18n._({ id: "chat.extras.workspace-file", message: "File in this workspace" })}
+              hint={i18n._({ id: "chat.extras.workspace-file-hint", message: "Reference it with @" })}
               onPress={() => {
                 extras.setMenuOpen(false);
                 onDraft(draft === "" || /\s$/.test(draft) ? `${draft}@` : `${draft} @`);
@@ -320,6 +324,7 @@ export function ChatExtrasTray({ extras, draft, onDraft }: { extras: ChatExtras;
 /** Attached files, inside the message box above what you type. */
 export function ChatAttachmentStrip({ extras }: { extras: ChatExtras }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   if (extras.attachments.length === 0) return null;
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
@@ -335,7 +340,7 @@ export function ChatAttachmentStrip({ extras }: { extras: ChatExtras }) {
           <View style={styles.chipText}>
             <AppText variant="caption" numberOfLines={1}>{item.name}</AppText>
             {item.error ? (
-              <AppText variant="caption" tone="danger" numberOfLines={1}>Didn't send</AppText>
+              <AppText variant="caption" tone="danger" numberOfLines={1}>{i18n._({ id: "chat.extras.didnt-send", message: "Didn't send" })}</AppText>
             ) : item.path ? null : (
               <View style={[styles.progress, { backgroundColor: theme.colors.surfaceRaised }]}>
                 <View style={[styles.progressFill, { width: `${Math.max(4, Math.round(item.progress * 100))}%`, backgroundColor: theme.colors.accent }]} />
@@ -344,7 +349,7 @@ export function ChatAttachmentStrip({ extras }: { extras: ChatExtras }) {
           </View>
           <Control
             accessibilityRole="button"
-            accessibilityLabel={`Remove ${item.name}`}
+            accessibilityLabel={i18n._({ id: "chat.extras.remove-file", message: "Remove {fileName}", values: { fileName: item.name } })}
             onPress={() => extras.remove(item.key)}
             hitSlop={8}
             style={[styles.remove, { backgroundColor: theme.colors.surfaceRaised }]}

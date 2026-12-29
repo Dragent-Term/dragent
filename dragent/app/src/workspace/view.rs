@@ -558,14 +558,10 @@ pub struct WorkspaceView {
     /// The Environment summary floats over the main area while the sidebar
     /// stays open (see `environment_float`).
     pub(crate) environment_overlay_floating: bool,
-    /// The first-run guided tour's step, when it is showing.
-    pub(crate) tour_step: Option<usize>,
+    /// The guided tour, and what it is showing.
+    pub(crate) tour: super::tour::Tour,
     /// The sidebar's Scripts section is folded.
     pub(crate) scripts_collapsed: bool,
-    /// Hover state of the tour's own controls.
-    pub(crate) tour_mouse_states: std::cell::RefCell<
-        std::collections::HashMap<String, warpui_core::elements::MouseStateHandle>,
-    >,
     /// The docked editor (right of the explorer) fills the main panes'
     /// space until restored.
     pub(crate) editor_expanded: bool,
@@ -606,7 +602,7 @@ pub struct WorkspaceView {
     pub(crate) project_start_text: String,
     pub(crate) project_start_busy: bool,
     pub(crate) project_start_error: Option<String>,
-    pub(crate) error_notices: std::collections::VecDeque<(String, String)>,
+    pub(crate) error_notices: std::collections::VecDeque<(super::error_notices::ErrorNotice, String)>,
     pub(crate) error_notice_scroll: ClippedScrollStateHandle,
     pub(crate) error_notice_copied: Option<String>,
     pub(crate) pending_clone_repository: Option<String>,
@@ -644,6 +640,8 @@ pub struct WorkspaceView {
     pub(crate) review_pr_tick: u64,
     pub(crate) review_pr_request_epoch: u64,
     pub(crate) review_pr_poll_scheduled: bool,
+    /// Whose pull request is asked about next (`fill_sidebar_worktree_pr`).
+    pub(crate) sidebar_pr_turn: usize,
     /// A coalesced sidebar sync / session save is pending (see
     /// `schedule_left_panel_sync`).
     pub(crate) left_panel_sync_scheduled: bool,
@@ -722,10 +720,10 @@ pub struct WorkspaceView {
     pub(crate) provider_sign_in: Option<super::provider_sign_in::ProviderSignIn>,
     pub(crate) prompt_install_error: Option<String>,
     pub(crate) prompt_install_generation: u64,
-    /// The install sheet's subject when it installs a tool on a machine
-    /// (Settings → Machines → System tools) rather than an agent here.
-    pub(crate) remote_tool_install: Option<super::remote_project::RemoteToolJob>,
-    pub(crate) remote_tool_checking: bool,
+    /// Installs, updates and removals running out of sight.
+    pub(crate) installs: super::installs::Installs,
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) agent_set_up: super::agent_set_up::AgentSetUp,
     pub(crate) prompt_text: String,
     pub(crate) prompt_attachments: Vec<crate::agent::attachments::LoadedAttachment>,
     pub(crate) prompt_links: Vec<super::project_links::PromptLink>,
@@ -839,6 +837,13 @@ pub struct WorkspaceView {
     /// The repository the Changes column shows in a multi-repo workspace
     /// (`None`: the default one).
     pub(crate) changes_repo: Option<std::path::PathBuf>,
+    /// One git status model per git repository of a multi-repo workspace,
+    /// in project order (empty with fewer than two).
+    pub(crate) member_git_models: Vec<(
+        std::path::PathBuf,
+        warpui::ModelHandle<crate::git_status::GitRepoStatusModel>,
+    )>,
+    pub(crate) changes_choice: super::changes_repositories::ChangesChoice,
     /// Repositories left out of batch actions (keyed by root path).
     pub(crate) batch_excluded: std::collections::HashSet<String>,
     /// File watchers on the workspace's own repositories (the folder git
@@ -1182,12 +1187,15 @@ pub struct WorkspaceView {
     >,
     pub(crate) kanban_drag_states:
         std::cell::RefCell<std::collections::HashMap<usize, warpui_core::elements::DraggableState>>,
+    pub(crate) dictation_pill: ViewHandle<crate::voice::pill::DictationPill>,
     #[cfg(not(target_family = "wasm"))]
     pub(crate) tasks_view: ViewHandle<crate::tasks_page::TasksView>,
     /// Messages for the person waiting unread in teams at work (the
     /// sidebar badge), and the teams they're in, to notify of new ones.
     pub(crate) teams_needing_you: usize,
     /// Each coordination's lead and task checkouts (the sidebar groups).
+    /// A board in its lead's place, and the way back from a worker.
+    pub(crate) team_place: super::team_place::TeamPlace,
     pub(crate) coordination_groups: Vec<crate::teams::sidebar::CoordinationGroup>,
     /// The host has answered the team overview at least once this run.
     pub(crate) teams_listed_once: bool,
@@ -1281,6 +1289,8 @@ pub struct WorkspaceView {
     pub(crate) rail_automation_failures: std::cell::Cell<usize>,
     /// Sideways scroll for the usage popover's agent-icon row.
     pub(crate) usage_tabs_scroll: ClippedScrollStateHandle,
+    /// …and of the chosen agent's accounts under them.
+    pub(crate) usage_accounts_scroll: ClippedScrollStateHandle,
     /// The Load panel's agent list, which scrolls once it's long.
     pub(crate) load_agents_scroll: ClippedScrollStateHandle,
     /// Latest plan-limit readings per agent account, and whether a read is
@@ -1288,9 +1298,13 @@ pub struct WorkspaceView {
     #[cfg(not(target_family = "wasm"))]
     pub(crate) agent_usage: Vec<dragent_host::agent_usage::AccountUsage>,
     pub(crate) agent_usage_loading: bool,
-    /// A live check of the providers' limits is running.
-    pub(crate) agent_usage_live_loading: bool,
+    /// A newer reading arrived during that read: read again after it.
+    pub(crate) agent_usage_stale: bool,
     /// The "Past sessions" list is open, with what it found.
+    pub(crate) chat_tabs: super::chat_tabs::ChatTabs,
+    pub(crate) chat_list: super::chat_list::ChatList,
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) open_noted: super::open_now::Noted,
     pub(crate) past_sessions_open: bool,
     #[cfg(not(target_family = "wasm"))]
     pub(crate) past_sessions: Vec<dragent_host::agent_history::PastSession>,
@@ -1301,6 +1315,8 @@ pub struct WorkspaceView {
     pub(crate) past_sessions_search: String,
     /// The conversation whose Delete is waiting to be confirmed.
     pub(crate) past_sessions_confirm: Option<usize>,
+    /// The past chat whose snooze choices are showing.
+    pub(crate) past_sessions_snoozing: Option<usize>,
     /// What is happening ("Deleting…"), and what last happened.
     pub(crate) past_sessions_busy: Option<String>,
     pub(crate) past_sessions_note: Option<String>,

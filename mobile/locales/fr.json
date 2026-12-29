@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Dragent",
+    "NSCameraUsageDescription": "Autorisez Dragent à scanner le code QR d’association depuis votre bureau.",
+    "NSMicrophoneUsageDescription": "Dragent utilise le microphone lorsque vous touchez le micro, pour que vous puissiez dicter un message à votre agent au lieu de le saisir.",
+    "NSPhotoLibraryUsageDescription": "Dragent n’ouvre votre photothèque que si vous choisissez une image à envoyer à votre agent.",
+    "NSSpeechRecognitionUsageDescription": "Dragent transforme ce que vous dites en texte dans le champ de message. La reconnaissance s’exécute sur cet iPhone quand c’est possible."
+  },
+  "android": {
+    "app_name": "Dragent"
+  }
+}

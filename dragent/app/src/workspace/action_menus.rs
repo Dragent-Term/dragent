@@ -327,7 +327,7 @@ impl WorkspaceView {
                 let port = *port;
                 let sm = crate::realtime::manager::SessionManager::handle(ctx);
                 ctx.update_model(&sm, |m, mctx| {
-                    m.create_port_forward(mctx, port, format!("Port {port}"))
+                    m.create_port_forward(mctx, port, crate::i18n::translate_fmt("workspace.action_menus.port-name", "Port {port}", &[("port", &format!("{port}"))]))
                 });
                 ctx.notify();
             }
@@ -398,25 +398,15 @@ impl WorkspaceView {
             }
             WorkspaceAction::UpdateAgentTools(agents) => {
                 #[cfg(not(target_family = "wasm"))]
-                {
-                    let (tools, _, _) = super::status_updates::tool_updates();
-                    let commands: Vec<String> = tools
-                        .iter()
-                        .filter(|t| agents.contains(&t.agent))
-                        .filter_map(|t| t.command.clone())
-                        .collect();
-                    if !commands.is_empty() {
-                        self.updates_menu_open = false;
-                        let title = match agents.as_slice() {
-                            [one] => format!("Update {}", one.label()),
-                            _ => "Update agents".to_string(),
-                        };
-                        // One after another; a failure doesn't stop the rest.
-                        self.open_page_command_terminal(&title, None, &commands.join("; "), ctx);
-                        super::status_updates::forget(agents);
-                    }
-                }
-                ctx.notify();
+                self.update_agent_tools(agents, ctx);
+                #[cfg(target_family = "wasm")]
+                let _ = agents;
+            }
+            WorkspaceAction::UpdateAgentInTerminal(agent) => {
+                #[cfg(not(target_family = "wasm"))]
+                self.update_agent_in_terminal(*agent, ctx);
+                #[cfg(target_family = "wasm")]
+                let _ = agent;
             }
             WorkspaceAction::ChooseAwake(choice) => {
                 crate::settings::shortcut_settings::choose_awake(*choice);
@@ -471,6 +461,23 @@ impl WorkspaceView {
                 self.resume_past_session(*index, ctx);
                 #[cfg(target_family = "wasm")]
                 let _ = index;
+            }
+            WorkspaceAction::SnoozeChat { chat, until_ms } => {
+                #[cfg(not(target_family = "wasm"))]
+                self.snooze_chat(*chat, *until_ms, ctx);
+            }
+            WorkspaceAction::TogglePastSessionSnooze(index) => {
+                self.past_sessions_snoozing = (self.past_sessions_snoozing != Some(*index)).then_some(*index);
+                self.past_sessions_confirm = None;
+                ctx.notify();
+            }
+            WorkspaceAction::SnoozePastSession { index, until_ms } => {
+                #[cfg(not(target_family = "wasm"))]
+                self.snooze_past_session(*index, Some(*until_ms), ctx);
+            }
+            WorkspaceAction::BringBackPastSession(index) => {
+                #[cfg(not(target_family = "wasm"))]
+                self.snooze_past_session(*index, None, ctx);
             }
             WorkspaceAction::ToggleContentHeaderMenu => {
                 self.content_header_menu_open = !self.content_header_menu_open;
@@ -573,12 +580,7 @@ impl WorkspaceView {
                 ctx.notify();
             }
             WorkspaceAction::ToggleLanguageServicesPanel => {
-                self.language_services_open = !self.language_services_open;
-                if self.language_services_open {
-                    self.ports_open = false;
-                    self.watch_language_server_memory(ctx);
-                }
-                ctx.notify();
+                self.toggle_language_services(ctx);
             }
             WorkspaceAction::OpenShareDropdown { kind } => {
                 self.share_open_dropdown = Some(kind.clone());
@@ -604,6 +606,7 @@ impl WorkspaceView {
                         lp.sidebar_menu_tab_id = None;
                         changed = true;
                     }
+                    changed |= lp.chats_state.menu.take().is_some();
                     if changed {
                         lp_ctx.notify();
                     }
@@ -671,22 +674,22 @@ const AGENT_USAGE_POLL: std::time::Duration = std::time::Duration::from_secs(60)
 impl WorkspaceView {
     /// Re-read every agent account's limits off the UI thread, and ask the
     /// providers for any account whose live reading is older than five
-    /// minutes (one after a failure); fresher ones come from memory.
+    /// minutes (one after a failure); fresher ones come from memory. Each
+    /// provider's answer shows as it arrives, whatever the others take.
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn refresh_agent_usage(&mut self, ctx: &mut ViewContext<Self>) {
         self.reread_agent_usage(ctx);
-        if !self.agent_usage_live_loading {
-            self.agent_usage_live_loading = true;
-            // Network and child processes: blocking work, off the shared pool.
-            let check = crate::bg::run_result(|| {
-                dragent_host::agent_usage_live::refresh_due();
-                Ok::<_, String>(())
-            });
-            ctx.spawn(check, |view, _, ctx| {
-                view.agent_usage_live_loading = false;
-                view.reread_agent_usage(ctx);
-            });
-        }
+        // Network and child processes: blocking work, off the shared pool.
+        let due = crate::bg::run_result(|| Ok(dragent_host::agent_usage_live::claim_due()));
+        ctx.spawn(due, |_, due, ctx| {
+            for account in due.unwrap_or_default() {
+                let check = crate::bg::run_result(move || {
+                    account.check();
+                    Ok(())
+                });
+                ctx.spawn(check, |view, _, ctx| view.reread_agent_usage(ctx));
+            }
+        });
         self.refresh_rail_tokens(ctx);
     }
 
@@ -694,6 +697,7 @@ impl WorkspaceView {
     #[cfg(not(target_family = "wasm"))]
     fn reread_agent_usage(&mut self, ctx: &mut ViewContext<Self>) {
         if self.agent_usage_loading {
+            self.agent_usage_stale = true;
             return;
         }
         self.agent_usage_loading = true;
@@ -704,6 +708,9 @@ impl WorkspaceView {
                 if view.agent_usage != accounts {
                     view.agent_usage = accounts;
                     ctx.notify();
+                }
+                if std::mem::take(&mut view.agent_usage_stale) {
+                    view.reread_agent_usage(ctx);
                 }
             },
         );
@@ -837,18 +844,17 @@ impl WorkspaceView {
                 self.prompt_installed_agents.iter().copied().collect(),
                 false,
             );
-            let (tools, _, _) = super::status_updates::tool_updates();
-            if let Some(pill) = super::status_updates::render_updates_button(
+            let (tools, _) = super::status_updates::tool_updates();
+            items.push(super::status_updates::render_updates_button(
                 &crate::autoupdate::update_state(),
-                tools.len(),
+                &tools,
+                &self.installs,
                 self.updates_menu_open,
                 &self.theme,
                 self.ui_font,
                 self.workspace_view_id,
                 &self.new_tab_picker_mouse_states,
-            ) {
-                items.push(pill);
-            }
+            ));
         }
         #[cfg(not(target_family = "wasm"))]
         items.push(super::status_load::render_load_button(
@@ -950,7 +956,10 @@ impl WorkspaceView {
         if paths.is_empty() {
             return;
         }
-        self.disk_notice = Some("Clearing…".into());
+        self.disk_notice = Some(crate::i18n::translate(
+            "workspace.action_menus.clearing",
+            "Clearing…",
+        ));
         let (tx, rx) = futures::channel::oneshot::channel();
         crate::bg::detach(move || {
             let (mut freed, mut failed) = (0u64, None);
@@ -965,11 +974,8 @@ impl WorkspaceView {
         ctx.spawn(rx, |view, result, ctx| {
             if let Ok((freed, failed)) = result {
                 view.disk_notice = Some(match failed {
-                    Some(error) => format!(
-                        "Freed {}. One couldn't be cleared: {error}",
-                        super::status_load::size(freed)
-                    ),
-                    None => format!("Freed {}.", super::status_load::size(freed)),
+                    Some(error) => crate::i18n::translate_fmt("workspace.action_menus.disk-freed-partial", "Freed {size}. One couldn't be cleared: {error}", &[("size", super::status_load::size(freed).as_str()), ("error", error.as_str())]),
+                    None => crate::i18n::translate_fmt("workspace.action_menus.disk-freed", "Freed {size}.", &[("size", super::status_load::size(freed).as_str())]),
                 });
             }
             ctx.notify();
@@ -1043,7 +1049,12 @@ impl WorkspaceView {
                             .workspace_id
                             .and_then(|w| names.get(&w).cloned())
                             .or_else(|| tab.project_label.clone())
-                            .unwrap_or_else(|| "This window".into()),
+                            .unwrap_or_else(|| {
+                                crate::i18n::translate(
+                                    "workspace.action_menus.this-window",
+                                    "This window",
+                                )
+                            }),
                         workspace_id: tab.workspace_id,
                         tab_id: tab.id,
                         pane: agent.pane_id,
@@ -1051,7 +1062,7 @@ impl WorkspaceView {
                         tool: agent
                             .tool
                             .map(|t| t.label().to_string())
-                            .unwrap_or_else(|| "Agent".into()),
+                            .unwrap_or_else(|| crate::i18n::translate("workspace.action_menus.agent", "Agent").into()),
                         image: agent.image.clone(),
                         phase,
                         bytes: resources.memory_bytes.get(&agent.pane_id).copied(),
@@ -1082,7 +1093,7 @@ impl WorkspaceView {
             warpui::r#async::Timer::after(std::time::Duration::from_millis(700)),
             |view, _, ctx| {
                 ctx.notify();
-                if super::status_updates::tool_updates().2 {
+                if super::status_updates::tool_updates().1 {
                     view.redraw_while_checking_updates(ctx);
                 }
             },

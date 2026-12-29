@@ -49,10 +49,10 @@ impl SettingsView {
         }
         let theme = Theme::from_id(&self.theme_id);
         let ui_font = self.ui_font;
-        let mut field = |placeholder: &'static str, key: &'static str| {
+        let mut field = |placeholder: String, key: &'static str| {
             ctx.add_typed_action_view(move |inner| {
                 InputEditor::new(
-                    placeholder,
+                    &placeholder,
                     ui_font,
                     crate::theme::type_scale::body(),
                     theme.main_text(),
@@ -65,9 +65,9 @@ impl SettingsView {
             })
         };
         self.org.editors = Some(OrgEditors {
-            invite_email: field("teammate@company.com", "org_invite_email"),
-            team_name: field("Team name", "org_team_name"),
-            new_org_name: field("Organisation name", "org_new_name"),
+            invite_email: field(crate::i18n::translate("settings.org-settings.teammate-company-com", "teammate@company.com").to_string(), "org_invite_email"),
+            team_name: field(crate::i18n::translate("settings.org-settings.team-name", "Team name"), "org_team_name"),
+            new_org_name: field(crate::i18n::translate("settings.org-settings.organisation-name", "Organisation name").to_string(), "org_new_name"),
         });
     }
 
@@ -147,7 +147,7 @@ impl SettingsView {
                 if slug.is_empty() {
                     let store = OrgStore::handle(ctx);
                     ctx.update_model(&store, |s, c| {
-                        s.error = Some("Use at least one letter or number in the name.".into());
+                        s.error = Some(crate::i18n::translate("settings.org-settings.use-at-least-one-letter-or-number-in-the-name", "Use at least one letter or number in the name.").into());
                         c.notify();
                     });
                     return;
@@ -158,7 +158,7 @@ impl SettingsView {
                         "/api/v1/organizations",
                         json!({ "name": name, "slug": slug }),
                     )
-                    .with_notice(format!("Created {name}."))
+                    .with_notice(crate::i18n::translate_fmt("settings.org-settings.created-name", "Created {name}.", &[("name", name.to_string().as_str())]))
                     .activating_created(),
                     ctx,
                 );
@@ -175,7 +175,7 @@ impl SettingsView {
                     run(
                         "leave".into(),
                         Mutation::post(path, json!({}))
-                            .with_notice("You left the organisation.")
+                            .with_notice(crate::i18n::translate("settings.org-settings.you-left-the-organisation", "You left the organisation."))
                             .switching_active(),
                         ctx,
                     );
@@ -191,8 +191,10 @@ impl SettingsView {
                 }
                 if !looks_like_email(&email) {
                     ctx.update_model(&store, |s, c| {
-                        s.error = Some(format!(
-                            "\u{201c}{email}\u{201d} isn't a valid email address."
+                        s.error = Some(crate::i18n::translate_fmt(
+                            "settings.settings_org.invalid-email",
+                            "\u{201c}{email}\u{201d} isn't a valid email address.",
+                            &[("email", email.as_str())],
                         ));
                         c.notify();
                     });
@@ -205,7 +207,7 @@ impl SettingsView {
                             path,
                             json!({ "email": email, "role": self.org.invite_role }),
                         )
-                        .with_notice(format!("Invitation sent to {email}.")),
+                        .with_notice(crate::i18n::translate_fmt("settings.org-settings.invitation-sent-to-email", "Invitation sent to {email}.", &[("email", email.to_string().as_str())])),
                         ctx,
                     );
                     self.org.invite_email.clear();
@@ -216,7 +218,7 @@ impl SettingsView {
                 if let Some(path) = org_path(&format!("/invitations/{id}/cancel")) {
                     run(
                         format!("cancel:{id}"),
-                        Mutation::post(path, json!({})).with_notice("Invitation cancelled."),
+                        Mutation::post(path, json!({})).with_notice(crate::i18n::translate("settings.org-settings.invitation-cancelled", "Invitation cancelled.")),
                         ctx,
                     );
                 }
@@ -246,7 +248,7 @@ impl SettingsView {
                 if let Some(path) = org_path(&format!("/members/{user_id}")) {
                     run(
                         format!("remove:{user_id}"),
-                        Mutation::delete(path).with_notice("Member removed."),
+                        Mutation::delete(path).with_notice(crate::i18n::translate("settings.org-settings.member-removed", "Member removed.")),
                         ctx,
                     );
                 }
@@ -256,9 +258,9 @@ impl SettingsView {
                 let mut mutation =
                     Mutation::post(format!("/api/v1/invitations/{id}/{verb}"), json!({}))
                         .with_notice(if *accept {
-                            "Invitation accepted. Use Switch organisation to open it."
+                            crate::i18n::translate("settings.org.invitation-accepted", "Invitation accepted. Use Switch organisation to open it.")
                         } else {
-                            "Invitation declined."
+                            crate::i18n::translate("settings.org.invitation-declined", "Invitation declined.")
                         });
                 if *accept {
                     mutation = mutation.switching_active();
@@ -274,7 +276,7 @@ impl SettingsView {
                     run(
                         "team_create".into(),
                         Mutation::post(path, json!({ "name": name, "slug": slugify(&name) }))
-                            .with_notice(format!("Created team {name}.")),
+                            .with_notice(crate::i18n::translate_fmt("settings.org-settings.created-team-name", "Created team {name}.", &[("name", name.to_string().as_str())])),
                         ctx,
                     );
                     self.org.team_name.clear();
@@ -288,7 +290,7 @@ impl SettingsView {
                 if let Some(path) = org_path(&format!("/teams/{id}")) {
                     run(
                         format!("team:{id}"),
-                        Mutation::delete(path).with_notice("Team deleted."),
+                        Mutation::delete(path).with_notice(crate::i18n::translate("settings.org-settings.team-deleted", "Team deleted.")),
                         ctx,
                     );
                 }
@@ -302,7 +304,7 @@ impl SettingsView {
                         format!("subscribe:{plan_id}"),
                         Mutation::post(path, json!({ "plan_id": plan_id }))
                             .opening_url()
-                            .with_notice("Finish checkout in your browser. Your plan updates here when it completes."),
+                            .with_notice(crate::i18n::translate("settings.org-settings.finish-checkout-in-your-browser-your-plan-update", "Finish checkout in your browser. Your plan updates here when it completes.")),
                         ctx,
                     );
                 }
@@ -317,7 +319,7 @@ impl SettingsView {
                     format!("buy:{pack_id}"),
                     Mutation::post("/api/v1/billing/topup", json!({ "pack_id": pack_id }))
                         .opening_url()
-                        .with_notice("Finish the purchase in your browser. Your balance updates here when it goes through."),
+                        .with_notice(crate::i18n::translate("settings.org-settings.finish-the-purchase-in-your-browser-your-balance", "Finish the purchase in your browser. Your balance updates here when it goes through.")),
                     ctx,
                 );
             }
@@ -373,7 +375,7 @@ impl SettingsView {
             let store = OrgStore::handle(ctx);
             ctx.update_model(&store, |s, c| {
                 s.error = None;
-                s.notice = Some("Payment received. Your account is updated.".into());
+                s.notice = Some(crate::i18n::translate("settings.org-settings.payment-received-your-account-is-updated", "Payment received. Your account is updated.").into());
                 c.notify();
             });
             ctx.notify();

@@ -3,19 +3,21 @@
 
 use std::path::{Path, PathBuf};
 
-pub(crate) fn validate(
-    command: &str,
-    prompt_command: &str,
-    suffix: &str,
-) -> Result<(), &'static str> {
+pub(crate) fn validate(command: &str, prompt_command: &str, suffix: &str) -> Result<(), String> {
     if command.trim().is_empty() {
-        return Err("Enter a launch command. The prompt command can be empty to reuse it.");
+        return Err(crate::i18n::translate(
+            "setup.agent-command.enter-launch-command",
+            "Enter a launch command. The prompt command can be empty to reuse it.",
+        ));
     }
     if [command, prompt_command, suffix]
         .iter()
         .any(|value| value.chars().any(char::is_control))
     {
-        return Err("Commands must be single-line text without control characters.");
+        return Err(crate::i18n::translate(
+            "setup.agent-command.single-line-no-controls",
+            "Commands must be single-line text without control characters.",
+        ));
     }
     Ok(())
 }
@@ -189,7 +191,7 @@ pub(crate) fn build_prompt_command(
     source: PromptSource,
     shell: &str,
     random_id: &str,
-) -> Result<String, &'static str> {
+) -> Result<String, String> {
     validate(command, prompt_command, suffix)?;
     let cli = if prompt_command.trim().is_empty() {
         command.trim()

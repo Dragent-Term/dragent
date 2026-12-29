@@ -234,6 +234,22 @@ mod tests {
     }
 
     #[test]
+    fn english_sentences_classify_the_same_in_another_language() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("de");
+        assert_eq!(
+            code("Linear isn't connected. Connect it in Dragent under Settings → Integrations.", false),
+            "not_connected"
+        );
+        assert_eq!(code(&expired_message("Linear", false), false), "credentials_expired");
+        assert_eq!(
+            code("Couldn't reach Linear: dns failed", true),
+            "unreachable"
+        );
+        crate::i18n::set_main_ui_language("en");
+    }
+
+    #[test]
     fn a_rejected_key_is_not_a_refused_request() {
         assert_eq!(
             code(&expired_message("Linear", false), false),

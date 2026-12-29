@@ -19,7 +19,7 @@ code hosts, error monitoring, support inboxes, chat and docs. Start with `servic
 connected, and `describe` for a service's accounts, operations, input schemas and scope. Comments, status changes and new items are posted under the user's own account where \
 their team sees them: only make them when the user asked for it. \
 The team_, task_ and msg_ tools coordinate a team of agents: a lead plans the work as tasks for \
-workers and follows it with team_wait; a worker reports with task_done, task_block and msg_send. \
+workers, starts it and ends its turn (news is typed into its session, and team_wait then gives the details); a worker reports with task_done, task_block and msg_send. \
 The browser_ tools drive Dragent's browser (a tab in the right sidebar) while the person watches: \
 browser_open uses the tab you opened before instead of making a new one each time, and you \
 close your tabs with browser_close when you are done with them; the \
@@ -49,14 +49,32 @@ pub fn serve() -> Result<(), String> {
         );
     }
     let root = std::env::current_dir().unwrap_or_default();
-    dragent_host::mcp::serve_content(INSTRUCTIONS, catalog(), |name, arguments| {
+    let mut tools = catalog();
+    tools.extend(crate::cli::chat::catalog());
+    dragent_host::mcp::serve_content(&instructions(&tools), tools, |name, arguments| {
         call(name, arguments, &root, crate::cli::signed_in).map(|output| content(name, &output))
     })
+}
+
+fn instructions(tools: &[Value]) -> String {
+    let in_chat = tools.iter().any(|tool| tool["name"] == "chat_guide");
+    let more = if in_chat { crate::cli::chat::INSTRUCTIONS } else { "" };
+    format!("{INSTRUCTIONS}{more}")
 }
 
 fn content(name: &str, output: &str) -> Vec<Value> {
     let (text, attachment) = if name.starts_with("computer_") {
         crate::cli::computer::unpack_agent_result(output)
+    } else if name == "page_preview" {
+        let (text, picture) = crate::cli::chat::unpack(output);
+        (text, picture.map(|data| json!({ "data": data })))
+    } else if name == "browser_screenshot" {
+        let picture = super::pictures::page_picture(output).map(|data| json!({ "data": data }));
+        let more = match picture {
+            Some(_) => "\nThe picture is attached; if you can't see it, open the file.",
+            None => "",
+        };
+        (format!("{output}{more}"), picture)
     } else {
         (output.to_string(), None)
     };
@@ -82,8 +100,12 @@ fn call(
             );
         }
     }
+    // What it shows in its own chat stays on this computer: no account needed.
+    if crate::cli::chat::has(name) {
+        return crate::cli::chat::call(name, arguments);
+    }
     if !signed_in() {
-        return Err(crate::cli::signed_out());
+        return Err(crate::cli::sign_in::refuse());
     }
     if crate::cli::team::tool_info(name).is_some() {
         crate::cli::team::call_tool(name, arguments)
@@ -133,6 +155,8 @@ mod tests {
 
     #[test]
     fn tool_calls_need_a_sign_in() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("en");
         let signed_out = |message: Value| answer(&message, Path::new("."), || false).unwrap();
         // The agent can still start it and see its tools.
         let tools = signed_out(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
@@ -148,6 +172,9 @@ mod tests {
                 crate::cli::SIGN_IN_FIRST
             );
         }
+        // Its own chat is on this computer: showing things there needs none.
+        let guide = signed_out(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "chat_guide", "arguments": {}}}));
+        assert_ne!(guide["result"]["isError"], true, "{guide}");
     }
 
     #[test]

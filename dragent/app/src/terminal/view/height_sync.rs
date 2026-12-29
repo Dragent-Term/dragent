@@ -92,6 +92,8 @@ struct HeightSyncGuard {
     hidden_block_id: Option<usize>,
     gap_identity: Option<GapIdentity>,
     bootstrap_len: usize,
+    /// The block that still held its emulator (was producing output).
+    running_block_id: Option<usize>,
 }
 
 /// Everything the structural rebuild hands to the sync state when it
@@ -106,6 +108,7 @@ pub(crate) struct HeightSyncInstall {
     pub(crate) hidden_block_id: Option<usize>,
     pub(crate) gap_identity: Option<GapIdentity>,
     pub(crate) bootstrap_len: usize,
+    pub(crate) running_block_id: Option<usize>,
     pub(crate) shell_created: HashMap<usize, i64>,
     pub(crate) agent_created: HashMap<usize, i64>,
     pub(crate) gap_after_sum: f32,
@@ -120,6 +123,8 @@ pub(crate) struct HeightSyncInstall {
 /// plus the guard and clear-gap running totals.
 pub(crate) struct HeightSyncState {
     pub(crate) cache: CompletedHeightCache,
+    /// The running block as the last frame drew it.
+    pub(crate) last_drawn: std::cell::Cell<Option<super::paint_index::DrawnBlock>>,
     guard: Option<HeightSyncGuard>,
     shell_created: HashMap<usize, i64>,
     agent_created: HashMap<usize, i64>,
@@ -135,6 +140,7 @@ impl HeightSyncState {
     pub(crate) fn new() -> Self {
         Self {
             cache: CompletedHeightCache::new(),
+            last_drawn: Default::default(),
             guard: None,
             shell_created: HashMap::new(),
             agent_created: HashMap::new(),
@@ -144,6 +150,11 @@ impl HeightSyncState {
             gap_before_block_id: None,
             gap_active: false,
         }
+    }
+
+    /// The block that was producing output at the last structural rebuild.
+    pub(crate) fn running_block_id(&self) -> Option<usize> {
+        self.guard.as_ref()?.running_block_id
     }
 }
 
@@ -172,6 +183,7 @@ impl TerminalView {
             hidden_block_id: install.hidden_block_id,
             gap_identity,
             bootstrap_len: install.bootstrap_len,
+            running_block_id: install.running_block_id,
         });
         self.height_sync.shell_created = install.shell_created;
         self.height_sync.agent_created = install.agent_created;
@@ -227,6 +239,7 @@ impl TerminalView {
             prompt_height_px,
             bootstrap_len,
             gap,
+            finished_since,
         ) = self.model.read(ctx, |m, _| {
             m.with_core(|core| {
                 let blocks = core.blocks().blocks();
@@ -246,15 +259,23 @@ impl TerminalView {
                     prompt_line_count(core) as f32 * cell_h,
                     core.blocks().bootstrap_lines.len(),
                     core.active_clear_gap().cloned(),
+                    guard
+                        .running_block_id
+                        .and_then(|id| core.blocks().get(id))
+                        .is_some_and(|b| b.emulator.is_none()),
                 )
             })
         });
         let (agent_count, agent_last_id) = self.agent_controller.read(ctx, |c, _| {
             let blocks = c.agent_blocks();
-            (blocks.len(), blocks.last().map(|b| b.id))
+            let did = self.agent_did_rows();
+            let count = blocks.len() + did.size_hint().0;
+            (count, did.last().map(|(row, ..)| row).or(blocks.last().map(|b| b.id)))
         });
 
-        if shell_count != guard.shell_count
+        // A finished block has another height than the running one had.
+        if finished_since
+            || shell_count != guard.shell_count
             || shell_first_id != guard.shell_first_id
             || shell_last_id != guard.shell_last_id
             || agent_count != guard.agent_count

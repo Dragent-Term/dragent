@@ -21,7 +21,11 @@ fn open_lock() -> std::io::Result<File> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    OpenOptions::new().create(true).truncate(false).write(true).open(path)
+    OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
 }
 
 /// App side: mark this process as a running app until it exits.
@@ -61,11 +65,17 @@ fn lock_held() -> bool {
 fn same_binary_app_running() -> bool {
     #[cfg(unix)]
     {
-        let Some(exe) = std::env::current_exe().ok().and_then(|exe| exe.canonicalize().ok()) else {
+        let Some(exe) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.canonicalize().ok())
+        else {
             return false;
         };
         let own = std::process::id();
-        let Ok(output) = std::process::Command::new("ps").args(["-axo", "pid=,command="]).output() else {
+        let Ok(output) = std::process::Command::new("ps")
+            .args(["-axo", "pid=,command="])
+            .output()
+        else {
             return false;
         };
         String::from_utf8_lossy(&output.stdout).lines().any(|line| {
@@ -91,7 +101,11 @@ fn same_binary_app_running() -> bool {
 fn executable(pid: u32) -> Option<PathBuf> {
     let mut buffer = vec![0u8; 4 * 1024];
     let length = unsafe {
-        libc::proc_pidpath(pid as libc::c_int, buffer.as_mut_ptr().cast(), buffer.len() as u32)
+        libc::proc_pidpath(
+            pid as libc::c_int,
+            buffer.as_mut_ptr().cast(),
+            buffer.len() as u32,
+        )
     };
     if length <= 0 {
         return None;
@@ -108,7 +122,14 @@ fn executable(pid: u32) -> Option<PathBuf> {
 
 /// Start the app, detached from this terminal.
 pub fn launch_app() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|error| format!("current_exe: {error}"))?;
+    let exe = std::env::current_exe().map_err(|error| {
+        let error = error.to_string();
+        crate::i18n::translate_fmt(
+            "cli.instance.current-exe-error",
+            "current_exe: {error}",
+            &[("error", error.as_str())],
+        )
+    })?;
     // An installed app opens through the system, like a Dock click.
     #[cfg(target_os = "macos")]
     if let Some(bundle) = exe
@@ -119,11 +140,21 @@ pub fn launch_app() -> Result<(), String> {
             .arg("-a")
             .arg(bundle)
             .status()
-            .map_err(|error| format!("couldn't start Dragent: {error}"))?;
+            .map_err(|error| {
+                let error = error.to_string();
+                crate::i18n::translate_fmt(
+                    "cli.instance.couldnt-start-dragent-error",
+                    "couldn't start Dragent: {error}",
+                    &[("error", error.as_str())],
+                )
+            })?;
         return if status.success() {
             Ok(())
         } else {
-            Err("couldn't start Dragent".into())
+            Err(crate::i18n::translate(
+                "cli.instance.couldnt-start-dragent",
+                "couldn't start Dragent",
+            ))
         };
     }
     let mut command = std::process::Command::new(&exe);
@@ -144,10 +175,14 @@ pub fn launch_app() -> Result<(), String> {
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     }
-    command
-        .spawn()
-        .map(|_| ())
-        .map_err(|error| format!("couldn't start Dragent: {error}"))
+    command.spawn().map(|_| ()).map_err(|error| {
+        let error = error.to_string();
+        crate::i18n::translate_fmt(
+            "cli.instance.couldnt-start-dragent-error-2",
+            "couldn't start Dragent: {error}",
+            &[("error", error.as_str())],
+        )
+    })
 }
 
 #[cfg(test)]
@@ -170,7 +205,12 @@ mod tests {
     fn a_shared_holder_reads_as_running() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("app.lock");
-        let holder = OpenOptions::new().create(true).truncate(false).write(true).open(&path).unwrap();
+        let holder = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .unwrap();
         holder.lock_shared().unwrap();
         let probe = OpenOptions::new().write(true).open(&path).unwrap();
         assert!(matches!(probe.try_lock(), Err(TryLockError::WouldBlock)));

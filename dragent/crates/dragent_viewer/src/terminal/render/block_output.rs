@@ -34,19 +34,34 @@ static QUOTED_PATH_REGEX: Lazy<Regex> = Lazy::new(|| {
 /// `find_terminal_links` for the token-boundary check and
 /// `resolve_terminal_path` for resolution.
 pub static FILE_PATH_REGEX: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(concat!(
-        r"(?:~|\.{1,2})?/[A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)*/?(?::\d+(?::\d+)?)?",
-        r"|(?:[A-Za-z0-9_.\-]+/)+[A-Za-z0-9_.\-]+\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?)?",
-        r"|(?:[A-Za-z0-9_.\-]+/)+",
-        r"|\b[A-Za-z0-9_.\-]+\.(?:",
-        "rs|ts|tsx|js|jsx|mjs|cjs|py|pyi|go|rb|rake|php|java|kt|kts|swift|dart|",
-        "c|h|cc|cpp|cxx|hpp|cs|json|jsonc|json5|yaml|yml|toml|md|mdx|",
-        "html|htm|css|scss|sass|less|sh|bash|zsh|fish|sql|proto|xml|txt|lock|",
-        "vue|svelte|lua|ex|exs|hs|clj|cljs|zig|nim|sol|graphql|gql|tf|tfvars|hcl",
-        r")(?::\d+(?::\d+)?)?\b",
-    ))
-    .expect("valid file path regex")
+    // A name, and a folder's: `[id]`, `[[...all]]` and `(group)` are routes.
+    let name = r"(?:[\w.\-@+$]|\[{1,2}[\w.\-]+\]{1,2})+";
+    // `…` stands for folders left out.
+    let folders = format!(r"(?:(?:{name}|\([\w.\-]+\)|…)/)");
+    let line = r"(?::\d+(?:[:\-]\d+)?)?";
+    let rooted = format!(r"(?:~|\.{{1,2}})?/(?:{folders}+(?:{name})?|{name}){line}");
+    let relative = format!(r"{folders}+(?:{name})?\.[A-Za-z0-9]{{1,10}}{line}");
+    let known = format!(r"{folders}*(?:{WHOLE_NAMES})\b{line}");
+    let unmarked = format!(r"{folders}+(?:LICENSE|README|CHANGELOG|NOTICE|CODEOWNERS)\b{line}");
+    let bare = format!(r"\b{name}\.(?:{EXTENSIONS}){line}\b");
+    Regex::new(&format!("{rooted}|{known}|{unmarked}|{relative}|{folders}+|{bare}"))
+        .expect("valid file path regex")
 });
+
+/// Files known by their whole name.
+const WHOLE_NAMES: &str = concat!(
+    r"Makefile|Dockerfile|Gemfile|Rakefile|Procfile|[Jj]ustfile|Jenkinsfile|Vagrantfile|Brewfile|Podfile|",
+    r"\.env(?:\.\w+)*|\.(?:gitignore|gitattributes|gitmodules|dockerignore|npmrc|nvmrc|editorconfig|",
+    r"prettierrc|prettierignore|eslintrc|eslintignore|babelrc|zshrc|bashrc|bash_profile|profile)",
+);
+
+/// Endings that make a name on its own a file.
+const EXTENSIONS: &str = concat!(
+    "rs|tsx|ts|jsx|jsonc|json5|jsonl|json|js|mjs|cjs|mts|cts|pyi|py|ipynb|go|rb|rake|php|java|kts|kt|scala|groovy|gradle|",
+    "swift|dart|cc|cpp|cxx|cs|hpp|hh|c|h|yaml|yml|toml|ini|cfg|conf|mdx|md|rst|adoc|tex|html|htm|css|scss|sass|less|",
+    "sh|bash|zsh|fish|ps1|bat|sql|proto|prisma|xml|txt|log|csv|tsv|lock|vue|svelte|astro|lua|exs|ex|hs|cljs|clj|zig|nim|sol|",
+    "graphql|gql|tfvars|tf|hcl|plist|wasm|png|jpeg|jpg|gif|svg|webp|avif|ico|bmp|tiff|pdf|docx|xlsx|pptx|zip|mp4|mov|webm|mp3|wav|woff2|woff|ttf|otf",
+);
 
 /// A link-like span detected in terminal text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,7 +84,23 @@ pub struct TerminalLinkMatch {
 }
 
 /// Split a `path[:line[:col]]` match into its path and optional position.
+/// Of a stretch, `a.rs:12-40` or `a.rs#L12-L40`, that is its first line.
 pub fn split_path_suffix(raw: &str) -> (&str, Option<u32>, Option<u32>) {
+    if let Some((path, place)) = raw.rsplit_once("#L") {
+        let first: String = place.chars().take_while(char::is_ascii_digit).collect();
+        let rest = place[first.len()..].trim_start_matches(|c: char| matches!(c, 'L' | 'C' | '-') || c.is_ascii_digit());
+        if let (Ok(line), true) = (first.parse(), rest.is_empty()) {
+            return (path, Some(line), None);
+        }
+    }
+    let raw = match raw.rsplit_once('-') {
+        Some((before, last)) if !last.is_empty() && last.bytes().all(|b| b.is_ascii_digit()) => {
+            let line = before.rsplit_once(':').map(|(_, line)| line);
+            let stretch = line.is_some_and(|line| !line.is_empty() && line.bytes().all(|b| b.is_ascii_digit()));
+            if stretch { before } else { raw }
+        }
+        _ => raw,
+    };
     let mut parts = raw.rsplitn(3, ':');
     let last = parts.next().unwrap_or(raw);
     let Ok(last_num) = last.parse::<u32>() else {
@@ -85,6 +116,56 @@ pub fn split_path_suffix(raw: &str) -> (&str, Option<u32>, Option<u32>) {
     }
     let path_len = raw.len() - last.len() - 1;
     (&raw[..path_len], Some(last_num), None)
+}
+
+/// The path a `file://` address names, or `None` for anything else.
+pub fn file_address_path(address: &str) -> Option<String> {
+    let rest = address.strip_prefix("file://")?;
+    let path = &rest[rest.find('/')?..];
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut left = path.as_bytes();
+    while let Some((&byte, after)) = left.split_first() {
+        let code = (byte == b'%').then(|| after.get(..2)).flatten();
+        let code = code.and_then(|code| u8::from_str_radix(std::str::from_utf8(code).ok()?, 16).ok());
+        (left, _) = match code {
+            Some(code) => (&after[2..], bytes.push(code)),
+            None => (after, bytes.push(byte)),
+        };
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// A match of [`FILE_PATH_REGEX`].
+struct PathMatch<'a> {
+    at: usize,
+    text: &'a str,
+}
+
+impl<'a> PathMatch<'a> {
+    fn start(&self) -> usize {
+        self.at
+    }
+    fn end(&self) -> usize {
+        self.at + self.text.len()
+    }
+    fn as_str(&self) -> &'a str {
+        self.text
+    }
+}
+
+/// Every match of [`FILE_PATH_REGEX`], a word at a time. A path has no spaces,
+/// so the matches are the same, and most words can't be one. It matters: over
+/// text with any letter outside ASCII, a dash or an arrow in a long reply, the
+/// regex can't use its fast engine and takes a hundred times longer.
+fn file_paths(text: &str) -> impl Iterator<Item = PathMatch<'_>> {
+    text.split_whitespace()
+        .filter(|word| word.contains(['/', '.']) || word.contains("file"))
+        .flat_map(move |word| {
+            let from = word.as_ptr() as usize - text.as_ptr() as usize;
+            FILE_PATH_REGEX
+                .find_iter(word)
+                .map(move |found| PathMatch { at: from + found.start(), text: found.as_str() })
+        })
 }
 
 /// Find URL, Markdown-link, and file-path matches in `text`, in priority
@@ -144,7 +225,17 @@ pub fn find_terminal_links(text: &str) -> Vec<TerminalLinkMatch> {
         });
     }
 
-    for mat in FILE_PATH_REGEX.find_iter(text) {
+    for mat in file_paths(text) {
+        // The full stop of a sentence isn't the file's.
+        let raw = match mat.as_str().trim_end_matches('.') {
+            "" => mat.as_str(),
+            cut if cut.ends_with('/') => mat.as_str(),
+            cut => cut,
+        };
+        let end = mat.start() + raw.len();
+        if raw == "console.log" {
+            continue;
+        }
         if claimed
             .iter()
             .any(|r| r.start < mat.end() && mat.start() < r.end)
@@ -172,15 +263,15 @@ pub fn find_terminal_links(text: &str) -> Vec<TerminalLinkMatch> {
         {
             continue;
         }
-        let (path, line, column) = split_path_suffix(mat.as_str());
+        let (path, line, column) = split_path_suffix(raw);
         if path.is_empty() {
             continue;
         }
         matches.push(TerminalLinkMatch {
             start: mat.start(),
-            end: mat.end(),
+            end,
             kind: TerminalLinkKind::FilePath {
-                raw: mat.as_str().to_string(),
+                raw: raw.to_string(),
                 line,
                 column,
             },
@@ -684,6 +775,17 @@ mod link_detect_tests {
     }
 
     #[test]
+    fn paths_are_the_same_a_word_at_a_time_as_over_the_whole_text() {
+        let text = "See src/main.rs:12:4 — “crates/ui/” → Makefile, (group)/[id]/page.tsx and/or ./run.sh. \
+            é.rs café.ts -foo.rs x…/deep/file.go\tDockerfile\n~/.zshrc /etc/hosts … .env.local README a/README, \
+            e.g. v1.2.3 @scope/pkg.json `lib.rs`\u{a0}justfile; 日本/語.md 日本語.md profile .gitignore";
+        let whole: Vec<_> = FILE_PATH_REGEX.find_iter(text).map(|m| (m.start(), m.as_str())).collect();
+        let words: Vec<_> = file_paths(text).map(|m| (m.start(), m.as_str())).collect();
+        assert_eq!(whole, words);
+        assert!(whole.len() > 15, "{whole:?}");
+    }
+
+    #[test]
     fn codex_style_hard_wrapped_path_is_one_link_from_both_rows() {
         // Codex breaks a long path with a real newline and indents the rest.
         let cols = 40;
@@ -1005,6 +1107,43 @@ mod link_detect_tests {
         assert!(
             matches!(&found[0].kind, TerminalLinkKind::Url(u) if u == "https://example.com/readme.md")
         );
+    }
+
+    fn files(text: &str) -> Vec<String> {
+        let files = find_terminal_links(text).into_iter().filter_map(|found| match found.kind {
+            TerminalLinkKind::FilePath { raw, .. } => Some(raw),
+            TerminalLinkKind::Url(_) => None,
+        });
+        files.collect()
+    }
+
+    #[test]
+    fn finds_files_of_every_kind() {
+        assert_eq!(
+            files("see app/[id]/page.tsx, app/(shop)/cart.tsx and @/ui/button.tsx:3-9."),
+            ["app/[id]/page.tsx", "app/(shop)/cart.tsx", "@/ui/button.tsx:3-9"]
+        );
+        assert_eq!(files("logo.png report.pdf Makefile docker/Dockerfile"), ["logo.png", "report.pdf", "Makefile", "docker/Dockerfile"]);
+        assert_eq!(files("copy .env.local and app/.env, then /etc/hosts."), [".env.local", "app/.env", "/etc/hosts"]);
+        assert_eq!(files("docs/größe.md"), ["docs/größe.md"]);
+        assert!(files("process.env console.log and/or 1.5 +/-3 v1.2.3").is_empty());
+        assert_eq!(files("  main.tsx(4)  src/types.d.ts"), ["main.tsx", "src/types.d.ts"]);
+    }
+
+    #[test]
+    fn a_stretch_of_lines_starts_at_its_first() {
+        assert_eq!(split_path_suffix("a/b.rs:12-40"), ("a/b.rs", Some(12), None));
+        assert_eq!(split_path_suffix("a/b.rs#L12-L40"), ("a/b.rs", Some(12), None));
+        assert_eq!(split_path_suffix("a/b.rs#L7"), ("a/b.rs", Some(7), None));
+        assert_eq!(split_path_suffix("notes-2024"), ("notes-2024", None, None));
+        assert_eq!(split_path_suffix("a#Loud.md"), ("a#Loud.md", None, None));
+    }
+
+    #[test]
+    fn a_file_address_names_a_path() {
+        assert_eq!(file_address_path("file:///a/My%20App/x.ts").as_deref(), Some("/a/My App/x.ts"));
+        assert_eq!(file_address_path("file://mac.local/a.ts").as_deref(), Some("/a.ts"));
+        assert_eq!(file_address_path("https://a.dev/x"), None);
     }
 
     #[test]

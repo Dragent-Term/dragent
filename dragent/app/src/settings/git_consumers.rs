@@ -198,11 +198,6 @@ pub fn commit_ai_enabled() -> bool {
     crate::settings::AppSettings::global().git.commit_ai_enabled
 }
 
-pub fn commit_ai_model(default: &str) -> String {
-    let global = crate::settings::AppSettings::global();
-    global.git.commit_model(default).to_string()
-}
-
 // ── Repo overrides ───────────────────────────────────────────────────────────
 
 pub fn effective_repo(root: Option<&Path>) -> RepoSettings {

@@ -83,7 +83,7 @@ impl WorkspaceView {
             if let Some(browser) = browser {
                 ctx.update_view(&browser, |view, vc| {
                     view.finish_design_send(
-                        Err("Return to this browser's workspace before sending feedback.".into()),
+                        Err(crate::i18n::translate("workspace.browser_design.return-to-this-browser-s-workspace-before-sendin", "Return to this browser's workspace before sending feedback.")),
                         vc,
                     )
                 });
@@ -97,7 +97,10 @@ impl WorkspaceView {
         let Some(target) = target else {
             ctx.update_view(&browser, |view, vc| {
                 view.finish_design_send(
-                    Err("That agent session has ended. Choose another agent.".into()),
+                    Err(crate::i18n::translate(
+                        "workspace.browser_design.that-agent-session-has-ended-choose-another-agen",
+                        "That agent session has ended. Choose another agent.",
+                    )),
                     vc,
                 )
             });
@@ -109,14 +112,8 @@ impl WorkspaceView {
             let placement = super::project_sidebar::sidebar_diff_comments::Placement::from_settings(
                 &crate::setup::UiSettings::load(),
             );
-            let result = self.start_feedback_agent(
-                &root,
-                placement,
-                &target.agent,
-                prompt,
-                files,
-                ctx,
-            );
+            let result =
+                self.start_feedback_agent(&root, placement, &target.agent, prompt, files, ctx);
             ctx.update_view(&browser, |view, vc| view.finish_design_send(result, vc));
             return;
         }
@@ -124,11 +121,16 @@ impl WorkspaceView {
         if let Some((sleeper, pane)) = self.asleep_target(&root, &target.key, ctx) {
             let (key, prompt, files) = (target.key.clone(), prompt.to_string(), files.to_vec());
             let woken: Box<dyn FnOnce(&mut Self, &mut ViewContext<Self>)> =
-                Box::new(move |view, ctx| view.send_browser_design(tab_id, &key, &prompt, &files, ctx));
+                Box::new(move |view, ctx| {
+                    view.send_browser_design(tab_id, &key, &prompt, &files, ctx)
+                });
             let failed_browser = browser.clone();
-            let failed: Box<dyn FnOnce(&mut Self, String, &mut ViewContext<Self>)> = Box::new(move |_, reason, ctx| {
-                ctx.update_view(&failed_browser, |view, vc| view.finish_design_send(Err(reason), vc));
-            });
+            let failed: Box<dyn FnOnce(&mut Self, String, &mut ViewContext<Self>)> =
+                Box::new(move |_, reason, ctx| {
+                    ctx.update_view(&failed_browser, |view, vc| {
+                        view.finish_design_send(Err(reason), vc)
+                    });
+                });
             self.wake_then(sleeper, pane, woken, failed, ctx);
             return;
         }
@@ -145,7 +147,13 @@ impl WorkspaceView {
             });
         let Some(terminal) = terminal else {
             ctx.update_view(&browser, |view, vc| {
-                view.finish_design_send(Err("The agent terminal is no longer open.".into()), vc)
+                view.finish_design_send(
+                    Err(crate::i18n::translate(
+                        "workspace.browser_design.the-agent-terminal-is-no-longer-open",
+                        "The agent terminal is no longer open.",
+                    )),
+                    vc,
+                )
             });
             return;
         };
@@ -182,7 +190,12 @@ impl WorkspaceView {
         ctx.spawn(rx, move |_, result, ctx| {
             ctx.update_view(&browser, |view, vc| {
                 view.finish_design_send(
-                    result.unwrap_or_else(|_| Err("Feedback delivery was interrupted.".into())),
+                    result.unwrap_or_else(|_| {
+                        Err(crate::i18n::translate(
+                            "workspace.browser_design.feedback-delivery-was-interrupted",
+                            "Feedback delivery was interrupted.",
+                        ))
+                    }),
                     vc,
                 )
             });

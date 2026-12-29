@@ -52,7 +52,7 @@ pub(crate) fn format_time(ms: i64) -> String {
 pub(crate) fn describe_schedule(expression: &str) -> String {
     Schedule::parse(expression)
         .map(|schedule| schedule.describe())
-        .unwrap_or_else(|_| format!("Invalid schedule ({expression})"))
+        .unwrap_or_else(|_| crate::i18n::translate_fmt("automations.schedule.invalid", "Invalid schedule ({expression})", &[("expression", &format!("{expression}"))]))
 }
 
 /// The schedule, naming its zone when it isn't this computer's.
@@ -65,13 +65,13 @@ pub(crate) fn schedule_label(automation: &Automation) -> String {
     if zone.is_empty() || zone == dragent_automations::local_time_zone() {
         described
     } else {
-        format!("{described} ({zone})")
+        crate::i18n::translate_fmt("automations.schedule.with-zone", "{schedule} ({zone})", &[("schedule", &described), ("zone", zone)])
     }
 }
 
 pub(crate) fn project_label(view: &AutomationsView, root: &std::path::Path) -> String {
     if root.as_os_str().is_empty() {
-        return "Session".into();
+        return crate::i18n::translate("automations.project.session", "Session").into();
     }
     view.projects
         .iter()
@@ -92,32 +92,32 @@ pub(crate) fn agent_label(key: &str) -> String {
 
 /// Dot colour and wording for a latest run, as the list shows it: for a
 /// started run, how its agent is getting on.
-fn latest_run_style(theme: &Theme, run: &Run) -> (ColorU, &'static str, bool) {
+fn latest_run_style(theme: &Theme, run: &Run) -> (ColorU, String, bool) {
     use dragent_automations::AgentState;
     match (&run.progress, run.status) {
         (Some(progress), RunStatus::Started) => match progress.state {
-            AgentState::Working => (theme.accent, "working", false),
-            AgentState::NeedsInput => (theme.ui_yellow(), "needs input", false),
-            AgentState::Done => (theme.ui_green(), "done", false),
-            AgentState::Failed => (theme.ui_red(), "agent failed", true),
-            AgentState::Ended => (theme.disabled_text(), "ended", false),
-            AgentState::TimedOut => (theme.ui_yellow(), "timed out", true),
+            AgentState::Working => (theme.accent, crate::i18n::translate("automations.run-state.working", &crate::i18n::translate("teams.lead-state.working", &crate::i18n::translate("teams.task.working", "working"))), false),
+            AgentState::NeedsInput => (theme.ui_yellow(), crate::i18n::translate("automations.run-state.needs-input", "needs input"), false),
+            AgentState::Done => (theme.ui_green(), crate::i18n::translate("automations.run-state.done", "done"), false),
+            AgentState::Failed => (theme.ui_red(), crate::i18n::translate("automations.run-state.agent-failed", "agent failed"), true),
+            AgentState::Ended => (theme.disabled_text(), crate::i18n::translate("automations.run-state.ended", "ended"), false),
+            AgentState::TimedOut => (theme.ui_yellow(), crate::i18n::translate("automations.run-state.timed-out", "timed out"), true),
         },
         (_, status) => last_run_style(theme, status),
     }
 }
 
 /// Dot colour and wording for a latest run, as the list shows it.
-fn last_run_style(theme: &Theme, status: RunStatus) -> (ColorU, &'static str, bool) {
+fn last_run_style(theme: &Theme, status: RunStatus) -> (ColorU, String, bool) {
     match status {
-        RunStatus::Started => (theme.ui_green(), "started", false),
-        RunStatus::Failed => (theme.ui_red(), "failed", true),
-        RunStatus::Skipped => (theme.disabled_text(), "skipped", false),
-        RunStatus::Cancelled => (theme.disabled_text(), "cancelled", false),
+        RunStatus::Started => (theme.ui_green(), crate::i18n::translate("automations.run-state.started", "started"), false),
+        RunStatus::Failed => (theme.ui_red(), crate::i18n::translate("automations.run-state.failed", "failed"), true),
+        RunStatus::Skipped => (theme.disabled_text(), crate::i18n::translate("automations.run-state.skipped", "skipped"), false),
+        RunStatus::Cancelled => (theme.disabled_text(), crate::i18n::translate("automations.run-state.cancelled", &crate::i18n::translate("teams.task.cancelled", "cancelled")), false),
         RunStatus::Scheduled
         | RunStatus::Queued
         | RunStatus::PreparingWorkspace
-        | RunStatus::StartingAgent => (theme.ui_yellow(), "starting", false),
+        | RunStatus::StartingAgent => (theme.ui_yellow(), crate::i18n::translate("automations.run-state.starting", "starting"), false),
     }
 }
 
@@ -314,7 +314,7 @@ fn ai_project_menu(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
     }
     let mut rows = vec![Container::new(label(
         ui,
-        "Where should it work?",
+        &crate::i18n::translate("automations.ai-project.title", "Where should it work?"),
         11.0,
         theme.disabled_text(),
     ))
@@ -325,7 +325,7 @@ fn ai_project_menu(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
     for index in order {
         let (root, name) = &view.projects[index];
         let text = if view.current_project.as_ref() == Some(root) {
-            format!("{name} (current)")
+            crate::i18n::translate_fmt("automations.ai-project.current", "{name} (current)", &[("name", &format!("{name}"))])
         } else {
             name.clone()
         };
@@ -347,7 +347,7 @@ fn ai_project_menu(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
         id,
         view.mouse("ai-project-none"),
         AppIcon::Terminal,
-        "No project (a session)",
+        &crate::i18n::translate("automations.ai-project.none", "No project (a session)"),
         false,
         A::CreateWithAiIn(None),
     ));
@@ -375,21 +375,30 @@ fn agent_menu(
         selected_model: None,
         effort_stops: &[],
         current_effort: None,
+        no_effort: false,
+        fast: None,
+        ultracode: None,
         favorites: &[],
-        mode_chat: false,
+        mode_chat: Some(false),
         theme,
         ui: view.ui_font,
         states: view.mouse_states(),
         scroll: &view.picker_scroll,
         strip_scroll: &view.picker_strip_scroll,
-        close_on_model: false,
+        act: crate::workspace::agent_menu_acts_with(view_id, move |ectx| {
+            ectx.dispatch_typed_action_for(view_id, A::ClosePicker)
+        }),
+        highlight: None,
         search_editor: &view.agent_search_editor,
         search: &view.agent_search,
         selected,
         installed: &view.installed_agents,
         checking: view.agents_checking,
         installed_only: false,
+        signed_out: &crate::agent_offer::all_out(),
+        not_installed_from: None,
         with_dragent: true,
+        can_set_up: true,
         pick: std::rc::Rc::new(move |ectx, agent, installed| {
             ectx.dispatch_typed_action_for(
                 view_id,
@@ -540,10 +549,10 @@ fn header(view: &AutomationsView, theme: &Theme, show_new: bool) -> Box<dyn Elem
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(4.0)
-                    .with_child(label(ui, "Automations", 20.0, theme.main_text()))
+                    .with_child(crate::machine_ui::semibold(ui, crate::i18n::translate("automations.page.title", "Automations"), 21.0, theme.main_text()))
                     .with_child(label(
                         ui,
-                        "Agents that start on a schedule, in a project or on their own.",
+                        &crate::i18n::translate("automations.page.subtitle", "Agents that start on a schedule, in a project or on their own."),
                         12.5,
                         theme.sub_text(),
                     ))
@@ -558,7 +567,7 @@ fn header(view: &AutomationsView, theme: &Theme, show_new: bool) -> Box<dyn Elem
             view.view_id,
             view.mouse("new"),
             Some(AppIcon::Plus),
-            "New automation",
+            &crate::i18n::translate("automations.page.new", &crate::i18n::translate("workspace.automation_runs.new-automation", &crate::i18n::translate("automations.page.new", "New automation"))),
             ButtonKind::Primary,
             Some(A::ToggleNewMenu),
         );
@@ -571,7 +580,7 @@ fn new_menu(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
     let ui = view.ui_font;
     let id = view.view_id;
     let option =
-        |key: &'static str, icon: AppIcon, title: &'static str, detail: &'static str, action: A| {
+        |key: &'static str, icon: AppIcon, title: String, detail: String, action: A| {
             let theme = *theme;
             Hoverable::new(view.mouse(key), move |state| {
                 Container::new(
@@ -586,8 +595,8 @@ fn new_menu(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
                         .with_child(
                             Flex::column()
                                 .with_spacing(2.0)
-                                .with_child(label(ui, title, 12.5, theme.main_text()))
-                                .with_child(label(ui, detail, 11.5, theme.sub_text()))
+                                .with_child(label(ui, &title, 12.5, theme.main_text()))
+                                .with_child(label(ui, &detail, 11.5, theme.sub_text()))
                                 .finish(),
                         )
                         .finish(),
@@ -611,15 +620,15 @@ fn new_menu(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
             option(
                 "new-ai",
                 AppIcon::Sparkle,
-                "Create with AI",
-                "Tell an agent what should run and it sets it up",
+                crate::i18n::translate("automations.new-menu.ai-title", "Create with AI"),
+                crate::i18n::translate("automations.new-menu.ai-detail", "Tell an agent what should run and it sets it up").to_string(),
                 A::CreateWithAgent(NEW_MENU_TAG),
             ),
             option(
                 "new-manual",
                 AppIcon::Edit,
-                "Create manually",
-                "Pick the project, schedule, and agent yourself",
+                crate::i18n::translate("automations.new-menu.manual-title", "Create manually"),
+                crate::i18n::translate("automations.new-menu.manual-detail", "Pick the project, schedule, and agent yourself").to_string(),
                 A::NewAutomation,
             ),
         ],
@@ -637,9 +646,9 @@ fn allowance_strip(
     let ui = view.ui_font;
     let full = owned >= limit;
     let text = if full {
-        format!("You've used all {limit} automations on the Free plan.")
+        crate::i18n::translate_fmt("automations.allowance.full", "You've used all {limit} automations on the Free plan.", &[("limit", &format!("{limit}"))])
     } else {
-        format!("{owned} of {limit} automations used on the Free plan.")
+        crate::i18n::translate_fmt("automations.allowance.usage", "{owned} of {limit} automations used on the Free plan.", &[("owned", &format!("{owned}")), ("limit", &format!("{limit}"))])
     };
     Some(
         Container::new(
@@ -669,7 +678,7 @@ fn allowance_strip(
                     view.view_id,
                     view.mouse("upgrade-strip"),
                     Some(AppIcon::ArrowUp),
-                    "Upgrade to Pro for unlimited",
+                    &crate::i18n::translate("automations.allowance.upgrade", "Upgrade to Pro for unlimited"),
                     ButtonKind::Ghost,
                     Some(A::Upgrade),
                 ))
@@ -705,7 +714,7 @@ fn banner(
             view.view_id,
             view.mouse("upgrade-banner"),
             None,
-            "Upgrade",
+            &crate::i18n::translate("automations.banner.upgrade", "Upgrade"),
             ButtonKind::Primary,
             Some(A::Upgrade),
         ));
@@ -716,7 +725,7 @@ fn banner(
         view.view_id,
         view.mouse("dismiss"),
         None,
-        "Dismiss",
+        &crate::i18n::translate("automations.banner.dismiss", "Dismiss"),
         ButtonKind::Ghost,
         Some(A::DismissMessage),
     ));
@@ -757,7 +766,7 @@ fn stat_cards(
                     .finish(),
             );
         }
-        let border = accent.unwrap_or_else(|| theme.outline());
+        let border = accent.unwrap_or_else(|| theme.card_edge());
         Container::new(
             Flex::column()
                 .with_spacing(3.0)
@@ -765,11 +774,11 @@ fn stat_cards(
                 .with_child(value_row.finish())
                 .finish(),
         )
-        .with_background_color(accent.map_or(ColorU::transparent_black(), |c| {
+        .with_background_color(accent.map_or(theme.surface_1(), |c| {
             ColorU::new(c.r, c.g, c.b, 14)
         }))
         .with_border(Border::all(1.0).with_border_color(border))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .with_padding_left(14.0)
         .with_padding_right(14.0)
         .with_padding_top(10.0)
@@ -777,9 +786,9 @@ fn stat_cards(
         .finish()
     };
     let failed_title = if view.failed_only {
-        "Failed · 7d · filtering".to_string()
+        crate::i18n::translate("automations.stats.failed-filtering", "Failed · 7d · filtering").to_string()
     } else {
-        "Failed · 7d".to_string()
+        crate::i18n::translate("automations.stats.failed", "Failed · 7d").to_string()
     };
     let failed_card = card(
         failed_title,
@@ -801,12 +810,12 @@ fn stat_cards(
     Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_spacing(8.0)
-        .with_child(Expanded::new(1.0, card("Active".into(), stats.active, None, None)).finish())
+        .with_child(Expanded::new(1.0, card(crate::i18n::translate("automations.stats.active", &crate::i18n::translate("teams.filter.active", &crate::i18n::translate("automations.stats.active", &crate::i18n::translate("automations.row.active", "Active")))).into(), stats.active, None, None)).finish())
         .with_child(
             Expanded::new(
                 1.0,
                 card(
-                    "Started · 7d".into(),
+                    crate::i18n::translate("automations.stats.started", "Started · 7d").into(),
                     stats.created_7d,
                     percent(stats.created_7d, total),
                     None,
@@ -831,7 +840,7 @@ fn tabs_row(
 ) -> Box<dyn Element> {
     let ui = view.ui_font;
     let id = view.view_id;
-    let tab = |key: &'static str, text: &'static str, count: usize, scope: Scope| {
+    let tab = |key: &'static str, text: String, count: usize, scope: Scope| {
         let selected = view.scope == scope;
         let theme = *theme;
         Hoverable::new(view.mouse(key), move |state| {
@@ -841,7 +850,7 @@ fn tabs_row(
                     .with_spacing(6.0)
                     .with_child(label(
                         ui,
-                        text,
+                        &text,
                         13.0,
                         if selected || state.is_hovered() {
                             theme.main_text()
@@ -872,9 +881,9 @@ fn tabs_row(
         .with_main_axis_size(MainAxisSize::Max)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(4.0)
-        .with_child(tab("scope-mine", "Mine", mine, Scope::Mine))
-        .with_child(tab("scope-team", "Team", team, Scope::Team))
-        .with_child(tab("scope-inbox", "Inbox", unread, Scope::Inbox))
+        .with_child(tab("scope-mine", crate::i18n::translate("automations.tabs.mine", &crate::i18n::translate("tasks.filter.mine", &crate::i18n::translate("automations.tabs.mine", "Mine"))), mine, Scope::Mine))
+        .with_child(tab("scope-team", crate::i18n::translate("automations.tabs.team", "Team"), team, Scope::Team))
+        .with_child(tab("scope-inbox", crate::i18n::translate("automations.tabs.inbox", "Inbox"), unread, Scope::Inbox))
         .with_child(Expanded::new(1.0, Empty::new().finish()).finish());
     if view.scope == Scope::Inbox {
         if unread > 0 && !view.inbox_archived {
@@ -884,7 +893,7 @@ fn tabs_row(
                 id,
                 view.mouse("inbox-read-all"),
                 Some(AppIcon::Check),
-                "Mark all read",
+                &crate::i18n::translate("automations.inbox.mark-all-read", "Mark all read"),
                 ButtonKind::Ghost,
                 Some(A::MarkAllRead),
             ));
@@ -896,9 +905,9 @@ fn tabs_row(
             view.mouse("inbox-archived"),
             None,
             if view.inbox_archived {
-                "Back to inbox"
+                crate::i18n::intern_label(crate::i18n::translate("automations.inbox.back", "Back to inbox"))
             } else {
-                "Archived"
+                crate::i18n::intern_label(crate::i18n::translate("automations.inbox.archived", "Archived"))
             },
             ButtonKind::Secondary,
             Some(A::ToggleInboxArchived),
@@ -912,7 +921,7 @@ fn tabs_row(
                 id,
                 view.mouse("retry-all"),
                 Some(AppIcon::Undo2),
-                &format!("Retry all {}", failing.len()),
+                &crate::i18n::translate_fmt("automations.tabs.retry-all", "Retry all {count}", &[("count", &failing.len().to_string())]),
                 ButtonKind::Secondary,
                 Some(A::RetryAll),
             ));
@@ -994,26 +1003,26 @@ fn table_header(view: &AutomationsView, theme: &Theme, team: bool) -> Box<dyn El
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(10.0)
         .with_child(
-            Expanded::new(1.0, header_cell(view, theme, "NAME", Some(SortField::Name))).finish(),
+            Expanded::new(1.0, header_cell(view, theme, &crate::i18n::translate("automations.table.name", "NAME"), Some(SortField::Name))).finish(),
         );
     if let Some(width) = cols.owner {
         row = row.with_child(cell(
             width,
-            header_cell(view, theme, "OWNER", Some(SortField::Owner)),
+            header_cell(view, theme, &crate::i18n::translate("automations.table.owner", "OWNER"), Some(SortField::Owner)),
         ));
     }
     row = row
         .with_child(cell(
             cols.schedule,
-            header_cell(view, theme, "SCHEDULE", Some(SortField::Schedule)),
+            header_cell(view, theme, &crate::i18n::translate("automations.table.schedule", "SCHEDULE"), Some(SortField::Schedule)),
         ))
         .with_child(cell(
             cols.status,
-            header_cell(view, theme, "STATUS", Some(SortField::Status)),
+            header_cell(view, theme, &crate::i18n::translate("automations.table.status", "STATUS"), Some(SortField::Status)),
         ))
         .with_child(cell(
             cols.last_run,
-            header_cell(view, theme, "LAST RUN", None),
+            header_cell(view, theme, &crate::i18n::translate("automations.table.last-run", "LAST RUN"), None),
         ))
         .with_child(cell(cols.actions, Empty::new().finish()));
     Container::new(row.finish())
@@ -1056,7 +1065,7 @@ fn table(
             Container::new(
                 Align::new(label(
                     view.ui_font,
-                    "No automations match.",
+                    &crate::i18n::translate("automations.table.empty", "No automations match."),
                     12.5,
                     theme.sub_text(),
                 ))
@@ -1071,8 +1080,8 @@ fn table(
         column = column.with_child(divider(theme)).with_child(row);
     }
     Container::new(column.finish())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+        .with_background_color(theme.surface_1())
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .finish()
 }
 
@@ -1144,14 +1153,14 @@ fn mine_table(
                 .filter(|a| !a.enabled && !failing.contains(&a.id))
                 .collect();
             for (title, group, alert) in [
-                ("NEEDS ATTENTION", attention, true),
-                ("UP NEXT", upcoming, false),
-                ("PAUSED", paused, false),
+                (crate::i18n::translate("automations.section.needs-attention", "NEEDS ATTENTION"), attention, true),
+                (crate::i18n::translate("automations.section.up-next", "UP NEXT"), upcoming, false),
+                (crate::i18n::translate("automations.section.paused", "PAUSED"), paused, false),
             ] {
                 if group.is_empty() {
                     continue;
                 }
-                rows.push(section_row(view, theme, title, alert));
+                rows.push(section_row(view, theme, &title, alert));
                 rows.extend(group.into_iter().map(|a| row(a)));
             }
         }
@@ -1162,7 +1171,7 @@ fn mine_table(
         .filter(|a| matches_search(view, &a.name, a.project_label.as_deref().unwrap_or("")))
         .collect();
     if !remote.is_empty() {
-        rows.push(section_row(view, theme, "ON YOUR OTHER COMPUTERS", false));
+        rows.push(section_row(view, theme, &crate::i18n::translate("automations.section.other-computers", "ON YOUR OTHER COMPUTERS"), false));
         rows.extend(remote.into_iter().map(|a| team_row(view, theme, a, false)));
     }
     table(view, theme, false, rows)
@@ -1191,12 +1200,12 @@ fn inbox_list(
     let mut column = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
     if runs.is_empty() {
         let message = if view.inbox_archived {
-            "Nothing filed away."
+            crate::i18n::translate("automations.inbox.empty-archived", "Nothing filed away.")
         } else {
-            "No results yet. When a run finishes, fails, or needs you, it shows up here."
+            crate::i18n::translate("automations.inbox.empty", "No results yet. When a run finishes, fails, or needs you, it shows up here.").to_string()
         };
         column = column.with_child(
-            Container::new(Align::new(label(ui, message, 12.5, theme.sub_text())).finish())
+            Container::new(Align::new(label(ui, &message, 12.5, theme.sub_text())).finish())
                 .with_padding_top(30.0)
                 .with_padding_bottom(30.0)
                 .finish(),
@@ -1209,19 +1218,19 @@ fn inbox_list(
         column = column.with_child(inbox_row(view, theme, run));
     }
     let list = Container::new(column.finish())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+        .with_background_color(theme.surface_1())
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .finish();
     let note = if view.inbox_archived {
-        "Archived results stay for 30 days."
+        crate::i18n::translate("automations.inbox.note-archived", "Archived results stay for 30 days.")
     } else {
-        "A run whose agent replies “Nothing to report” is archived on its own."
+        crate::i18n::translate("automations.inbox.note", "A run whose agent replies “Nothing to report” is archived on its own.")
     };
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(8.0)
         .with_child(list)
-        .with_child(label(ui, note, 11.0, theme.disabled_text()))
+        .with_child(label(ui, &note, 11.0, theme.disabled_text()))
         .finish()
 }
 
@@ -1236,7 +1245,7 @@ fn inbox_row(view: &AutomationsView, theme: &Theme, run: &Run) -> Box<dyn Elemen
         .map(|at| compact_ago(at, now))
         .unwrap_or_default()];
     meta.push(if run.snapshot.is_session() {
-        "Session".to_string()
+        crate::i18n::translate("automations.project.session", "Session").to_string()
     } else {
         project_label(view, &run.snapshot.project_root)
     });
@@ -1263,13 +1272,10 @@ fn inbox_row(view: &AutomationsView, theme: &Theme, run: &Run) -> Box<dyn Elemen
             Some((super::executor::describe_error(error), theme.ui_red()))
         }
         (_, Some(AgentState::NeedsInput)) => {
-            Some(("Waiting for you in its tab.".to_string(), theme.ui_yellow()))
+            Some((crate::i18n::translate("automations.inbox.waiting", "Waiting for you in its tab.").to_string(), theme.ui_yellow()))
         }
         (_, Some(AgentState::TimedOut)) => Some((
-            format!(
-                "Stopped after waiting {} minutes for you. Open it to carry on.",
-                super::progress::WAIT_LIMIT_MS / 60_000
-            ),
+            crate::i18n::translate_fmt("automations.inbox.timed-out", "Stopped after waiting {minutes} minutes for you. Open it to carry on.", &[("minutes", &(super::progress::WAIT_LIMIT_MS / 60_000).to_string())]),
             theme.ui_yellow(),
         )),
         _ => None,
@@ -1284,19 +1290,24 @@ fn inbox_row(view: &AutomationsView, theme: &Theme, run: &Run) -> Box<dyn Elemen
             id,
             view.mouse(format!("inbox-copy-{}", run.id)),
             Some(AppIcon::Copy),
-            "Copy reply",
+            &crate::i18n::translate("automations.inbox.copy-reply", "Copy reply"),
             ButtonKind::Ghost,
             Some(A::CopyRunReply(run.id.clone())),
         ));
     }
     let archived = run.is_archived();
+    let archive_label = if archived {
+        crate::i18n::translate("automations.inbox.move-to-inbox", "Move to inbox")
+    } else {
+        crate::i18n::translate("automations.inbox.archive", "Archive")
+    };
     actions = actions.with_child(button(
         theme,
         ui,
         id,
         view.mouse(format!("inbox-archive-{}", run.id)),
         None,
-        if archived { "Move to inbox" } else { "Archive" },
+        &archive_label,
         ButtonKind::Ghost,
         Some(A::ArchiveRun(run.id.clone(), !archived)),
     ));
@@ -1406,13 +1417,13 @@ fn automation_row(
     let session = automation.is_session();
     let schedule = schedule_label(automation);
     let status = if over {
-        "Upgrade to run".to_string()
+        crate::i18n::translate("automations.row.upgrade-to-run", "Upgrade to run").to_string()
     } else if !enabled {
-        "Paused".to_string()
+        crate::i18n::translate("automations.row.paused", "Paused").to_string()
     } else {
         match next {
-            Some(at) => format!("Active · {}", compact_until(at, now)),
-            None => "Active".to_string(),
+            Some(at) => crate::i18n::translate_fmt("automations.row.active-until", "Active · {when}", &[("when", &compact_until(at, now))]),
+            None => crate::i18n::translate("automations.row.active", "Active"),
         }
     };
     let status_color = if over {
@@ -1613,7 +1624,7 @@ fn row_menu(
             id,
             key("edit"),
             AppIcon::Edit,
-            "Edit",
+            &crate::i18n::translate("automations.row-menu.edit", &crate::i18n::translate("workspace.view_render.kind-edit", &crate::i18n::translate("automations.row-menu.edit", "Edit"))),
             false,
             A::Open(automation.id.clone()),
         ),
@@ -1623,7 +1634,7 @@ fn row_menu(
             id,
             key("link"),
             AppIcon::Copy,
-            "Copy link",
+            &crate::i18n::translate("automations.row-menu.copy-link", "Copy link"),
             false,
             A::CopyLink(automation.id.clone()),
         ),
@@ -1635,7 +1646,7 @@ fn row_menu(
             id,
             key("run"),
             AppIcon::ArrowRight,
-            "Run now",
+            &crate::i18n::translate("automations.row-menu.run-now", "Run now"),
             false,
             A::RunAutomation(automation.id.clone()),
         ));
@@ -1647,9 +1658,9 @@ fn row_menu(
         key("toggle"),
         AppIcon::Clock,
         if automation.enabled {
-            "Pause"
+            crate::i18n::intern_label(crate::i18n::translate("automations.row-menu.pause", "Pause"))
         } else {
-            "Resume"
+            crate::i18n::intern_label(crate::i18n::translate("automations.row-menu.resume", "Resume"))
         },
         false,
         A::ToggleEnabled(automation.id.clone()),
@@ -1660,7 +1671,7 @@ fn row_menu(
         id,
         key("history"),
         AppIcon::History,
-        "Run history",
+        &crate::i18n::translate("automations.row-menu.history", "Run history"),
         false,
         A::ShowHistory(automation.id.clone()),
     ));
@@ -1671,7 +1682,7 @@ fn row_menu(
         id,
         key("delete"),
         AppIcon::XClose,
-        "Delete",
+        &crate::i18n::translate("automations.row-menu.delete", "Delete"),
         true,
         A::RequestDeleteOf(automation.id.clone()),
     ));
@@ -1686,28 +1697,28 @@ fn team_table(
 ) -> Box<dyn Element> {
     let state = runtime.team();
     if crate::api::is_local_mode() {
-        return team_message(view, theme, crate::api::NEEDS_ACCOUNT, None);
+        return team_message(view, theme, crate::i18n::intern_label(crate::i18n::translate("api.client.needs-account", crate::api::NEEDS_ACCOUNT)), None);
     }
     if runtime.account().user_id.is_none() {
-        return team_message(view, theme, "Sign in to see your team's automations.", None);
+        return team_message(view, theme, &crate::i18n::translate("automations.team.sign-in", "Sign in to see your team's automations."), None);
     }
     if automations.is_empty() {
         if state.loading {
-            return team_message(view, theme, "Loading your team's automations…", None);
+            return team_message(view, theme, &crate::i18n::translate("automations.team.loading", "Loading your team's automations…"), None);
         }
         if let Some(error) = &state.error {
             return team_message(
                 view,
                 theme,
-                "Couldn't load your team's automations.",
+                &crate::i18n::translate("automations.team.load-failed", "Couldn't load your team's automations."),
                 Some(error),
             );
         }
         return team_message(
             view,
             theme,
-            "No team automations",
-            Some("Nobody else in this organization has automations yet."),
+            &crate::i18n::translate("automations.team.empty-title", "No team automations"),
+            Some(&crate::i18n::translate("automations.team.empty-detail", "Nobody else in this organization has automations yet.")),
         );
     }
     let visible: Vec<&&TeamAutomation> = automations
@@ -1753,8 +1764,8 @@ fn team_message(
         column = column.with_child(label(ui, detail, 12.5, theme.sub_text()));
     }
     Container::new(Align::new(column.finish()).finish())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+        .with_background_color(theme.surface_1())
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .with_padding_top(48.0)
         .with_padding_bottom(48.0)
         .finish()
@@ -1777,7 +1788,7 @@ fn team_row(
     let place = automation
         .project_label
         .clone()
-        .unwrap_or_else(|| "Session".into());
+        .unwrap_or_else(|| crate::i18n::translate("automations.project.session", "Session"));
     let session = automation.project_label.is_none();
     let owner = if automation.owner_name.is_empty() {
         automation.owner_email.clone()
@@ -1791,11 +1802,11 @@ fn team_row(
     };
     let enabled = automation.enabled;
     let status = if !enabled {
-        "Paused".to_string()
+        crate::i18n::translate("automations.row.paused", "Paused").to_string()
     } else {
         match automation.next_run_at {
-            Some(at) => format!("Active · {}", compact_until(at, now)),
-            None => "Active".to_string(),
+            Some(at) => crate::i18n::translate_fmt("automations.row.active-until", "Active · {when}", &[("when", &compact_until(at, now))]),
+            None => crate::i18n::translate("automations.row.active", "Active"),
         }
     };
     let last = automation.last_run_status.clone().map(|status| {
@@ -1925,9 +1936,9 @@ pub(crate) fn template_card(
     let template = &TEMPLATES[index];
     let theme_owned = *theme;
     let (name, summary, category, icon) = (
-        template.name,
-        template.summary,
-        template.category,
+        super::templates::name_label(template),
+        super::templates::summary_label(template),
+        super::templates::category_label(template),
         template.icon,
     );
     Hoverable::new(
@@ -1944,13 +1955,13 @@ pub(crate) fn template_card(
                             .with_spacing(8.0)
                             .with_child(render_icon(icon, theme.sub_text(), 14.0))
                             .with_child(
-                                Shrinkable::new(1.0, one_line(ui, name, 13.0, theme.main_text()))
+                                Shrinkable::new(1.0, one_line(ui, &name, 13.0, theme.main_text()))
                                     .finish(),
                             )
                             .finish(),
                     )
-                    .with_child(label(ui, summary, 11.5, theme.sub_text()))
-                    .with_child(label(ui, category, 10.5, theme.disabled_text()))
+                    .with_child(label(ui, &summary, 11.5, theme.sub_text()))
+                    .with_child(label(ui, &category, 10.5, theme.disabled_text()))
                     .finish(),
             )
             .with_background_color(if state.is_hovered() {
@@ -1979,13 +1990,13 @@ fn empty_state(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
             .with_child(render_icon(AppIcon::Clock, theme.sub_text(), 22.0))
             .with_child(label(
                 ui,
-                "What should run on a schedule?",
+                &crate::i18n::translate("automations.empty.title", "What should run on a schedule?"),
                 16.0,
                 theme.main_text(),
             ))
             .with_child(label(
                 ui,
-                "Describe it to an agent and let it set things up, or configure it yourself.",
+                &crate::i18n::translate("automations.empty.detail", "Describe it to an agent and let it set things up, or configure it yourself."),
                 12.5,
                 theme.sub_text(),
             ))
@@ -2001,7 +2012,7 @@ fn empty_state(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
                                     id,
                                     view.mouse("empty-ai"),
                                     Some(AppIcon::Sparkle),
-                                    "Create with AI",
+                                    &crate::i18n::translate("automations.empty.create-ai", "Create with AI"),
                                     ButtonKind::Primary,
                                     Some(A::CreateWithAgent(EMPTY_AI_TAG)),
                                 ),
@@ -2015,7 +2026,7 @@ fn empty_state(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
                             id,
                             view.mouse("empty-manual"),
                             Some(AppIcon::Edit),
-                            "Create manually",
+                            &crate::i18n::translate("automations.empty.create-manual", "Create manually"),
                             ButtonKind::Secondary,
                             Some(A::NewAutomation),
                         ))
@@ -2026,8 +2037,8 @@ fn empty_state(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
             )
             .finish(),
     )
-    .with_border(Border::all(1.0).with_border_color(theme.outline()))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+    .with_background_color(theme.surface_1())
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
     .with_padding_top(32.0)
     .with_padding_bottom(32.0)
     .finish();
@@ -2047,7 +2058,7 @@ fn empty_state(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(18.0)
         .with_child(start)
-        .with_child(label(ui, "SUGGESTED", 10.5, theme.disabled_text()))
+        .with_child(label(ui, &crate::i18n::translate("automations.empty.suggested", "SUGGESTED"), 10.5, theme.disabled_text()))
         .with_child(grid.finish())
         .finish()
 }
@@ -2065,7 +2076,7 @@ fn cli_hint(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
                     1.0,
                     label(
                         ui,
-                        "Manage automations from a terminal too: run `dragent automations help` in a Dragent terminal, or ask an agent to.",
+                        &crate::i18n::translate("automations.cli-hint.text", "Manage automations from a terminal too: run `dragent automations help` in a Dragent terminal, or ask an agent to."),
                         11.5,
                         theme.sub_text(),
                     ),
@@ -2084,8 +2095,8 @@ fn cli_hint(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
             ))
             .finish(),
     )
-    .with_border(Border::all(1.0).with_border_color(theme.outline()))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
+    .with_background_color(theme.surface_1())
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
     .with_padding_left(12.0)
     .with_padding_right(4.0)
     .with_padding_top(4.0)

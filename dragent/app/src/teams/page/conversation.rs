@@ -35,9 +35,9 @@ pub(super) fn question_card(
         theme.accent
     };
     let heading = if asks {
-        format!("{} asks you", party_label(&question.from))
+        crate::i18n::translate_fmt("teams.question.asks-you", "{who} asks you", &[("who", &party_label(&question.from))])
     } else {
-        format!("From {}", party_label(&question.from))
+        crate::i18n::translate_fmt("teams.question.from", "From {who}", &[("who", &party_label(&question.from))])
     };
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -219,7 +219,7 @@ pub(super) fn lead_waiting_card(
         .as_ref()
         .and_then(|lead| lead.agent.as_deref())
         .map(agent_label)
-        .unwrap_or_else(|| "The lead".into());
+        .unwrap_or_else(|| crate::i18n::translate("teams.lead-waiting.the-lead", "The lead"));
     // The end of what it said is where it asks.
     const SHOWN: usize = 900;
     let count = said.chars().count();
@@ -238,7 +238,7 @@ pub(super) fn lead_waiting_card(
                 .with_child(render_icon(AppIcon::MessageSquare, orange, 13.0))
                 .with_child(medium(
                     ui,
-                    &format!("{who} is waiting for you"),
+                    &crate::i18n::translate_fmt("teams.lead-waiting.waiting", "{who} is waiting for you", &[("who", &format!("{who}"))]),
                     12.5,
                     orange,
                 ))
@@ -254,16 +254,16 @@ pub(super) fn lead_waiting_card(
                 view,
                 theme,
                 orange,
-                "Start the plan",
-                "Go ahead: start the plan.",
+                &crate::i18n::translate("teams.lead-waiting.start-plan", "Start the plan"),
+                &crate::i18n::translate("teams.lead-waiting.start-plan-said", "Go ahead: start the plan."),
                 true,
             ))
             .with_child(say_button(
                 view,
                 theme,
                 orange,
-                "Change the plan",
-                "Not yet: I want to change the plan. Ask me what to change.",
+                &crate::i18n::translate("teams.lead-waiting.change-plan", "Change the plan"),
+                &crate::i18n::translate("teams.lead-waiting.change-plan-said", "Not yet: I want to change the plan. Ask me what to change."),
                 false,
             ));
     } else {
@@ -272,7 +272,7 @@ pub(super) fn lead_waiting_card(
             view,
             theme,
             orange,
-            "Carry on",
+            &crate::i18n::translate("teams.lead-waiting.carry-on", "Carry on"),
             TeamsAction::DismissLeadWaiting,
             true,
         ));
@@ -283,7 +283,7 @@ pub(super) fn lead_waiting_card(
     } else {
         column.with_child(label(
             ui,
-            "Or write back in the box below.",
+            &crate::i18n::translate("teams.lead-waiting.write-below", "Or write back in the box below."),
             11.5,
             theme.sub_text(),
         ))
@@ -374,8 +374,8 @@ pub(super) fn approval_cards(
             .as_ref()
             .and_then(|lead| lead.agent.as_deref())
             .map(agent_label)
-            .unwrap_or_else(|| "The lead".into());
-        waiting.push((None, format!("{who}, the lead")));
+            .unwrap_or_else(|| crate::i18n::translate("teams.approval.the-lead", "The lead"));
+        waiting.push((None, crate::i18n::translate_fmt("teams.approval.lead-who", "{who}, the lead", &[("who", &format!("{who}"))])));
     }
     for task in &team.tasks {
         if view.workers.get(&task.id) == Some(&WorkerState::NeedsApproval) {
@@ -383,10 +383,10 @@ pub(super) fn approval_cards(
                 .agent
                 .as_deref()
                 .map(agent_label)
-                .unwrap_or_else(|| "Its agent".into());
+                .unwrap_or_else(|| crate::i18n::translate("teams.approval.its-agent", "Its agent").into());
             waiting.push((
                 Some(task.id.clone()),
-                format!("{who} on {} · {}", task.id, task.title),
+                crate::i18n::translate_fmt("teams.approval.worker-who", "{who} on {id} · {title}", &[("who", &who), ("id", &task.id), ("title", &task.title)]),
             ));
         }
     }
@@ -417,7 +417,7 @@ pub(super) fn approval_card(
             view.view_id,
             view.mouse(&format!("allow-{key}")),
             Some(AppIcon::Check),
-            "Allow",
+            &crate::i18n::translate("teams.approval.allow", "Allow"),
             ButtonKind::Primary,
             Some(TeamsAction::Approve {
                 task: task.clone(),
@@ -430,7 +430,7 @@ pub(super) fn approval_card(
             view.view_id,
             view.mouse(&format!("deny-{key}")),
             None,
-            "Deny",
+            &crate::i18n::translate("teams.approval.deny", "Deny"),
             ButtonKind::Secondary,
             Some(TeamsAction::Approve {
                 task: task.clone(),
@@ -443,7 +443,7 @@ pub(super) fn approval_card(
             view.view_id,
             view.mouse(&format!("see-{key}")),
             Some(AppIcon::Terminal),
-            "See what it asks",
+            &crate::i18n::translate("teams.approval.see-asks", "See what it asks"),
             ButtonKind::Ghost,
             Some(open),
         ))
@@ -457,14 +457,12 @@ pub(super) fn approval_card(
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(7.0)
                     .with_child(render_icon(AppIcon::TriangleAlert, orange, 13.0))
-                    .with_child(medium(ui, "Waiting for your permission", 12.5, orange))
+                    .with_child(medium(ui, crate::i18n::translate("teams.approval.waiting", "Waiting for your permission"), 12.5, orange))
                     .finish(),
             )
             .with_child(label(
                 ui,
-                &format!(
-                    "{who} is stopped at a permission prompt. Allow it to carry on, or deny it."
-                ),
+                &crate::i18n::translate_fmt("teams.approval.stopped", "{who} is stopped at a permission prompt. Allow it to carry on, or deny it.", &[("who", who)]),
                 13.0,
                 theme.main_text(),
             ))
@@ -497,15 +495,15 @@ pub(super) fn composer(
     let theme = *theme;
     let can_send = !view.message.trim().is_empty() && !view.sending;
     let hint = match (reply, team.lead.is_some()) {
-        _ if needs_lead(view, team) => "No lead is running: the next lead reads it.",
+        _ if needs_lead(view, team) => crate::i18n::translate("teams.composer.no-lead", "No lead is running: the next lead reads it."),
         _ if view.lead.state == Some(WorkerState::NeedsApproval) => {
-            "The lead is waiting at a permission prompt: your message goes in once that's answered."
+            crate::i18n::translate("teams.composer.waiting-prompt", "The lead is waiting at a permission prompt: your message goes in once that's answered.")
         }
-        (true, _) => "Your answer goes straight to the lead.",
+        (true, _) => crate::i18n::translate("teams.composer.answer-direct", "Your answer goes straight to the lead."),
         (false, true) => {
-            "It goes straight to the lead. If the lead is working, it's next in its queue."
+            crate::i18n::translate("teams.composer.goes-direct", "It goes straight to the lead. If the lead is working, it's next in its queue.")
         }
-        (false, false) => "There's no lead agent: messages wait in the mailbox.",
+        (false, false) => crate::i18n::translate("teams.composer.no-agent", "There's no lead agent: messages wait in the mailbox."),
     };
 
     let size = crate::theme::scaled(crate::theme::INPUT_FONT_SIZE);
@@ -579,7 +577,7 @@ pub(super) fn composer(
         Some(notice) => label(ui, notice, 11.5, theme.ui_yellow()),
         None => label(
             crate::fonts::ui_role(mono),
-            hint,
+            &hint,
             11.5,
             theme.disabled_text(),
         ),
@@ -587,7 +585,7 @@ pub(super) fn composer(
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(8.0)
-        .with_child(boxed)
+        .with_child(crate::voice::place(view.view_id, boxed))
         .with_child(note)
         .finish()
 }
@@ -601,15 +599,15 @@ pub(super) fn voice_button(view: &TeamsView, theme: &Theme) -> Option<Box<dyn El
     let view_id = view.view_id;
     let voice = view.voice_ui;
     let spin = view.voice_spin;
-    Some(
+    Some(crate::voice::mic(
         Hoverable::new(view.mouse("voice"), move |state| {
             let color = match voice {
                 crate::voice::VoiceUiState::Idle if state.is_hovered() => theme.main_text(),
                 crate::voice::VoiceUiState::Idle => theme.sub_text(),
-                crate::voice::VoiceUiState::Connecting => theme.accent,
+                crate::voice::VoiceUiState::Connecting | crate::voice::VoiceUiState::Finishing => theme.accent,
                 crate::voice::VoiceUiState::Recording => theme.ui_red(),
             };
-            let icon = if voice == crate::voice::VoiceUiState::Connecting {
+            let icon = if voice.waits() {
                 crate::icons::render_spinner(spin, color, 15.0)
             } else {
                 render_icon(AppIcon::Microphone, color, 15.0)
@@ -632,7 +630,7 @@ pub(super) fn voice_button(view: &TeamsView, theme: &Theme) -> Option<Box<dyn El
             ctx.dispatch_typed_action_for(view_id, TeamsAction::ToggleVoice)
         })
         .finish(),
-    )
+    ))
 }
 
 /// Enter in the message box sends, as the send button does; Shift+Enter
@@ -723,7 +721,7 @@ pub(super) fn card_reply(view: &TeamsView, theme: &Theme, accent: ColorU) -> Box
     if let Some(voice) = voice_button(view, theme) {
         row = row.with_child(voice);
     }
-    Container::new(row.with_child(send_button(view, theme, can_send)).finish())
+    let boxed = Container::new(row.with_child(send_button(view, theme, can_send)).finish())
         .with_background_color(theme.surface_1())
         .with_border(Border::all(1.0).with_border_color(tint(accent, 90)))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
@@ -731,5 +729,6 @@ pub(super) fn card_reply(view: &TeamsView, theme: &Theme, accent: ColorU) -> Box
         .with_padding_right(5.0)
         .with_padding_top(5.0)
         .with_padding_bottom(5.0)
-        .finish()
+        .finish();
+    crate::voice::place(view.view_id, boxed)
 }

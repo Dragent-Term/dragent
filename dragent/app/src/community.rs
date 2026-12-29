@@ -258,11 +258,11 @@ pub fn render_star_button(
         };
         let gold = theme.ui_yellow();
         let label = if state.starring {
-            "Starring…"
+            crate::i18n::translate("community.star.starring", "Starring…")
         } else if starred {
-            "Starred on GitHub"
+            crate::i18n::translate("community.star.starred", "Starred on GitHub")
         } else {
-            "Star on GitHub"
+            crate::i18n::translate("community.star.unstarred", "Star on GitHub")
         };
         let mut row = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)

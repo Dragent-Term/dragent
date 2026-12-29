@@ -123,19 +123,19 @@ fn tint(c: ColorU, a: u8) -> ColorU {
     }
 }
 
-fn role_label(control: bool) -> &'static str {
+fn role_label(control: bool) -> String {
     if control {
-        "Can edit"
+        crate::i18n::translate("workspace.share_sheet.can-edit", "Can edit")
     } else {
-        "Can view"
+        crate::i18n::translate("workspace.share_sheet.can-view", "Can view")
     }
 }
 
-fn link_access_label(a: LinkAccess) -> &'static str {
+fn link_access_label(a: LinkAccess) -> String {
     match a {
-        LinkAccess::None => "No access",
-        LinkAccess::View => "Can view",
-        LinkAccess::Edit => "Can edit",
+        LinkAccess::None => crate::i18n::translate("workspace.share_sheet.no-access", "No access"),
+        LinkAccess::View => crate::i18n::translate("workspace.share_sheet.can-view", "Can view"),
+        LinkAccess::Edit => crate::i18n::translate("workspace.share_sheet.can-edit", "Can edit"),
     }
 }
 
@@ -269,9 +269,9 @@ fn title(
 ) -> Box<dyn Element> {
     let live = snap.online || snap.error.is_none();
     let text = match (live, snap.started_label.is_empty()) {
-        (true, true) => "Live session".to_string(),
-        (true, false) => format!("Live session started at  {}", snap.started_label),
-        (false, _) => "Share session".to_string(),
+        (true, true) => crate::i18n::translate("workspace.share_sheet.live-session", "Live session").to_string(),
+        (true, false) => crate::i18n::translate_fmt("workspace.share_sheet.live-session-started-at-label", "Live session started at {label}", &[("label", &snap.started_label)]),
+        (false, _) => crate::i18n::translate("workspace.share_sheet.share-session", "Share session").to_string(),
     };
     // Header: title (expanded) + a close button. Closing only hides the sheet —
     // sharing keeps running; ending is a separate, confirmed action.
@@ -318,7 +318,7 @@ fn stop_footer(theme: &Theme, ui: FamilyId, id: EntityId, states: &States) -> Bo
                     .with_child(render_icon(AppIcon::XClose, red, 14.0))
                     .with_child(
                         Text::new(
-                            "Stop sharing".to_string(),
+                            crate::i18n::translate("workspace.content_header.stop-sharing", "Stop sharing"),
                             ui,
                             crate::theme::type_scale::body(),
                         )
@@ -362,7 +362,7 @@ fn error_banner(err: &str, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
             .with_child(Box::new(Expanded::new(
                 1.0,
                 Text::new(
-                    format!("Couldn't start sharing — {err}"),
+                    crate::i18n::translate_fmt("workspace.share_sheet.couldn-t-start-sharing-err", "Couldn't start sharing — {err}", &[("err", &format!("{err}"))]),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -396,7 +396,7 @@ fn email_row(
         email_editor,
         crate::shared_input::SharedInputOpts {
             trailing: Some(dropdown_trigger(
-                role_label(snap.invite_control),
+                &role_label(snap.invite_control),
                 "share_invite_role",
                 ShareDropdown::InviteRole,
                 theme,
@@ -414,10 +414,10 @@ fn email_row(
         .with_spacing(10.0)
         .with_child(Box::new(Expanded::new(1.0, field)))
         .with_child(if snap.busy == Some(ShareOp::Invite) {
-            solid_button_busy("Sending…", theme, ui)
+            solid_button_busy(&crate::i18n::translate("workspace.share_sheet.sending", "Sending…"), theme, ui)
         } else {
             solid_button(
-                "Invite",
+                &crate::i18n::translate("workspace.share_sheet.invite", "Invite"),
                 "invite",
                 WorkspaceAction::InviteEmail,
                 theme,
@@ -443,7 +443,7 @@ fn access_section(
         .with_spacing(14.0)
         .with_child(
             Text::new(
-                "Who has access".to_string(),
+                crate::i18n::translate("workspace.share_sheet.who-has-access", "Who has access").to_string(),
                 ui,
                 crate::theme::type_scale::body(),
             )
@@ -473,7 +473,7 @@ fn anyone_row(
         .with_child(Box::new(Expanded::new(
             1.0,
             Text::new(
-                "Anyone with the link".to_string(),
+                crate::i18n::translate("workspace.share_sheet.anyone-with-the-link", "Anyone with the link").to_string(),
                 ui,
                 crate::theme::type_scale::large(),
             )
@@ -485,10 +485,10 @@ fn anyone_row(
         // and refuse further clicks until it lands, so a second change cannot
         // race the first.
         .with_child(if snap.busy == Some(ShareOp::LinkAccess) {
-            solid_button_busy("Updating…", theme, ui)
+            solid_button_busy(&crate::i18n::translate("workspace.share_sheet.updating", "Updating…"), theme, ui)
         } else {
             dropdown_trigger(
-                link_access_label(snap.link_access),
+                &link_access_label(snap.link_access),
                 "share_link_access",
                 ShareDropdown::LinkAccess,
                 theme,
@@ -643,7 +643,7 @@ fn participant_row(
     let access: Box<dyn Element> = if p.is_host {
         Container::new(
             Text::new(
-                "Full access".to_string(),
+                crate::i18n::translate("workspace.share_sheet.full-access", "Full access"),
                 ui,
                 crate::theme::type_scale::body(),
             )
@@ -657,7 +657,7 @@ fn participant_row(
         .finish()
     } else {
         dropdown_trigger(
-            role_label(p.control),
+            &role_label(p.control),
             &format!("share_part_{}", p.id),
             ShareDropdown::Participant(p.id.clone()),
             theme,
@@ -690,7 +690,7 @@ fn url_row(
     let url = snap
         .link_url
         .clone()
-        .unwrap_or_else(|| "Hidden until shared publicly".to_string());
+        .unwrap_or_else(|| crate::i18n::translate("workspace.share_sheet.hidden-until-shared-publicly", "Hidden until shared publicly").to_string());
     let url_box = Container::new(
         Text::new(truncate(&url, 44), mono, crate::theme::type_scale::body())
             .with_color(theme.sub_text())
@@ -728,7 +728,7 @@ fn url_row(
         ))
         .with_child(labeled_button(
             AppIcon::Copy,
-            "Copy link",
+            &crate::i18n::translate("workspace.share_sheet.copy-link", "Copy link"),
             "copylink",
             copy_action,
             theme,
@@ -754,7 +754,7 @@ fn dropdown(
             vec![
                 menu_row(
                     AppIcon::Eye,
-                    "Can view",
+                    &crate::i18n::translate("workspace.share_sheet.can-view", "Can view"),
                     !snap.invite_control,
                     WorkspaceAction::SetInviteRole { control: false },
                     theme,
@@ -764,7 +764,7 @@ fn dropdown(
                 ),
                 menu_row(
                     AppIcon::Edit,
-                    "Can edit",
+                    &crate::i18n::translate("workspace.share_sheet.can-edit", "Can edit"),
                     snap.invite_control,
                     WorkspaceAction::SetInviteRole { control: true },
                     theme,
@@ -779,7 +779,7 @@ fn dropdown(
             vec![
                 menu_row(
                     AppIcon::User,
-                    "Only people invited",
+                    &crate::i18n::translate("workspace.share_sheet.only-people-invited", "Only people invited"),
                     snap.link_access == LinkAccess::None,
                     WorkspaceAction::SetLinkAccess {
                         access: LinkAccess::None,
@@ -790,10 +790,10 @@ fn dropdown(
                     states,
                 ),
                 menu_divider(theme),
-                menu_header("Anyone with the link", theme, ui),
+                menu_header(&crate::i18n::translate("workspace.share_sheet.anyone-with-the-link", "Anyone with the link"), theme, ui),
                 menu_row(
                     AppIcon::Eye,
-                    "Can view",
+                    &crate::i18n::translate("workspace.share_sheet.can-view", "Can view"),
                     snap.link_access == LinkAccess::View,
                     WorkspaceAction::SetLinkAccess {
                         access: LinkAccess::View,
@@ -805,7 +805,7 @@ fn dropdown(
                 ),
                 menu_row(
                     AppIcon::Edit,
-                    "Can edit",
+                    &crate::i18n::translate("workspace.share_sheet.can-edit", "Can edit"),
                     snap.link_access == LinkAccess::Edit,
                     WorkspaceAction::SetLinkAccess {
                         access: LinkAccess::Edit,
@@ -829,7 +829,7 @@ fn dropdown(
                 vec![
                     menu_row(
                         AppIcon::Eye,
-                        "Can view",
+                        &crate::i18n::translate("workspace.share_sheet.can-view", "Can view"),
                         !control,
                         WorkspaceAction::SetParticipantAccess {
                             participant: pid.clone(),
@@ -842,7 +842,7 @@ fn dropdown(
                     ),
                     menu_row(
                         AppIcon::Edit,
-                        "Can edit",
+                        &crate::i18n::translate("workspace.share_sheet.can-edit", "Can edit"),
                         control,
                         WorkspaceAction::SetParticipantAccess {
                             participant: pid.clone(),
@@ -856,7 +856,7 @@ fn dropdown(
                     menu_divider(theme),
                     menu_row(
                         AppIcon::XClose,
-                        "Remove from session",
+                        &crate::i18n::translate("workspace.share_sheet.remove-from-session", "Remove from session"),
                         false,
                         WorkspaceAction::RemoveParticipant {
                             participant: pid.clone(),
@@ -877,7 +877,7 @@ fn dropdown(
         col = col.with_child(row);
     }
     let menu = Container::new(col.finish())
-        .with_background_color(theme.surface_2())
+        .with_background_color(theme.popover_background())
         .with_border(Border::all(1.0).with_border_color(theme.outline()))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
         .with_padding_left(4.0)
@@ -1207,7 +1207,7 @@ pub fn render_qr_sheet(
             1.0,
             Align::new(
                 Text::new(
-                    "Share session QR code".to_string(),
+                    crate::i18n::translate("workspace.share_sheet.share-session-qr-code", "Share session QR code").to_string(),
                     ui,
                     crate::theme::type_scale::heading(),
                 )
@@ -1250,7 +1250,7 @@ pub fn render_qr_sheet(
             Align::new(
                 Text::new(
                     if url.is_empty() {
-                        "Turn on link access to get a QR".to_string()
+                        crate::i18n::translate("workspace.share_sheet.turn-on-link-access-to-get-a-qr", "Turn on link access to get a QR").to_string()
                     } else {
                         truncate(&url, 30)
                     },

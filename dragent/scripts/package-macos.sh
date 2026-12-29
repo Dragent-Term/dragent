@@ -8,6 +8,11 @@
 #
 # Environment:
 #   CODESIGN_IDENTITY   Override signing identity (default: ad-hoc "-")
+#   MACOS_PROVISIONING_PROFILE
+#                       A Developer ID provisioning profile: a path, or its
+#                       contents in base64 (a CI secret). Optional; it turns
+#                       on what Apple granted the app, such as passkeys in
+#                       the browser pane.
 
 set -euo pipefail
 
@@ -15,7 +20,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 APP_NAME="Dragent"
-BUNDLE_ID="com.dragent.app"
+BUNDLE_ID="com.dragent.desktop"
 URL_SCHEME="dragent"
 # Dev edition (every build without DRAGENT_RELEASE_EDITION=1 in the
 # environment): its own bundle id, display name, .app name and URL scheme,
@@ -171,7 +176,10 @@ build_binary() {
   local target="${1:-}"
   local out_path
 
-  local cargo_args=(build -p dragent --profile "$PROFILE")
+  # Dictation builds its recognizer with CMake.
+  local cmake_dir
+  cmake_dir="$(scripts/cmake.sh)"
+  local cargo_args=(build -p dragent --features local-speech --profile "$PROFILE")
   if [[ -n "$target" ]]; then
     cargo_args+=(--target "$target")
     out_path="target/$target/$PROFILE/$BINARY_NAME"
@@ -180,7 +188,7 @@ build_binary() {
   fi
 
   echo "Building $out_path ..." >&2
-  cargo "${cargo_args[@]}" >&2
+  PATH="$PATH:$cmake_dir" cargo "${cargo_args[@]}" >&2
 
   if [[ ! -f "$out_path" ]]; then
     echo "Build succeeded but binary not found: $out_path" >&2
@@ -287,6 +295,20 @@ sed -e "s/__VERSION__/$PLIST_VERSION/g" \
     -e "s/__URL_SCHEME__/$URL_SCHEME/g" \
     "$INFO_PLIST_TEMPLATE" > "$APP_DIR/Contents/Info.plist"
 
+# The release app can be chosen as the default browser (its links open in the
+# browser pane), which Apple also asks of an app that may use passkeys.
+if [[ "${DRAGENT_RELEASE_EDITION:-}" == "1" ]]; then
+  /usr/libexec/PlistBuddy \
+    -c "Add :CFBundleURLTypes:1 dict" \
+    -c "Add :CFBundleURLTypes:1:CFBundleURLName string Web address" \
+    -c "Add :CFBundleURLTypes:1:CFBundleTypeRole string Viewer" \
+    -c "Add :CFBundleURLTypes:1:LSHandlerRank string Alternate" \
+    -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes array" \
+    -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes:0 string http" \
+    -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes:1 string https" \
+    "$APP_DIR/Contents/Info.plist"
+fi
+
 # TCC reads these keys from the final app bundle, not from the source template
 # or the executable's embedded plist. Fail before signing if either key is
 # missing, otherwise the released app can start voice input without ever
@@ -325,6 +347,21 @@ if [[ "$DO_SIGN" -eq 1 ]]; then
   # --entitlements is NOT optional: under the hardened runtime the microphone is
   # denied silently without com.apple.security.device.audio-input (no prompt, no
   # Privacy pane entry, silent audio buffers). See Dragent.entitlements.
+  PROFILE_GRANTS=""
+  if [[ -n "${MACOS_PROVISIONING_PROFILE:-}" && "$CODESIGN_IDENTITY" != "-" ]]; then
+    embedded="$APP_DIR/Contents/embedded.provisionprofile"
+    if [[ -f "$MACOS_PROVISIONING_PROFILE" ]]; then
+      cp "$MACOS_PROVISIONING_PROFILE" "$embedded"
+    else
+      base64 --decode <<<"$MACOS_PROVISIONING_PROFILE" > "$embedded"
+    fi
+    security cms -D -i "$embedded" > "$OUTPUT_DIR/.staging/profile.plist"
+    PROFILE_GRANTS="$("$ROOT/scripts/macos/profile-entitlements.sh" \
+      "$OUTPUT_DIR/.staging/profile.plist" "$ENTITLEMENTS" \
+      "$OUTPUT_DIR/.staging/app.entitlements" "$BUNDLE_ID")"
+    ENTITLEMENTS="$OUTPUT_DIR/.staging/app.entitlements"
+    echo "Provisioning profile embedded. Passkeys in the browser: $([[ -n "$PROFILE_GRANTS" ]] && echo on || echo "not granted")"
+  fi
   SIGN_FLAGS=(--force --deep --sign "$CODESIGN_IDENTITY" --entitlements "$ENTITLEMENTS")
   # Real (non-ad-hoc) identities get the hardened runtime + secure timestamp —
   # both are REQUIRED for notarization to pass.
@@ -342,7 +379,8 @@ if [[ "$DO_SIGN" -eq 1 ]]; then
   signed_entitlements="$(codesign -d --entitlements - --xml "$APP_DIR" 2>/dev/null || true)"
   for ent in \
     com.apple.security.device.audio-input \
-    com.apple.security.cs.disable-library-validation
+    com.apple.security.cs.disable-library-validation \
+    $PROFILE_GRANTS
   do
     if ! grep -q "$ent" <<<"$signed_entitlements"; then
       echo "::error::Signed bundle is missing $ent — the feature relying on it would be silently dead at runtime." >&2

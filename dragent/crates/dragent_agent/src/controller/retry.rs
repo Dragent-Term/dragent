@@ -43,7 +43,8 @@ pub fn is_retryable(error: &StreamError) -> bool {
         StreamError::Auth(_)
         | StreamError::ProviderKey(_)
         | StreamError::InsufficientCredits(_)
-        | StreamError::Parse(_) => false,
+        | StreamError::Parse(_)
+        | StreamError::Said(_) => false,
     }
 }
 

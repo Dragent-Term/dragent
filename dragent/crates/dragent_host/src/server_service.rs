@@ -186,7 +186,7 @@ pub(crate) fn run_service() -> anyhow::Result<()> {
         std::process::id()
     );
     #[cfg(not(target_family = "wasm"))]
-    let workspaces = match super::workspaces::WorkspaceRegistry::open() {
+    let workspaces = match open_workspaces() {
         Ok(registry) => Some(registry),
         Err(error) => {
             log::warn!("workspace authority unavailable: {error:#}");
@@ -238,6 +238,11 @@ pub(crate) fn run_service() -> anyhow::Result<()> {
             std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("dragent-host"));
         Arc::new(super::pty_supervisor::PtySupervisor::new(org_dir, exe))
     };
+    #[cfg(not(target_family = "wasm"))]
+    let chats = Arc::new(super::chat_service::supervisor::ChatSupervisor::new(
+        super::pty_supervisor::org_dir(),
+        std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("dragent-host")),
+    ));
     let shared = Arc::new(Shared {
         token,
         info,
@@ -265,6 +270,8 @@ pub(crate) fn run_service() -> anyhow::Result<()> {
         agent_memory: Mutex::new(Vec::new()),
         #[cfg(not(target_family = "wasm"))]
         pty,
+        #[cfg(not(target_family = "wasm"))]
+        chats,
         #[cfg(not(target_family = "wasm"))]
         watch: Arc::new(super::watch::WatchRegistry::new()),
         scheduler: crate::scheduler::SchedulerDriver::default(),
@@ -321,6 +328,12 @@ pub(crate) fn run_service() -> anyhow::Result<()> {
         std::thread::spawn(move || {
             super::pty_supervisor::PtySupervisor::watch(watch_sup, watch_down)
         });
+    }
+    // Chat service watcher. Stops with the host; the service goes on.
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let shared = shared.clone();
+        std::thread::spawn(move || shared.chats.watch(&shared.shutdown));
     }
     // Team courier: carries a team's news and messages into its agents'
     // sessions while they sit idle. Stops with the host.
@@ -438,6 +451,7 @@ pub(crate) fn run_service() -> anyhow::Result<()> {
     #[cfg(not(target_family = "wasm"))]
     if !shared.preserve_pty_on_exit.load(Ordering::SeqCst) {
         shared.pty.stop_owned();
+        shared.chats.stop();
     }
     // The socket path is per data folder: once the record names another host,
     // the file there is that host's, and it stays reachable only through it.
@@ -467,5 +481,23 @@ mod self_exit_tests {
         assert!(!idle_long_enough(0, after / 2, after, || false));
         // A team's courier runs here, or agents only this host knows.
         assert!(!idle_long_enough(0, long, after, || true));
+    }
+}
+
+/// On a first start the app may be setting the database up at this very
+/// moment. Without the registry no terminal opens until the host restarts,
+/// so it is worth another try.
+#[cfg(not(target_family = "wasm"))]
+fn open_workspaces() -> anyhow::Result<super::workspaces::WorkspaceRegistry> {
+    let mut tries = 0;
+    loop {
+        match super::workspaces::WorkspaceRegistry::open() {
+            Err(error) if tries < 10 => {
+                tries += 1;
+                log::info!("workspace registry isn't ready (try {tries}): {error:#}");
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            opened => return opened,
+        }
     }
 }

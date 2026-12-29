@@ -11,16 +11,37 @@ pub mod agents;
 pub mod ui_thread;
 pub mod agent_recovery;
 #[cfg(not(target_family = "wasm"))]
+pub mod account;
+#[cfg(not(target_family = "wasm"))]
 pub mod agent_accounts;
 pub mod provider_accounts;
 #[cfg(not(target_family = "wasm"))]
 pub mod agent_usage;
 #[cfg(not(target_family = "wasm"))]
 pub mod agent_usage_live;
+pub mod chat;
+pub mod conversations;
+pub mod now;
+pub mod naming;
+pub mod jsonc;
+pub mod agent_screen;
+#[cfg(not(target_family = "wasm"))]
+pub mod open_now;
+#[cfg(not(target_family = "wasm"))]
+mod agent_told;
+#[cfg(not(target_family = "wasm"))]
+pub mod masking;
+#[cfg(not(target_family = "wasm"))]
+pub mod chat_seat;
+#[cfg(not(target_family = "wasm"))]
+pub mod chat_service;
+mod claude_session_usage;
 #[cfg(not(target_family = "wasm"))]
 pub mod agent_usage_providers;
 #[cfg(not(target_family = "wasm"))]
 pub mod agent_history;
+#[cfg(not(target_family = "wasm"))]
+pub mod known_projects;
 #[cfg(not(target_family = "wasm"))]
 pub mod browser_cookies;
 #[cfg(not(target_family = "wasm"))]
@@ -92,6 +113,7 @@ mod terminal_screen;
 pub mod team;
 #[cfg(not(target_family = "wasm"))]
 pub mod team_courier;
+pub mod team_person;
 #[cfg(not(target_family = "wasm"))]
 pub mod terminals;
 #[cfg(not(target_family = "wasm"))]
@@ -140,6 +162,11 @@ pub fn git_discovery_ceilings() -> Vec<std::path::PathBuf> {
     ceilings
 }
 
+/// Set for every git command we run: `status` then doesn't take the
+/// repository's lock just to note file times, which would make a `git add` or
+/// `git commit` of the person's own fail at that moment.
+pub const GIT_NO_LOCKS: (&str, &str) = ("GIT_OPTIONAL_LOCKS", "0");
+
 /// `GIT_CEILING_DIRECTORIES` for [`git_discovery_ceilings`], keeping any
 /// the user set themselves.
 pub fn git_ceiling_env() -> Option<std::ffi::OsString> {
@@ -183,6 +210,8 @@ pub mod github;
 pub mod cli_requests;
 pub mod outcome;
 #[cfg(not(target_family = "wasm"))]
+pub mod tool_running;
+#[cfg(not(target_family = "wasm"))]
 pub mod scope;
 #[cfg(not(target_family = "wasm"))]
 pub mod team_commands;
@@ -191,6 +220,8 @@ mod team_command_support;
 
 #[cfg(not(target_family = "wasm"))]
 pub mod team_runtime;
+#[cfg(not(target_family = "wasm"))]
+pub mod team_worker_access;
 
 #[cfg(not(target_family = "wasm"))]
 pub mod mcp;

@@ -2,9 +2,9 @@ use super::*;
 
 pub(super) fn party_label(party: &Party) -> String {
     match party {
-        Party::Lead => "The lead".into(),
-        Party::User => "You".into(),
-        Party::Task(id) => format!("Worker {id}"),
+        Party::Lead => crate::i18n::translate("teams.party.lead", "The lead"),
+        Party::User => crate::i18n::translate("teams.party.you", &crate::i18n::translate("workspace.view_render.actor-you", "You")).into(),
+        Party::Task(id) => crate::i18n::translate_fmt("teams.party.worker", "Worker {id}", &[("id", &format!("{id}"))]),
         Party::Dragent => "Dragent".into(),
     }
 }
@@ -43,8 +43,8 @@ pub(super) fn stop_for(theme: &Theme, team: &Team, event: &TeamEvent) -> Option<
         } => stop(
             AppIcon::Layers,
             theme.accent,
-            "The lead".into(),
-            "started planning".into(),
+            crate::i18n::translate("teams.activity.the-lead", "The lead"),
+            crate::i18n::translate("teams.activity.started-planning", "started planning").into(),
             None,
         ),
         Change::Team {
@@ -55,8 +55,8 @@ pub(super) fn stop_for(theme: &Theme, team: &Team, event: &TeamEvent) -> Option<
         } => stop(
             AppIcon::CircleCheck,
             theme.ansi_blue(),
-            "Every task".into(),
-            "is finished".into(),
+            crate::i18n::translate("teams.activity.every-task", "Every task").into(),
+            crate::i18n::translate("teams.activity.is-finished", "is finished").into(),
             None,
         ),
         Change::Team {
@@ -64,22 +64,22 @@ pub(super) fn stop_for(theme: &Theme, team: &Team, event: &TeamEvent) -> Option<
         } => stop(
             AppIcon::CircleX,
             theme.disabled_text(),
-            "The work".into(),
-            "was stopped".into(),
+            crate::i18n::translate("teams.activity.the-work", "The work").into(),
+            crate::i18n::translate("teams.activity.was-stopped", "was stopped").into(),
             None,
         ),
         Change::TaskAdded { task: id } => stop(
             AppIcon::TaskList,
             theme.sub_text(),
-            "The lead".into(),
-            format!("planned {}", named(id)),
+            crate::i18n::translate("teams.activity.the-lead", "The lead"),
+            crate::i18n::translate_fmt("teams.activity.planned", "planned {task}", &[("task", &named(id))]),
             None,
         ),
         Change::TaskEdited { task: id } => stop(
             AppIcon::Sliders,
             theme.sub_text(),
-            "The lead".into(),
-            format!("changed {}", named(id)),
+            crate::i18n::translate("teams.activity.the-lead", "The lead"),
+            crate::i18n::translate_fmt("teams.activity.changed", "changed {task}", &[("task", &named(id))]),
             None,
         ),
         Change::Task { task: id, status } => {
@@ -87,21 +87,21 @@ pub(super) fn stop_for(theme: &Theme, team: &Team, event: &TeamEvent) -> Option<
             let agent = current
                 .and_then(|task| task.agent.as_deref())
                 .map(agent_label)
-                .unwrap_or_else(|| "A worker".into());
+                .unwrap_or_else(|| crate::i18n::translate("teams.activity.a-worker", "A worker").into());
             match status {
                 TaskStatus::Starting | TaskStatus::Pending => None,
                 TaskStatus::Running => stop(
                     AppIcon::Play,
                     theme.accent,
                     agent,
-                    format!("started {}", named(id)),
+                    crate::i18n::translate_fmt("teams.activity.started", "started {task}", &[("task", &named(id))]),
                     None,
                 ),
                 TaskStatus::Done => stop(
                     AppIcon::CircleCheck,
                     theme.ui_green(),
                     agent,
-                    format!("finished {}", named(id)),
+                    crate::i18n::translate_fmt("teams.activity.finished", "finished {task}", &[("task", &named(id))]),
                     current
                         .and_then(|task| task.result.as_ref())
                         .map(|result| result.summary.clone()),
@@ -110,28 +110,28 @@ pub(super) fn stop_for(theme: &Theme, team: &Team, event: &TeamEvent) -> Option<
                     AppIcon::TriangleAlert,
                     theme.ui_yellow(),
                     agent,
-                    format!("is blocked on {}", named(id)),
+                    crate::i18n::translate_fmt("teams.activity.blocked-on", "is blocked on {task}", &[("task", &named(id))]),
                     current.and_then(|task| task.reason.clone()),
                 ),
                 TaskStatus::Failed => stop(
                     AppIcon::CircleX,
                     theme.ui_red(),
                     named(id),
-                    "failed".into(),
+                    crate::i18n::translate("teams.activity.failed", "failed"),
                     current.and_then(|task| task.reason.clone()),
                 ),
                 TaskStatus::NeedsDecision => stop(
                     AppIcon::MessageSquare,
                     theme.ui_yellow(),
                     named(id),
-                    "needs a decision".into(),
+                    crate::i18n::translate("teams.activity.needs-decision", "needs a decision").into(),
                     current.and_then(|task| task.reason.clone()),
                 ),
                 TaskStatus::Cancelled => stop(
                     AppIcon::XClose,
                     theme.disabled_text(),
                     named(id),
-                    "was cancelled".into(),
+                    crate::i18n::translate("teams.activity.was-cancelled", "was cancelled").into(),
                     None,
                 ),
             }
@@ -143,8 +143,8 @@ pub(super) fn stop_for(theme: &Theme, team: &Team, event: &TeamEvent) -> Option<
         } if target.is_empty() => stop(
             AppIcon::RotateCcw,
             theme.ui_yellow(),
-            format!("QA {review}"),
-            "found problems in the integrated work".into(),
+            crate::i18n::translate_fmt("teams.activity.qa-review", "QA {review}", &[("review", &format!("{review}"))]),
+            crate::i18n::translate("teams.activity.found-problems-integrated", "found problems in the integrated work").into(),
             task(review)
                 .and_then(|review| review.result.as_ref())
                 .map(|result| result.summary.clone()),
@@ -156,11 +156,11 @@ pub(super) fn stop_for(theme: &Theme, team: &Team, event: &TeamEvent) -> Option<
             AppIcon::RotateCcw,
             theme.ui_yellow(),
             if task(review).is_some_and(|review| review.qa) {
-                format!("QA {review}")
+                crate::i18n::translate_fmt("teams.activity.qa-review", "QA {review}", &[("review", &format!("{review}"))])
             } else {
-                format!("Review {review}")
+                crate::i18n::translate_fmt("teams.activity.review", "Review {review}", &[("review", &format!("{review}"))])
             },
-            format!("sent {} back for changes", named(target)),
+            crate::i18n::translate_fmt("teams.activity.sent-back", "sent {task} back for changes", &[("task", &named(target))]),
             None,
         ),
         // On the record: what the worker asked and what the lead pressed.
@@ -171,12 +171,8 @@ pub(super) fn stop_for(theme: &Theme, team: &Team, event: &TeamEvent) -> Option<
         } => stop(
             AppIcon::Key,
             theme.ui_yellow(),
-            "The lead".into(),
-            format!(
-                "answered {}'s permission prompt ({})",
-                named(id),
-                keys.join(" ")
-            ),
+            crate::i18n::translate("teams.activity.the-lead", "The lead"),
+            crate::i18n::translate_fmt("teams.activity.answered-prompt", "answered {task}'s permission prompt ({keys})", &[("task", &named(id)), ("keys", &keys.join(" "))]),
             Some(
                 prompt
                     .lines()
@@ -194,17 +190,17 @@ pub(super) fn stop_for(theme: &Theme, team: &Team, event: &TeamEvent) -> Option<
         Change::AgentsAdded { agents } => stop(
             AppIcon::Plus,
             theme.accent,
-            "The lead".into(),
-            format!("added {} to the team", agents.join(", ")),
+            crate::i18n::translate("teams.activity.the-lead", "The lead"),
+            crate::i18n::translate_fmt("teams.activity.added-to-team", "added {agents} to the team", &[("agents", &agents.join(", "))]),
             None,
         ),
         Change::Reassigned { task: id, from, to } => stop(
             AppIcon::RotateCcw,
             theme.accent,
-            "The lead".into(),
+            crate::i18n::translate("teams.activity.the-lead", "The lead"),
             match from {
-                Some(from) => format!("moved {} from {from} to {to}", named(id)),
-                None => format!("moved {} to {to}", named(id)),
+                Some(from) => crate::i18n::translate_fmt("teams.activity.moved-from-to", "moved {task} from {from} to {to}", &[("task", &named(id)), ("from", from), ("to", to)]),
+                None => crate::i18n::translate_fmt("teams.activity.moved-to", "moved {task} to {to}", &[("task", &named(id)), ("to", to)]),
             },
             None,
         ),
@@ -212,48 +208,48 @@ pub(super) fn stop_for(theme: &Theme, team: &Team, event: &TeamEvent) -> Option<
             AppIcon::RotateCcw,
             theme.accent,
             match party {
-                Party::Lead => "The lead".into(),
-                Party::Task(id) => format!("{}'s worker", named(id)),
+                Party::Lead => crate::i18n::translate("teams.party.lead", "The lead"),
+                Party::Task(id) => crate::i18n::translate_fmt("teams.activity.task-worker", "{task}'s worker", &[("task", &named(id))]),
                 other => other.label(),
             },
             match reason {
                 ReseatReason::Contact | ReseatReason::Resume => {
-                    "carries on in its resumed session".into()
+                    crate::i18n::translate("teams.activity.resumed-session", "carries on in its resumed session").into()
                 }
-                ReseatReason::Taken => "took its seat back in another session".into(),
+                ReseatReason::Taken => crate::i18n::translate("teams.activity.took-seat-back", "took its seat back in another session").into(),
             },
             None,
         ),
         Change::Integrated { task: id } => stop(
             AppIcon::GitBranch,
             theme.ansi_blue(),
-            "The lead".into(),
-            format!("brought {} into your checkout", named(id)),
+            crate::i18n::translate("teams.activity.the-lead", "The lead"),
+            crate::i18n::translate_fmt("teams.activity.brought-checkout", "brought {task} into your checkout", &[("task", &named(id))]),
             task(id)
                 .and_then(|task| task.integrated.as_ref())
                 .filter(|integration| !integration.files.is_empty())
-                .map(|integration| format!("Uncommitted: {}", integration.files.join(", "))),
+                .map(|integration| crate::i18n::translate_fmt("teams.activity.uncommitted", "Uncommitted: {files}", &[("files", &integration.files.join(", "))])),
         ),
         Change::QaNeeded => stop(
             AppIcon::Monitor,
             theme.ui_yellow(),
             "Dragent".into(),
-            "asked for a QA pass: the work isn't done until the whole feature is tested".into(),
+            crate::i18n::translate("teams.activity.qa-needed", "asked for a QA pass: the work isn't done until the whole feature is tested").into(),
             None,
         ),
         Change::Message { id, .. } => {
             let message = team.messages.iter().find(|message| message.id == *id)?;
             let to = match &message.to {
-                Party::User => "you".to_string(),
+                Party::User => crate::i18n::translate("teams.activity.to-you", "you").to_string(),
                 other => party_label(other).to_lowercase(),
             };
             let kind = match message.kind {
-                MessageKind::Note => "wrote to",
-                MessageKind::Question => "asked",
-                MessageKind::Answer => "answered",
-                MessageKind::Handoff => "handed off to",
-                MessageKind::Finding => "told",
-                MessageKind::NeedsUser => "needs",
+                MessageKind::Note => crate::i18n::translate("teams.activity.wrote-to", "wrote to"),
+                MessageKind::Question => crate::i18n::translate("teams.activity.asked", "asked"),
+                MessageKind::Answer => crate::i18n::translate("teams.activity.answered", "answered"),
+                MessageKind::Handoff => crate::i18n::translate("teams.activity.handed-off", "handed off to"),
+                MessageKind::Finding => crate::i18n::translate("teams.activity.told", "told"),
+                MessageKind::NeedsUser => crate::i18n::translate("teams.activity.needs", "needs"),
             };
             stop(
                 AppIcon::MessageSquare,
@@ -263,7 +259,7 @@ pub(super) fn stop_for(theme: &Theme, team: &Team, event: &TeamEvent) -> Option<
                     theme.sub_text()
                 },
                 party_label(&message.from),
-                format!("{kind} {to}"),
+                crate::i18n::translate_fmt("teams.activity.message-kind-to", "{kind} {to}", &[("kind", &format!("{kind}")), ("to", &format!("{to}"))]),
                 Some(message.body.clone()),
             )
         }
@@ -280,7 +276,7 @@ pub(super) fn activity(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn 
     let start = stops.len().saturating_sub(120);
     let stops = &stops[start..];
     if stops.is_empty() {
-        return label(ui, "Nothing has happened yet.", 12.5, theme.sub_text());
+        return label(ui, &crate::i18n::translate("teams.activity.empty", "Nothing has happened yet."), 12.5, theme.sub_text());
     }
     // The rail is the left border of the list; each stop's mark sits on it.
     let mut list = Flex::column()

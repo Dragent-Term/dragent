@@ -30,23 +30,24 @@ pub fn render_planned(
 ) -> Box<dyn Element> {
     let ui_font = view.ui_font;
 
+    let planned_badge = crate::i18n::translate("settings.stub.planned", "Planned");
+    let coming_body = crate::i18n::translate(
+        "settings.stub.coming-soon-body",
+        "This area is still being built. Check back in a future update.",
+    );
+
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(20.0)
         .with_child(page_header(theme, ui_font, title, caption))
         .with_child(
-            Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(8.0)
-                .with_child(status_badge(theme, ui_font, "Planned", false))
-                .finish(),
+            warpui::elements::Container::new(Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_child(status_badge(theme, ui_font, &planned_badge, false))
+                    .finish())
+            .with_padding_bottom(super::super::widgets::SECTION_LABEL_GAP)
+            .finish(),
         )
-        .with_child(empty_state(
-            theme,
-            ui_font,
-            empty_title,
-            "This area is still being built. Check back in a future update.",
-        ))
+        .with_child(empty_state(theme, ui_font, empty_title, &coming_body))
         .finish()
 }

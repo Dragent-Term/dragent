@@ -5,6 +5,8 @@
  * themes and compact responsive structure stay identical.
  */
 import { StyleSheet, View } from "react-native";
+import { useLingui } from "@lingui/react";
+import type { I18n } from "@lingui/core";
 import { AppText, Control, Icon, StatusBadge, type StatusTone } from "../components";
 import { useTheme } from "../theme";
 import { radii, spacing } from "../theme/tokens";
@@ -42,6 +44,49 @@ export const COORDINATION_TASK_META: Record<CoordinationTaskStatus, { label: str
   cancelled: { label: "Cancelled", tone: "neutral" },
 };
 
+/**
+ * Translated team-status word. Shared English reuses one ID
+ * (contract: same English → same ID). Tone still comes from
+ * COORDINATION_STATUS_META so live screens keep their API.
+ */
+export function coordinationTeamStatusLabel(i18n: I18n, status: CoordinationTeamStatus): string {
+  switch (status) {
+    case "planning":
+      return i18n._({ id: "coordination.status.planning", message: "Planning" });
+    case "running":
+      return i18n._({ id: "coordination.status.running", message: "Running" });
+    case "done":
+      return i18n._({ id: "coordination.status.done", message: "Done" });
+    case "stopped":
+      return i18n._({ id: "coordination.status.stopped", message: "Stopped" });
+  }
+}
+
+/**
+ * Translated task-status word. Same-English statuses reuse the
+ * coordination.status.* IDs above; task-only words get their own.
+ */
+export function coordinationTaskStatusLabel(i18n: I18n, status: CoordinationTaskStatus): string {
+  switch (status) {
+    case "pending":
+      return i18n._({ id: "coordination.status.pending", message: "Pending" });
+    case "starting":
+      return i18n._({ id: "coordination.status.starting", message: "Starting" });
+    case "running":
+      return i18n._({ id: "coordination.status.running", message: "Running" });
+    case "blocked":
+      return i18n._({ id: "coordination.status.blocked", message: "Blocked" });
+    case "done":
+      return i18n._({ id: "coordination.status.done", message: "Done" });
+    case "failed":
+      return i18n._({ id: "coordination.status.failed", message: "Failed" });
+    case "needs_decision":
+      return i18n._({ id: "coordination.status.needs-decision", message: "Needs decision" });
+    case "cancelled":
+      return i18n._({ id: "coordination.status.cancelled", message: "Cancelled" });
+  }
+}
+
 export interface CoordinationRowModel {
   readonly key: string;
   readonly id: string;
@@ -64,12 +109,34 @@ export function CoordinationListRow({
   onOpen: (id: string) => void;
 }) {
   const { theme } = useTheme();
-  const status = COORDINATION_STATUS_META[row.status];
+  const { i18n } = useLingui();
+  const statusTone = COORDINATION_STATUS_META[row.status].tone;
+  const statusLabel = coordinationTeamStatusLabel(i18n, row.status);
   const share = row.totalCount > 0 ? Math.min(1, row.doneCount / row.totalCount) : 0;
+  const countText =
+    row.totalCount > 0
+      ? i18n._({
+          id: "coordination.list.count",
+          message: "{doneCount} of {totalCount} done",
+          values: { doneCount: row.doneCount, totalCount: row.totalCount },
+        })
+      : i18n._({ id: "coordination.status.planning", message: "Planning" });
+  const needsYouLabel = i18n._({ id: "coordination.list.needs-you", message: "Needs you" });
+  const accessibilityLabel = row.needsYou
+    ? i18n._({
+        id: "coordination.list.row-label-needs-you",
+        message: "{title}, {status}, {doneCount} of {totalCount} done, needs you",
+        values: { title: row.title, status: statusLabel, doneCount: row.doneCount, totalCount: row.totalCount },
+      })
+    : i18n._({
+        id: "coordination.list.row-label",
+        message: "{title}, {status}, {doneCount} of {totalCount} done",
+        values: { title: row.title, status: statusLabel, doneCount: row.doneCount, totalCount: row.totalCount },
+      });
   return (
     <Control
       accessibilityRole="button"
-      accessibilityLabel={`${row.title}, ${status.label}, ${row.doneCount} of ${row.totalCount} done${row.needsYou ? ", needs you" : ""}`}
+      accessibilityLabel={accessibilityLabel}
       onPress={() => onOpen(row.id)}
       style={({ pressed, hovered }) => [
         styles.card,
@@ -92,10 +159,10 @@ export function CoordinationListRow({
         <Icon name="chevron-right" size={16} />
       </View>
       <View style={styles.badges}>
-        <StatusBadge label={status.label} tone={status.tone} />
-        {row.needsYou ? <StatusBadge label="Needs you" tone="warning" /> : null}
+        <StatusBadge label={statusLabel} tone={statusTone} />
+        {row.needsYou ? <StatusBadge label={needsYouLabel} tone="warning" /> : null}
         <AppText variant="caption" tone="textMuted" style={styles.count}>
-          {row.totalCount > 0 ? `${row.doneCount} of ${row.totalCount} done` : "Planning"}
+          {countText}
         </AppText>
       </View>
       {row.totalCount > 0 ? (
@@ -118,7 +185,9 @@ export interface CoordinationTaskModel {
 /** One plan task row (readonly): title, status word, dependency/result meta. */
 export function CoordinationTaskRow({ task }: { task: CoordinationTaskModel }) {
   const { theme } = useTheme();
-  const status = COORDINATION_TASK_META[task.status];
+  const { i18n } = useLingui();
+  const statusTone = COORDINATION_TASK_META[task.status].tone;
+  const statusLabel = coordinationTaskStatusLabel(i18n, task.status);
   return (
     <View style={[styles.row, { borderColor: theme.colors.border }]}>
       <View style={[styles.icon, { backgroundColor: theme.colors.surfaceRaised, borderColor: theme.colors.border }]}>
@@ -129,7 +198,7 @@ export function CoordinationTaskRow({ task }: { task: CoordinationTaskModel }) {
         <AppText variant="caption" tone="textMuted" numberOfLines={2}>{task.meta}</AppText>
       </View>
       <View style={styles.trailing}>
-        <StatusBadge label={status.label} tone={status.tone} />
+        <StatusBadge label={statusLabel} tone={statusTone} />
       </View>
     </View>
   );
@@ -158,10 +227,13 @@ export function CoordinationMessageRow({ message }: { message: CoordinationMessa
 }
 
 /** Limited-activity notice; callers render it only on truncated replies. */
-export function CoordinationTruncatedNotice({ label = "Showing limited recent activity." }: { label?: string }) {
+export function CoordinationTruncatedNotice({ label }: { label?: string }) {
+  const { i18n } = useLingui();
+  const text =
+    label ?? i18n._({ id: "coordination.truncated.label", message: "Showing limited recent activity." });
   return (
     <AppText variant="caption" tone="textMuted" numberOfLines={2}>
-      {label}
+      {text}
     </AppText>
   );
 }

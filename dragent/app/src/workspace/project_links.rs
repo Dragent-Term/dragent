@@ -91,7 +91,9 @@ impl LinkKind {
     /// "Pull request", "Linear issue", "Trello card".
     pub fn label(self) -> String {
         match self {
-            Self::PullRequest => "Pull request".into(),
+            Self::PullRequest => {
+                crate::i18n::translate("workspace.project_links.pull-request", "Pull request")
+            }
             Self::Item(provider) => format!("{} {}", provider.label(), provider.item()),
         }
     }
@@ -105,7 +107,7 @@ impl LinkKind {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct PromptLink {
     pub kind: LinkKind,
     pub identifier: String,
@@ -205,7 +207,7 @@ fn search_pull_requests(root: &Path, query: &str) -> Result<Vec<PromptLink>, Str
         Some(result) => {
             let text = result?;
             serde_json::from_str(&text)
-                .map_err(|error| format!("GitHub returned invalid data: {error}"))?
+                .map_err(|error| crate::i18n::translate_fmt("workspace.project_links.github-invalid-data", "GitHub returned invalid data: {error}", &[("error", &error.to_string())]))?
         }
         None => {
             let mut command = crate::process_ext::gh_command();
@@ -226,13 +228,13 @@ fn search_pull_requests(root: &Path, query: &str) -> Result<Vec<PromptLink>, Str
                 .current_dir(root)
                 .no_window()
                 .output()
-                .map_err(|error| format!("Could not run GitHub CLI: {error}"))?;
+                .map_err(|error| crate::i18n::translate_fmt("workspace.project_links.could-not-run-github-cli", "Could not run GitHub CLI: {error}", &[("error", &error.to_string())]))?;
             if !output.status.success() {
                 let detail = String::from_utf8_lossy(&output.stderr);
-                return Err(format!("GitHub search failed: {}", detail.trim()));
+                return Err(crate::i18n::translate_fmt("workspace.project_links.github-search-failed", "GitHub search failed: {detail}", &[("detail", detail.trim())]));
             }
             serde_json::from_slice(&output.stdout)
-                .map_err(|error| format!("GitHub returned invalid data: {error}"))?
+                .map_err(|error| crate::i18n::translate_fmt("workspace.project_links.github-invalid-data", "GitHub returned invalid data: {error}", &[("error", &error.to_string())]))?
         }
     };
     Ok(rows
@@ -267,7 +269,10 @@ pub fn prompt_with_links(prompt: &str, links: &[PromptLink]) -> String {
     if !prompt.trim().is_empty() {
         parts.push(prompt.trim().to_string());
     } else if !links.is_empty() {
-        parts.push("Work on the linked work below. Use its details as context.".to_string());
+        parts.push(crate::i18n::translate(
+            "workspace.project_links.work-on-the-linked-work-below-use-its-details-as",
+            "Work on the linked work below. Use its details as context.",
+        ));
     }
     for link in links {
         let mut section = format!(
@@ -298,7 +303,7 @@ pub fn prompt_with_links(prompt: &str, links: &[PromptLink]) -> String {
 pub fn checkout_pull_request(root: &Path, link: &PromptLink) -> Result<PathBuf, String> {
     let number = link
         .number
-        .ok_or("The pull request number is unavailable")?;
+        .ok_or_else(|| crate::i18n::translate("workspace.project_links.pr-number-unavailable", "The pull request number is unavailable"))?;
     let checkout_root =
         super::project_naming::worktree_main_checkout(root).unwrap_or_else(|| root.to_path_buf());
     let suffix = uuid::Uuid::new_v4().simple().to_string();
@@ -308,7 +313,7 @@ pub fn checkout_pull_request(root: &Path, link: &PromptLink) -> Result<PathBuf, 
     );
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|error| format!("Could not create PR worktree folder: {error}"))?;
+            .map_err(|error| crate::i18n::translate_fmt("workspace.project_links.could-not-create-pr-folder", "Could not create PR worktree folder: {error}", &[("error", &error.to_string())]))?;
     }
     let fetch = crate::git_cmd::GitCommand::new()
         .args(["fetch", "origin", &format!("refs/pull/{number}/head")])
@@ -316,12 +321,9 @@ pub fn checkout_pull_request(root: &Path, link: &PromptLink) -> Result<PathBuf, 
         .env("GIT_TERMINAL_PROMPT", "0")
         .no_window()
         .output()
-        .map_err(|error| format!("Could not fetch pull request #{number}: {error}"))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.project_links.could-not-fetch-pr", "Could not fetch pull request #{number}: {error}", &[("number", &number.to_string()), ("error", &error.to_string())]))?;
     if !fetch.status.success() {
-        return Err(format!(
-            "Could not fetch pull request #{number}: {}",
-            String::from_utf8_lossy(&fetch.stderr).trim()
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.project_links.could-not-fetch-pr", "Could not fetch pull request #{number}: {error}", &[("number", &number.to_string()), ("error", &String::from_utf8_lossy(&fetch.stderr).trim().to_string())]));
     }
     let add = crate::git_cmd::GitCommand::new()
         .args(["worktree", "add", "--detach", "--"])
@@ -331,12 +333,9 @@ pub fn checkout_pull_request(root: &Path, link: &PromptLink) -> Result<PathBuf, 
         .env("GIT_TERMINAL_PROMPT", "0")
         .no_window()
         .output()
-        .map_err(|error| format!("Could not create PR worktree: {error}"))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.project_links.could-not-create-pr-worktree", "Could not create PR worktree: {error}", &[("error", &error.to_string())]))?;
     if !add.status.success() {
-        return Err(format!(
-            "Could not create PR worktree: {}",
-            String::from_utf8_lossy(&add.stderr).trim()
-        ));
+        return Err(crate::i18n::translate_fmt("workspace.project_links.could-not-create-pr-worktree", "Could not create PR worktree: {error}", &[("error", &String::from_utf8_lossy(&add.stderr).trim().to_string())]));
     }
     Ok(target)
 }

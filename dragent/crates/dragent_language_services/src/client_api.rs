@@ -4,6 +4,7 @@
 //! process operations and JSON-RPC state so server startup, failure, and idle
 //! cleanup can never block rendering.
 
+use dragent_document::TextStore;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -42,7 +43,7 @@ const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(15);
 pub struct SyncedDocument {
     pub project_root: PathBuf,
     pub relative_path: PathBuf,
-    pub text: String,
+    pub text: TextStore,
 }
 
 impl SyncedDocument {
@@ -361,7 +362,7 @@ impl Drop for LanguageServiceClient {
 
 #[derive(Clone, Debug)]
 pub(crate) struct DocumentState {
-    pub(crate) text: String,
+    pub(crate) text: TextStore,
     pub(crate) version: i32,
     pub(crate) opened: bool,
 }

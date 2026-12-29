@@ -24,9 +24,9 @@ pub enum CursorStyle {
 impl CursorStyle {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Block => "Block",
-            Self::Bar => "Bar",
-            Self::Underline => "Underline",
+            Self::Block => dragent_i18n::translate_static("viewer.editor.label.block", "Block"),
+            Self::Bar => dragent_i18n::translate_static("viewer.editor.label.bar", "Bar"),
+            Self::Underline => dragent_i18n::translate_static("viewer.editor.label.underline", "Underline"),
         }
     }
 }
@@ -90,9 +90,9 @@ impl Osc52ClipboardAccess {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Off => "Off",
-            Self::WriteOnly => "Write only",
-            Self::ReadWrite => "Read and write",
+            Self::Off => dragent_i18n::translate_static("viewer.editor.label.off", "Off"),
+            Self::WriteOnly => dragent_i18n::translate_static("viewer.editor.label.write-only", "Write only"),
+            Self::ReadWrite => dragent_i18n::translate_static("viewer.editor.label.read-and-write", "Read and write"),
         }
     }
 
@@ -142,8 +142,8 @@ impl BlockSpacing {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Normal => "Normal",
-            Self::Compact => "Compact",
+            Self::Normal => dragent_i18n::translate_static("viewer.editor.label.normal", "Normal"),
+            Self::Compact => dragent_i18n::translate_static("viewer.editor.label.compact", "Compact"),
         }
     }
 
@@ -192,9 +192,9 @@ impl RightClickBehavior {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::ContextMenu => "Context menu",
-            Self::Paste => "Paste",
-            Self::CopyOrPaste => "Copy or paste",
+            Self::ContextMenu => dragent_i18n::translate_static("viewer.editor.label.context-menu", "Context menu"),
+            Self::Paste => dragent_i18n::translate_static("viewer.editor.label.paste", "Paste"),
+            Self::CopyOrPaste => dragent_i18n::translate_static("viewer.editor.label.copy-or-paste", "Copy or paste"),
         }
     }
 
@@ -239,9 +239,9 @@ impl TerminalInputPosition {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::PinToBottom => "Pin to bottom",
-            Self::StartAtTop => "Start at top",
-            Self::PinToTop => "Pin to top",
+            Self::PinToBottom => dragent_i18n::translate_static("viewer.editor.label.pin-to-bottom", "Pin to bottom"),
+            Self::StartAtTop => dragent_i18n::translate_static("viewer.editor.label.start-at-top", "Start at top"),
+            Self::PinToTop => dragent_i18n::translate_static("viewer.editor.label.pin-to-top", "Pin to top"),
         }
     }
 
@@ -275,11 +275,11 @@ impl TerminalInputPosition {
 impl MacOptionAsAlt {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Auto => "Auto",
-            Self::True => "Both as Alt",
-            Self::False => "Never",
-            Self::Left => "Left as Alt",
-            Self::Right => "Right as Alt",
+            Self::Auto => dragent_i18n::translate_static("viewer.editor.label.auto", "Auto"),
+            Self::True => dragent_i18n::translate_static("viewer.editor.label.both-as-alt", "Both as Alt"),
+            Self::False => dragent_i18n::translate_static("viewer.editor.label.never", "Never"),
+            Self::Left => dragent_i18n::translate_static("viewer.editor.label.left-as-alt", "Left as Alt"),
+            Self::Right => dragent_i18n::translate_static("viewer.editor.label.right-as-alt", "Right as Alt"),
         }
     }
 
@@ -656,6 +656,8 @@ pub struct EditorSettings {
 pub const INTERFACE_FONT_SIZE_MIN: f32 = 11.0;
 pub const INTERFACE_FONT_SIZE_MAX: f32 = 18.0;
 pub const INTERFACE_FONT_SIZE_DEFAULT: f32 = 13.0;
+/// The largest an agent chat's messages get.
+pub const CHAT_FONT_SIZE_MAX: f32 = 24.0;
 
 /// Four kinds of text, each with its own family and size: the interface,
 /// the prompt box, code (editors, diffs, code blocks) and the terminal.
@@ -676,6 +678,41 @@ pub struct TypographyPrefs {
     pub prompt_size: f32,
     #[serde(default = "default_font_size")]
     pub code_size: f32,
+    /// The conversation in an agent chat: `None` follows the interface font.
+    #[serde(default)]
+    pub chat_family: Option<String>,
+    /// `None` follows the interface size, one step up.
+    #[serde(default)]
+    pub chat_size: Option<f32>,
+    #[serde(default)]
+    pub chat_width: ChatWidth,
+}
+
+/// How wide an agent chat's conversation and message box get.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatWidth {
+    Narrow,
+    #[default]
+    Standard,
+    Wide,
+    /// As wide as the pane.
+    Full,
+}
+
+impl ChatWidth {
+    pub const ALL: [ChatWidth; 4] =
+        [ChatWidth::Narrow, ChatWidth::Standard, ChatWidth::Wide, ChatWidth::Full];
+
+    /// The widest the conversation gets, in pixels.
+    pub fn lane(self) -> f32 {
+        match self {
+            ChatWidth::Narrow => 600.0,
+            ChatWidth::Standard => crate::theme::CHAT_LANE,
+            ChatWidth::Wide => 980.0,
+            ChatWidth::Full => 100_000.0,
+        }
+    }
 }
 
 fn default_interface_size() -> f32 {
@@ -690,11 +727,27 @@ impl Default for TypographyPrefs {
             prompt_family: None,
             prompt_size: default_interface_size(),
             code_size: default_font_size(),
+            chat_family: None,
+            chat_size: None,
+            chat_width: ChatWidth::default(),
         }
     }
 }
 
 impl EditorSettings {
+    /// The font of an agent chat's conversation; `None` is the platform's
+    /// interface font.
+    pub fn chat_family(&self) -> Option<&str> {
+        self.typography.chat_family.as_deref().or(self.interface_family())
+    }
+
+    /// The size of an agent chat's messages, when the person chose one.
+    pub fn chat_size(&self) -> Option<f32> {
+        self.typography
+            .chat_size
+            .map(|size| size.clamp(INTERFACE_FONT_SIZE_MIN, CHAT_FONT_SIZE_MAX))
+    }
+
     /// The interface family; `None` is the platform's interface font.
     pub fn interface_family(&self) -> Option<&str> {
         self.terminal.ui_font_family.as_deref()
@@ -767,6 +820,8 @@ impl EditorSettings {
             code: self.code_size(),
             terminal: self.terminal_size(),
             terminal_line_height: self.terminal.line_height_ratio(),
+            chat: self.chat_size(),
+            chat_lane: self.typography.chat_width.lane(),
         }
     }
 }

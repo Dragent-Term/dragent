@@ -3,6 +3,43 @@
 
 use crate::icons::AppIcon;
 
+/// The drawn words for a template, by its English id in the table above.
+/// The prompt stays as written: it becomes the automation's prompt.
+pub fn name_label(template: &Template) -> String {
+    match template.name {
+        "Hunt for serious bugs" => crate::i18n::translate("automations.template.hunt-bugs.name", template.name),
+        "Daily change digest" => crate::i18n::translate("automations.template.daily-digest.name", template.name),
+        "Security sweep" => crate::i18n::translate("automations.template.security-sweep.name", template.name),
+        "Strengthen test coverage" => crate::i18n::translate("automations.template.test-coverage.name", template.name),
+        "Work through reported bugs" => crate::i18n::translate("automations.template.reported-bugs.name", template.name),
+        "Refresh developer docs" => crate::i18n::translate("automations.template.dev-docs.name", template.name),
+        other => other.to_string(),
+    }
+}
+
+pub fn summary_label(template: &Template) -> String {
+    match template.name {
+        "Hunt for serious bugs" => crate::i18n::translate("automations.template.hunt-bugs.summary", template.summary),
+        "Daily change digest" => crate::i18n::translate("automations.template.daily-digest.summary", template.summary),
+        "Security sweep" => crate::i18n::translate("automations.template.security-sweep.summary", template.summary),
+        "Strengthen test coverage" => crate::i18n::translate("automations.template.test-coverage.summary", template.summary),
+        "Work through reported bugs" => crate::i18n::translate("automations.template.reported-bugs.summary", template.summary),
+        "Refresh developer docs" => crate::i18n::translate("automations.template.dev-docs.summary", template.summary),
+        _ => template.summary.to_string(),
+    }
+}
+
+pub fn category_label(template: &Template) -> String {
+    match template.category {
+        "Code health" => crate::i18n::translate("automations.template.category-code-health", template.category),
+        "Reporting" => crate::i18n::translate("automations.template.category-reporting", template.category),
+        "Security" => crate::i18n::translate("automations.template.category-security", template.category),
+        "Triage" => crate::i18n::translate("automations.template.category-triage", template.category),
+        "Documentation" => crate::i18n::translate("automations.template.category-documentation", template.category),
+        other => other.to_string(),
+    }
+}
+
 pub struct Template {
     pub name: &'static str,
     pub summary: &'static str,

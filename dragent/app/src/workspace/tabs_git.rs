@@ -127,8 +127,27 @@ impl WorkspaceView {
     /// project root, the selected folder gets its own so the sidebar and
     /// bottom rail stay populated instead of going blank.
     pub(crate) fn sync_folder_git_model(&mut self, ctx: &mut ViewContext<Self>) {
+        self.follow_changes_workspace();
+        self.sync_member_git_models(ctx);
         self.sync_folder_git_model_inner(ctx);
         self.sync_workspace_git_watchers(ctx);
+        self.sync_changes_panel(ctx);
+    }
+
+    /// The project whose git is shown when no terminal says: the one in
+    /// front, before the one last selected. Home has none.
+    fn project_root_for_git(&self) -> Option<PathBuf> {
+        if !self.project_start_visible && self.home_in_front() {
+            return None;
+        }
+        self.active_project_root()
+            .or_else(|| self.selected_project_root())
+    }
+
+    /// The workspace in front is Home.
+    pub(crate) fn home_in_front(&self) -> bool {
+        self.active_workspace_root()
+            .is_some_and(|root| super::home::is_home(&root))
     }
 
     fn sync_folder_git_model_inner(&mut self, ctx: &mut ViewContext<Self>) {
@@ -136,6 +155,18 @@ impl WorkspaceView {
         // repository at a time, through the folder model, whatever the
         // terminals' own folder is.
         let member_root = self.changes_member_root();
+        if let Some(root) = &member_root {
+            if let Some(handle) = self.member_git_model(root) {
+                // The member's own model, which reports for itself. Its
+                // first read is already on the way.
+                if self.member_git_reported(root) {
+                    ctx.update_model(&handle, |model, mctx| model.refresh(root.clone(), mctx));
+                }
+                self.folder_git_model = Some(handle);
+                self.folder_git_root = member_root;
+                return;
+            }
+        }
         let terminal_owns_git = self.tabs.iter().any(|tab| {
             matches!(&tab.pane, WorkspacePane::Terminal(_)) && tab.project_root.is_some()
         });
@@ -152,7 +183,7 @@ impl WorkspaceView {
             return;
         }
         let Some(root) = member_root
-            .or_else(|| self.selected_project_root())
+            .or_else(|| self.project_root_for_git())
             .filter(|root| root.is_dir())
         else {
             self.folder_git_model = None;
@@ -176,6 +207,7 @@ impl WorkspaceView {
             if matches!(event, crate::git_status::GitRepoStatusEvent::Updated { .. }) {
                 // Keep explorer markers in step with the new index state.
                 view.refresh_document_tree(ctx);
+                view.refresh_open_git_diff(ctx);
                 ctx.notify();
             }
         });
@@ -214,7 +246,7 @@ impl WorkspaceView {
                 } else {
                     vec!["add".to_string(), "--".to_string(), rel_path]
                 };
-                self.spawn_folder_git_command(ctx, args, "Git stage".to_string());
+                self.spawn_folder_git_command(ctx, args, crate::i18n::translate("workspace.tabs_git.git-stage", "Git stage").to_string());
             }
             FolderGitFileOp::Discard => {
                 let key = format!("file:{rel_path}");
@@ -231,7 +263,7 @@ impl WorkspaceView {
                         "--".to_string(),
                         rel_path,
                     ],
-                    "Git discard".to_string(),
+                    crate::i18n::translate("workspace.tabs_git.git-discard", "Git discard").to_string(),
                 );
             }
         }
@@ -248,7 +280,7 @@ impl WorkspaceView {
                 self.spawn_folder_git_command(
                     ctx,
                     vec!["add".to_string(), ".".to_string()],
-                    "Git stage all".to_string(),
+                    crate::i18n::translate("workspace.tabs_git.git-stage-all", "Git stage all").to_string(),
                 );
             }
             FolderGitBulkOp::UnstageAll => {
@@ -259,7 +291,7 @@ impl WorkspaceView {
                         "--staged".to_string(),
                         ".".to_string(),
                     ],
-                    "Git unstage all".to_string(),
+                    crate::i18n::translate("workspace.tabs_git.git-unstage-all", "Git unstage all").to_string(),
                 );
             }
             FolderGitBulkOp::DiscardAllStaged => {
@@ -287,7 +319,7 @@ impl WorkspaceView {
                     "--".to_string(),
                 ];
                 args.extend(staged);
-                self.spawn_folder_git_command(ctx, args, "Git discard staged".to_string());
+                self.spawn_folder_git_command(ctx, args, crate::i18n::translate("workspace.tabs_git.git-discard-staged", "Git discard staged").to_string());
             }
             FolderGitBulkOp::DiscardAllUnstaged => {
                 if !self.arm_folder_git_discard("all:unstaged", ctx) {
@@ -302,7 +334,7 @@ impl WorkspaceView {
                         "--worktree".to_string(),
                         ".".to_string(),
                     ],
-                    "Git discard all".to_string(),
+                    crate::i18n::translate("workspace.tabs_git.git-discard-all", "Git discard all").to_string(),
                 );
             }
         }
@@ -371,11 +403,12 @@ impl WorkspaceView {
         let (Some(cwd), Some(handle)) = (self.folder_git_cwd(), self.folder_git_model.clone())
         else {
             self.show_ports_notice(
-                "No Git repository found for this workspace.".to_string(),
+                crate::i18n::translate("workspace.tabs_git.no-git-repository-found-for-this-workspace", "No Git repository found for this workspace.").to_string(),
                 ctx,
             );
             return;
         };
+        let committed = cwd.clone();
         let message = message.trim().to_string();
         let staged = handle.read(ctx, |model, _| {
             model.status.as_ref().is_some_and(|status| {
@@ -386,12 +419,12 @@ impl WorkspaceView {
             })
         });
         if message.is_empty() && (staged || stage_all) {
-            self.prompt_notice = Some("Write a commit message first.".to_string());
-            self.show_ports_notice("Write a commit message first.".to_string(), ctx);
+            self.prompt_notice = Some(crate::i18n::translate("workspace.tabs_git.write-commit-message-first", "Write a commit message first."));
+            self.show_ports_notice(crate::i18n::translate("workspace.tabs_git.write-commit-message-first", "Write a commit message first."), ctx);
             return;
         }
         if !staged && !push && !stage_all {
-            self.show_ports_notice("Stage the changes to commit first.".to_string(), ctx);
+            self.show_ports_notice(crate::i18n::translate("workspace.tabs_git.stage-the-changes-to-commit-first", "Stage the changes to commit first.").to_string(), ctx);
             return;
         }
         let operation = if staged {
@@ -442,14 +475,14 @@ impl WorkspaceView {
         ctx.spawn_stream_local(
             rx,
             move |view, result, vctx| {
-                if let Some(handle) = view.folder_git_model.clone() {
-                    let refresh_cwd = handle.read(vctx, |model, _| model.cwd.clone());
-                    let finished = result.clone();
-                    vctx.update_model(&handle, |model, model_ctx| {
-                        model.finish_operation(operation, finished, model_ctx);
-                        model.refresh_bypass_throttle(refresh_cwd, model_ctx);
-                    });
-                }
+                // The model the operation began on: another repository may
+                // be the active one by now.
+                let refresh_cwd = handle.read(vctx, |model, _| model.cwd.clone());
+                let finished = result.clone();
+                vctx.update_model(&handle, |model, model_ctx| {
+                    model.finish_operation(operation, finished, model_ctx);
+                    model.refresh_bypass_throttle(refresh_cwd, model_ctx);
+                });
                 match result {
                     Ok(()) => {
                         log::info!(
@@ -459,24 +492,27 @@ impl WorkspaceView {
                         if stage_all {
                             view.prompt_notice = Some(
                                 if push {
-                                    "Committed and pushed."
+                                    crate::i18n::translate("workspace.tabs_git.committed-and-pushed", "Committed and pushed.")
                                 } else {
-                                    "Committed."
-                                }
-                                .to_string(),
+                                    crate::i18n::translate("workspace.tabs_git.committed", "Committed.")
+                                },
                             );
                         }
-                        let editor = view
-                            .project_sidebar_view
-                            .read(vctx, |sidebar, _| sidebar.git_commit_editor.clone());
-                        vctx.update_view(&editor, |editor, editor_ctx| {
-                            editor.set_text("", editor_ctx)
+                        // A single repository's panel may name it by the
+                        // folder above.
+                        let panel_root = (view.member_git_models.is_empty()
+                            && view.folder_git_root.as_ref() == Some(&committed))
+                        .then(|| view.git_panel_state.borrow().cwd.clone())
+                        .flatten();
+                        let committed = panel_root.unwrap_or_else(|| committed.clone());
+                        vctx.update_view(&view.project_sidebar_view, |sidebar, sidebar_ctx| {
+                            sidebar.clear_commit_message_of(&committed, sidebar_ctx);
                         });
                     }
                     Err(error) => {
-                        let label = if push { "Commit & push" } else { "Commit" };
+                        let label = if push { crate::i18n::translate("workspace.tabs_git.commit-push-label", "Commit & push") } else { crate::i18n::translate("workspace.tabs_git.commit-label", "Commit") };
                         if stage_all {
-                            view.prompt_notice = Some(format!("{label} failed: {error}"));
+                            view.prompt_notice = Some(crate::i18n::translate_fmt("workspace.tabs_git.operation-failed", "{label} failed: {error}", &[("label", &format!("{label}")), ("error", &format!("{error}"))]));
                         }
                         view.show_ports_notice(format!("{label} failed: {error}"), vctx);
                     }
@@ -494,7 +530,7 @@ impl WorkspaceView {
         let (Some(cwd), Some(handle)) = (self.folder_git_cwd(), self.folder_git_model.clone())
         else {
             self.show_ports_notice(
-                "No Git repository found for this workspace.".to_string(),
+                crate::i18n::translate("workspace.tabs_git.no-git-repository", "No Git repository found for this workspace."),
                 ctx,
             );
             return;
@@ -534,17 +570,17 @@ impl WorkspaceView {
         ctx.spawn_stream_local(
             rx,
             move |view, result, vctx| {
-                if let Some(handle) = view.folder_git_model.clone() {
-                    let refresh_cwd = handle.read(vctx, |model, _| model.cwd.clone());
-                    let finished = result.clone();
-                    vctx.update_model(&handle, |model, model_ctx| {
-                        model.finish_operation(operation, finished, model_ctx);
-                        model.refresh_bypass_throttle(refresh_cwd, model_ctx);
-                    });
-                }
+                // The model the operation began on: another repository may
+                // be the active one by now.
+                let refresh_cwd = handle.read(vctx, |model, _| model.cwd.clone());
+                let finished = result.clone();
+                vctx.update_model(&handle, |model, model_ctx| {
+                    model.finish_operation(operation, finished, model_ctx);
+                    model.refresh_bypass_throttle(refresh_cwd, model_ctx);
+                });
                 if let Err(error) = result {
-                    let label = if pull { "Pull" } else { "Push" };
-                    view.show_ports_notice(format!("{label} failed: {error}"), vctx);
+                    let label = if pull { crate::i18n::translate("workspace.tabs_git.pull-label", "Pull") } else { crate::i18n::translate("workspace.tabs_git.push-label", "Push") };
+                    view.show_ports_notice(crate::i18n::translate_fmt("workspace.tabs_git.operation-failed", "{label} failed: {error}", &[("label", label.as_str()), ("error", &error)]), vctx);
                 }
                 vctx.notify();
             },
@@ -555,10 +591,14 @@ impl WorkspaceView {
     /// Whether a terminal holds the repository the Source Control panel
     /// shows (else panel actions run from the workspace itself).
     pub(crate) fn terminal_owns_repository(&self) -> bool {
-        self.tabs
-            .iter()
-            .find(|tab| tab.id == self.active_tab_id)
-            .is_some_and(|tab| self.git_terminal_for(tab).is_some())
+        // The repository picked in a workspace of several is never the
+        // terminal's own: that one sits in the workspace folder.
+        self.changes_member_root().is_none()
+            && self
+                .tabs
+                .iter()
+                .find(|tab| tab.id == self.active_tab_id)
+                .is_some_and(|tab| self.git_terminal_for(tab).is_some())
     }
 
     pub(crate) fn spawn_folder_git_command(
@@ -570,9 +610,9 @@ impl WorkspaceView {
         let Some(cwd) = self.folder_git_cwd() else {
             return;
         };
-        if self.folder_git_model.is_none() {
+        let Some(handle) = self.folder_git_model.clone() else {
             return;
-        }
+        };
         let (tx, rx) = async_channel::bounded::<Result<(), String>>(1);
         crate::bg::detach(move || {
             let root = crate::git_status::repo_root(&cwd);
@@ -602,12 +642,10 @@ impl WorkspaceView {
                     log::warn!("[git] {err_label} failed: {err}");
                     view.show_ports_notice(format!("{err_label} failed: {err}"), vctx);
                 }
-                if let Some(handle) = view.folder_git_model.clone() {
-                    let refresh_cwd = handle.read(vctx, |m, _| m.cwd.clone());
-                    vctx.update_model(&handle, |model, mctx| {
-                        model.refresh_bypass_throttle(refresh_cwd, mctx);
-                    });
-                }
+                let refresh_cwd = handle.read(vctx, |m, _| m.cwd.clone());
+                vctx.update_model(&handle, |model, mctx| {
+                    model.refresh_bypass_throttle(refresh_cwd, mctx);
+                });
                 view.refresh_document_tree(vctx);
                 vctx.notify();
             },

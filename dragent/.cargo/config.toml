@@ -1,12 +1,7 @@
 [env]
-# This is used to set the minimum deployment target for mac
-# https://cmake.org/cmake/help/latest/envvar/MACOSX_DEPLOYMENT_TARGET.html
-# If unset, it uses the system one, but we want to build for older versions
-# of mac os by default.
-#
-# This should be kept in sync with the definition of this variable in
-# `script/bundle`.
-MACOSX_DEPLOYMENT_TARGET = "10.14"
+# The oldest macOS the app runs on, for everything that is compiled: the same
+# as LSMinimumSystemVersion in app/assets/resources/mac/Dragent-Info.plist.
+MACOSX_DEPLOYMENT_TARGET = "13.0"
 
 # Flags applied to every target that doesn't have a more specific `[target.*]`
 # section below (Cargo does NOT merge `[build]` with a matching `[target.*]`; the

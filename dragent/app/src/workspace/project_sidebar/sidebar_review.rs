@@ -118,14 +118,14 @@ pub(crate) fn render_review_panel(
         .filter(|check| matches!(check.status, super::ReviewCheckStatus::Success))
         .count();
     let checks_summary = if relevant.is_empty() {
-        "No checks reported".to_string()
+        crate::i18n::translate("workspace.project_sidebar.sidebar_review.no-checks-reported", "No checks reported").to_string()
     } else {
-        format!("{passing}/{} passing", relevant.len())
+        crate::i18n::translate_fmt("workspace.project_sidebar.sidebar_review.checks-passing", "{passing}/{total} passing", &[("passing", &passing.to_string()), ("total", &relevant.len().to_string())])
     };
     column = column.with_child(review_section_view(
         ui,
         theme,
-        "Checks",
+        crate::i18n::intern_label(crate::i18n::translate("reviews.tabs.checks", "Checks")),
         relevant.len().to_string(),
         Some((checks_summary, checks_status_color(theme, &pr.checks))),
         checks_open,
@@ -170,7 +170,7 @@ pub(crate) fn render_review_panel(
     let comments_body: Box<dyn Element> = if active.is_empty() {
         Container::new(
             Text::new(
-                "No comments yet.".to_string(),
+                crate::i18n::translate("workspace.project_sidebar.sidebar_review.no-comments-yet", "No comments yet.").to_string(),
                 ui,
                 crate::theme::type_scale::small(),
             )
@@ -196,7 +196,7 @@ pub(crate) fn render_review_panel(
     column = column.with_child(review_section_view(
         ui,
         theme,
-        "Comments",
+        crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.sidebar_review.comments", "Comments")),
         comments_label,
         None,
         comments_open,
@@ -218,7 +218,7 @@ pub(crate) fn render_review_panel(
         column = column.with_child(review_section_view(
             ui,
             theme,
-            "Resolved",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.sidebar_review.resolved", "Resolved")),
             resolved.len().to_string(),
             None,
             resolved_open,
@@ -271,7 +271,7 @@ fn render_review_empty(view: &ProjectSidebarView, ui: FamilyId, theme: &Theme) -
             .with_spacing(0.0)
             .with_child(
                 Text::new(
-                    "Review requires a Git repository.".to_string(),
+                    crate::i18n::translate("workspace.project_sidebar.sidebar_review.review-requires-a-git-repository", "Review requires a Git repository.").to_string(),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -280,7 +280,7 @@ fn render_review_empty(view: &ProjectSidebarView, ui: FamilyId, theme: &Theme) -
             )
             .with_child(
                 Text::new(
-                    "Initialize Git to review changes.".to_string(),
+                    crate::i18n::translate("workspace.project_sidebar.sidebar_review.initialize-git-to-review-changes", "Initialize Git to review changes.").to_string(),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -290,7 +290,7 @@ fn render_review_empty(view: &ProjectSidebarView, ui: FamilyId, theme: &Theme) -
             .finish()
     } else if view.review_pr.error.is_some() {
         Text::new(
-            "Unable to load review status".to_string(),
+            crate::i18n::translate("workspace.project_sidebar.sidebar_review.unable-to-load-review-status", "Unable to load review status").to_string(),
             ui,
             crate::theme::type_scale::body(),
         )
@@ -298,7 +298,7 @@ fn render_review_empty(view: &ProjectSidebarView, ui: FamilyId, theme: &Theme) -
         .finish()
     } else if view.review_pr.loading_pr {
         Text::new(
-            "Loading review...".to_string(),
+            crate::i18n::translate("workspace.project_sidebar.sidebar_review.loading-review", "Loading review...").to_string(),
             ui,
             crate::theme::type_scale::body(),
         )
@@ -310,7 +310,7 @@ fn render_review_empty(view: &ProjectSidebarView, ui: FamilyId, theme: &Theme) -
             .with_spacing(0.0)
             .with_child(
                 Text::new(
-                    "Open a pull request to view".to_string(),
+                    crate::i18n::translate("workspace.project_sidebar.sidebar_review.open-a-pull-request-to-view", "Open a pull request to view").to_string(),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -319,7 +319,7 @@ fn render_review_empty(view: &ProjectSidebarView, ui: FamilyId, theme: &Theme) -
             )
             .with_child(
                 Text::new(
-                    "review status, checks, and comments.".to_string(),
+                    crate::i18n::translate("workspace.project_sidebar.sidebar_review.review-summary-line", "review status, checks, and comments."),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -473,7 +473,7 @@ fn review_pr_header_view(
     };
     let open_url = url.to_string();
     let title_text = if title.is_empty() {
-        format!("Pull request #{number}")
+        crate::i18n::translate_fmt("workspace.project_sidebar.sidebar_review.pull-request-number", "Pull request #{number}", &[("number", &number.to_string())])
     } else {
         title.to_string()
     };
@@ -520,9 +520,9 @@ fn review_pr_header_view(
     .finish();
 
     let (decision_label, decision_color) = match decision {
-        "approved" => ("Approved", theme.ui_green()),
-        "changes_requested" => ("Changes requested", theme.ui_red()),
-        _ => ("Review pending", theme.ui_yellow()),
+        "approved" => (crate::i18n::translate("workspace.project_sidebar.sidebar_review.approved", "Approved"), theme.ui_green()),
+        "changes_requested" => (crate::i18n::translate("workspace.project_sidebar.sidebar_review.changes-requested", "Changes requested"), theme.ui_red()),
+        _ => (crate::i18n::translate("workspace.project_sidebar.sidebar_review.review-pending", "Review pending"), theme.ui_yellow()),
     };
     let branches = if base.is_empty() || head.is_empty() {
         format!("#{number}")
@@ -688,7 +688,7 @@ fn review_check_rows(
     if checks.is_empty() {
         return Container::new(
             Text::new(
-                "No checks reported.".to_string(),
+                crate::i18n::translate("workspace.project_sidebar.sidebar_review.no-checks-reported-2", "No checks reported.").to_string(),
                 ui,
                 crate::theme::type_scale::small(),
             )
@@ -775,7 +775,7 @@ fn review_copy_all_button(
                 ))
                 .with_child(
                     Text::new(
-                        "Copy all".to_string(),
+                        crate::i18n::translate("workspace.project_sidebar.sidebar_review.copy-all", "Copy all").to_string(),
                         ui,
                         crate::theme::type_scale::small(),
                     )
@@ -854,14 +854,14 @@ fn review_comment_rows(
             let resolving = resolving_id == thread_id.as_deref();
             let resolve_label = if resolving {
                 if is_resolved {
-                    "Unresolving…"
+                    crate::i18n::translate("workspace.project_sidebar.sidebar_review.unresolving", "Unresolving…")
                 } else {
-                    "Resolving…"
+                    crate::i18n::translate("workspace.project_sidebar.sidebar_review.resolving", "Resolving…")
                 }
             } else if is_resolved {
-                "Unresolve"
+                crate::i18n::translate("workspace.project_sidebar.sidebar_review.unresolve", "Unresolve")
             } else {
-                "Resolve"
+                crate::i18n::translate("workspace.project_sidebar.sidebar_review.resolve", "Resolve")
             };
             let resolve_icon = if is_resolved {
                 AppIcon::Undo2
@@ -964,7 +964,7 @@ fn review_comment_rows(
                                 ))
                                 .with_child(
                                     Text::new(
-                                        "Open".to_string(),
+                                        crate::i18n::translate("workspace.project_sidebar.sidebar_review.open", "Open"),
                                         ui,
                                         crate::theme::type_scale::caption(),
                                     )

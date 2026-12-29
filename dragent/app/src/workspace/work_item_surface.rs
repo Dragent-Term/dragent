@@ -232,7 +232,7 @@ mod tests {
                 None,
             ),
             Some((
-                "Coordination failed",
+                "Coordination failed".to_string(),
                 "billing preflight failed".to_string(),
                 CoordinationNoticeTone::Error
             ))
@@ -240,7 +240,7 @@ mod tests {
         assert_eq!(
             coordination_notice_content(None, false, WorkStatus::Planning, &checks, None),
             Some((
-                "Waiting to coordinate",
+                "Waiting to coordinate".to_string(),
                 "Next: Approve role contracts (0/2 approved)".to_string(),
                 CoordinationNoticeTone::Waiting
             ))
@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(
             coordination_notice_content(None, false, WorkStatus::ReadyToExecute, &checks, None),
             Some((
-                "Waiting to coordinate",
+                "Waiting to coordinate".to_string(),
                 "Next: Approve role contracts (0/2 approved)".to_string(),
                 CoordinationNoticeTone::Waiting
             )),
@@ -285,7 +285,7 @@ mod tests {
                 Some("1 interrupted execution was preserved"),
             ),
             Some((
-                "Previous session recovered",
+                "Previous session recovered".to_string(),
                 "1 interrupted execution was preserved".to_string(),
                 CoordinationNoticeTone::Recovery
             ))
@@ -299,7 +299,7 @@ mod tests {
                 Some("recovery"),
             ),
             Some((
-                "Coordination failed",
+                "Coordination failed".to_string(),
                 "boom".to_string(),
                 CoordinationNoticeTone::Error
             )),
@@ -309,7 +309,7 @@ mod tests {
         assert_eq!(
             coordination_notice_content(None, true, WorkStatus::Executing, &done_checks, None),
             Some((
-                "Coordination is underway",
+                "Coordination is underway".to_string(),
                 "Open the Coordinate view to follow progress.".to_string(),
                 CoordinationNoticeTone::Waiting
             ))

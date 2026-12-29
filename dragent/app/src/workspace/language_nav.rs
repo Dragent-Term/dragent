@@ -13,7 +13,8 @@
 
 use std::path::{Path, PathBuf};
 
-use dragent_editor::{lsp_position_to_char_index, TextPosition, TextRange};
+use dragent_document::TextStore;
+use dragent_editor::{lsp_range_to_char_range, TextPosition, TextRange};
 
 use super::LanguageNavigationCapabilities;
 
@@ -97,10 +98,10 @@ pub(crate) fn parse_language_locations(
 
 pub(crate) fn language_navigation_title(kind: super::LanguageNavigationKind) -> &'static str {
     match kind {
-        super::LanguageNavigationKind::Definition => "Definitions",
-        super::LanguageNavigationKind::TypeDefinition => "Type definitions",
-        super::LanguageNavigationKind::Implementation => "Implementations",
-        super::LanguageNavigationKind::References => "References",
+        super::LanguageNavigationKind::Definition => crate::i18n::intern_label(crate::i18n::translate("workspace.language_nav.definitions", "Definitions")),
+        super::LanguageNavigationKind::TypeDefinition => crate::i18n::intern_label(crate::i18n::translate("workspace.language_nav.type-definitions", "Type definitions")),
+        super::LanguageNavigationKind::Implementation => crate::i18n::intern_label(crate::i18n::translate("workspace.language_nav.implementations", "Implementations")),
+        super::LanguageNavigationKind::References => crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.sidebar_document.references", "References")),
     }
 }
 
@@ -108,10 +109,10 @@ pub(crate) fn language_navigation_empty_message(
     kind: super::LanguageNavigationKind,
 ) -> &'static str {
     match kind {
-        super::LanguageNavigationKind::Definition => "No definition found",
-        super::LanguageNavigationKind::TypeDefinition => "No type definition found",
-        super::LanguageNavigationKind::Implementation => "No implementations found",
-        super::LanguageNavigationKind::References => "No references found",
+        super::LanguageNavigationKind::Definition => crate::i18n::intern_label(crate::i18n::translate("workspace.language_nav.no-definition-found", "No definition found")),
+        super::LanguageNavigationKind::TypeDefinition => crate::i18n::intern_label(crate::i18n::translate("workspace.language_nav.no-type-definition-found", "No type definition found")),
+        super::LanguageNavigationKind::Implementation => crate::i18n::intern_label(crate::i18n::translate("workspace.language_nav.no-implementations-found", "No implementations found")),
+        super::LanguageNavigationKind::References => crate::i18n::intern_label(crate::i18n::translate("workspace.language_nav.no-references-found", "No references found")),
     }
 }
 
@@ -274,34 +275,33 @@ pub(crate) fn parse_text_edits_for_path(
 }
 
 pub(crate) fn apply_text_edits(
-    text: &str,
+    text: &TextStore,
     cursor: usize,
     edits: &[LanguageTextEdit],
-) -> Option<(String, usize)> {
+) -> Option<(TextStore, usize)> {
     if edits.is_empty() {
         return None;
     }
-    let mut local = edits.to_vec();
-    local.sort_by_key(|edit| std::cmp::Reverse(lsp_position_to_char_index(text, edit.range.start)));
-    let mut chars: Vec<char> = text.chars().collect();
-    let mut new_cursor = cursor.min(chars.len());
-    for edit in local {
-        let start = lsp_position_to_char_index(text, edit.range.start).min(chars.len());
-        let end = lsp_position_to_char_index(text, edit.range.end)
-            .max(start)
-            .min(chars.len());
-        let old_len = end - start;
-        let replacement: Vec<char> = edit.new_text.chars().collect();
-        if start <= new_cursor {
-            new_cursor = if new_cursor <= end {
-                start + replacement.len()
+    let mut local: Vec<_> = edits
+        .iter()
+        .map(|edit| (lsp_range_to_char_range(text, edit.range), &edit.new_text))
+        .collect();
+    // From the end, so the places still to change stay where they are.
+    local.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+    let mut updated = text.clone();
+    let mut new_cursor = cursor.min(text.len_chars());
+    for (range, replacement) in local {
+        if range.start <= new_cursor {
+            let added = replacement.chars().count();
+            new_cursor = if new_cursor <= range.end {
+                range.start + added
             } else {
-                new_cursor - old_len + replacement.len()
+                new_cursor - range.len() + added
             };
         }
-        chars.splice(start..end, replacement);
+        updated.replace_chars(range, replacement);
     }
-    Some((chars.into_iter().collect(), new_cursor))
+    Some((updated, new_cursor))
 }
 
 /// Snapshot a single completed block's output for one-shot error harvesting.
@@ -313,21 +313,25 @@ pub(crate) fn completed_block_snapshot(
     crate::terminal::model::terminal_model::completed_block_snapshot(model, block_id)
 }
 
+/// The name a position is in or at the end of; empty next to none.
+pub(crate) fn identifier_around(text: &TextStore, cursor: usize) -> std::ops::Range<usize> {
+    let cursor = cursor.min(text.len_chars());
+    let in_name = |character: &char| character.is_alphanumeric() || *character == '_';
+    let before = text.chars_before(cursor).take_while(in_name).count();
+    let after = text.chars_from(cursor).take_while(in_name).count();
+    cursor - before..cursor + after
+}
+
 pub(crate) fn completion_suffix(
     result: &serde_json::Value,
-    text: &str,
+    text: &TextStore,
     cursor: usize,
 ) -> Option<String> {
     let items = result
         .as_array()
         .or_else(|| result.get("items").and_then(serde_json::Value::as_array))?;
-    let chars = text.chars().collect::<Vec<_>>();
-    let cursor = cursor.min(chars.len());
-    let start = chars[..cursor]
-        .iter()
-        .rposition(|character| !character.is_alphanumeric() && *character != '_')
-        .map_or(0, |index| index + 1);
-    let prefix = chars[start..cursor].iter().collect::<String>();
+    let word = identifier_around(text, cursor);
+    let prefix = text.slice(word.start..cursor.clamp(word.start, word.end));
     items.iter().find_map(|item| {
         // Snippet placeholders need a snippet session, not literal insertion.
         if item
@@ -344,7 +348,7 @@ pub(crate) fn completion_suffix(
             .or_else(|| item.get("insertText").and_then(serde_json::Value::as_str))
             .or_else(|| item.get("label").and_then(serde_json::Value::as_str))?;
         insertion
-            .strip_prefix(&prefix)
+            .strip_prefix(&*prefix)
             .filter(|suffix| !suffix.is_empty())
             .map(str::to_owned)
     })
@@ -443,7 +447,7 @@ mod language_completion_tests {
     fn derives_ghost_suffix_from_the_current_identifier() {
         let result = json!({"items": [{"label": "println"}]});
         assert_eq!(
-            completion_suffix(&result, "fn main() { print", 17),
+            completion_suffix(&result, &"fn main() { print".into(), 17),
             Some("ln".to_string())
         );
     }
@@ -455,7 +459,7 @@ mod language_completion_tests {
             "insertText": "println!(${1})",
             "insertTextFormat": 2
         }]);
-        assert_eq!(completion_suffix(&result, "pri", 3), None);
+        assert_eq!(completion_suffix(&result, &"pri".into(), 3), None);
     }
 
     #[test]
@@ -538,7 +542,7 @@ mod language_completion_tests {
                 new_text: "one".to_string(),
             },
         ];
-        let result = apply_text_edits("old\nold", 7, &edits).unwrap();
+        let result = apply_text_edits(&"old\nold".into(), 7, &edits).unwrap();
         assert_eq!(result.0, "one\ntwo");
         assert_eq!(result.1, 7);
     }

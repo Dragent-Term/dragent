@@ -40,6 +40,16 @@ pub enum Request {
         /// workers start while the person works elsewhere).
         #[serde(default)]
         background: bool,
+        /// As an agent chat instead of an agent in a terminal.
+        #[serde(default)]
+        chat: bool,
+        /// A coordination's worker, which does its task without stopping to
+        /// ask. Otherwise the agent starts as the person set it up.
+        #[serde(default)]
+        full_access: bool,
+        /// The team (its id) it works for, as one of its workers.
+        #[serde(default)]
+        team: Option<String>,
     },
     /// Another agent in an existing workspace, in a tab of its own.
     StartAgent {
@@ -49,6 +59,16 @@ pub enum Request {
         agent: Option<String>,
         prompt: String,
         model: Option<String>,
+        /// As an agent chat instead of an agent in a terminal.
+        #[serde(default)]
+        chat: bool,
+        /// A coordination's worker, which does its task without stopping to
+        /// ask. Otherwise the agent starts as the person set it up.
+        #[serde(default)]
+        full_access: bool,
+        /// The team (its id) it works for, as one of its workers.
+        #[serde(default)]
+        team: Option<String>,
     },
     /// Close a workspace, removing its worktree (the command line already
     /// checked for unsaved work and running agents).
@@ -129,6 +149,18 @@ pub enum Request {
         tool: String,
         arguments: serde_json::Value,
     },
+    /// `dragent editor open`: show a file in the editor of the caller's
+    /// workspace. `folder` is where the caller works. `data.output` is the
+    /// answer.
+    OpenInEditor {
+        pane: Option<String>,
+        terminal: Option<String>,
+        folder: PathBuf,
+        arguments: serde_json::Value,
+    },
+    /// `dragent chat preview`: draw a page out of sight, as a chat would
+    /// show it. `data` has `picture` (base64 PNG), `height` and `errors`.
+    PagePreview { html: String, width: u32 },
     /// Computer use for the agent in that terminal: read or work a desktop
     /// app, within Settings → Computer use (on/off, allowed apps, asking
     /// first). `data.output` is the answer, `data.result` the same as data.

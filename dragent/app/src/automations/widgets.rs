@@ -68,17 +68,17 @@ pub(crate) fn button<A: warpui::Action + Clone + 'static>(
         let (bg, fg, border) = match kind {
             // Dimmed while it can't be pressed, like the prompt's send button.
             ButtonKind::Primary if !enabled => (
-                ColorU::new(theme.accent.r, theme.accent.g, theme.accent.b, 90),
-                theme.accent_text(),
+                theme.solid_button_disabled(),
+                theme.solid_button_text(),
                 None,
             ),
             ButtonKind::Primary => (
                 if hovered {
-                    theme.accent_hover()
+                    theme.solid_button_hover()
                 } else {
-                    theme.accent
+                    theme.solid_button_background()
                 },
-                theme.accent_text(),
+                theme.solid_button_text(),
                 None,
             ),
             ButtonKind::Secondary => (
@@ -138,7 +138,7 @@ pub(crate) fn button<A: warpui::Action + Clone + 'static>(
             .finish();
         let mut container = Container::new(centered)
             .with_background_color(bg)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .with_padding_left(if text.is_empty() { 7.0 } else { 12.0 })
             .with_padding_right(if text.is_empty() { 7.0 } else { 12.0 })
             .with_padding_top(6.0)
@@ -172,7 +172,7 @@ pub(crate) fn switch(
         },
         None,
         Some(UiComponentStyles {
-            background: Some(Fill::Solid(theme.accent)),
+            background: Some(Fill::Solid(theme.switch_track_on())),
             ..Default::default()
         }),
         None,
@@ -210,16 +210,16 @@ pub(crate) fn chip(theme: &Theme, ui: FamilyId, icon: AppIcon, text: &str) -> Bo
 }
 
 /// Icon and colour summarising a run's status.
-pub(crate) fn status_style(theme: &Theme, status: RunStatus) -> (AppIcon, ColorU, &'static str) {
+pub(crate) fn status_style(theme: &Theme, status: RunStatus) -> (AppIcon, ColorU, String) {
     match status {
-        RunStatus::Scheduled => (AppIcon::Clock, theme.accent, "Scheduled"),
-        RunStatus::Queued => (AppIcon::Clock, theme.sub_text(), "Queued"),
-        RunStatus::PreparingWorkspace => (AppIcon::Clock, theme.sub_text(), "Preparing workspace"),
-        RunStatus::StartingAgent => (AppIcon::Clock, theme.sub_text(), "Starting agent"),
-        RunStatus::Started => (AppIcon::Check, theme.ui_green(), "Agent started"),
-        RunStatus::Failed => (AppIcon::XClose, theme.ui_red(), "Failed"),
-        RunStatus::Skipped => (AppIcon::ArrowRight, theme.sub_text(), "Skipped"),
-        RunStatus::Cancelled => (AppIcon::XClose, theme.sub_text(), "Cancelled"),
+        RunStatus::Scheduled => (AppIcon::Clock, theme.accent, crate::i18n::translate("automations.status.scheduled", "Scheduled")),
+        RunStatus::Queued => (AppIcon::Clock, theme.sub_text(), crate::i18n::translate("automations.status.queued", "Queued")),
+        RunStatus::PreparingWorkspace => (AppIcon::Clock, theme.sub_text(), crate::i18n::translate("automations.status.preparing-workspace", "Preparing workspace").to_string()),
+        RunStatus::StartingAgent => (AppIcon::Clock, theme.sub_text(), crate::i18n::translate("automations.status.starting-agent", "Starting agent")),
+        RunStatus::Started => (AppIcon::Check, theme.ui_green(), crate::i18n::translate("automations.status.agent-started", "Agent started")),
+        RunStatus::Failed => (AppIcon::XClose, theme.ui_red(), crate::i18n::translate("automations.status.failed", "Failed")),
+        RunStatus::Skipped => (AppIcon::ArrowRight, theme.sub_text(), crate::i18n::translate("automations.status.skipped", "Skipped")),
+        RunStatus::Cancelled => (AppIcon::XClose, theme.sub_text(), crate::i18n::translate("automations.status.cancelled", "Cancelled")),
     }
 }
 
@@ -227,19 +227,19 @@ pub(crate) fn status_style(theme: &Theme, status: RunStatus) -> (AppIcon, ColorU
 pub(crate) fn agent_state_style(
     theme: &Theme,
     state: AgentState,
-) -> (AppIcon, ColorU, &'static str) {
+) -> (AppIcon, ColorU, String) {
     match state {
-        AgentState::Working => (AppIcon::Activity, theme.accent, "Working"),
-        AgentState::NeedsInput => (AppIcon::TriangleAlert, theme.ui_yellow(), "Needs input"),
-        AgentState::Done => (AppIcon::Check, theme.ui_green(), "Done"),
-        AgentState::Failed => (AppIcon::XClose, theme.ui_red(), "Agent failed"),
-        AgentState::Ended => (AppIcon::Power, theme.sub_text(), "Ended"),
-        AgentState::TimedOut => (AppIcon::Clock, theme.ui_yellow(), "Timed out"),
+        AgentState::Working => (AppIcon::Activity, theme.accent, crate::i18n::translate("automations.agent-state.working", "Working")),
+        AgentState::NeedsInput => (AppIcon::TriangleAlert, theme.ui_yellow(), crate::i18n::translate("automations.agent-state.needs-input", "Needs input")),
+        AgentState::Done => (AppIcon::Check, theme.ui_green(), crate::i18n::translate("automations.agent-state.done", &crate::i18n::translate("teams.status.done", "Done"))),
+        AgentState::Failed => (AppIcon::XClose, theme.ui_red(), crate::i18n::translate("automations.agent-state.failed", "Agent failed")),
+        AgentState::Ended => (AppIcon::Power, theme.sub_text(), crate::i18n::translate("automations.agent-state.ended", "Ended")),
+        AgentState::TimedOut => (AppIcon::Clock, theme.ui_yellow(), crate::i18n::translate("automations.agent-state.timed-out", "Timed out")),
     }
 }
 
 /// A run's status, or for a started run, how its agent is getting on.
-pub(crate) fn run_style(theme: &Theme, run: &Run) -> (AppIcon, ColorU, &'static str) {
+pub(crate) fn run_style(theme: &Theme, run: &Run) -> (AppIcon, ColorU, String) {
     match (&run.progress, run.status) {
         (Some(progress), RunStatus::Started) => agent_state_style(theme, progress.state),
         (_, status) => status_style(theme, status),
@@ -253,7 +253,7 @@ pub(crate) fn status_badge(theme: &Theme, ui: FamilyId, run: &Run) -> Box<dyn El
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(4.0)
             .with_child(render_icon(icon, color, 11.0))
-            .with_child(label(ui, text, 11.0, color))
+            .with_child(label(ui, &text, 11.0, color))
             .finish(),
     )
     .with_background_color(ColorU::new(color.r, color.g, color.b, 26))
@@ -324,8 +324,8 @@ pub(crate) fn card_section(
             .finish(),
     )
     .with_background_color(theme.surface_1())
-    .with_border(Border::all(1.0).with_border_color(theme.outline()))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+    .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
     .with_padding_left(14.0)
     .with_padding_right(14.0)
     .with_padding_top(12.0)
@@ -637,7 +637,7 @@ pub(crate) fn menu_card(
     }
     ConstrainedBox::new(
         Container::new(column.finish())
-            .with_background_color(theme.surface_2())
+            .with_background_color(theme.popover_background())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
             .with_uniform_padding(4.0)

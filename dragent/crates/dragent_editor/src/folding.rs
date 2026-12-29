@@ -1,5 +1,6 @@
+use crate::syntax_tree::{grammar_name, SyntaxTree};
 use crate::Language;
-use arborium::tree_sitter::{InputEdit, Node, Parser, Point, Tree};
+use arborium::tree_sitter::{Node, Parser};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -66,6 +67,13 @@ impl FoldIndex {
             Language::PlainText => Vec::new(),
             _ => syntax_regions(language, text).unwrap_or_default(),
         };
+        Self::from_regions(regions)
+    }
+
+    /// The folds of a document that is already parsed.
+    pub fn from_syntax(syntax: &SyntaxTree, text: &str) -> Self {
+        let mut regions = Vec::new();
+        collect_syntax_regions(syntax.tree().root_node(), text, &mut regions);
         Self::from_regions(regions)
     }
 
@@ -137,147 +145,6 @@ impl FoldIndex {
     }
 }
 
-/// Reusable Tree-sitter state for fold discovery. The editor moves this value
-/// to its background worker, applies the latest text edit to the existing
-/// tree, and receives it back with the resulting fold snapshot.
-pub struct FoldParser {
-    language: Language,
-    parser: Option<Parser>,
-    tree: Option<Tree>,
-    text: String,
-}
-
-impl FoldParser {
-    pub fn parse(self, language: Language, text: String) -> (Self, FoldIndex) {
-        if self.language != language || self.parser.is_none() {
-            return Self::initial(language, text);
-        }
-        let mut parser = self.parser.expect("parser checked above");
-        let mut tree = self.tree;
-        if let Some(existing) = tree.as_mut() {
-            existing.edit(&input_edit(&self.text, &text));
-        }
-        tree = parser.parse(text.as_str(), tree.as_ref());
-        let index = tree
-            .as_ref()
-            .map(|tree| {
-                let mut regions = Vec::new();
-                collect_syntax_regions(tree.root_node(), &text, &mut regions);
-                FoldIndex::from_regions(regions)
-            })
-            .unwrap_or_default();
-        (
-            Self {
-                language,
-                parser: Some(parser),
-                tree,
-                text,
-            },
-            index,
-        )
-    }
-
-    pub fn initial(language: Language, text: String) -> (Self, FoldIndex) {
-        let Some(grammar_name) = syntax_grammar_name(language) else {
-            let index = FoldIndex::from_text(language, &text);
-            return (
-                Self {
-                    language,
-                    parser: None,
-                    tree: None,
-                    text,
-                },
-                index,
-            );
-        };
-        let Some(grammar) = arborium::get_language(grammar_name) else {
-            return (
-                Self {
-                    language,
-                    parser: None,
-                    tree: None,
-                    text,
-                },
-                FoldIndex::default(),
-            );
-        };
-        let mut parser = Parser::new();
-        if parser.set_language(&grammar).is_err() {
-            return (
-                Self {
-                    language,
-                    parser: None,
-                    tree: None,
-                    text,
-                },
-                FoldIndex::default(),
-            );
-        }
-        let tree = parser.parse(text.as_str(), None);
-        let index = tree
-            .as_ref()
-            .map(|tree| {
-                let mut regions = Vec::new();
-                collect_syntax_regions(tree.root_node(), &text, &mut regions);
-                FoldIndex::from_regions(regions)
-            })
-            .unwrap_or_default();
-        (
-            Self {
-                language,
-                parser: Some(parser),
-                tree,
-                text,
-            },
-            index,
-        )
-    }
-}
-
-fn input_edit(old: &str, new: &str) -> InputEdit {
-    let mut start_byte = old
-        .bytes()
-        .zip(new.bytes())
-        .take_while(|(left, right)| left == right)
-        .count();
-    while start_byte > 0 && (!old.is_char_boundary(start_byte) || !new.is_char_boundary(start_byte))
-    {
-        start_byte -= 1;
-    }
-    let max_suffix = old.len().min(new.len()).saturating_sub(start_byte);
-    let mut suffix = old
-        .bytes()
-        .rev()
-        .zip(new.bytes().rev())
-        .take(max_suffix)
-        .take_while(|(left, right)| left == right)
-        .count();
-    while suffix > 0
-        && (!old.is_char_boundary(old.len() - suffix) || !new.is_char_boundary(new.len() - suffix))
-    {
-        suffix -= 1;
-    }
-    let old_end_byte = old.len() - suffix;
-    let new_end_byte = new.len() - suffix;
-    InputEdit {
-        start_byte,
-        old_end_byte,
-        new_end_byte,
-        start_position: point_for_byte(old, start_byte),
-        old_end_position: point_for_byte(old, old_end_byte),
-        new_end_position: point_for_byte(new, new_end_byte),
-    }
-}
-
-fn point_for_byte(text: &str, byte: usize) -> Point {
-    let prefix = &text[..byte.min(text.len())];
-    let row = prefix.bytes().filter(|value| *value == b'\n').count();
-    let column = prefix
-        .rfind('\n')
-        .map_or(prefix.len(), |line| prefix.len() - line - 1);
-    Point::new(row, column)
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct FoldState {
     collapsed: BTreeSet<u64>,
@@ -315,6 +182,15 @@ impl FoldState {
         })
     }
 
+    /// The lines every collapsed region hides, counted from 0.
+    pub fn hidden_lines(&self, index: &FoldIndex) -> Vec<std::ops::Range<usize>> {
+        self.collapsed
+            .iter()
+            .filter_map(|id| index.region_by_id(*id))
+            .map(|region| region.start_line..region.end_line)
+            .collect()
+    }
+
     /// Expand every collapsed region that hides `line`.
     ///
     /// Navigation targets must never remain concealed inside a fold. Keeping
@@ -346,7 +222,7 @@ impl FoldState {
 
 fn syntax_regions(language: Language, text: &str) -> Option<Vec<FoldRegion>> {
     let total_started = std::time::Instant::now();
-    let grammar_name = syntax_grammar_name(language)?;
+    let grammar_name = grammar_name(language)?;
     let grammar = arborium::get_language(grammar_name)?;
     let mut parser = Parser::new();
     parser.set_language(&grammar).ok()?;
@@ -367,24 +243,6 @@ fn syntax_regions(language: Language, text: &str) -> Option<Vec<FoldRegion>> {
         );
     }
     Some(regions)
-}
-
-pub(crate) fn syntax_grammar_name(language: Language) -> Option<&'static str> {
-    Some(match language {
-        Language::Rust => "rust",
-        // The current language enum groups .ts and .tsx. TSX accepts both and
-        // provides the JSX nodes the editor needs.
-        Language::TypeScript => "tsx",
-        Language::JavaScript => "javascript",
-        Language::Go => "go",
-        Language::Json => "json",
-        Language::Html => "html",
-        Language::Css => "css",
-        Language::Shell => "bash",
-        Language::Toml => "toml",
-        Language::Hcl => "hcl",
-        _ => return None,
-    })
 }
 
 fn collect_syntax_regions(node: Node<'_>, source: &str, output: &mut Vec<FoldRegion>) {
@@ -664,6 +522,7 @@ fn heading_level(line: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dragent_document::TextStore;
     use std::time::Instant;
 
     fn folded(language: Language, source: &str, line: usize) -> String {
@@ -840,12 +699,14 @@ mod tests {
 
     #[test]
     fn incremental_fold_parser_updates_existing_tree() {
-        let source = "function test() {\n  return true;\n}\n".to_string();
-        let (parser, first) = FoldParser::initial(Language::TypeScript, source.clone());
+        let source = TextStore::from("function test() {\n  return true;\n}\n");
+        let tree = SyntaxTree::parse(Language::TypeScript, &source, None, None).unwrap();
+        let first = FoldIndex::from_syntax(&tree, &source);
         assert!(first.region_starting_at(1).is_some());
 
-        let edited = format!("// above\n{source}");
-        let (_, second) = parser.parse(Language::TypeScript, edited);
+        let edited = TextStore::from(format!("// above\n{source}"));
+        let tree = SyntaxTree::parse(Language::TypeScript, &edited, Some(&tree), None).unwrap();
+        let second = FoldIndex::from_syntax(&tree, &edited);
         assert!(second.region_starting_at(2).is_some());
     }
 
@@ -874,11 +735,12 @@ mod tests {
         let target_bytes = 100_000usize;
         let unit = "export function component(value: number) {\n  if (value > 0) {\n    return { value, nested: [value, value + 1] };\n  }\n  return null;\n}\n";
         let source = unit.repeat(target_bytes.div_ceil(unit.len()));
-        let (parser, _) = FoldParser::initial(Language::TypeScript, source.clone());
-        let mut edited = source;
-        edited.insert(edited.len() / 2, 'x');
+        let mut edited = TextStore::from(source);
+        let tree = SyntaxTree::parse(Language::TypeScript, &edited, None, None).unwrap();
+        edited.insert(edited.len_chars() / 2, "x");
         let started = Instant::now();
-        let (_, index) = parser.parse(Language::TypeScript, edited);
+        let tree = SyntaxTree::parse(Language::TypeScript, &edited, Some(&tree), None).unwrap();
+        let index = FoldIndex::from_syntax(&tree, &edited);
         eprintln!(
             "[editor-profile] fold_incremental bytes={} regions={} elapsed_ms={:.3}",
             target_bytes,

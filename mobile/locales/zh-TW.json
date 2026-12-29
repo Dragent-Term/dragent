@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Dragent",
+    "NSCameraUsageDescription": "允許 Dragent 掃描桌面上的配對二維碼。",
+    "NSMicrophoneUsageDescription": "當您點按麥克風時，Dragent 會使用麥克風，以便您說出訊息而不是輸入。",
+    "NSPhotoLibraryUsageDescription": "只有當您選擇要傳送給智慧體的影像時，Dragent 才會開啟您的照片相簿。",
+    "NSSpeechRecognitionUsageDescription": "Dragent 會將您所說的內容轉換為訊息框中的文字。可能時，識別會在此 iPhone 上進行。"
+  },
+  "android": {
+    "app_name": "Dragent"
+  }
+}

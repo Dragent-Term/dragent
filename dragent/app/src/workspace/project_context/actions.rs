@@ -27,7 +27,7 @@ impl WorkspaceView {
                     return;
                 }
                 #[cfg(target_os = "macos")]
-                let mut command = Command::new("open");
+                let mut command = Command::new(crate::i18n::translate("tasks.link.state-open", "open"));
                 #[cfg(target_os = "linux")]
                 let mut command = Command::new("xdg-open");
                 #[cfg(target_os = "windows")]
@@ -220,9 +220,9 @@ impl WorkspaceView {
                     ctx.notify();
                 } else {
                     self.project_group_error = Some(if name.is_empty() {
-                        "Enter a group name.".into()
+                        crate::i18n::translate("workspace.project_context.enter-a-group-name", "Enter a group name.")
                     } else {
-                        "A group with this name already exists.".into()
+                        crate::i18n::translate("workspace.project_context.group-name-exists", "A group with this name already exists.")
                     });
                     ctx.notify();
                 }
@@ -397,7 +397,7 @@ impl WorkspaceView {
                             .env("GIT_TERMINAL_PROMPT", "0")
                             .no_window()
                             .output()
-                            .map_err(|error| format!("Could not list worktrees: {error}"))?;
+                            .map_err(|error| crate::i18n::translate_fmt("workspace.project_context.actions.could-not-list-worktrees", "Could not list worktrees: {error}", &[("error", &error.to_string())]))?;
                         if !output.status.success() {
                             return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
                         }
@@ -1063,7 +1063,7 @@ impl WorkspaceView {
                     editor.get_text().trim().to_string()
                 });
                 if command.is_empty() {
-                    self.project_dev_error = Some("Enter a command to run.".into());
+                    self.project_dev_error = Some(crate::i18n::translate("workspace.project_context.actions.enter-a-command-to-run", "Enter a command to run."));
                     ctx.notify();
                     return;
                 }

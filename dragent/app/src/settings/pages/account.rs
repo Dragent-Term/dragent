@@ -19,7 +19,7 @@ use super::super::account_store::AccountStore;
 use super::super::action::{SettingsAction, SettingsSection};
 use super::super::settings_view::SettingsView;
 use super::super::widgets::{
-    accent_outline_button, alert_banner, card_rows, danger_button, group_label, page_header,
+    accent_outline_button, alert_banner, card_rows, danger_button, group_label, group_label_with, page_header, settings_card,
     primary_button, secondary_button, setting_row, toggle_row, usage_percent_row,
 };
 
@@ -55,7 +55,7 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
                 }
             })
         })
-        .unwrap_or_else(|| "Dragent User".to_string());
+        .unwrap_or_else(|| crate::i18n::translate("settings.account.default-display-name", "Dragent User").to_string());
 
     let initials: String = display_name
         .split_whitespace()
@@ -80,7 +80,7 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
             })
             .unwrap_or_else(|| "dragent.dev".to_string())
     } else {
-        "Not signed in".to_string()
+        crate::i18n::translate("settings.account.not-signed-in", "Not signed in").to_string()
     };
 
     let tier = account_data
@@ -89,11 +89,11 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
         .unwrap_or("free")
         .to_string();
     let tier_label = match tier.as_str() {
-        _ if local => "Local",
-        "pro" => "Pro Plan",
-        "ultra" => "Ultra Plan",
-        "mega" => "Mega Plan",
-        _ => "Free Plan",
+        _ if local => crate::i18n::translate("settings.account.tier-local", "Local"),
+        "pro" => crate::i18n::translate("settings.account.tier-pro", "Pro Plan"),
+        "ultra" => crate::i18n::translate("settings.account.tier-ultra", "Ultra Plan"),
+        "mega" => crate::i18n::translate("settings.account.tier-mega", "Mega Plan"),
+        _ => crate::i18n::translate("settings.account.tier-free", "Free Plan"),
     };
 
     // ── Profile card ──────────────────────────────────────────────────────────
@@ -152,7 +152,7 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
             ui,
             crate::theme::type_scale::small(),
         )
-        .with_color(theme.accent)
+        .with_color(theme.accent_ink())
         .finish(),
     )
     .with_background_color(theme.accent_overlay())
@@ -180,7 +180,7 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
         )
         .with_child(
             Container::new(
-                Text::new(sub_text, ui, crate::theme::type_scale::body())
+                crate::settings::widgets::note_text(sub_text, ui)
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -201,7 +201,8 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
         .with_child(Shrinkable::new(1.0, name_col).finish())
         .finish();
 
-    let profile_card = Container::new(
+    let profile_card = settings_card(
+        theme,
         Wrap::row()
             .with_main_axis_size(MainAxisSize::Max)
             .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
@@ -211,15 +212,7 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
             .with_child(WrapFill::new(200.0, identity).finish())
             .with_child(plan_badge)
             .finish(),
-    )
-    .with_background_color(theme.surface_1())
-    .with_border(Border::all(1.0).with_border_color(theme.outline()))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
-    .with_padding_left(crate::settings::widgets::ROW_INSET_X)
-    .with_padding_right(crate::settings::widgets::ROW_INSET_X)
-    .with_padding_top(18.0)
-    .with_padding_bottom(18.0)
-    .finish();
+    );
 
     // ── Usage bars ─────────────────────────────────────────────────────────────
     // Every user has a free MONTHLY allowance, usable at any pace. Paid users
@@ -251,7 +244,7 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
         usage_rows.push(usage_percent_row(
             theme,
             ui,
-            &meter_label("Plan allowance", resets),
+            &meter_label(&crate::i18n::translate("settings.account.plan-allowance", "Plan allowance"), resets),
             used,
             cap,
             theme.accent,
@@ -267,7 +260,7 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
         usage_rows.push(usage_percent_row(
             theme,
             ui,
-            &meter_label("Free allowance", resets),
+            &meter_label(&crate::i18n::translate("settings.account.free-allowance", "Free allowance"), resets),
             used,
             cap,
             theme.accent,
@@ -292,11 +285,11 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
         usage_rows.push(setting_row(
             theme,
             ui,
-            "Top-up credits",
-            Some("Purchased credits never expire and are separate from your plan."),
+            &crate::i18n::translate("settings.account.topup-credits", "Top-up credits"),
+            Some(&crate::i18n::translate("settings.account.topup-credits-desc", "Purchased credits never expire and are separate from your plan.")),
             Box::new(
                 Text::new(
-                    format!("{credits} credits"),
+                    crate::i18n::translate_fmt("settings.account.topup-credits-value", "{credits} credits", &[("credits", credits.to_string().as_str())]),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -312,9 +305,9 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
             ui,
             id,
             view.hover("credit_usage"),
-            "Use my credits when limits are reached",
+            &crate::i18n::translate("settings.account.use-credits", "Use my credits when limits are reached"),
             Some(
-                "Turns on automatically when you buy credits. When off, requests are refused once your monthly allowance is used up, instead of spending credits. Your monthly allowance is always used before purchased credits.",
+                &crate::i18n::translate("settings.account.use-credits-desc", "Turns on automatically when you buy credits. When off, requests are refused once your monthly allowance is used up, instead of spending credits. Your monthly allowance is always used before purchased credits."),
             ),
             credits_on,
             SettingsAction::ToggleCreditUsage,
@@ -331,28 +324,28 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
                 setting_row(
                     theme,
                     ui,
-                    "Billing & credits",
-                    Some("Your organisation's plan, credit packs, and usage."),
+                    &crate::i18n::translate("settings.account.billing", "Billing & credits"),
+                    Some(&crate::i18n::translate("settings.account.billing-desc", "Your organisation's plan, credit packs, and usage.")),
                     accent_outline_button(
                         theme,
                         ui,
                         id,
                         view.hover("billing"),
-                        "Open Billing & Usage",
+                        &crate::i18n::translate("settings.account.billing-button", "Open Billing & Usage"),
                         SettingsAction::SelectSection(SettingsSection::Billing),
                     ),
                 ),
                 setting_row(
                     theme,
                     ui,
-                    "Sign out",
-                    Some("Sign out of your Dragent account on this device."),
+                    &crate::i18n::translate("settings.account.sign-out", "Sign out"),
+                    Some(&crate::i18n::translate("settings.account.sign-out-desc", "Sign out of your Dragent account on this device.")),
                     danger_button(
                         theme,
                         ui,
                         id,
                         view.hover("signout"),
-                        "Sign out",
+                        &crate::i18n::translate("settings.account.sign-out-button", "Sign out"),
                         SettingsAction::SignOut,
                     ),
                 ),
@@ -363,23 +356,23 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
         // user to match before approving, large enough to compare.
         let pending_code = app.read_model(&auth, |a, _| a.pending_sign_in_code());
         let sign_in_desc = if pending_code.is_some() {
-            "Waiting for the browser. Approve there only if it shows the code below."
+            crate::i18n::translate("settings.account.sign-in-waiting", "Waiting for the browser. Approve there only if it shows the code below.")
         } else {
-            "Connect your Dragent account to unlock AI features."
+            crate::i18n::translate("settings.account.sign-in-connect", "Connect your Dragent account to unlock AI features.")
         };
         let rows = card_rows(
             theme,
             vec![setting_row(
                 theme,
                 ui,
-                "Sign in",
-                Some(sign_in_desc),
+                &crate::i18n::translate("settings.account.sign-in", "Sign in"),
+                Some(&sign_in_desc),
                 primary_button(
                     theme,
                     ui,
                     id,
                     view.hover("signin"),
-                    "Sign in with browser",
+                    &crate::i18n::translate("settings.account.sign-in-button", "Sign in with browser"),
                     SettingsAction::SignIn,
                 ),
             )],
@@ -398,46 +391,39 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
     };
 
     let refresh_label = if account_loading {
-        "Refreshing…"
+        crate::i18n::translate("settings.account.refreshing", "Refreshing…")
     } else {
-        "Refresh"
+        crate::i18n::translate("settings.account.refresh", "Refresh")
     };
-    let usage_header = Container::new(
-        Flex::row()
-            .with_main_axis_size(MainAxisSize::Max)
-            .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-            .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_child(group_label(theme, ui, "Usage"))
-            .with_child(secondary_button(
-                theme,
-                ui,
-                id,
-                view.hover("refresh_account"),
-                refresh_label,
-                SettingsAction::RefreshAccount,
-            ))
-            .finish(),
-    )
-    .with_padding_bottom(4.0)
-    .finish();
+    let usage_header = group_label_with(
+        theme,
+        ui,
+        &crate::i18n::translate("settings.account.usage", "Usage"),
+        secondary_button(
+            theme,
+            ui,
+            id,
+            view.hover("refresh_account"),
+            &refresh_label,
+            SettingsAction::RefreshAccount,
+        ),
+    );
 
     let col = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(4.0)
         .with_child(page_header(
             theme,
             ui,
-            "Account",
-            "Manage your Dragent profile, plan, and usage.",
+            &crate::i18n::translate("settings.account.title", "Account"),
+            &crate::i18n::translate("settings.account.subtitle", "Manage your Dragent profile, plan, and usage."),
         ))
         .with_child(profile_card);
 
     // Local mode: the demo identity has no plan, usage or session on a server.
     if local {
         return col
-            .with_child(group_label(theme, ui, "Plan & usage"))
+            .with_child(group_label(theme, ui, &crate::i18n::translate("settings.account.plan-usage", "Plan & usage")))
             .with_child(super::super::widgets::needs_account_state(theme, ui))
             .finish();
     }
@@ -445,7 +431,7 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
     let mut col = col
         .with_child(usage_header)
         .with_child(usage_card)
-        .with_child(group_label(theme, ui, "Session"))
+        .with_child(group_label(theme, ui, &crate::i18n::translate("settings.account.session", "Session")))
         .with_child(session_card);
 
     if let Some(msg) = &view.auth_status_message {

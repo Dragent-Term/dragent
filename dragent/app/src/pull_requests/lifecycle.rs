@@ -63,9 +63,11 @@ impl PullRequestsView {
             &self.title_editor,
             &self.search,
             &self.base_search,
+            &self.file_filter,
         ] {
             ctx.update_view(e, |e, c| e.set_text("", c));
         }
+        self.file_query.clear();
         self.query.clear();
         self.server_query.clear();
         self.sync_placeholders(ctx);
@@ -82,6 +84,7 @@ impl PullRequestsView {
             .cloned();
         self.detail_loading = self.selected.is_some();
         self.files.clear();
+        self.clear_file_filter(ctx);
         self.threads.clear();
         self.repository = Value::Null;
         if let Some((_, cached)) = self
@@ -138,9 +141,19 @@ impl PullRequestsView {
             &self.composer,
             &self.title_editor,
             &self.base_search,
+            &self.file_filter,
         ] {
             ctx.update_view(e, |e, c| e.set_theme(theme, c));
         }
+    }
+    /// True when there was a filter to clear.
+    pub(super) fn clear_file_filter(&mut self, ctx: &mut ViewContext<Self>) -> bool {
+        if self.file_query.is_empty() {
+            return false;
+        }
+        self.file_query.clear();
+        ctx.update_view(&self.file_filter, |editor, c| editor.set_text("", c));
+        true
     }
     pub(crate) fn mouse(&self, key: &str) -> MouseStateHandle {
         self.mouse
@@ -293,7 +306,7 @@ impl PullRequestsView {
                     if !v.pending_head.is_empty()&&v.pending_head!=head {
                         v.outdated_comments.append(&mut v.pending);
                         v.line=None;
-                        v.message=Some("New commits arrived. Earlier draft comments are preserved below; recheck their lines against the latest diff.".into());
+                        v.message=Some(crate::i18n::translate("reviews.message.new_commits", "New commits arrived. Earlier draft comments are preserved below; recheck their lines against the latest diff.").into());
                     }
                     let same_head=v.detail.as_ref().is_some_and(|p|p.key()==loaded.item.key() && text(&p.data,"headRefOid")==head);
                     v.pending_head=head.into();
@@ -315,7 +328,7 @@ impl PullRequestsView {
                     if !merge_allowed(&v.repository,v.merge_method){if let Some(method)=[MergeMethod::Squash,MergeMethod::Merge,MergeMethod::Rebase].into_iter().find(|m|merge_allowed(&v.repository,*m)){v.merge_method=method;}}
                     if v.selected_file.as_ref().is_none_or(|p|!v.file_values().iter().any(|f|text(f,"filename")==p)){v.selected_file=v.file_values().first().map(|f|text(f,"filename").into());}
                 }
-                Err(e)=>{v.detail_loading=false;v.errors.push(format!("Review details: {e}"));}
+                Err(e)=>{v.detail_loading=false;v.errors.push(crate::i18n::translate_fmt("reviews.errors.review_details", "Review details: {error}", &[("error", &e)]));}
             }
             ctx.notify();
         },|_,_|{});

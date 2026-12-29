@@ -66,7 +66,10 @@ impl DesignSelection {
             || v.width > 32768.0
             || v.height > 32768.0
         {
-            return Err("The selected element has invalid bounds.".into());
+            return Err(crate::i18n::translate(
+                super::ids::DESIGN_INVALID_BOUNDS,
+                "The selected element has invalid bounds.",
+            ));
         }
         if self.url.len() > 8192
             || self.title.len() > 1024
@@ -86,7 +89,10 @@ impl DesignSelection {
                 .iter()
                 .any(|(k, v)| k.len() > 80 || v.len() > 1024)
         {
-            return Err("The selected element contains too much context.".into());
+            return Err(crate::i18n::translate(
+                super::ids::DESIGN_TOO_MUCH_CONTEXT,
+                "The selected element contains too much context.",
+            ));
         }
         Ok(())
     }
@@ -300,7 +306,9 @@ impl DesignState {
     /// and the context file for the rest. Short enough to paste into any
     /// agent's input.
     pub fn brief(&self, context_file: &Path) -> String {
-        let mut text = String::from("## Design feedback from the browser\n\nMake these changes in the source code.\n");
+        let mut text = String::from(
+            "## Design feedback from the browser\n\nMake these changes in the source code.\n",
+        );
         for (index, note) in self.notes.iter().enumerate() {
             let s = &note.selection;
             text.push_str(&format!(
@@ -425,9 +433,14 @@ pub(super) fn save_capture(
     limits.max_alloc = Some(128 * 1024 * 1024);
     let mut reader = reader;
     reader.limits(limits);
-    let image = reader
-        .decode()
-        .map_err(|e| format!("Couldn't decode the page capture: {e}"))?;
+    let image = reader.decode().map_err(|e| {
+        let e_s = e.to_string();
+        crate::i18n::translate_fmt(
+            super::ids::DESIGN_CAPTURE_DECODE,
+            "Couldn't decode the page capture: {e}",
+            &[("e", e_s.as_str())],
+        )
+    })?;
     let image = if crop {
         let (w, h) = (image.width() as f64, image.height() as f64);
         let r = &selection.rect;
@@ -439,7 +452,10 @@ pub(super) fn save_capture(
             .ceil()
             .min(h) as u32;
         if right <= left || bottom <= top {
-            return Err("The element is outside the visible page.".into());
+            return Err(crate::i18n::translate(
+                super::ids::DESIGN_OUTSIDE_PAGE,
+                "The element is outside the visible page.",
+            ));
         }
         image.crop_imm(left, top, right - left, bottom - top)
     } else {

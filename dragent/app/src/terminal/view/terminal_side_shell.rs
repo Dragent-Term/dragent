@@ -1,6 +1,7 @@
 //! Scratch-shell PTY for terminal side commands.
 //!
 //! SideShell lifecycle and output helpers. Moved verbatim; same behavior.
+use crate::workspace::ErrorNotice;
 
 use crate::agent::input_classifier::{
     heuristic::HeuristicInputClassifier, ClassifyContext, InputClassifier,
@@ -299,8 +300,15 @@ pub(crate) fn spawn_side_shell(cwd: &std::path::Path) -> Option<SideShell> {
                             }
                             attempt = 0;
                             if let Some(resume) = &chunk.resume {
-                                let Ok(mut emulator) = resume_emu.lock() else { return false; };
-                                if emulator.restore_display_checkpoint(&resume.display).is_err() { return false; }
+                                let Ok(mut emulator) = resume_emu.lock() else {
+                                    return false;
+                                };
+                                if emulator
+                                    .restore_display_checkpoint(&resume.display)
+                                    .is_err()
+                                {
+                                    return false;
+                                }
                             }
                             offset = offset.max(chunk.base + chunk.data.len() as u64);
                             if !chunk.data.is_empty() {
@@ -397,7 +405,16 @@ impl TerminalView {
             let cwd = self.cwd(ctx);
             self.side_shell = spawn_side_shell(&cwd);
             if self.side_shell.is_none() {
-                self.show_error_notice(("Terminal operation failed".to_string(), "Couldn't start the scratch shell.".to_string()), ctx);
+                self.show_error_notice(
+                    (
+                        ErrorNotice::TerminalOperationFailed,
+                        crate::i18n::translate(
+                            crate::terminal::ids::ERR_SCRATCH_FAILED,
+                            "Couldn't start the scratch shell.",
+                        ),
+                    ),
+                    ctx,
+                );
                 ctx.notify();
                 return;
             }

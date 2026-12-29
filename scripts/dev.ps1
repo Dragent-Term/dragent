@@ -383,7 +383,7 @@ if ($Fresh) {
 
 Write-Host "Dragent Dev: data dir='$DataDir' server='$ServerDesc'"
 
-$cargoArgs = @("run", "-p", "dragent")
+$cargoArgs = @("run", "-p", "dragent", "--features", "local-speech")
 if ($ReleaseProfile) {
   $cargoArgs += "--release"
 }
@@ -395,6 +395,8 @@ try {
   # to the in-box conhost otherwise, whose repaints make output flicker).
   $hostArgs = @("build", "-p", "dragent_host", "--bin", "dragent-host")
   if ($ReleaseProfile) { $hostArgs += "--release" }
+  # Dictation builds its recognizer with CMake.
+  $env:PATH += ";" + (& (Join-Path $DragentDir "scripts\cmake.ps1"))
   & cargo @hostArgs
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   # The ConPTY must match the app's architecture, which is the build target's

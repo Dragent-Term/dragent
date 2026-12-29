@@ -473,11 +473,11 @@ fn write_keychain_item(account: &str, value: Option<&str>) -> KeychainOutcome {
     match value {
         Some(key) => dragent_host::secrets::set(service, account, key).map_err(|e| {
             log::warn!("[credentials] keychain save failed for {account}: {e}");
-            format!("Not saved to the Keychain ({e}). The key works until Dragent quits.")
+            crate::i18n::translate_fmt("settings.credentials.not-saved-to-the-keychain-e-the-key-works-until", "Not saved to the Keychain ({e}). The key works until Dragent quits.", &[("e", e.to_string().as_str())])
         }),
         None => dragent_host::secrets::delete(service, account).map_err(|e| {
             log::warn!("[credentials] keychain delete failed for {account}: {e}");
-            format!("Couldn't remove the key from the Keychain ({e}).")
+            crate::i18n::translate_fmt("settings.credentials.couldn-t-remove-the-key-from-the-keychain-e", "Couldn't remove the key from the Keychain ({e}).", &[("e", e.to_string().as_str())])
         }),
     }
 }

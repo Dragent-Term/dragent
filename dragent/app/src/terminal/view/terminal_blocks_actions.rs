@@ -161,11 +161,8 @@ impl TerminalView {
                 self.link_hint = None;
                 self.open_link_menu = None;
                 self.link_menu_anchor = None;
-                if url.starts_with("http://") || url.starts_with("https://") {
-                    self.open_web_link(url.clone(), ctx);
-                } else {
-                    self.open_terminal_path_link(*block_id, url, ctx);
-                }
+                let cwd = self.block_cwd(*block_id, ctx);
+                self.open_target(url, &cwd, ctx);
                 ctx.notify();
             }
             TerminalAction::OpenLinkExternal { url, .. } => {
@@ -388,6 +385,13 @@ impl TerminalView {
                     self.editor_settings.terminal.right_click_behavior
                 };
                 match behavior {
+                    // On a link, what can be done with the link.
+                    RightClickBehavior::ContextMenu if self.hovered_link.is_some() => {
+                        self.link_hint = self.hovered_link.clone();
+                        self.open_link_menu = self.hovered_link.clone();
+                        self.link_menu_anchor = Some(Vector2F::new(*local_x, *local_y));
+                        ctx.notify();
+                    }
                     RightClickBehavior::ContextMenu => {
                         self.open_block_menu_at_click(*local_x, *local_y, ctx)
                     }
@@ -499,6 +503,7 @@ impl TerminalView {
             }
             TerminalAction::DetachBlock { block_id } => {
                 self.attached_blocks.retain(|b| b.block_id != *block_id);
+                self.refresh_agent_box(ctx);
                 ctx.notify();
             }
             _ => {}

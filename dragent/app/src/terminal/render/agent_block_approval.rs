@@ -36,7 +36,10 @@ pub(crate) fn build_approval_request(
     mono: FamilyId,
 ) -> Box<dyn Element> {
     let accent = theme.accent;
-    let header = agent_block_header("Agent · Action Required", accent, theme, mono);
+    let header = agent_block_header(&crate::i18n::translate(
+            crate::terminal::ids::BLOCK_ACTION_REQUIRED,
+            "Agent · Action Required",
+        ), accent, theme, mono);
 
     let reason_el = Text::new(
         reason.to_string(),
@@ -121,12 +124,12 @@ pub(crate) fn build_approval_request(
     let body_inner: Box<dyn Element> = match status {
         ApprovalStatus::Pending => {
             let approve_label = if reason.starts_with("Agent wants to read outside") {
-                "Allow once"
+                crate::i18n::translate(crate::terminal::ids::APPROVAL_ALLOW_ONCE, "Allow once")
             } else {
-                "Approve"
+                crate::i18n::translate(crate::terminal::ids::APPROVAL_APPROVE, "Approve")
             };
             let run_btn =
-                approval_button(approve_label, true, action_id, block_id, ctx, theme, mono);
+                approval_button(&approve_label, true, action_id, block_id, ctx, theme, mono);
             let always_btn = allow_always_button(action_id, block_id, ctx, theme, mono);
 
             let reject_btn = {
@@ -142,7 +145,10 @@ pub(crate) fn build_approval_request(
                         };
                         Container::new(
                             Text::new(
-                                "Reject".to_string(),
+                                crate::i18n::translate(
+                                    crate::terminal::ids::APPROVAL_REJECT,
+                                    "Reject",
+                                ).to_string(),
                                 crate::fonts::ui_role(mono),
                                 crate::theme::type_scale::large(),
                             )
@@ -208,22 +214,25 @@ pub(crate) fn build_approval_request(
         }
         ApprovalStatus::Approved | ApprovalStatus::ApprovedAlways => {
             let label = if matches!(status, ApprovalStatus::ApprovedAlways) {
-                "Always allowed"
+                crate::i18n::translate(
+                    crate::terminal::ids::APPROVAL_ALWAYS_ALLOWED,
+                    "Always allowed",
+                )
             } else {
-                "Approved"
+                crate::i18n::translate(crate::terminal::ids::APPROVAL_APPROVED, "Approved")
             };
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                 .with_spacing(10.0)
                 .with_child(cmd_el)
-                .with_child(status_badge(label, theme.ui_green(), theme, mono))
+                .with_child(status_badge(&label, theme.ui_green(), theme, mono))
                 .finish()
         }
         ApprovalStatus::Rejected => Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_spacing(10.0)
             .with_child(cmd_el)
-            .with_child(status_badge("Rejected", theme.ui_red(), theme, mono))
+            .with_child(status_badge(&crate::i18n::translate(crate::terminal::ids::APPROVAL_REJECTED, "Rejected"), theme.ui_red(), theme, mono))
             .finish(),
     };
 
@@ -261,7 +270,10 @@ pub(crate) fn build_user_question(
     mono: FamilyId,
 ) -> Box<dyn Element> {
     let accent = theme.accent;
-    let header = agent_block_header("Agent · Question", accent, theme, mono);
+    let header = agent_block_header(&crate::i18n::translate(
+            crate::terminal::ids::BLOCK_QUESTION_HEADER,
+            "Agent · Question",
+        ), accent, theme, mono);
 
     let body_inner: Box<dyn Element> = match status {
         QuestionStatus::Answered | QuestionStatus::Dismissed => {
@@ -329,7 +341,14 @@ fn build_pending_question(
             .with_spacing(5.0)
             .with_child(
                 Text::new(
-                    format!("Question {} of {}", current + 1, total),
+                    crate::i18n::translate_fmt(
+                        crate::terminal::ids::APPROVAL_QUESTION,
+                        "Question {current} of {total}",
+                        &[
+                            ("current", &(current + 1).to_string()),
+                            ("total", &total.to_string()),
+                        ],
+                    ),
                     crate::fonts::ui_role(mono),
                     crate::theme::type_scale::small(),
                 )
@@ -362,7 +381,7 @@ fn build_pending_question(
                             crate::fonts::ui_role(mono),
                             crate::theme::type_scale::caption(),
                         )
-                        .with_color(theme.accent)
+                        .with_color(theme.accent_ink())
                         .with_style(Properties {
                             weight: Weight::Semibold,
                             ..Default::default()
@@ -434,7 +453,7 @@ fn build_pending_question(
         opts = opts.with_child(option_row(
             action_id,
             custom,
-            "Your answer",
+            &crate::i18n::translate(crate::terminal::ids::BLOCK_CUSTOM_ANSWER, "Your answer"),
             true,
             true,
             false,
@@ -477,7 +496,11 @@ fn build_pending_question(
     if q.multi_select {
         let is_last = current + 1 >= total;
         let enabled = !selected.is_empty();
-        let label = if is_last { "Done" } else { "Continue" };
+        let label: &str = if is_last {
+            crate::i18n::translate_static(crate::terminal::ids::APPROVAL_DONE, "Done")
+        } else {
+            crate::i18n::translate_static(crate::terminal::ids::APPROVAL_CONTINUE, "Continue")
+        };
         col = col.with_child(continue_button(
             action_id, label, enabled, block_id, current, ctx, theme, mono,
         ));
@@ -486,7 +509,10 @@ fn build_pending_question(
     // Keyboard hints (Alt-gated so typing, history, and the PTY are untouched).
     col = col.with_child(
         Text::new(
-            "Alt+↑↓ navigate · Alt+1–9 pick · Alt+Enter select".to_string(),
+            crate::i18n::translate(
+                crate::terminal::ids::APPROVAL_NAV_HINT,
+                "Alt+↑↓ navigate · Alt+1–9 pick · Alt+Enter select",
+            ).to_string(),
             crate::fonts::ui_role(mono),
             crate::theme::type_scale::small(),
         )
@@ -517,7 +543,7 @@ fn send_answer_button(
             };
             Container::new(
                 Text::new(
-                    "Send".to_string(),
+                    crate::i18n::translate(crate::terminal::ids::APPROVAL_SEND, "Send").to_string(),
                     crate::fonts::ui_role(mono),
                     crate::theme::type_scale::body(),
                 )
@@ -721,12 +747,12 @@ fn continue_button(
             let bg = if !enabled {
                 theme.surface_2()
             } else if state.is_hovered() {
-                theme.accent_hover()
+                theme.solid_button_hover()
             } else {
-                theme.accent
+                theme.solid_button_background()
             };
             let text_color = if enabled {
-                theme.accent_text()
+                theme.solid_button_text()
             } else {
                 theme.disabled_text()
             };
@@ -753,11 +779,11 @@ fn continue_button(
                     .with_padding_bottom(5.0)
                     .with_background_color(bg)
                     .with_border(Border::all(1.0).with_border_color(if enabled {
-                        theme.accent
+                        theme.solid_button_background()
                     } else {
                         theme.outline()
                     }))
-                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
+                    .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
                     .finish(),
                 )
                 .finish()
@@ -785,14 +811,14 @@ fn question_summary(
     mono: FamilyId,
 ) -> Box<dyn Element> {
     let (badge_label, badge_color) = match status {
-        QuestionStatus::Dismissed => ("Dismissed", theme.sub_text()),
-        _ => ("Answered", theme.ui_green()),
+        QuestionStatus::Dismissed => (crate::i18n::translate("terminal.blocks.question-dismissed", "Dismissed"), theme.sub_text()),
+        _ => (crate::i18n::translate(crate::terminal::ids::BLOCK_QUESTION_ANSWERED, "Answered"), theme.ui_green()),
     };
 
     let mut col = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_spacing(8.0)
-        .with_child(status_badge(badge_label, badge_color, theme, mono));
+        .with_child(status_badge(&badge_label, badge_color, theme, mono));
 
     for (i, q) in questions.iter().enumerate() {
         let picked = answers.get(i).cloned().unwrap_or_default();
@@ -877,9 +903,9 @@ pub(crate) fn approval_button_with(
         Hoverable::new(mouse_state, move |state| {
             let base_bg = if is_run {
                 if state.is_hovered() {
-                    theme.accent_hover()
+                    theme.solid_button_hover()
                 } else {
-                    theme.accent
+                    theme.solid_button_background()
                 }
             } else {
                 if state.is_hovered() {
@@ -889,12 +915,12 @@ pub(crate) fn approval_button_with(
                 }
             };
             let text_color = if is_run {
-                theme.accent_text()
+                theme.solid_button_text()
             } else {
                 theme.main_text()
             };
             let border_color = if is_run {
-                theme.accent
+                theme.solid_button_background()
             } else {
                 theme.outline()
             };
@@ -918,7 +944,7 @@ pub(crate) fn approval_button_with(
             .with_padding_bottom(4.0)
             .with_background_color(base_bg)
             .with_border(Border::all(1.0).with_border_color(border_color))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .finish()
         })
         .with_cursor(Cursor::PointingHand)
@@ -946,7 +972,10 @@ fn allow_always_button(
             };
             Container::new(
                 Text::new(
-                    "Allow always".to_string(),
+                    crate::i18n::translate(
+                        crate::terminal::ids::APPROVAL_ALLOW_ALWAYS,
+                        "Allow always",
+                    ).to_string(),
                     crate::fonts::ui_role(mono),
                     crate::theme::type_scale::large(),
                 )
@@ -1007,7 +1036,11 @@ pub(crate) fn build_cli_question(
         QuestionWay::Message => true,
         QuestionWay::Terminal => false,
     };
-    let header = agent_block_header(&format!("{agent} · Question"), theme.accent, theme, mono);
+    let header = agent_block_header(&crate::i18n::translate_fmt(
+            crate::terminal::ids::BLOCK_AGENT_QUESTION,
+            "{agent} · Question",
+            &[("agent", agent)],
+        ), theme.accent, theme, mono);
     let total = ask.questions.len();
     let current = progress.current.min(total.saturating_sub(1));
     let mut col = Flex::column()
@@ -1022,7 +1055,11 @@ pub(crate) fn build_cli_question(
     if progress.sending {
         col = col.with_child(
             Text::new(
-                format!("Sending your answers to {agent}…"),
+                crate::i18n::translate_fmt(
+                    crate::terminal::ids::APPROVAL_SENDING,
+                    "Sending your answers to {agent}…",
+                    &[("agent", agent)],
+                ),
                 crate::fonts::ui_role(mono),
                 crate::theme::type_scale::large(),
             )
@@ -1065,7 +1102,14 @@ pub(crate) fn build_cli_question(
             .with_spacing(5.0)
             .with_child(
                 Text::new(
-                    format!("Question {} of {}", current + 1, total),
+                    crate::i18n::translate_fmt(
+                        crate::terminal::ids::APPROVAL_QUESTION,
+                        "Question {current} of {total}",
+                        &[
+                            ("current", &(current + 1).to_string()),
+                            ("total", &total.to_string()),
+                        ],
+                    ),
                     crate::fonts::ui_role(mono),
                     crate::theme::type_scale::small(),
                 )
@@ -1094,7 +1138,7 @@ pub(crate) fn build_cli_question(
                             crate::fonts::ui_role(mono),
                             crate::theme::type_scale::caption(),
                         )
-                        .with_color(theme.accent)
+                        .with_color(theme.accent_ink())
                         .with_style(Properties {
                             weight: Weight::Semibold,
                             ..Default::default()
@@ -1172,7 +1216,7 @@ pub(crate) fn build_cli_question(
                     .with_spacing(8.0)
                     .with_child(Box::new(Expanded::new(1.0, field)))
                     .with_child(approval_button_with(
-                        "Send",
+                        crate::i18n::translate_static(crate::terminal::ids::APPROVAL_SEND, "Send"),
                         true,
                         &format!("cli-q-words-{current}"),
                         TerminalAction::ChatQuestionWords,
@@ -1186,12 +1230,31 @@ pub(crate) fn build_cli_question(
     }
     let last = current + 1 == total;
     let hint = match way {
-        QuestionWay::Terminal => format!("Answer this in {agent}'s terminal."),
-        QuestionWay::Message => "Tick one or more (or type your own), then send.".to_string(),
-        _ if question.multi_select => "Pick one or more, then continue.".to_string(),
-        _ if question.options.is_empty() => "Type your answer and send it.".to_string(),
-        _ if last => "Pick an option or type your own answer.".to_string(),
-        _ => "Pick an option to go on to the next question.".to_string(),
+        QuestionWay::Terminal => crate::i18n::translate_fmt(
+            crate::terminal::ids::APPROVAL_HINT_TERMINAL,
+            "Answer this in {agent}'s terminal.",
+            &[("agent", agent)],
+        ),
+        QuestionWay::Message => crate::i18n::translate(
+            crate::terminal::ids::APPROVAL_HINT_MESSAGE,
+            "Tick one or more (or type your own), then send.",
+        ).to_string(),
+        _ if question.multi_select => crate::i18n::translate(
+            crate::terminal::ids::APPROVAL_HINT_MULTI,
+            "Pick one or more, then continue.",
+        ).to_string(),
+        _ if question.options.is_empty() => crate::i18n::translate(
+            crate::terminal::ids::APPROVAL_HINT_EMPTY,
+            "Type your answer and send it.",
+        ).to_string(),
+        _ if last => crate::i18n::translate(
+            crate::terminal::ids::APPROVAL_HINT_LAST,
+            "Pick an option or type your own answer.",
+        ).to_string(),
+        _ => crate::i18n::translate(
+            crate::terminal::ids::APPROVAL_HINT_NEXT,
+            "Pick an option to go on to the next question.",
+        ).to_string(),
     };
     // The hint on its own line; the buttons in a row that wraps, so a
     // narrow pane moves the last of them to a second line rather than
@@ -1211,7 +1274,7 @@ pub(crate) fn build_cli_question(
     if answerable {
         if current > 0 {
             actions = actions.with_child(approval_button_with(
-                "Back",
+                &crate::i18n::translate(crate::terminal::ids::APPROVAL_BACK, "Back"),
                 false,
                 &format!("cli-q-back-{current}"),
                 TerminalAction::ChatQuestionBack,
@@ -1221,10 +1284,14 @@ pub(crate) fn build_cli_question(
             ));
         }
         if ticks && !chosen.is_empty() && several_ok {
-            let label = match (last, way) {
-                (true, QuestionWay::Message) => "Send",
-                (true, _) => "Submit",
-                (false, _) => "Continue",
+            let label: &str = match (last, way) {
+                (true, QuestionWay::Message) => {
+                    crate::i18n::translate_static(crate::terminal::ids::APPROVAL_SEND, "Send")
+                }
+                (true, _) => &crate::i18n::translate(crate::terminal::ids::APPROVAL_SUBMIT, "Submit"),
+                (false, _) => {
+                    crate::i18n::translate_static(crate::terminal::ids::APPROVAL_CONTINUE, "Continue")
+                }
             };
             actions = actions.with_child(approval_button_with(
                 label,
@@ -1237,9 +1304,9 @@ pub(crate) fn build_cli_question(
             ));
         }
     }
-    if let Some(leave) = form.and_then(|form| form.leave_label()) {
+    if let Some(leave) = form.and_then(|form| form.leave_label_localized()) {
         actions = actions.with_child(approval_button_with(
-            leave,
+            leave.as_str(),
             false,
             "cli-q-leave",
             TerminalAction::ChatQuestionLeave,
@@ -1249,7 +1316,10 @@ pub(crate) fn build_cli_question(
         ));
     }
     actions = actions.with_child(approval_button_with(
-        "Show terminal",
+        &crate::i18n::translate(
+            crate::terminal::ids::APPROVAL_SHOW_TERMINAL,
+            "Show terminal",
+        ),
         !answerable,
         "cli-q-terminal",
         show_terminal,
@@ -1275,7 +1345,11 @@ pub(crate) fn build_cli_permission(
     mono: FamilyId,
 ) -> Box<dyn Element> {
     let header = agent_block_header(
-        &format!("{agent} · Action Required"),
+        &crate::i18n::translate_fmt(
+            crate::terminal::ids::APPROVAL_HEADER_ACTION,
+            "{agent} · Action Required",
+            &[("agent", agent)],
+        ),
         theme.accent,
         theme,
         mono,
@@ -1285,7 +1359,11 @@ pub(crate) fn build_cli_permission(
         .with_spacing(10.0);
     col = col.with_child(
         Text::new(
-            format!("{agent} wants your permission to continue."),
+            crate::i18n::translate_fmt(
+                crate::terminal::ids::APPROVAL_WANTS_PERMISSION,
+                "{agent} wants your permission to continue.",
+                &[("agent", agent)],
+            ),
             crate::fonts::ui_role(mono),
             crate::theme::type_scale::large(),
         )
@@ -1319,7 +1397,7 @@ pub(crate) fn build_cli_permission(
     if let Some((allow, deny)) = answers {
         buttons = buttons
             .with_child(approval_button_with(
-                "Allow",
+                &crate::i18n::translate(crate::terminal::ids::APPROVAL_ALLOW, "Allow"),
                 true,
                 "cli-p-allow",
                 allow,
@@ -1328,7 +1406,7 @@ pub(crate) fn build_cli_permission(
                 mono,
             ))
             .with_child(approval_button_with(
-                "Deny",
+                &crate::i18n::translate(crate::terminal::ids::APPROVAL_DENY, "Deny"),
                 false,
                 "cli-p-deny",
                 deny,
@@ -1338,7 +1416,7 @@ pub(crate) fn build_cli_permission(
             ));
     }
     buttons = buttons.with_child(approval_button_with(
-        "Show terminal",
+        crate::i18n::translate_static(crate::terminal::ids::APPROVAL_SHOW_TERMINAL, "Show terminal"),
         false,
         "cli-p-terminal",
         show_terminal,

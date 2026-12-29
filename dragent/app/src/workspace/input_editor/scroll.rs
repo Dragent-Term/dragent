@@ -26,9 +26,10 @@ use crate::workspace::editor_render::{
 };
 use dragent_document::{
     capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow,
+    TextStore,
 };
 use dragent_editor::{
-    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldParser, FoldRegion,
+    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldRegion,
     FoldState, Language, LineChangeKind, ResolvedDiagnostic,
 };
 use std::cell::RefCell;
@@ -70,200 +71,6 @@ use warpui_core::units::IntoPixels;
 use super::InputEditor;
 
 impl InputEditor {
-    /// Compute all visual sub-lines for the buffer given an available pixel width.
-    /// Returns `(visual_text, abs_char_offset)` pairs, one per visual row, top-to-bottom.
-    pub(crate) fn all_visual_lines(
-        &self,
-        available_width: f32,
-        font_cache: &FontCache,
-    ) -> Vec<(String, usize)> {
-        let lines = self.visual_line_map(available_width, font_cache);
-        if self.source_path.is_some() {
-            let fold_index = self.fold_index();
-            return self
-                .visible_visual_indices(&lines, &fold_index, available_width)
-                .iter()
-                .filter_map(|index| {
-                    let line = lines.get(*index)?;
-                    Some((line.text.clone(), line.abs_char_offset))
-                })
-                .collect();
-        }
-        lines
-            .iter()
-            .map(|line| (line.text.clone(), line.abs_char_offset))
-            .collect()
-    }
-
-    pub(crate) fn visual_line_map(
-        &self,
-        available_width: f32,
-        font_cache: &FontCache,
-    ) -> Rc<Vec<VisualLine>> {
-        // Source files follow the normal code-editor model: one physical source
-        // line is one visual line. Normalising this key also prevents window
-        // resizing from reshaping every line when word-wrap is disabled.
-        let layout_width = if self.is_source_editor() {
-            1_000_000.0
-        } else {
-            available_width
-        };
-        if let Some(cache) = self.visual_line_cache.borrow().as_ref() {
-            if cache.revision == self.buffer_revision
-                && (cache.available_width - layout_width).abs() < 0.5
-            {
-                return Rc::clone(&cache.lines);
-            }
-        }
-
-        let explicit_lines: Vec<&str> = self.buffer.split('\n').collect();
-        // Bound the content-addressed cache: once it holds roughly twice as
-        // many entries as the document has lines (stale text from deleted
-        // lines), reset it — one full reshape, then steady state again.
-        if self.line_layout_cache.borrow().len() > explicit_lines.len() * 2 + 64 {
-            self.line_layout_cache.borrow_mut().clear();
-        }
-        let mut result = Vec::new();
-        let mut abs_offset = 0usize;
-        let reshape_started = std::time::Instant::now();
-        let mut reshaped_lines = 0usize;
-        for (source_index, line_text) in explicit_lines.iter().enumerate() {
-            let line_char_count = line_text.chars().count();
-            let layouts = if self.is_source_editor() {
-                // Incremental shaping: reuse the cached layout when the line's
-                // text is unchanged, so a keystroke re-shapes only the edited
-                // line instead of the entire document.
-                let cached = self
-                    .line_layout_cache
-                    .borrow()
-                    .get(*line_text)
-                    .map(std::rc::Rc::clone);
-                match cached {
-                    Some(layout) => vec![(0, layout)],
-                    None => {
-                        reshaped_lines += 1;
-                        let layout = std::rc::Rc::new(unwrapped_line_layout(
-                            line_text,
-                            self.ui_font,
-                            self.font_size(),
-                            Properties::default().weight(self.font_weight),
-                            font_cache,
-                        ));
-                        self.line_layout_cache
-                            .borrow_mut()
-                            .insert((*line_text).to_string(), std::rc::Rc::clone(&layout));
-                        vec![(0, layout)]
-                    }
-                }
-            } else {
-                let style_runs = style_runs_for_command(line_text, self.ui_font, &self.theme);
-                visual_subline_layouts(
-                    line_text,
-                    layout_width,
-                    self.ui_font,
-                    self.font_size(),
-                    &style_runs,
-                    font_cache,
-                )
-                .into_iter()
-                .map(|(start, layout)| (start, std::rc::Rc::new(layout)))
-                .collect()
-            };
-            let starts: Vec<usize> = layouts.iter().map(|(start, _)| *start).collect();
-            for (row, (char_start, layout)) in layouts.into_iter().enumerate() {
-                let char_end = starts.get(row + 1).copied().unwrap_or(line_char_count);
-                let text_slice: String = line_text
-                    .chars()
-                    .skip(char_start)
-                    .take(char_end.saturating_sub(char_start))
-                    .collect();
-                result.push(VisualLine {
-                    text: text_slice,
-                    abs_char_offset: abs_offset + char_start,
-                    source_line: source_index + 1,
-                    continuation: row > 0,
-                    layout,
-                });
-            }
-            abs_offset += line_char_count + 1; // +1 for '\n'
-        }
-        let lines = Rc::new(result);
-        let reshape_elapsed = reshape_started.elapsed();
-        if reshape_elapsed > std::time::Duration::from_millis(50) {
-            log::warn!(
-                "[editor-perf] slow visual-line rebuild: {:?} lines={} reshaped={}",
-                reshape_elapsed,
-                lines.len(),
-                reshaped_lines
-            );
-        }
-        *self.visual_line_cache.borrow_mut() = Some(VisualLineCache {
-            revision: self.buffer_revision,
-            available_width: layout_width,
-            lines: Rc::clone(&lines),
-        });
-        lines
-    }
-
-    pub(crate) fn lexical_line_start_states(&self) -> Rc<Vec<dragent_editor::HighlightState>> {
-        if let Some(cache) = self.lexical_state_cache.borrow().as_ref() {
-            if cache.revision == self.text_revision && cache.language == self.source_language {
-                return Rc::clone(&cache.states);
-            }
-        }
-
-        let started = std::time::Instant::now();
-        let previous = self.lexical_state_cache.borrow_mut().take();
-        let dirty_line = self.lexical_dirty_line.replace(None).unwrap_or(0);
-        let force_full = self.lexical_force_full_rebuild.replace(false);
-        let previous_states = previous
-            .as_ref()
-            .filter(|cache| cache.language == self.source_language)
-            .map(|cache| cache.states.as_slice());
-        let states = Rc::new(lexical_line_start_states_after_edit(
-            self.source_language,
-            &self.buffer,
-            previous_states,
-            dirty_line,
-            force_full,
-        ));
-        let elapsed = started.elapsed();
-        if elapsed > std::time::Duration::from_millis(10) {
-            log::warn!(
-                "[editor-perf] slow lexical-state rebuild: {:?} lines={}",
-                elapsed,
-                states.len()
-            );
-        }
-        *self.lexical_state_cache.borrow_mut() = Some(LexicalStateCache {
-            revision: self.text_revision,
-            language: self.source_language,
-            states: Rc::clone(&states),
-        });
-        states
-    }
-
-    /// Find the visual row index that contains `cursor` in `visual_lines`.
-    pub(crate) fn cursor_visual_row(cursor: usize, visual_lines: &[(String, usize)]) -> usize {
-        // A folded source range leaves a gap between visible rows. The cursor
-        // can remain inside that hidden range, so it may not be contained by
-        // any row at all. In that case, use the preceding visible row rather
-        // than falling through to the final row (whose start can be after the
-        // cursor and would underflow when calculating its local column).
-        let mut previous_row = 0;
-        for (row, (text, offset)) in visual_lines.iter().enumerate() {
-            if cursor < *offset {
-                return row.saturating_sub(1);
-            }
-            let end = offset.saturating_add(text.chars().count());
-            if cursor <= end {
-                return row;
-            }
-            previous_row = row;
-        }
-        previous_row
-    }
-
     /// Scroll the ClippedScrollable so `cursor_row` is visible within the editor's max height.
     pub(crate) fn vertical_max_height(&self) -> f32 {
         match &self.mode {
@@ -302,8 +109,8 @@ impl InputEditor {
         h.min(max_h).max(lh)
     }
 
-    pub(crate) fn visual_content_height(&self, lines: &[VisualLine]) -> f32 {
-        lines.len().max(1) as f32 * self.line_height()
+    pub(crate) fn visual_content_height(&self, rows: usize) -> f32 {
+        rows.max(1) as f32 * self.line_height()
             + if self.is_source_editor() {
                 self.source_editor_bottom_padding()
             } else {
@@ -322,72 +129,9 @@ impl InputEditor {
             return;
         };
 
-        if self.is_source_editor()
-            && self.document_capabilities.large_file
-            && self.git_diff_projection.is_none()
-        {
-            let index = self.large_source_index();
-            let viewport_h = self.vertical_viewport_height(Some(bounds.height()));
-            let line_h = self.line_height();
-            let content_h =
-                index.line_count().max(1) as f32 * line_h + self.source_editor_bottom_padding();
-            let max_scroll = (content_h - viewport_h).max(0.0);
-            let current = self
-                .scroll_state
-                .scroll_start()
-                .as_f32()
-                .clamp(0.0, max_scroll);
-            let top = bounds.origin().y();
-            let bottom = top + bounds.height();
-            let edge = 28.0;
-            let next = if drag_pos.y() < top + edge {
-                current - (top + edge - drag_pos.y()).max(6.0)
-            } else if drag_pos.y() > bottom - edge {
-                current + (drag_pos.y() - (bottom - edge)).max(6.0)
-            } else {
-                current
-            }
-            .clamp(0.0, max_scroll);
-            if (next - current).abs() > f32::EPSILON {
-                self.scroll_state.scroll_to(next.into_pixels());
-            }
-
-            let viewport_width = self.source_horizontal_viewport_width(bounds.width());
-            let horizontal_current = self
-                .effective_horizontal_scroll_state()
-                .scroll_start()
-                .as_f32()
-                .max(0.0);
-            let content_left = bounds.origin().x()
-                + if self.external_horizontal_scroll_state.is_some() {
-                    horizontal_current
-                } else {
-                    0.0
-                }
-                + self.source_gutter_width();
-            let content_right = content_left + EDITOR_CONTENT_PADDING_LEFT + viewport_width;
-            let estimated_content_width = large_source_layout_char_extent(&index) as f32
-                * (self.font_size() * 0.62)
-                + SOURCE_EDITOR_RIGHT_PADDING;
-            let horizontal_max = (estimated_content_width - viewport_width).max(0.0);
-            let horizontal_next = if drag_pos.x() < content_left + edge {
-                horizontal_current - (content_left + edge - drag_pos.x()).max(6.0)
-            } else if drag_pos.x() > content_right - edge {
-                horizontal_current + (drag_pos.x() - (content_right - edge)).max(6.0)
-            } else {
-                horizontal_current
-            }
-            .clamp(0.0, horizontal_max);
-            if (horizontal_next - horizontal_current).abs() > f32::EPSILON {
-                self.effective_horizontal_scroll_state()
-                    .scroll_to(horizontal_next.into_pixels());
-            }
-            return;
-        }
-
-        let lines = self.visual_line_map(self.layout_width.get(), ctx.font_cache());
+        let rows = self.rows(self.layout_width.get(), ctx.font_cache()).len();
         let viewport_h = self.vertical_viewport_height(Some(bounds.height()));
-        let max_scroll = (self.visual_content_height(&lines) - viewport_h).max(0.0);
+        let max_scroll = (self.visual_content_height(rows) - viewport_h).max(0.0);
         let current = self
             .scroll_state
             .scroll_start()
@@ -427,11 +171,7 @@ impl InputEditor {
                 }
                 + self.source_gutter_width();
             let content_right = content_left + EDITOR_CONTENT_PADDING_LEFT + viewport_width;
-            let horizontal_content_width = lines
-                .iter()
-                .map(|line| line.layout.width + line.layout.trailing_whitespace_width)
-                .fold(0.0_f32, f32::max)
-                + SOURCE_EDITOR_RIGHT_PADDING;
+            let horizontal_content_width = self.source_content_width(ctx.font_cache());
             let horizontal_max = (horizontal_content_width - viewport_width).max(0.0);
             let horizontal_next = if drag_pos.x() < content_left + edge {
                 horizontal_current - (content_left + edge - drag_pos.x()).max(6.0)
@@ -493,70 +233,44 @@ impl InputEditor {
         self.scroll_state.scroll_to(new_scroll.into_pixels());
     }
 
-    pub(crate) fn scroll_cursor_into_view_for_layout(
-        &self,
-        visual_lines: &[(String, usize)],
-        ctx: &ViewContext<Self>,
-    ) {
-        let bounds_h = ctx
-            .element_position_by_id(&self.viewport_position_id())
-            .or_else(|| ctx.element_position_by_id(&self.position_id()))
-            .map(|b| b.height());
-        let viewport_h = self.vertical_viewport_height(bounds_h);
+    /// Scroll to the caret's row.
+    pub(crate) fn scroll_cursor_row_into_view(&self, ctx: &ViewContext<Self>) {
+        let (row, total) = self.cursor_row(ctx);
+        self.scroll_cursor_into_view(row, total, self.measured_viewport_height(ctx));
+    }
 
-        // Large-source rendering intentionally materializes only the visible
-        // rows. Search navigation can jump anywhere in the document, so resolve
-        // that destination through the complete compact line index instead of
-        // a visual map tied to the previous viewport.
-        if self.document_capabilities.large_file && self.git_diff_projection.is_none() {
-            let index = self.large_source_index();
-            self.scroll_cursor_into_view(
-                index.line_for_char(self.cursor),
-                index.line_count(),
-                viewport_h,
-            );
-            return;
-        }
-
-        let projected = self.git_diff_projection.as_ref().and_then(|projection| {
-            let source_line = source_line_number(&self.char_vec(), self.cursor);
+    /// The caret's row among the rows on show, and how many there are.
+    fn cursor_row(&self, ctx: &ViewContext<Self>) -> (usize, usize) {
+        // A large file always shows its own lines, never a diff's.
+        let projection = self
+            .git_diff_projection
+            .as_ref()
+            .filter(|_| !self.document_capabilities.large_file);
+        let projected = projection.and_then(|projection| {
+            let source_line = self.source_line_of(self.cursor);
             projection.rows.iter().position(|row| {
                 matches!(row, GitDiffDisplayRow::Current { line, .. } if *line == source_line)
             })
         });
-        let row = projected.unwrap_or_else(|| Self::cursor_visual_row(self.cursor, visual_lines));
-        let total_rows = self
-            .git_diff_projection
-            .as_ref()
-            .map_or(visual_lines.len(), |projection| projection.rows.len());
-        self.scroll_cursor_into_view(row, total_rows, viewport_h);
+        let shown = self.shown_rows(ctx.font_cache());
+        (
+            projected.unwrap_or_else(|| shown.row_at(self.cursor)),
+            projection.map_or(shown.len(), |projection| projection.rows.len()),
+        )
     }
 
-    pub(crate) fn source_cursor_is_visible(&self, ctx: &ViewContext<Self>) -> bool {
+    fn measured_viewport_height(&self, ctx: &ViewContext<Self>) -> f32 {
         let bounds_h = ctx
             .element_position_by_id(&self.viewport_position_id())
             .or_else(|| ctx.element_position_by_id(&self.position_id()))
             .map(|bounds| bounds.height());
-        let viewport_h = self.vertical_viewport_height(bounds_h);
-        if self.document_capabilities.large_file {
-            let index = self.large_source_index();
-            let row = index.line_for_char(self.cursor);
-            let scroll_top = self.clamped_vertical_scroll(index.line_count(), viewport_h);
-            return visual_row_is_visible(row, scroll_top, viewport_h, self.line_height());
-        }
-        let visual_lines = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
-        let projected = self.git_diff_projection.as_ref().and_then(|projection| {
-            let source_line = source_line_number(&self.char_vec(), self.cursor);
-            projection.rows.iter().position(|row| {
-                matches!(row, GitDiffDisplayRow::Current { line, .. } if *line == source_line)
-            })
-        });
-        let row = projected.unwrap_or_else(|| Self::cursor_visual_row(self.cursor, &visual_lines));
-        let total_rows = self
-            .git_diff_projection
-            .as_ref()
-            .map_or(visual_lines.len(), |projection| projection.rows.len());
-        let scroll_top = self.clamped_vertical_scroll(total_rows, viewport_h);
+        self.vertical_viewport_height(bounds_h)
+    }
+
+    pub(crate) fn source_cursor_is_visible(&self, ctx: &ViewContext<Self>) -> bool {
+        let viewport_h = self.measured_viewport_height(ctx);
+        let (row, total) = self.cursor_row(ctx);
+        let scroll_top = self.clamped_vertical_scroll(total, viewport_h);
         visual_row_is_visible(row, scroll_top, viewport_h, self.line_height())
     }
 
@@ -570,50 +284,14 @@ impl InputEditor {
         else {
             return;
         };
-        if self.document_capabilities.large_file {
-            let index = self.large_source_index();
-            let line_number = index.line_for_char(self.cursor);
-            let Some(line) =
-                self.large_source_visual_line(&index, line_number, ctx.font_cache(), true)
-            else {
-                return;
-            };
-            let cursor_col = self
-                .cursor
-                .saturating_sub(line.abs_char_offset)
-                .min(line.text.chars().count());
-            let cursor_x = caret_x_in_layout(&line.text, &line.layout, cursor_col);
-            let viewport_width = self.source_horizontal_viewport_width(bounds.width());
-            let current = self
-                .effective_horizontal_scroll_state()
-                .scroll_start()
-                .as_f32()
-                .max(0.0);
-            let margin = 12.0;
-            let next = if cursor_x < current + margin {
-                (cursor_x - margin).max(0.0)
-            } else if cursor_x > current + viewport_width - margin {
-                cursor_x - viewport_width + margin
-            } else {
-                return;
-            };
-            let estimated_content_width = large_source_layout_char_extent(&index) as f32
-                * (self.font_size() * 0.62)
-                + SOURCE_EDITOR_RIGHT_PADDING;
-            let max_scroll = (estimated_content_width - viewport_width).max(0.0);
-            self.effective_horizontal_scroll_state()
-                .scroll_to(next.clamp(0.0, max_scroll).into_pixels());
-            return;
-        }
-        let lines = self.visual_line_map(self.layout_width.get(), ctx.font_cache());
-        let Some(line) = lines.iter().find(|line| {
-            self.cursor >= line.abs_char_offset
-                && self.cursor <= line.abs_char_offset + line.text.chars().count()
-        }) else {
-            return;
-        };
-        let cursor_col = self.cursor.saturating_sub(line.abs_char_offset);
-        let cursor_x = caret_x_in_layout(&line.text, &line.layout, cursor_col);
+        let line = self.buffer.line_of_char(self.cursor);
+        let text = self.source_line_text(line);
+        let cursor_col = self
+            .cursor
+            .saturating_sub(self.buffer.line_start(line))
+            .min(text.chars().count());
+        let layout = self.source_line_layout(&text, ctx.font_cache());
+        let cursor_x = caret_x_in_layout(&text, &layout, cursor_col);
         let viewport_width = self.source_horizontal_viewport_width(bounds.width());
         let current = self
             .effective_horizontal_scroll_state()
@@ -628,11 +306,7 @@ impl InputEditor {
         } else {
             return;
         };
-        let content_width = lines
-            .iter()
-            .map(|line| line.layout.width + line.layout.trailing_whitespace_width)
-            .fold(0.0_f32, f32::max)
-            + SOURCE_EDITOR_RIGHT_PADDING;
+        let content_width = self.source_content_width(ctx.font_cache());
         let max_scroll = (content_width - viewport_width).max(0.0);
         self.effective_horizontal_scroll_state()
             .scroll_to(next.clamp(0.0, max_scroll).into_pixels());

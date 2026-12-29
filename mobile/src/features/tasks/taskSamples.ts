@@ -1,5 +1,6 @@
 import type { StatusTone } from "../../components";
 import type { PreviewSnapshot } from "../../preview/types";
+import type { CatalogTranslateFn } from "../../tasks/types";
 
 /** Machine task status: open work vs finished work. Mirrors desktop inbox wording. */
 export type TaskStatus = "open" | "closed";
@@ -117,8 +118,24 @@ export const PREVIEW_TASKS: readonly PreviewTask[] = Object.freeze([
 ]);
 
 export function taskProjectName(snapshot: PreviewSnapshot, projectId: string): string {
-  return snapshot.projects.find((project) => project.id === projectId)?.name ?? "Unknown project";
-};
+  return taskProjectNameLocalized(snapshot, projectId, (_id, fallback) => fallback);
+}
+
+/**
+ * Localized project name with the same "Unknown project" fallback through
+ * the catalog (contract §7a: pure helper takes `t`, UI passes an
+ * `i18n._`-shaped callback; English stays byte-identical).
+ */
+export function taskProjectNameLocalized(
+  snapshot: PreviewSnapshot,
+  projectId: string,
+  t: CatalogTranslateFn,
+): string {
+  return (
+    snapshot.projects.find((project) => project.id === projectId)?.name ??
+    t("tasks.project.unknown", "Unknown project")
+  );
+}
 
 /** Shared honest no-op copy for the preview-only Create-workspace action. */
 export const CREATE_WORKSPACE_PREVIEW_MESSAGE =
@@ -137,6 +154,22 @@ export function timeAgo(at: number, now: number = Date.now()): string {
   if (minutes < 60) return `${minutes}m ago`;
   if (minutes < 1440) return `${Math.floor(minutes / 60)}h ago`;
   return `${Math.floor(minutes / 1440)}d ago`;
+}
+
+/**
+ * Localized relative time ("just now", "5m ago", …). The pure `timeAgo`
+ * above stays English for tests/logic; UI layers call this with `i18n._`
+ * so counts resolve via the bundled catalog with English fallback (§4).
+ * "just now" reuses the existing `tasks.age.now` ID (byte-identical).
+ */
+export function timeAgoLocalized(at: number, now: number, t: CatalogTranslateFn): string {
+  const minutes = Math.max(0, Math.floor((now - at) / 60000));
+  if (!Number.isFinite(minutes)) return t("tasks.time-ago.unknown", "unknown");
+  if (minutes < 1) return t("tasks.age.now", "just now");
+  if (minutes < 60) return t("tasks.time-ago.minutes", "{count}m ago", { count: minutes });
+  if (minutes < 1440)
+    return t("tasks.time-ago.hours", "{count}h ago", { count: Math.floor(minutes / 60) });
+  return t("tasks.time-ago.days", "{count}d ago", { count: Math.floor(minutes / 1440) });
 }
 
 function taskOnDesktop(snapshot: PreviewSnapshot, desktopId: string, task: PreviewTask): boolean {
@@ -196,6 +229,15 @@ export function groupTasksByProject(
   snapshot: PreviewSnapshot,
   tasks: readonly PreviewTask[],
 ): readonly TaskSection[] {
+  return groupTasksByProjectLocalized(snapshot, tasks, (_id, fallback) => fallback);
+}
+
+/** Group filtered rows by project, with localized fallback names. */
+export function groupTasksByProjectLocalized(
+  snapshot: PreviewSnapshot,
+  tasks: readonly PreviewTask[],
+  t: CatalogTranslateFn,
+): readonly TaskSection[] {
   const groups = new Map<string, PreviewTask[]>();
   for (const task of tasks) {
     const list = groups.get(task.projectId);
@@ -205,7 +247,7 @@ export function groupTasksByProject(
   return [...groups.entries()]
     .map(([projectId, data]) => ({
       key: projectId,
-      title: taskProjectName(snapshot, projectId),
+      title: taskProjectNameLocalized(snapshot, projectId, t),
       projectId,
       data: [...data].sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id)),
     }))

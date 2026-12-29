@@ -110,16 +110,16 @@ fn start(
         (_, resume) => (resume, cwd.clone()),
     };
     let agent = dragent_acp::start(&provider, &path, &args, &run_in, &env)
-        .map_err(|e| format!("Couldn't start {program}: {e}"))?;
+        .map_err(|e| crate::i18n::translate_fmt("terminal.acp.start-failed", "Couldn't start {program}: {detail}", &[("program", program.as_str()), ("detail", &e.to_string())]))?;
     let events = agent.take_events().ok_or("no events")?;
     let session = agent.open(&run_in, resume.as_deref()).map_err(|e| {
         if e.needs_login() {
-            format!("Sign in to {program} first (run it in a terminal once), then switch to Chat again. ({})", e.message)
+            crate::i18n::translate_fmt("terminal.acp.sign-in-first", "Sign in to {program} first (run it in a terminal once), then switch to Chat again. ({detail})", &[("program", program.as_str()), ("detail", &e.words())])
         } else {
             // Say why when the agent said why (its error output).
             match agent.error_output() {
-                Some(why) => format!("{program} stopped while starting: {why}"),
-                None => e.message,
+                Some(why) => crate::i18n::translate_fmt("terminal.acp.stopped-starting", "{program} stopped while starting: {why}", &[("program", program.as_str()), ("why", &dragent_acp::plain_words(&why))]),
+                None => e.words(),
             }
         }
     })?;
@@ -240,11 +240,16 @@ impl TerminalView {
             .retain(|at| now.duration_since(*at) < RESTART_WINDOW);
         if chat.restarts.len() >= RESTARTS || chat.session.is_none() {
             let reason = why.map(|w| format!(" ({w})")).unwrap_or_default();
-            chat.status = AcpStatus::Failed(format!(
-                "The agent keeps stopping{reason}. Switch to CLI and back to try again."
+            chat.status = AcpStatus::Failed(crate::i18n::translate_fmt(
+                "terminal.acp.keeps-stopping",
+                "The agent keeps stopping{reason}. Switch to CLI and back to try again.",
+                &[("reason", reason.as_str())],
             ));
-            chat.conversation
-                .note(&format!("⚠ The agent stopped{reason}."));
+            chat.conversation.note(&crate::i18n::translate_fmt(
+                "terminal.acp.stopped-note",
+                "⚠ The agent stopped{reason}.",
+                &[("reason", reason.as_str())],
+            ));
             return;
         }
         chat.restarts.push(now);
@@ -301,7 +306,10 @@ impl TerminalView {
                         }
                         chat.status = AcpStatus::Failed(error);
                     }
-                    None => chat.status = AcpStatus::Failed("The agent couldn't start.".into()),
+                    None => chat.status = AcpStatus::Failed(crate::i18n::translate(
+                                "terminal.acp.agent-couldnt-start",
+                                "The agent couldn't start.",
+                            ).into()),
                 }
                 ctx.notify();
             },
@@ -340,6 +348,10 @@ impl TerminalView {
                         }
                     }
                     Event::Permission(request) => chat.permission = Some(request),
+                    // This view waits for its turns with `prompt`.
+                    Event::TurnEnded { .. }
+                    | Event::OwnTurnStarted { .. }
+                    | Event::OwnTurnEnded { .. } => {}
                     Event::Exited => {
                         // Only the connected agent's ending counts (a replaced
                         // one's is old news).
@@ -380,19 +392,19 @@ impl TerminalView {
                         match ended {
                             Some(Ok(StopReason::EndTurn | StopReason::Cancelled)) => {}
                             Some(Ok(StopReason::Refusal)) => {
-                                chat.conversation.note("The agent declined to continue.")
+                                chat.conversation.note(&crate::i18n::translate_static("terminal.acp.declined", "The agent declined to continue."))
                             }
                             Some(Ok(StopReason::MaxTokens)) => chat
                                 .conversation
-                                .note("Stopped: the reply hit the model's length limit."),
+                                .note(&crate::i18n::translate_static("terminal.acp.max-tokens", "Stopped: the reply hit the model's length limit.")),
                             Some(Ok(StopReason::MaxTurnRequests)) => chat
                                 .conversation
-                                .note("Stopped: the agent reached its step limit for one turn."),
+                                .note(&crate::i18n::translate_static("terminal.acp.step-limit", "Stopped: the agent reached its step limit for one turn.")),
                             Some(Ok(StopReason::Other(_))) => {}
                             Some(Err(error)) => {
-                                chat.conversation.note(&format!("⚠ {}", error.message))
+                                chat.conversation.note(&format!("⚠ {error}"))
                             }
-                            None => chat.conversation.note("⚠ The message couldn't be sent."),
+                            None => chat.conversation.note(&crate::i18n::translate_static("terminal.acp.not-sent", "⚠ The message couldn't be sent.")),
                         }
                         ctx.notify();
                     },
@@ -473,7 +485,7 @@ impl TerminalView {
                     Some(Ok(Some(options))) => chat.conversation.take_options(options),
                     Some(Err(error)) => chat
                         .conversation
-                        .note(&format!("⚠ Couldn't switch: {}", error.message)),
+                        .note(&format!("⚠ Couldn't switch: {error}")),
                     _ => {}
                 }
                 ctx.notify();
@@ -507,7 +519,14 @@ impl TerminalView {
             return None;
         }
         let chat = self.acp_chat.as_ref()?;
-        if let Some(picker) = chat.conversation.options.model.clone() {
+        if let Some(mut picker) = chat.conversation.options.model.clone() {
+            // "Default" is one of the others: that one is shown.
+            if let Some(usual) = crate::teams::usual_model::of(&chat.provider) {
+                picker.choices.retain(|model| model.id != "default");
+                if picker.current == "default" {
+                    picker.current = usual;
+                }
+            }
             return Some(picker);
         }
         if chat.session.is_some() {
@@ -518,7 +537,7 @@ impl TerminalView {
             current: chat
                 .pending_model
                 .clone()
-                .unwrap_or_else(|| "default".into()),
+                .unwrap_or_else(|| super::terminal_cli_chat::usual_choice(&chat.provider)),
             choices,
             via: SetVia::Model,
         })
@@ -534,14 +553,20 @@ impl TerminalView {
             return None;
         }
         let chat = self.acp_chat.as_ref()?;
-        if let Some(picker) = chat.conversation.options.effort.clone() {
+        if let Some(mut picker) = chat.conversation.options.effort.clone() {
+            // "Its own choice" isn't a level.
+            picker.choices.retain(|level| level.id != "default");
             return Some(picker);
         }
         if chat.session.is_some() {
             return None;
         }
         Some(dragent_acp::Picker {
-            current: chat.pending_effort.clone().unwrap_or_default(),
+            current: chat
+                .pending_effort
+                .clone()
+                .or_else(|| crate::teams::efforts::usual(&chat.provider, None))
+                .unwrap_or_default(),
             choices: super::terminal_cli_chat::known_efforts(&chat.provider)?,
             via: SetVia::ConfigOption("effort".into()),
         })
@@ -614,13 +639,16 @@ impl TerminalView {
         let chat = self.acp_chat.as_ref()?;
         match &chat.status {
             AcpStatus::Starting if chat.conversation.rows.is_empty() => {
-                Some(format!("Starting {}…", chat.agent_name))
+                Some(crate::i18n::translate_fmt("terminal.acp.starting", "Starting {name}…", &[("name", chat.agent_name.as_str())]))
             }
             AcpStatus::Failed(error) if chat.conversation.rows.is_empty() => Some(error.clone()),
-            AcpStatus::Ready if chat.conversation.rows.is_empty() => Some(format!(
-                "Chatting with {}. Pick a model below and send a message to start.",
-                chat.agent_name
-            )),
+            AcpStatus::Ready if chat.conversation.rows.is_empty() => Some(
+                crate::i18n::translate_fmt(
+                    "terminal.acp.chatting-with",
+                    "Chatting with {name}. Pick a model below and send a message to start.",
+                    &[("name", chat.agent_name.as_str())],
+                ),
+            ),
             _ => None,
         }
     }
@@ -632,7 +660,7 @@ impl TerminalView {
         let mono = self.mono_family;
         let _ = app;
         let title = if request.tool.title.is_empty() {
-            "run a tool".to_string()
+            crate::i18n::translate("terminal.acp.run-a-tool", "run a tool")
         } else {
             request.tool.title.clone()
         };
@@ -679,7 +707,11 @@ impl TerminalView {
                     .with_spacing(8.0)
                     .with_child(
                         Text::new(
-                            format!("Allow the agent to {title}?"),
+                            crate::i18n::translate_fmt(
+                                crate::terminal::ids::ACP_ALLOW_TITLE,
+                                "Allow the agent to {title}?",
+                                &[("title", title.as_str())],
+                            ),
                             crate::fonts::ui_role(mono),
                             crate::theme::type_scale::body(),
                         )

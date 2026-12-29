@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { router } from "expo-router";
+import { useLingui } from "@lingui/react";
 import { AppText, Button, FormField, Icon, PageHeader } from "../../components";
 import { ScrollScreen } from "../../layout";
 import { spacing, radii } from "../../theme";
@@ -18,6 +19,7 @@ import { Feedback } from "../shared/Feedback";
  * the full link shown under the QR.
  */
 export function PairScanScreen() {
+  const { i18n } = useLingui();
   const [permission, requestPermission] = useCameraPermissions();
   const { status } = useDevice();
   const scanned = useRef(false);
@@ -31,7 +33,7 @@ export function PairScanScreen() {
       scanned.current = true;
       router.replace("/pair-confirm");
     } catch (error) {
-      setLinkError(error instanceof Error ? error.message : "That code could not be read. Try again.");
+      setLinkError(error instanceof Error ? error.message : i18n._({ id: "pairing.scan.unreadable", message: "That code could not be read. Try again." }));
     }
   };
 
@@ -48,9 +50,9 @@ export function PairScanScreen() {
 
   return <ScrollScreen maxWidth={680}>
     <PageHeader
-      title={status === "paired" ? "Pair another phone" : "Pair your phone"}
+      title={status === "paired" ? i18n._({ id: "pairing.scan.title-paired", message: "Pair another phone" }) : i18n._({ id: "settings.paired.pair-phone", message: "Pair your phone" })}
       titleVariant="title"
-      subtitle="On your desktop, open Settings → Mobile and scan the QR code."
+      subtitle={i18n._({ id: "pairing.scan.subtitle", message: "On your desktop, open Settings → Mobile and scan the QR code." })}
     />
     {permission?.granted ? <View style={styles.cameraFrame}>
       <CameraView
@@ -60,13 +62,13 @@ export function PairScanScreen() {
         onBarcodeScanned={({ data }) => onScanned(data)}
       />
     </View> : <View style={styles.permission}>
-      <AppText tone="textMuted">Allow camera access to scan the pairing QR. You can also paste the link instead.</AppText>
+      <AppText tone="textMuted">{i18n._({ id: "pairing.scan.camera-help", message: "Allow camera access to scan the pairing QR. You can also paste the link instead." })}</AppText>
       {permission?.canAskAgain !== false
-        ? <Button label="Allow camera access" onPress={() => { void requestPermission(); }} /> : null}
+        ? <Button label={i18n._({ id: "pairing.scan.allow-camera", message: "Allow camera access" })} onPress={() => { void requestPermission(); }} /> : null}
     </View>}
     <View style={styles.paste}>
       <FormField
-        label="Paste pairing link"
+        label={i18n._({ id: "pairing.scan.paste-label", message: "Paste pairing link" })}
         value={code}
         onChangeText={(value) => { setCode(value); setLinkError(null); }}
         placeholder="dragent://pair?v=2&c=…"
@@ -75,12 +77,12 @@ export function PairScanScreen() {
         autoCorrect={false}
         textContentType="none"
         importantForAccessibility="no"
-        hint="Paste the full link shown under the QR if the camera cannot read it. A typed code alone can't pair this phone."
+        hint={i18n._({ id: "pairing.scan.paste-hint", message: "Paste the full link shown under the QR if the camera cannot read it. A typed code alone can't pair this phone." })}
       />
       <Feedback message={linkError} />
       <View style={styles.actions}>
         <Button
-          label="Continue"
+          label={i18n._({ id: "pairing.scan.continue", message: "Continue" })}
           disabled={!code.trim()}
           trailing={<Icon name="arrow-right" size={16} tone="onAccent" />}
           onPress={submitCode}

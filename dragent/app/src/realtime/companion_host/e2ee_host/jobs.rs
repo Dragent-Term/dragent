@@ -391,7 +391,10 @@ impl E2eeHost {
             let waiting = dragent_host::agent_sessions::load_activity(pane)
                 .is_some_and(|activity| activity.event == "PermissionRequest");
             if !waiting {
-                return refused("It isn't waiting for an answer any more.");
+                return refused(&crate::i18n::translate(
+                        crate::terminal::ids::CHAT_NOT_WAITING,
+                        "It isn't waiting for an answer any more.",
+                    ));
             }
             route
                 .authority

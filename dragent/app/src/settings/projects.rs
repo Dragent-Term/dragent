@@ -57,13 +57,13 @@ impl ProjectSection {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::General => "General",
-            Self::Workspaces => "Workspaces",
-            Self::Repositories => "Repositories & folders",
-            Self::Commands => "Commands",
-            Self::Files => "Files & env",
-            Self::Defaults => "Defaults",
-            Self::Danger => "Danger zone",
+            Self::General => crate::i18n::intern_label(crate::i18n::translate("settings.projects.general", "General")),
+            Self::Workspaces => crate::i18n::intern_label(crate::i18n::translate("settings.projects.workspaces", "Workspaces")),
+            Self::Repositories => crate::i18n::intern_label(crate::i18n::translate("settings.projects.repositories-folders", "Repositories & folders")),
+            Self::Commands => crate::i18n::intern_label(crate::i18n::translate("settings.projects.commands", "Commands")),
+            Self::Files => crate::i18n::intern_label(crate::i18n::translate("settings.projects.files-env", "Files & env")),
+            Self::Defaults => crate::i18n::intern_label(crate::i18n::translate("settings.projects.defaults", "Defaults")),
+            Self::Danger => crate::i18n::intern_label(crate::i18n::translate("settings.projects.danger-zone", "Danger zone")),
         }
     }
 
@@ -172,7 +172,7 @@ pub fn render_projects(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             id,
             view.hover(key),
             Some(AppIcon::Plus),
-            "Add project",
+            &crate::i18n::translate("settings.projects-page.add-project", "Add project"),
             Variant::Primary,
             Size::Md,
             true,
@@ -188,8 +188,8 @@ pub fn render_projects(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 page_header(
                     theme,
                     ui,
-                    "Projects",
-                    "Every project in this organisation, on this computer and on your machines.",
+                    &crate::i18n::translate("settings.projects-page.title", "Projects"),
+                    &crate::i18n::translate("settings.projects-page.subtitle", "Every project in this organisation, on this computer and on your machines."),
                 ),
             )
             .finish(),
@@ -218,8 +218,8 @@ pub fn render_projects(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 theme,
                 ui,
                 AppIcon::FolderGit,
-                "No projects yet",
-                "Add a folder on this computer, clone a repository, or open one on a connected machine.",
+                &crate::i18n::translate("settings.projects-page.empty-title", "No projects yet"),
+                &crate::i18n::translate("settings.projects-page.empty-body", "Add a folder on this computer, clone a repository, or open one on a connected machine."),
                 Some(add("projects_add_empty")),
             ))
             .finish();
@@ -363,7 +363,7 @@ fn project_list(
         .with_child(Container::new(search).with_uniform_padding(10.0).finish());
     if visible.is_empty() {
         column = column.with_child(
-            Container::new(mui::text(ui, "No project matches.", 12.5, theme.sub_text()))
+            Container::new(mui::text(ui, crate::i18n::translate("settings.projects-page.no-project-matches", "No project matches."), 11.5, theme.sub_text()))
                 .with_padding_left(16.0)
                 .with_padding_top(6.0)
                 .with_padding_bottom(14.0)
@@ -374,10 +374,10 @@ fn project_list(
         let label = if remote {
             machine.to_string()
         } else {
-            "This computer".to_string()
+            crate::i18n::translate("settings.projects-page.this-computer", "This computer").to_string()
         };
         column = column.with_child(
-            Container::new(mui::eyebrow(ui, theme, &label))
+            Container::new(crate::settings::widgets::note_text(label, ui).with_color(theme.sub_text()).finish())
                 .with_padding_left(16.0)
                 .with_padding_top(10.0)
                 .with_padding_bottom(6.0)
@@ -389,8 +389,8 @@ fn project_list(
         }
     }
     Container::new(column.finish())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(mui::RADIUS_CARD)))
+        .with_background_color(theme.surface_1())
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .with_padding_bottom(8.0)
         .finish()
 }
@@ -425,13 +425,13 @@ fn project_row(
                         theme.main_text()
                     },
                 ))
-                .with_child(mui::line(ui, path.clone(), 11.5, theme.disabled_text()));
+                .with_child(mui::line(ui, path.clone(), 11.5, theme.sub_text()));
             if hidden {
                 labels = labels.with_child(mui::line(
                     ui,
-                    "Hidden from the sidebar",
+                    crate::i18n::translate("settings.projects-page.hidden-from-sidebar", "Hidden from the sidebar"),
                     11.0,
-                    theme.disabled_text(),
+                    theme.sub_text(),
                 ));
             }
             let mut row = Flex::row()

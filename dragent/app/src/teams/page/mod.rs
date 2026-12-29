@@ -40,7 +40,7 @@ pub(super) fn render(view: &TeamsView, app: &AppContext) -> Box<dyn Element> {
     let body: Box<dyn Element> = if view.teams.is_empty() {
         match (&view.error, view.loading) {
             (Some(error), _) => centered(view, error, theme.ui_red()),
-            (None, true) => centered(view, "Looking for coordinated work…", theme.sub_text()),
+            (None, true) => centered(view, &crate::i18n::translate("teams.page.looking", "Looking for coordinated work…"), theme.sub_text()),
             (None, false) => empty_state(view, theme),
         }
     } else {
@@ -79,10 +79,11 @@ pub(super) fn render(view: &TeamsView, app: &AppContext) -> Box<dyn Element> {
             let pick_id = id.clone();
             let model_panel = super::models::ModelPanel {
                 tab: view.model_tab,
-                agents: vec![(agent, super::models::choices(agent, app))],
+                agents: super::models::for_worker(agent, view.team.as_ref(), app),
                 on_tab: std::rc::Rc::new(TeamsAction::BrowseModelTab),
-                on_pick: std::rc::Rc::new(move |_, model| TeamsAction::SetTaskModel {
+                on_pick: std::rc::Rc::new(move |agent, model| TeamsAction::SetTaskModel {
                     task: pick_id.clone(),
+                    agent,
                     model,
                 }),
                 on_favorite: std::rc::Rc::new(TeamsAction::ToggleModelFavorite),
@@ -100,6 +101,7 @@ pub(super) fn render(view: &TeamsView, app: &AppContext) -> Box<dyn Element> {
                 &super::models::choices(agent, app),
                 move |model| TeamsAction::SetTaskModel {
                     task: id.clone(),
+                    agent,
                     model,
                 },
                 TeamsAction::CloseModelPicker,
@@ -190,34 +192,34 @@ fn delete_dialog(
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(10.0);
     let what = match (removed.len(), plan.workers.len()) {
-        (0, 0) => "Nothing of its work is open: it only leaves the list.".to_string(),
-        (0, tabs) => format!(
-            "Closes {tabs} worker tab{}.",
-            if tabs == 1 { "" } else { "s" }
-        ),
-        (count, _) => format!(
-            "Closes the workers' tabs and {count} workspace{}, and removes {}: {}.",
-            if count == 1 { "" } else { "s" },
-            if count == 1 {
-                "its worktree"
+        (0, 0) => crate::i18n::translate("teams.delete.nothing-open", "Nothing of its work is open: it only leaves the list.").to_string(),
+        (0, tabs) => {
+            if tabs == 1 {
+                crate::i18n::translate("teams.delete.close-tabs-one", "Closes 1 worker tab.")
             } else {
-                "their worktrees"
-            },
-            removed.join(", ")
-        ),
+                crate::i18n::translate_fmt("teams.delete.close-tabs-other", "Closes {count} worker tabs.", &[("count", &tabs.to_string())])
+            }
+        }
+        (count, _) => {
+            if count == 1 {
+                crate::i18n::translate_fmt("teams.delete.close-workspaces-one", "Closes the workers' tabs and 1 workspace, and removes its worktree: {removed}.", &[("removed", &removed.join(", "))])
+            } else {
+                crate::i18n::translate_fmt("teams.delete.close-workspaces-other", "Closes the workers' tabs and {count} workspaces, and removes their worktrees: {removed}.", &[("count", &count.to_string()), ("removed", &removed.join(", "))])
+            }
+        }
     };
     lines = lines.with_child(label(ui, &what, 13.0, theme.main_text()));
     if !plan.dirty.is_empty() {
         lines = lines.with_child(label(
             ui,
-            &format!("Changes not committed are lost in: {}.", names(&plan.dirty)),
+            &crate::i18n::translate_fmt("teams.delete.dirty-lost", "Changes not committed are lost in: {list}.", &[("list", &names(&plan.dirty))]),
             13.0,
             theme.ui_red(),
         ));
     }
     lines = lines.with_child(label(
         ui,
-        "The lead's tab and workspace stay, as an ordinary workspace. Branches keep their commits.",
+        &crate::i18n::translate("teams.delete.lead-stays", "The lead's tab and workspace stay, as an ordinary workspace. Branches keep their commits."),
         13.0,
         theme.sub_text(),
     ));
@@ -231,7 +233,7 @@ fn delete_dialog(
             view.view_id,
             view.mouse("delete-no"),
             None,
-            "Cancel",
+            &crate::i18n::translate("teams.delete.cancel", "Cancel"),
             ButtonKind::Secondary,
             Some(TeamsAction::CancelDelete),
         ))
@@ -241,7 +243,7 @@ fn delete_dialog(
             view.view_id,
             view.mouse("delete-yes"),
             Some(AppIcon::Trash),
-            "Delete coordination",
+            &crate::i18n::translate("teams.delete.confirm", "Delete coordination"),
             ButtonKind::Danger,
             Some(TeamsAction::ConfirmDelete),
         ))
@@ -256,7 +258,7 @@ fn delete_dialog(
                 .with_child(render_icon(AppIcon::Trash, theme.ui_red(), 16.0))
                 .with_child(semibold(
                     ui,
-                    format!("Delete “{}”?", team.title),
+                    crate::i18n::translate_fmt("teams.delete.title", "Delete “{title}”?", &[("title", &team.title)]),
                     15.0,
                     theme.main_text(),
                 ))
@@ -345,6 +347,8 @@ mod tests {
 
     #[test]
     fn each_task_says_where_it_stands() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("en");
         let theme = Theme::dark();
         let team = team();
         let style = |id: &str, worker| task_style(&theme, &team, team.task(id).unwrap(), worker).2;
@@ -359,7 +363,34 @@ mod tests {
             "waiting for your approval"
         );
         assert_eq!(style("t4", Some(WorkerState::Working)), "working");
+        assert_eq!(style("t4", Some(WorkerState::AsksLead)), "asking the lead");
         assert_eq!(style("t5", None), "ready to start");
+    }
+
+    #[test]
+    fn drawn_words_change_with_the_language_but_the_facts_do_not() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("de");
+        let theme = Theme::dark();
+        let team = team();
+        let stops: Vec<(String, String)> = team
+            .events
+            .iter()
+            .filter_map(|event| stop_for(&theme, &team, event))
+            .map(|stop| (stop.who, stop.what))
+            .collect();
+        // Not the exact words: translations get better over time.
+        assert_ne!(stops[0].0, "The lead");
+        assert_ne!(stops[0].1, "started planning");
+        assert_ne!(stops[1].1, "planned t1 t1");
+        assert!(stops[1].1.contains("t1 t1"), "{}", stops[1].1);
+        // The status itself is the enum, never the drawn word.
+        assert_eq!(team.task("t4").unwrap().status, TaskStatus::Running);
+        assert_ne!(
+            task_style(&theme, &team, team.task("t4").unwrap(), Some(WorkerState::Working)).2,
+            "working"
+        );
+        crate::i18n::set_main_ui_language("en");
     }
 
     #[test]
@@ -381,6 +412,8 @@ mod tests {
 
     #[test]
     fn the_timeline_tells_what_happened_in_words() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("en");
         let theme = Theme::dark();
         let team = team();
         let stops: Vec<(String, String)> = team

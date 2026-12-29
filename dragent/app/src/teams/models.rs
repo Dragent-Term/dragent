@@ -30,7 +30,7 @@ pub(crate) fn cli_choices(agent: PromptAgent) -> Vec<(String, String)> {
     } else {
         agent.command_key()
     };
-    choices_for_key(key)
+    super::usual_model::first(key, choices_for_key(key))
 }
 
 /// [`cli_choices`] by the agent's command (`claude`, `codex`, `opencode`…).
@@ -86,7 +86,10 @@ fn dragent_choices(agent: PromptAgent, app: &AppContext) -> Vec<(String, String)
                 .iter()
                 .map(|m| (m.model_id.clone(), m.name.clone())),
         );
-        entries.push((crate::settings::AUTO_MODEL_ID.into(), "Auto".into()));
+        entries.push((
+            crate::settings::AUTO_MODEL_ID.into(),
+            crate::i18n::translate("teams.models.auto", "Auto"),
+        ));
         if crate::api::is_local_mode() {
             entries = crate::settings::local_models::local_mode_choices(&settings);
         } else if settings.has_any_user_credential() {
@@ -105,20 +108,18 @@ pub(crate) fn display_label(
     selected: Option<&str>,
     app: &AppContext,
 ) -> String {
-    let default = crate::settings::AppSettings::global()
-        .selected_model
-        .clone();
-    let selected = selected.or_else(|| (agent == PromptAgent::Dragent).then_some(default.as_str()));
-    let Some(id) = selected else {
-        return "Default".into();
+    // Asked for first: that has the agent say which model it uses.
+    let known = choices(agent, app);
+    let Some(id) = super::usual_model::in_use(agent.command_key(), selected) else {
+        return super::usual_model::unknown(agent.command_key(), agent.label());
     };
-    choices(agent, app)
+    known
         .into_iter()
-        .find(|(value, _)| value == id)
+        .find(|(value, _)| *value == id)
         .map(|(_, label)| label)
         .unwrap_or_else(|| {
             if id == crate::settings::AUTO_MODEL_ID {
-                "Auto".into()
+                crate::i18n::translate("teams.models.auto", "Auto")
             } else {
                 id.to_string()
             }
@@ -158,8 +159,10 @@ pub(crate) fn prompt_panel(
             .into_iter()
             .filter(|agent| {
                 *agent == current
-                    || *agent == PromptAgent::Dragent
-                    || (installed.contains(agent) && crate::cli::model::flag(*agent).is_some())
+                    || crate::agent_offer::is_own(*agent)
+                    || (installed.contains(agent)
+                        && crate::agent_offer::offered(agent.command_key())
+                        && crate::cli::model::flag(*agent).is_some())
             })
             .map(|agent| (agent, choices(agent, app)))
             .collect(),
@@ -167,6 +170,31 @@ pub(crate) fn prompt_panel(
         on_pick: std::rc::Rc::new(|agent, model| A::PickPromptAgentModel { agent, model }),
         on_favorite: std::rc::Rc::new(|favorite| A::TogglePromptModelFavorite { favorite }),
     }
+}
+
+/// Who may work on a task of `team`, with their models: who does now, and
+/// every other agent ready on this computer. Another computer's are only
+/// known by the team's own list.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn for_worker(
+    current: PromptAgent,
+    team: Option<&dragent_host::team::Team>,
+    app: &AppContext,
+) -> Vec<(PromptAgent, Vec<(String, String)>)> {
+    let away = team.is_some_and(|team| crate::team_source::split(&team.id).0.is_some());
+    let ready = crate::workspace::installed_agents();
+    let may = |agent: &PromptAgent| match away {
+        true => team.is_some_and(|team| team.roster.iter().any(|entry| entry.agent == agent.command_key())),
+        false => ready.contains(agent) && crate::agent_offer::offered(agent.command_key()),
+    };
+    let could = |agent: &PromptAgent| {
+        *agent != PromptAgent::Dragent && crate::cli::model::flag(*agent).is_some() && may(agent)
+    };
+    PromptAgent::ALL
+        .into_iter()
+        .filter(|agent| *agent == current || could(agent))
+        .map(|agent| (agent, choices(agent, app)))
+        .collect()
 }
 
 pub(crate) fn toggle_favorite(favorite: crate::settings::AgentModelFavorite) {
@@ -220,22 +248,12 @@ fn visible_rows(
             })
             .collect()
     } else {
-        let mut rows = vec![Row {
-            agent: browsed,
-            id: None,
-            label: if browsed == PromptAgent::Dragent {
-                "Current model"
-            } else {
-                "Default"
-            }
-            .into(),
-        }];
-        rows.extend(available.iter().map(|(id, label)| Row {
+        let row = |(id, label): &(String, String)| Row {
             agent: browsed,
             id: Some(id.clone()),
             label: label.clone(),
-        }));
-        rows
+        };
+        available.iter().map(row).collect()
     };
     let needle = query.trim().to_lowercase();
     rows.retain(|row| {
@@ -262,7 +280,11 @@ fn visible_rows(
         rows.push(Row {
             agent: browsed,
             id: Some(custom.into()),
-            label: format!("Use {custom}"),
+            label: crate::i18n::translate_fmt(
+                "teams.models.use-custom",
+                "Use {model}",
+                &[("model", custom)],
+            ),
         });
     }
     if tab != ModelTab::Favorites {
@@ -321,6 +343,7 @@ pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
         .map(|panel| panel.agents.iter().map(|(agent, _)| *agent).collect())
         .unwrap_or_else(|| vec![agent]);
     let rows = visible_rows(tab, browsed, available, &allowed, &favorites, query);
+    let selected = super::usual_model::in_use(agent.command_key(), selected);
     let choose = |row: &Row| {
         panel
             .as_ref()
@@ -391,9 +414,11 @@ pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
                     ui,
                     button,
                     state.is_hovered(),
-                    match entry {
-                        ModelTab::Favorites => "Favorites",
-                        ModelTab::Agent(agent) => agent.label(),
+                    &match entry {
+                        ModelTab::Favorites => {
+                            crate::i18n::translate("teams.models.favorites", "Favorites")
+                        }
+                        ModelTab::Agent(agent) => agent.label().to_string(),
                     },
                 )
             })
@@ -462,11 +487,15 @@ pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
             list = list.with_child(crate::workspace::prompt_menu_caption(
                 theme,
                 ui,
-                if favorited { "Favorites" } else { "All models" },
+                &if favorited {
+                    crate::i18n::translate("teams.models.favorites", "Favorites")
+                } else {
+                    crate::i18n::translate("teams.models.all-models", "All models")
+                },
             ));
             last_starred = Some(favorited);
         }
-        let active = row.agent == agent && row.id.as_deref() == selected;
+        let active = row.agent == agent && row.id == selected;
         let name = row.label.clone();
         let from_agent = (tab == ModelTab::Favorites).then(|| row.agent.label().to_string());
         let theme = *theme;
@@ -610,10 +639,10 @@ pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
         list = list.with_child(crate::workspace::prompt_menu_caption(
             theme,
             ui,
-            if tab == ModelTab::Favorites && query.trim().is_empty() {
-                "No favorite models"
+            &if tab == ModelTab::Favorites && query.trim().is_empty() {
+                crate::i18n::translate("teams.models.no-favorites", "No favorite models")
             } else {
-                "No matching models"
+                crate::i18n::translate("teams.models.no-matching", "No matching models")
             },
         ));
     }
@@ -720,7 +749,7 @@ mod tests {
             &favorites,
             "",
         );
-        assert_eq!(claude[1].id.as_deref(), Some("first"));
+        assert_eq!(claude[0].id.as_deref(), Some("first"), "a real model, not the default");
         let codex = visible_rows(
             ModelTab::Agent(PromptAgent::Codex),
             PromptAgent::Codex,

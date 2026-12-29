@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useLingui } from "@lingui/react";
 import { ActivityIndicator, Platform, StyleSheet, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { AgentMark, AppText, Button, Control, Icon, LoadingState, SelectPopover } from "../../components";
@@ -37,6 +38,9 @@ export function MachineNewSessionScreen({
   workspace?: string;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const machine = useMachine();
   const rpc = machine.rpc;
   const catalog = machine.catalog.status === "live" ? machine.catalog.catalog : null;
@@ -85,11 +89,11 @@ export function MachineNewSessionScreen({
   const leave = () => (router.canGoBack() ? router.back() : router.navigate({ pathname: back.pathname, params: back.params }));
   const header = (
     <MachineHeader
-      title="New agent session"
-      subtitle={catalog?.machine?.name ?? (machine.catalog.status === "live" ? machine.catalog.machine.name : "Desktop")}
+      title={t("machines.screen.new-session", "New agent session")}
+      subtitle={catalog?.machine?.name ?? (machine.catalog.status === "live" ? machine.catalog.machine.name : t("machines.screen.desktop", "Desktop"))}
       online={machine.catalog.status === "live" ? machine.catalog.machine.online : null}
       onBack={leave}
-      backLabel="Back"
+      backLabel={t("machines.common.back", "Back")}
     />
   );
 
@@ -100,10 +104,10 @@ export function MachineNewSessionScreen({
         {loadError ? (
           <View style={styles.padded}>
             <Feedback message={loadError} />
-            <Button label="Retry" size="sm" variant="ghost" onPress={reload} />
+            <Button label={t("machines.common.retry", "Retry")} size="sm" variant="ghost" onPress={reload} />
           </View>
         ) : (
-          <LoadingState label="Loading the desktop's projects and agents…" />
+          <LoadingState label={t("machines.new-session.loading", "Loading the desktop's projects and agents…")} />
         )}
       </View>
     );
@@ -124,7 +128,7 @@ export function MachineNewSessionScreen({
         branch: chosenWorkspace === NEW && branch !== DEFAULT ? branch : null,
       });
       if (!result.started) {
-        setError(result.reason ?? "The desktop didn't start it.");
+        setError(result.reason ?? t("machines.new-session.not-started", "The desktop didn't start it."));
         return;
       }
       // Where the session shows up: its workspace, or the project, where a
@@ -134,17 +138,17 @@ export function MachineNewSessionScreen({
       else if (catalogProject) router.replace(machineProjectPath(deviceId, projectKey(catalogProject)));
       else router.replace({ pathname: back.pathname, params: back.params });
     } catch {
-      setError("The desktop didn't answer. Check it's online, then try again.");
+      setError(t("machines.common.no-answer-error", "The desktop didn't answer. Check it's online, then try again."));
     } finally {
       setBusy(false);
     }
   };
 
-  const machineName = catalog?.machine?.name ?? (machine.catalog.status === "live" ? machine.catalog.machine.name : "the desktop");
+  const machineName = catalog?.machine?.name ?? (machine.catalog.status === "live" ? machine.catalog.machine.name : t("machines.new-session.the-desktop", "the desktop"));
   const projectLabel = projects.find((entry) => entry.path === chosenProject)?.label ?? "";
   const where = chosenWorkspace === NEW
-    ? `A new workspace of ${projectLabel || "the project"} on ${machineName}.`
-    : `${workspaces.find((entry) => entry.path === chosenWorkspace)?.name ?? "This workspace"} on ${machineName}.`;
+    ? t("machines.new-session.where-new", "A new workspace of {project} on {machine}.", { project: projectLabel || t("machines.new-session.the-project", "the project"), machine: machineName })
+    : t("machines.new-session.where-existing", "{workspace} on {machine}.", { workspace: workspaces.find((entry) => entry.path === chosenWorkspace)?.name ?? t("machines.new-session.this-workspace", "This workspace"), machine: machineName });
   const caret = inputColorsFor(theme.colors.accent, theme.colors.background, Platform.OS);
   const hairline = <View style={[styles.hairline, { backgroundColor: theme.colors.border }]} />;
 
@@ -153,7 +157,7 @@ export function MachineNewSessionScreen({
       {header}
       <ScrollScreen maxWidth={720} contentStyle={styles.content}>
         <View style={styles.intro}>
-          <AppText variant="title">What should the agent work on?</AppText>
+          <AppText variant="title">{t("machines.new-session.prompt-title", "What should the agent work on?")}</AppText>
           <AppText variant="caption" tone="textMuted">{where}</AppText>
         </View>
 
@@ -164,8 +168,8 @@ export function MachineNewSessionScreen({
           ]}
         >
           <TextInput
-            accessibilityLabel="Task"
-            placeholder="Describe the task, the way you would to a teammate…"
+            accessibilityLabel={t("machines.new-session.task-label", "Task")}
+            placeholder={t("machines.new-session.task-placeholder", "Describe the task, the way you would to a teammate…")}
             placeholderTextColor={theme.colors.textSubtle}
             value={prompt}
             onChangeText={setPrompt}
@@ -184,8 +188,8 @@ export function MachineNewSessionScreen({
               {agents.length > 0 && chosenAgent ? (
                 <SelectPopover
                   pill
-                  label="Agent"
-                  caption="INSTALLED ON THE DESKTOP"
+                  label={t("machines.new-session.agent", "Agent")}
+                  caption={t("machines.new-session.agent-caption", "INSTALLED ON THE DESKTOP")}
                   options={agents.map((entry) => ({
                     id: entry.key,
                     label: entry.label,
@@ -199,27 +203,27 @@ export function MachineNewSessionScreen({
                   open={menu === "agent"}
                   onOpenChange={(open) => setMenu(open ? "agent" : null)}
                   searchable={agents.length > 8}
-                  searchPlaceholder="Find an agent"
+                  searchPlaceholder={t("machines.new-session.find-agent", "Find an agent")}
                 />
               ) : null}
               {chosenAgent && chosenAgent.models.length > 0 ? (
                 <SelectPopover
                   pill
-                  label="Model"
-                  caption="MODEL"
-                  options={[{ id: DEFAULT, label: "Default model" }, ...chosenAgent.models.map((entry) => ({ id: entry.id, label: entry.label }))]}
+                  label={t("machines.new-session.model", "Model")}
+                  caption={t("machines.new-session.model-caption", "MODEL")}
+                  options={[{ id: DEFAULT, label: t("machines.new-session.default-model", "Default model") }, ...chosenAgent.models.map((entry) => ({ id: entry.id, label: entry.label }))]}
                   value={chosenModel}
                   onChange={setModel}
                   open={menu === "model"}
                   onOpenChange={(open) => setMenu(open ? "model" : null)}
                   searchable={chosenAgent.models.length > 8}
-                  searchPlaceholder="Find a model"
+                  searchPlaceholder={t("machines.new-session.find-model", "Find a model")}
                 />
               ) : null}
             </View>
             <Control
               accessibilityRole="button"
-              accessibilityLabel="Start session"
+              accessibilityLabel={t("machines.new-session.start-session", "Start session")}
               accessibilityState={{ disabled: busy || !ready, busy }}
               disabled={busy || !ready}
               onPress={() => void start()}
@@ -240,20 +244,20 @@ export function MachineNewSessionScreen({
           </View>
         </View>
         {agents.length === 0 ? (
-          <AppText variant="caption" tone="textMuted">No agents are installed on the desktop. Install one there first.</AppText>
+          <AppText variant="caption" tone="textMuted">{t("machines.new-session.no-agents", "No agents are installed on the desktop. Install one there first.")}</AppText>
         ) : null}
         <Feedback message={error} />
 
         <View style={styles.section}>
-          <AppText variant="micro" tone="textSubtle" style={styles.sectionCaption}>WHERE IT RUNS</AppText>
+          <AppText variant="micro" tone="textSubtle" style={styles.sectionCaption}>{t("machines.new-session.where-caption", "WHERE IT RUNS")}</AppText>
           {projects.length === 0 ? (
-            <AppText tone="textMuted">No projects are open on the desktop. Open one there first.</AppText>
+            <AppText tone="textMuted">{t("machines.new-session.no-projects", "No projects are open on the desktop. Open one there first.")}</AppText>
           ) : (
             <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
               <SelectPopover
                 row={{ icon: "folder" }}
-                label="Project"
-                caption="PROJECT"
+                label={t("machines.new-session.project", "Project")}
+                caption={t("machines.new-session.project-caption", "PROJECT")}
                 options={projects.map((entry) => ({ id: entry.path, label: entry.label, hint: entry.path }))}
                 value={chosenProject ?? projects[0]!.path}
                 onChange={(next) => {
@@ -263,15 +267,15 @@ export function MachineNewSessionScreen({
                 open={menu === "project"}
                 onOpenChange={(open) => setMenu(open ? "project" : null)}
                 searchable={projects.length > 8}
-                searchPlaceholder="Find a project"
+                searchPlaceholder={t("machines.new-session.find-project", "Find a project")}
               />
               {hairline}
               <SelectPopover
                 row={{ icon: "grid" }}
-                label="Workspace"
-                caption="WORK IN"
+                label={t("machines.new-session.workspace", "Workspace")}
+                caption={t("machines.new-session.workspace-caption", "WORK IN")}
                 options={[
-                  { id: NEW, label: "New workspace", hint: "Own branch and folder" },
+                  { id: NEW, label: t("machines.new-session.new-workspace", "New workspace"), hint: t("machines.new-session.new-workspace-hint", "Own branch and folder") },
                   ...workspaces.map((entry) => ({ id: entry.path, label: entry.name, hint: entry.branch ?? entry.path })),
                 ]}
                 value={chosenWorkspace}
@@ -279,22 +283,22 @@ export function MachineNewSessionScreen({
                 open={menu === "workspace"}
                 onOpenChange={(open) => setMenu(open ? "workspace" : null)}
                 searchable={workspaces.length > 8}
-                searchPlaceholder="Find a workspace"
+                searchPlaceholder={t("machines.new-session.find-workspace", "Find a workspace")}
               />
               {chosenWorkspace === NEW && branches.length > 0 ? (
                 <>
                   {hairline}
                   <SelectPopover
                     row={{ icon: "branch" }}
-                    label="Start from"
-                    caption="BRANCH FROM"
-                    options={[{ id: DEFAULT, label: "Default branch" }, ...branches.map((name) => ({ id: name, label: name }))]}
+                    label={t("machines.new-session.start-from", "Start from")}
+                    caption={t("machines.new-session.branch-from-caption", "BRANCH FROM")}
+                    options={[{ id: DEFAULT, label: t("machines.new-session.default-branch", "Default branch") }, ...branches.map((name) => ({ id: name, label: name }))]}
                     value={branch}
                     onChange={setBranch}
                     open={menu === "branch"}
                     onOpenChange={(open) => setMenu(open ? "branch" : null)}
                     searchable={branches.length > 8}
-                    searchPlaceholder="Find a branch"
+                    searchPlaceholder={t("machines.new-session.find-branch", "Find a branch")}
                   />
                 </>
               ) : null}
@@ -303,7 +307,7 @@ export function MachineNewSessionScreen({
         </View>
 
         <Button
-          label="Start session"
+          label={t("machines.new-session.start-session", "Start session")}
           loading={busy}
           disabled={busy || !ready}
           onPress={() => void start()}

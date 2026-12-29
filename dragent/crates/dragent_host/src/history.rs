@@ -392,7 +392,21 @@ impl HistoryStore {
     pub fn purge_missing_cwds(&self) -> usize {
         let mut count = 0;
         for record in self.list() {
-            if !record.cwd.is_empty() && !Path::new(&record.cwd).exists() {
+            if dragent_paths::gone::folder_deleted(Path::new(&record.cwd)) {
+                self.purge_session(&record.session_id);
+                count += 1;
+            }
+        }
+        count
+    }
+
+    /// Remove recordings of ended terminals that ran in or under one of
+    /// `roots`. Returns how many were purged.
+    pub fn purge_ended_in(&self, roots: &[PathBuf]) -> usize {
+        let mut count = 0;
+        for record in self.list() {
+            let cwd = Path::new(&record.cwd);
+            if record.ended_at_unix_ms.is_some() && roots.iter().any(|root| cwd.starts_with(root)) {
                 self.purge_session(&record.session_id);
                 count += 1;
             }
@@ -458,6 +472,25 @@ mod tests {
         assert_eq!(store.purge_missing_cwds(), 1);
         assert!(store.read_meta("term-kept").is_some());
         assert!(store.read_meta("term-gone").is_none());
+    }
+
+    #[test]
+    fn only_ended_recordings_of_the_named_folders_are_purged() {
+        let dir = scratch("ended-in");
+        let store = HistoryStore::open(&dir).expect("open");
+        for (id, cwd, ended) in [
+            ("inside", "/gone/tree/src", Some(1)),
+            ("running", "/gone/tree", None),
+            ("beside", "/gone/tree-two", Some(1)),
+        ] {
+            let mut record = record(id, "home", now_ms());
+            record.cwd = cwd.into();
+            record.ended_at_unix_ms = ended;
+            store.write_meta(&record);
+        }
+        assert_eq!(store.purge_ended_in(&[PathBuf::from("/gone/tree")]), 1);
+        assert!(store.read_meta("inside").is_none());
+        assert!(store.read_meta("running").is_some() && store.read_meta("beside").is_some());
     }
 
     #[test]

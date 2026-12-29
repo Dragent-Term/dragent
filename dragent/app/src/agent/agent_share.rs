@@ -112,8 +112,10 @@ fn kind_from_wire(id: usize, kind: WireAgentKind) -> AgentBlockKind {
         } => {
             if status == "pending" {
                 AgentBlockKind::SystemNote {
-                    text: format!(
-                        "Waiting for approval on the host desktop: {command}\n\n{reason}"
+                    text: crate::i18n::translate_fmt(
+                        crate::agent::ids::SHARE_WAITING_APPROVAL,
+                        "Waiting for approval on the host desktop: {command}\n\n{reason}",
+                        &[("command", command.as_str()), ("reason", reason.as_str())],
                     ),
                 }
             } else {
@@ -137,8 +139,10 @@ fn kind_from_wire(id: usize, kind: WireAgentKind) -> AgentBlockKind {
         } => {
             if status == "pending" {
                 AgentBlockKind::SystemNote {
-                    text: format!(
-                        "Waiting for an answer on the host desktop — {header}: {question}"
+                    text: crate::i18n::translate_fmt(
+                        crate::agent::ids::SHARE_WAITING_ANSWER,
+                        "Waiting for an answer on the host desktop — {header}: {question}",
+                        &[("header", header.as_str()), ("question", question.as_str())],
                     ),
                 }
             } else {
@@ -171,7 +175,11 @@ fn kind_from_wire(id: usize, kind: WireAgentKind) -> AgentBlockKind {
         WireAgentKind::PlanReview { content, status } => {
             if status == "pending" {
                 AgentBlockKind::SystemNote {
-                    text: format!("Waiting for plan approval on the host desktop.\n\n{content}"),
+                    text: crate::i18n::translate_fmt(
+                        crate::agent::ids::SHARE_WAITING_PLAN,
+                        "Waiting for plan approval on the host desktop.\n\n{content}",
+                        &[("content", content.as_str())],
+                    ),
                 }
             } else {
                 AgentBlockKind::PlanReview {
@@ -200,12 +208,14 @@ fn kind_from_wire(id: usize, kind: WireAgentKind) -> AgentBlockKind {
             duration_ms,
             status_note,
             expanded,
+            agent,
         } => AgentBlockKind::TurnGroup {
             children: agent_blocks_from_wire(children),
             expanded,
             started_at_ms: 0,
             duration_ms,
             status_note,
+            agent,
         },
         WireAgentKind::ActivityGroup { blocks, expanded } => AgentBlockKind::ActivityGroup {
             blocks: agent_blocks_from_wire(blocks),
@@ -347,8 +357,10 @@ fn wire_kind(kind: &AgentBlockKind) -> WireAgentKind {
             expanded,
             duration_ms,
             status_note,
+            agent,
             ..
         } => WireAgentKind::TurnGroup {
+            agent: agent.clone(),
             children: wire_agent_blocks(children),
             duration_ms: *duration_ms,
             status_note: status_note.clone(),
@@ -484,6 +496,7 @@ mod tests {
             1,
             uuid::Uuid::new_v4(),
             AgentBlockKind::TurnGroup {
+                agent: None,
                 children: vec![child],
                 expanded: true,
                 started_at_ms: 1,

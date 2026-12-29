@@ -51,7 +51,10 @@ pub fn try_poll_pending_session(_state: &str, _verifier: &str) -> PollResult {
 
 #[cfg(target_family = "wasm")]
 pub fn redeem_handoff(_state: &str, _code: &str, _verifier: &str) -> Result<AuthCallback, String> {
-    Err("sign-in hand-off unavailable in the web viewer".to_string())
+    Err(crate::i18n::translate(
+        super::ids::HANDOFF_UNAVAILABLE,
+        "sign-in hand-off unavailable in the web viewer",
+    ))
 }
 
 fn ready(state: &str, body: SessionResponse) -> Option<AuthCallback> {
@@ -102,15 +105,33 @@ pub fn redeem_handoff(state: &str, code: &str, verifier: &str) -> Result<AuthCal
         .timeout(POLL_TIMEOUT)
         .send_json(serde_json::json!({ "state": state, "code": code, "verifier": verifier }))
         .map_err(|err| match err {
-            ureq::Error::Status(401, _) => {
-                "This sign-in link was already used or has expired. Sign in again.".to_string()
+            ureq::Error::Status(401, _) => crate::i18n::translate(
+                super::ids::LINK_USED,
+                "This sign-in link was already used or has expired. Sign in again.",
+            ),
+            other => {
+                let other_s = other.to_string();
+                crate::i18n::translate_fmt(
+                    super::ids::NETWORK,
+                    "Couldn't reach Dragent to finish signing in: {other}",
+                    &[("other", other_s.as_str())],
+                )
             }
-            other => format!("Couldn't reach Dragent to finish signing in: {other}"),
         })?;
-    let body: SessionResponse = response
-        .into_json()
-        .map_err(|err| format!("Unexpected sign-in response: {err}"))?;
-    ready(state, body).ok_or_else(|| "The sign-in response had no session.".to_string())
+    let body: SessionResponse = response.into_json().map_err(|err| {
+        let err_s = err.to_string();
+        crate::i18n::translate_fmt(
+            super::ids::BAD_RESPONSE,
+            "Unexpected sign-in response: {err}",
+            &[("err", err_s.as_str())],
+        )
+    })?;
+    ready(state, body).ok_or_else(|| {
+        crate::i18n::translate(
+            super::ids::NO_SESSION,
+            "The sign-in response had no session.",
+        )
+    })
 }
 
 #[cfg(test)]

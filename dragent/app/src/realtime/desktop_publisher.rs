@@ -748,6 +748,7 @@ mod tests {
                 agent_work: None,
                 agent_step: None,
                 agent_activity: None,
+                chat_agent: None,
             }],
             standalone_projects: Vec::new(),
         }
@@ -1048,6 +1049,7 @@ mod e2ee_tests {
                 agent_work: None,
                 agent_step: None,
                 agent_activity: None,
+                chat_agent: None,
             }],
             standalone_projects: Vec::new(),
         }

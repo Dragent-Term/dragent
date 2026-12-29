@@ -30,8 +30,12 @@ pub(super) fn source(target: Target, sha: &str) -> AssetSource {
                 crate::bg::detach(move || {
                     let _ = tx.send(fetch(&target, &sha));
                 });
-                rx.await
-                    .map_err(|_| anyhow::anyhow!("Image preview worker stopped"))?
+                rx.await.map_err(|_| {
+                    anyhow::anyhow!(crate::i18n::translate(
+                        "reviews.errors.image_worker_stopped",
+                        "Image preview worker stopped"
+                    ))
+                })?
             })
         }),
     }
@@ -39,7 +43,10 @@ pub(super) fn source(target: Target, sha: &str) -> AssetSource {
 fn fetch(target: &Target, sha: &str) -> anyhow::Result<bytes::Bytes> {
     let value = json(target, Operation::Blob { sha: sha.into() }).map_err(anyhow::Error::msg)?;
     if text(&value, "encoding") != "base64" {
-        anyhow::bail!("Unsupported repository blob encoding")
+        anyhow::bail!(crate::i18n::translate(
+            "reviews.errors.unsupported_blob_encoding",
+            "Unsupported repository blob encoding"
+        ))
     }
     let raw = base64::engine::general_purpose::STANDARD.decode(
         text(&value, "content")
@@ -52,18 +59,27 @@ fn fetch(target: &Target, sha: &str) -> anyhow::Result<bytes::Bytes> {
 }
 fn validate(raw: &[u8]) -> anyhow::Result<()> {
     if raw.len() > 6 * 1024 * 1024 {
-        anyhow::bail!("Image preview is limited to 6 MB")
+        anyhow::bail!(crate::i18n::translate(
+            "reviews.errors.image_too_large",
+            "Image preview is limited to 6 MB"
+        ))
     }
     let reader = image::ImageReader::new(std::io::Cursor::new(raw)).with_guessed_format()?;
     if !matches!(
         reader.format(),
         Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)
     ) {
-        anyhow::bail!("Unsupported image format")
+        anyhow::bail!(crate::i18n::translate(
+            "reviews.errors.unsupported_image",
+            "Unsupported image format"
+        ))
     }
     let (w, h) = reader.into_dimensions()?;
     if w == 0 || h == 0 || w > 8192 || h > 8192 || u64::from(w) * u64::from(h) > 16_000_000 {
-        anyhow::bail!("Image dimensions exceed the preview limit")
+        anyhow::bail!(crate::i18n::translate(
+            "reviews.errors.image_dimensions",
+            "Image dimensions exceed the preview limit"
+        ))
     }
     Ok(())
 }

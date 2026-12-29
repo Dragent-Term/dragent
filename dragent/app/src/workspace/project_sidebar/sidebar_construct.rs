@@ -1,6 +1,7 @@
 //! Sidebar construction and configuration.
 //!
 //! Blocks here are impl ProjectSidebarView: same type, same behavior.
+use crate::workspace::ErrorNotice;
 
 use super::detect;
 use super::detect::QuickAction;
@@ -102,7 +103,7 @@ impl ProjectSidebarView {
     ) -> Self {
         let diff_comment_editor = ctx.add_typed_action_view(|ec| {
             InputEditor::new(
-                "What should the agent do with these lines?",
+                &crate::i18n::translate("workspace.project_sidebar.sidebar_construct.what-should-the-agent-do-with-these-lines", "What should the agent do with these lines?"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -118,7 +119,7 @@ impl ProjectSidebarView {
         });
         let diff_comment_search = ctx.add_typed_action_view(|ec| {
             InputEditor::new(
-                "Find an agent or session",
+                &crate::i18n::translate("workspace.project_sidebar.sidebar_construct.find-an-agent-or-session", "Find an agent or session"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -131,15 +132,21 @@ impl ProjectSidebarView {
                 ec.focus_handle(),
             )
         });
-        ctx.subscribe_to_view(&diff_comment_editor, |view, _, event, ctx| {
+        ctx.subscribe_to_view(&diff_comment_editor, |view, field, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
+                let width = field.as_ref(ctx).available_width.get();
                 let Some(comment) = &mut view.diff_comment else {
                     return;
                 };
-                // Only the Send button depends on the text.
-                let was_empty = comment.text.trim().is_empty();
-                comment.text = text.clone();
-                if was_empty != comment.text.trim().is_empty() {
+                // Only the Send button and the card's height depend on the text.
+                let (was_empty, was_high) = (comment.text.trim().is_empty(), comment.height());
+                comment.text = text.to_string();
+                comment.lines = super::sidebar_diff_comments::text_lines(text, width);
+                let resized = was_high != comment.height();
+                if resized {
+                    view.sync_commented_lines(ctx);
+                }
+                if resized || was_empty != text.trim().is_empty() {
                     Self::diff_comment_changed(ctx);
                 }
             }
@@ -147,7 +154,7 @@ impl ProjectSidebarView {
         ctx.subscribe_to_view(&diff_comment_search, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
                 if let Some(comment) = &mut view.diff_comment {
-                    comment.search = text.clone();
+                    comment.search = text.to_string();
                     comment.menu_active = 0;
                 }
                 Self::diff_comment_changed(ctx);
@@ -156,7 +163,7 @@ impl ProjectSidebarView {
         // Source-control panel editors: commit message + new-branch name.
         let git_commit_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
-                "Commit message…",
+                &crate::i18n::translate("workspace.project_sidebar.sidebar_construct.commit-message", "Commit message…"),
                 mono_font,
                 crate::theme::type_scale::small(),
                 theme.main_text(),
@@ -172,7 +179,7 @@ impl ProjectSidebarView {
         });
         let git_filter_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
-                "Search files…",
+                &crate::i18n::translate("workspace.project_sidebar.sidebar_construct.search-files", "Search files…"),
                 ui_font,
                 crate::theme::type_scale::small(),
                 theme.main_text(),
@@ -196,7 +203,7 @@ impl ProjectSidebarView {
         let editor_font_size = crate::theme::scaled(crate::workspace::SOURCE_EDITOR_FONT_SIZE);
         let document_editor = ctx.add_typed_action_view(move |editor_ctx| {
             InputEditor::new(
-                "Select a file to edit",
+                &crate::i18n::translate("workspace.project_sidebar.sidebar_construct.select-a-file-to-edit", "Select a file to edit"),
                 editor_font,
                 editor_font_size,
                 theme.main_text(),
@@ -212,10 +219,11 @@ impl ProjectSidebarView {
         });
         ctx.update_view(&document_editor, |editor, editor_ctx| {
             editor.set_menu_font(ui_font, editor_ctx);
+            editor.offer_line_comments();
         });
         let buffer_search_editor = ctx.add_typed_action_view(move |editor_ctx| {
             InputEditor::new(
-                "Find in file",
+                &crate::i18n::translate("workspace.project_sidebar.sidebar_construct.find-in-file", "Find in file"),
                 editor_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -230,7 +238,7 @@ impl ProjectSidebarView {
         });
         let language_rename_editor = ctx.add_typed_action_view(move |editor_ctx| {
             InputEditor::new(
-                "New symbol name",
+                &crate::i18n::translate("workspace.project_sidebar.sidebar_construct.new-symbol-name", "New symbol name"),
                 editor_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -243,7 +251,7 @@ impl ProjectSidebarView {
         });
         let buffer_replace_editor = ctx.add_typed_action_view(move |editor_ctx| {
             InputEditor::new(
-                "Replace in file",
+                &crate::i18n::translate("workspace.project_sidebar.sidebar_construct.replace-in-file", "Replace in file"),
                 editor_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -259,7 +267,7 @@ impl ProjectSidebarView {
         // Global project search editors
         let global_search_query_editor = ctx.add_typed_action_view(move |editor_ctx| {
             InputEditor::new(
-                "Search across project…",
+                &crate::i18n::translate("workspace.project_sidebar.sidebar_construct.search-across-project", "Search across project…"),
                 editor_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -274,7 +282,7 @@ impl ProjectSidebarView {
         });
         let global_search_replace_editor = ctx.add_typed_action_view(move |editor_ctx| {
             InputEditor::new(
-                "Replace",
+                &crate::i18n::translate("workspace.project_sidebar.sidebar_construct.replace", "Replace"),
                 editor_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -289,7 +297,7 @@ impl ProjectSidebarView {
         });
         let global_search_include_editor = ctx.add_typed_action_view(move |editor_ctx| {
             InputEditor::new(
-                "files to include",
+                &crate::i18n::translate("workspace.project_sidebar.sidebar_construct.files-to-include", "files to include"),
                 editor_font,
                 crate::theme::type_scale::small(),
                 theme.main_text(),
@@ -304,7 +312,7 @@ impl ProjectSidebarView {
         });
         let global_search_exclude_editor = ctx.add_typed_action_view(move |editor_ctx| {
             InputEditor::new(
-                "files to exclude",
+                &crate::i18n::translate("workspace.project_sidebar.sidebar_construct.files-to-exclude", "files to exclude"),
                 editor_font,
                 crate::theme::type_scale::small(),
                 theme.main_text(),
@@ -343,7 +351,7 @@ impl ProjectSidebarView {
                     editor.set_source_line_changes(line_changes, editor_ctx);
                 });
                 if view.buffer_search_open {
-                    view.refresh_buffer_search_for_text(text, false, ctx);
+                    view.refresh_buffer_search_for_text(text, ctx);
                 }
                 view.schedule_autosave(ctx);
             } else if let InputEditorEvent::DiffCommentSelection {
@@ -362,13 +370,15 @@ impl ProjectSidebarView {
                 if let Some((path, target)) = file {
                     view.begin_diff_comment(
                         path,
-                        target,
+                        Some(target),
                         *start,
                         *end,
                         *start_deleted,
                         *end_deleted,
                         ctx,
                     );
+                } else {
+                    view.begin_file_comment(*start, *end, ctx);
                 }
             } else if matches!(event, InputEditorEvent::GitDiffProjectionRowsChanged { .. }) {
                 // The child projection and the aggregate card must resize in
@@ -437,34 +447,12 @@ impl ProjectSidebarView {
                         // line itself.
                         let resolved = view.document_editor.read(ctx, |editor, _| {
                             let path = editor.source_path.clone()?;
-                            let buffer = editor.get_text().to_string();
-                            let chars: Vec<char> = buffer.chars().collect();
-                            let len = chars.len();
-                            let cursor = (*cursor).min(len);
-                            let (symbol, start, end) = match editor.active_selection_range() {
-                                Some((s, e)) if s != e => {
-                                    let s = s.min(len);
-                                    let e = e.min(len).max(s);
-                                    let text: String = chars[s..e].iter().collect();
-                                    (text, s, e)
-                                }
-                                _ => {
-                                    let (s, e) = editor.word_range_at(cursor);
-                                    if s != e {
-                                        let text: String = chars[s..e].iter().collect();
-                                        (text, s, e)
-                                    } else {
-                                        (String::new(), cursor, cursor)
-                                    }
-                                }
-                            };
-                            let line = crate::workspace::input_editor::text::source_line_number(
-                                &chars, start,
-                            ) as u32;
-                            let end_line = crate::workspace::input_editor::text::source_line_number(
-                                &chars,
-                                end.max(start),
-                            ) as u32;
+                            let (start, end) = editor
+                                .active_selection_range()
+                                .unwrap_or_else(|| editor.word_range_at(*cursor));
+                            let symbol = editor.text().slice(start..end);
+                            let line = editor.source_line_of(start) as u32;
+                            let end_line = editor.source_line_of(end) as u32;
                             let symbol_name =
                                 symbol.split_whitespace().collect::<Vec<_>>().join(" ");
                             let symbol_name = symbol_name.chars().take(80).collect::<String>();
@@ -525,7 +513,7 @@ impl ProjectSidebarView {
         let git_filter_editor = git_filter_editor.clone();
         ctx.subscribe_to_view(&git_filter_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.git_filter_text = text.clone();
+                view.git_filter_text = text.to_string();
                 ctx.notify();
             }
         });
@@ -582,6 +570,7 @@ impl ProjectSidebarView {
                         .map(|buffer| buffer.capabilities())
                         .unwrap_or_default()
                 });
+                let look_only = view.model.read(ctx, |model, _| model.is_look_only());
                 let line_changes = view
                     .model
                     .read(ctx, |model, _| source_line_changes_for_model(model));
@@ -637,6 +626,7 @@ impl ProjectSidebarView {
                         editor_ctx,
                     );
                     editor.set_document_capabilities(capabilities, editor_ctx);
+                    editor.set_look_only(look_only, editor_ctx);
                     editor.set_source_line_changes(line_changes, editor_ctx);
                     editor.set_source_diagnostic_lines(diagnostic_lines, editor_ctx);
                     editor.set_source_diagnostics(diagnostic_ranges, editor_ctx);
@@ -644,13 +634,14 @@ impl ProjectSidebarView {
                         editor.set_git_diff_projection(git_projection, editor_ctx);
                     }
                 });
+                view.sync_commented_lines(ctx);
                 let text = (path_changed || view.pending_git_edit_line.is_some())
                     .then(|| {
                         view.model.read(ctx, |model, _| {
                             model
                                 .buffer
                                 .as_ref()
-                                .map(|buffer| buffer.text().to_string())
+                                .map(|buffer| buffer.text().clone())
                         })
                     })
                     .flatten();
@@ -660,10 +651,7 @@ impl ProjectSidebarView {
                     .filter(|(pending_path, _)| path.as_ref() == Some(pending_path))
                     .and_then(|(_, line)| {
                         text.as_ref().map(|text| {
-                            text.lines()
-                                .take(line.saturating_sub(1))
-                                .map(|source| source.chars().count() + 1)
-                                .sum::<usize>()
+                            text.line_start(line.saturating_sub(1))
                         })
                     });
                 if path_changed {
@@ -674,20 +662,28 @@ impl ProjectSidebarView {
                     view.clear_language_results(ctx);
                     view.editor_document_path = path.clone();
                     view.editor_document_key = document_key.clone();
-                    if view.buffer_search_open {
-                        view.refresh_buffer_search(true, ctx);
-                    }
                 }
+                let place = view
+                    .pending_place
+                    .take_if(|(file, _)| path_changed && document_key.as_ref() == Some(file));
+                if path_changed {
+                    view.opened_at_line(place.is_some());
+                }
+                view.sync_page(ctx);
                 if path_changed || pending_cursor.is_some() {
                     ctx.update_view(&view.document_editor, |editor, editor_ctx| {
                         if path_changed {
                             editor.set_document_path(path.as_deref(), editor_ctx);
-                            editor.set_text(text.as_deref().unwrap_or(""), editor_ctx);
+                            editor.set_text(text.as_ref().map_or("", |text| text), editor_ctx);
                             if let Some(state) = document_key
                                 .as_ref()
                                 .and_then(|key| view.editor_view_states.get(key))
                             {
                                 editor.restore_view_state(state, editor_ctx);
+                            }
+                            if let Some((_, place)) = place {
+                                editor.navigate_to_char_range(place, editor_ctx);
+                                editor_ctx.focus_self();
                             }
                         }
                         if let Some(cursor) = pending_cursor {
@@ -701,6 +697,10 @@ impl ProjectSidebarView {
                             editor_ctx.focus_self();
                         }
                     });
+                }
+                if path_changed {
+                    // In the file now open, not the one before it.
+                    view.refresh_buffer_search_at_caret(ctx);
                 }
                 if pending_cursor.is_some() {
                     view.pending_git_edit_line = None;
@@ -765,6 +765,7 @@ impl ProjectSidebarView {
             git_show_diff_stats: true,
             git_staged_collapsed: false,
             git_changes_collapsed: false,
+            git_repositories: Default::default(),
             git_history: GitHistoryState::Loading,
             review_pr: super::ReviewPrState::default(),
             review_checks_open: true,
@@ -791,6 +792,8 @@ impl ProjectSidebarView {
             buffer_search_matches: Vec::new(),
             buffer_search_active: None,
             buffer_search_error: None,
+            buffer_search_epoch: Default::default(),
+            buffer_search_pending: false,
             // Global project search (VS Code style)
             global_search_query_editor,
             global_search_replace_editor,
@@ -814,6 +817,8 @@ impl ProjectSidebarView {
             global_search_details_open: false,
             editor_document_path: None,
             editor_document_key: None,
+            pending_place: None,
+            tools: Default::default(),
             editor_view_states: HashMap::new(),
             markdown_preview_open: false,
             language_rename_open: false,
@@ -876,20 +881,12 @@ impl ProjectSidebarView {
         let Some((text, _)) = self.document_text_and_cursor(ctx) else {
             return;
         };
-        let chars: Vec<char> = text.chars().collect();
-        let cursor = cursor.min(chars.len());
-        let start = chars[..cursor]
-            .iter()
-            .rposition(|ch| !ch.is_alphanumeric() && *ch != '_')
-            .map_or(0, |index| index + 1);
-        let end = chars[cursor..]
-            .iter()
-            .position(|ch| !ch.is_alphanumeric() && *ch != '_')
-            .map_or(chars.len(), |index| cursor + index);
-        if start == end {
+        let cursor = cursor.min(text.len_chars());
+        let name_range = crate::workspace::language_nav::identifier_around(&text, cursor);
+        let name = text.slice(name_range.clone());
+        if name.is_empty() {
             return;
         }
-        let name: String = chars[start..end].iter().collect();
         ctx.update_view(&self.language_rename_editor, |editor, editor_ctx| {
             editor.set_text(&name, editor_ctx);
             editor.set_mode(InputMode::LanguageRename { cursor });
@@ -902,8 +899,8 @@ impl ProjectSidebarView {
         // Anchor the VS Code-style rename input directly under the symbol in
         // the document editor instead of showing a detached dialog.
         let rename_editor = self.language_rename_editor.clone();
-        let anchor_char = start;
-        let end_char = end;
+        let anchor_char = name_range.start;
+        let end_char = name_range.end;
         ctx.update_view(&self.document_editor, move |editor, editor_ctx| {
             editor.begin_inline_rename(
                 InlineRenameState {
@@ -982,8 +979,9 @@ impl ProjectSidebarView {
         })
     }
 
-    pub fn markdown_preview_open(&self) -> bool {
-        self.markdown_preview_open
+    /// Rendered Markdown or a web page is on screen, not the source.
+    pub fn rendered_open(&self, app: &AppContext) -> bool {
+        self.markdown_preview_open || self.page_shown(app)
     }
 
     pub fn prepare_git_diff(&mut self, ctx: &mut ViewContext<Self>) {
@@ -1029,8 +1027,11 @@ impl ProjectSidebarView {
         true
     }
 
+    /// The message goes to the commit box, or, when the person moved on to
+    /// another repository meanwhile, to what the box shows for `root` later.
     pub fn finish_git_commit_generation(
         &mut self,
+        root: Option<&Path>,
         result: Result<String, String>,
         ctx: &mut ViewContext<Self>,
     ) {
@@ -1038,6 +1039,11 @@ impl ProjectSidebarView {
         match result {
             Ok(message) => {
                 self.git_commit_generation_error = None;
+                if let Some(root) = root.filter(|root| !self.git_repository_is_active(root)) {
+                    self.git_repositories.set_draft(root, &message);
+                    ctx.notify();
+                    return;
+                }
                 let editor = self.git_commit_editor.clone();
                 ctx.update_view(&editor, move |editor, editor_ctx| {
                     editor.set_text(&message, editor_ctx);
@@ -1047,7 +1053,7 @@ impl ProjectSidebarView {
             Err(error) => {
                 self.git_commit_generation_error = None;
                 ctx.dispatch_typed_action_deferred(WorkspaceAction::ShowErrorNotice {
-                    title: "Couldn’t generate commit message".into(),
+                    notice: ErrorNotice::CouldntGenerateCommitMessage,
                     message: error,
                 });
             }
@@ -1060,7 +1066,7 @@ impl ProjectSidebarView {
     /// only when the user selects an entry.
     pub fn load_git_history(&mut self, ctx: &mut ViewContext<Self>) {
         let Some(cwd) = self.git_panel.borrow().cwd.clone() else {
-            self.git_history = GitHistoryState::Error("No Git repository found".to_string());
+            self.git_history = GitHistoryState::Error(crate::i18n::translate("workspace.project_sidebar.sidebar_construct.no-git-repository", "No Git repository found"));
             ctx.notify();
             return;
         };
@@ -1074,7 +1080,7 @@ impl ProjectSidebarView {
                     let _ = tx.send(fetch_git_history(&cwd));
                 });
                 rx.await
-                    .map_err(|_| "Git history worker stopped unexpectedly".to_string())?
+                    .map_err(|_| crate::i18n::translate("workspace.project_sidebar.sidebar_construct.git-history-worker-stopped-unexpectedly", "Git history worker stopped unexpectedly").to_string())?
             },
             move |view, result, ctx| {
                 if view.git_panel.borrow().cwd.as_ref() != Some(&expected_cwd) {
@@ -1123,7 +1129,7 @@ impl ProjectSidebarView {
                 }
                 // Skip when nothing is dirty — avoids pointless writes.
                 let dirty = view.model.read(ctx, |m, _| {
-                    m.document_snapshot().is_some() && !m.document_diff.is_empty()
+                    m.buffer.is_some() && !m.document_diff.is_empty()
                 });
                 if !dirty {
                     return;
@@ -1159,6 +1165,7 @@ impl ProjectSidebarView {
             self.git_show_diff_stats,
             self.git_staged_collapsed,
             self.git_changes_collapsed,
+            &self.git_repositories,
             &self.git_history,
             self.git_commit_generating,
             self.git_commit_generation_error.as_deref(),

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { View } from "react-native";
+import { useLingui } from "@lingui/react";
 import { router } from "expo-router";
 import { LoadingState } from "../../components";
 import { useMachine } from "../../machines/MachineContext";
@@ -17,6 +18,9 @@ const GIVE_UP_MS = 15_000;
  */
 export function MachineOpenPaneScreen({ deviceId, pane }: { deviceId: string; pane: string }) {
   const { catalog } = useMachine();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const done = useRef(false);
 
   useEffect(() => {
@@ -38,8 +42,8 @@ export function MachineOpenPaneScreen({ deviceId, pane }: { deviceId: string; pa
 
   return (
     <View style={{ flex: 1 }}>
-      <MachineHeader title="Opening…" onBack={() => router.replace(machinePath(deviceId))} backLabel="Back" online={null} />
-      <LoadingState label="Opening the agent's tab…" />
+      <MachineHeader title={t("machines.open-pane.title", "Opening…")} onBack={() => router.replace(machinePath(deviceId))} backLabel={t("machines.common.back", "Back")} online={null} />
+      <LoadingState label={t("machines.open-pane.loading", "Opening the agent's tab…")} />
     </View>
   );
 }

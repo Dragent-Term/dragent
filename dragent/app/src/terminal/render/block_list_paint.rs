@@ -67,6 +67,15 @@ use crate::terminal::render::CellGlyphCache;
 use crate::terminal::viewport::{ScrollPosition, VisibleEntry, VisibleEntryKind};
 use crate::theme::{mono_font_size, Theme, TERMINAL_PADDING_LEFT};
 
+/// A press that moves further than this is a drag.
+const CLICK_SLOP_PX: f32 = 4.0;
+
+thread_local! {
+    /// The link the pointer went down on, and where. The element is made anew
+    /// while a button is held, so it can't keep this itself.
+    static PRESSED: std::cell::RefCell<Option<(LinkHint, Vector2F)>> = const { std::cell::RefCell::new(None) };
+}
+
 impl Element for BlockListElement {
     fn layout(
         &mut self,
@@ -939,28 +948,16 @@ impl Element for BlockListElement {
             warpui::event::Event::LeftMouseDown {
                 position,
                 modifiers,
+                click_count,
                 ..
             } => {
                 let position_ref = *position;
+                PRESSED.take();
                 let in_view = self.is_in_visible_viewport(position_ref);
                 if in_view && !self.is_in_fix_card_area(position_ref) {
-                    if let Some(hint) = self.find_url_at_point(position_ref) {
-                        let is_cmd = modifiers.cmd || modifiers.ctrl;
-                        if is_cmd {
-                            ctx.dispatch_typed_action(TerminalAction::OpenLink {
-                                block_id: hint.block_id,
-                                url: hint.url,
-                            });
-                        } else {
-                            ctx.dispatch_typed_action(TerminalAction::SelectLink {
-                                block_id: hint.block_id,
-                                url: hint.url,
-                                occurrence: hint.occurrence,
-                                absolute_position: position_ref,
-                            });
-                        }
-                        return true;
-                    }
+                    // It opens on release, so a drag from here still selects.
+                    let link = self.find_url_at_point(position_ref).filter(|_| *click_count == 1 && !modifiers.shift);
+                    PRESSED.set(link.map(|hint| (hint, position_ref)));
                 }
                 if self.selected_link.is_some() {
                     ctx.dispatch_typed_action(TerminalAction::ClearBlockHints);
@@ -981,7 +978,7 @@ impl Element for BlockListElement {
                                 .and_then(|s| s.entries.get(entry_index))
                                 .map(|e| e.name.clone());
                             if let Some(name) = name {
-                                if modifiers.cmd || modifiers.ctrl {
+                                if !is_dir || modifiers.cmd || modifiers.ctrl {
                                     ctx.dispatch_typed_action(TerminalAction::OpenDirEntry {
                                         block_id,
                                         name,
@@ -1005,6 +1002,15 @@ impl Element for BlockListElement {
                             ctx.dispatch_typed_action(TerminalAction::SetDirView(view));
                             return true;
                         }
+                    }
+                }
+            }
+            warpui::event::Event::LeftMouseUp { position, .. } => {
+                if let Some((hint, from)) = PRESSED.take() {
+                    let still = (*position - from).length() <= CLICK_SLOP_PX;
+                    if still && self.find_url_at_point(*position).as_ref() == Some(&hint) {
+                        let (block_id, url) = (hint.block_id, hint.url);
+                        ctx.dispatch_typed_action(TerminalAction::OpenLink { block_id, url });
                     }
                 }
             }

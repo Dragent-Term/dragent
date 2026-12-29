@@ -4,7 +4,9 @@
 
 use super::model::*;
 use super::text::*;
-use crate::console::command_intel::{diagnostic_cols_on_line, diagnostics_for};
+use crate::console::command_intel::{
+    diagnostic_cols_on_line, diagnostics_for, CommandDiagnostic,
+};
 use crate::console::input_bar::{
     build_highlighted_command, is_likely_command, style_runs_for_command,
 };
@@ -26,9 +28,10 @@ use crate::workspace::editor_render::{
 };
 use dragent_document::{
     capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow,
+    TextStore,
 };
 use dragent_editor::{
-    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldParser, FoldRegion,
+    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldRegion,
     FoldState, Language, LineChangeKind, ResolvedDiagnostic,
 };
 use std::cell::RefCell;
@@ -101,18 +104,12 @@ impl InputEditor {
         // intersect this visible row instead of replaying the whole search
         // result set for every rendered row.
         let line_end = line_char_offset.saturating_add(line_text.chars().count());
-        let search_start = if self.document_capabilities.large_file {
-            self.search_matches
-                .partition_point(|range| range.end <= line_char_offset)
-        } else {
-            0
-        };
-        let search_end = if self.document_capabilities.large_file {
-            self.search_matches
-                .partition_point(|range| range.start < line_end)
-        } else {
-            self.search_matches.len()
-        };
+        let search_start = self
+            .search_matches
+            .partition_point(|range| range.end <= line_char_offset);
+        let search_end = self
+            .search_matches
+            .partition_point(|range| range.start <= line_end);
         for index in search_start..search_end {
             let range = &self.search_matches[index];
             if let Some((col_start, col_end)) = selection_cols_on_line(
@@ -121,12 +118,12 @@ impl InputEditor {
                 range.start,
                 range.end,
             ) {
-                let x_start = self.caret_x_on_line(line_text, col_start, app, syntax_highlighted);
+                let x_start = self.caret_x_in_row(line_text, line_char_offset, col_start, app, syntax_highlighted);
                 let crosses_line = range.end > line_char_offset + line_text.chars().count();
                 let x_end = if crosses_line {
                     self.continued_range_end_x(line_text, app, syntax_highlighted)
                 } else {
-                    self.caret_x_on_line(line_text, col_end, app, syntax_highlighted)
+                    self.caret_x_in_row(line_text, line_char_offset, col_end, app, syntax_highlighted)
                 };
                 let Some((x_start, x_end)) = self.visible_highlight_span(x_start, x_end) else {
                     continue;
@@ -154,12 +151,12 @@ impl InputEditor {
                 sel_start,
                 sel_end,
             ) {
-                let x_start = self.caret_x_on_line(line_text, col_start, app, syntax_highlighted);
+                let x_start = self.caret_x_in_row(line_text, line_char_offset, col_start, app, syntax_highlighted);
                 let is_wrapped_selection = sel_end > line_char_offset + line_text.chars().count();
                 let x_end = if is_wrapped_selection {
                     self.continued_range_end_x(line_text, app, syntax_highlighted)
                 } else {
-                    self.caret_x_on_line(line_text, col_end, app, syntax_highlighted)
+                    self.caret_x_in_row(line_text, line_char_offset, col_end, app, syntax_highlighted)
                 };
                 if let Some((x_start, x_end)) = self.visible_highlight_span(x_start, x_end) {
                     let width = (x_end - x_start).max(1.0);
@@ -184,8 +181,8 @@ impl InputEditor {
                 chip.range.start,
                 chip.range.end,
             ) {
-                let x_start = self.caret_x_on_line(line_text, col_start, app, syntax_highlighted);
-                let x_end = self.caret_x_on_line(line_text, col_end, app, syntax_highlighted);
+                let x_start = self.caret_x_in_row(line_text, line_char_offset, col_start, app, syntax_highlighted);
+                let x_end = self.caret_x_in_row(line_text, line_char_offset, col_end, app, syntax_highlighted);
                 let width = (x_end - x_start).max(1.0);
                 let chip_offset = OffsetPositioning::offset_from_parent(
                     vec2f(x_start, 0.0),
@@ -265,17 +262,12 @@ impl InputEditor {
         }
 
         if self.mode == InputMode::TerminalCommand && syntax_highlighted {
-            let line_byte_start = self
-                .buffer
-                .char_indices()
-                .nth(line_char_offset)
-                .map(|(i, _)| i)
-                .unwrap_or(0);
-            let diags = diagnostics_for(&self.buffer);
+            let line_byte_start = self.buffer.byte_of_char(line_char_offset);
+            let diags = self.command_diagnostics();
             for (start_col, end_col) in diagnostic_cols_on_line(line_byte_start, line_text, &diags)
             {
-                let x_start = self.caret_x_on_line(line_text, start_col, app, true);
-                let x_end = self.caret_x_on_line(line_text, end_col, app, true);
+                let x_start = self.caret_x_in_row(line_text, line_char_offset, start_col, app, true);
+                let x_end = self.caret_x_in_row(line_text, line_char_offset, end_col, app, true);
                 let width = (x_end - x_start).max(1.0);
                 let err_offset = OffsetPositioning::offset_from_parent(
                     vec2f(x_start, 0.0),
@@ -299,8 +291,8 @@ impl InputEditor {
                 hover.symbol_range.start,
                 hover.symbol_range.end,
             ) {
-                let x_start = self.caret_x_on_line(line_text, col_start, app, syntax_highlighted);
-                let x_end = self.caret_x_on_line(line_text, col_end, app, syntax_highlighted);
+                let x_start = self.caret_x_in_row(line_text, line_char_offset, col_start, app, syntax_highlighted);
+                let x_end = self.caret_x_in_row(line_text, line_char_offset, col_end, app, syntax_highlighted);
                 stack = stack.with_positioned_child(
                     self.definition_hover_element((x_end - x_start).max(1.0)),
                     OffsetPositioning::offset_from_parent(
@@ -315,7 +307,7 @@ impl InputEditor {
 
         if self.remote_caret.is_some() || self.focus_handle.is_focused(app) {
             if let Some(cursor_col) = line_cursor_col {
-                let cursor_x = self.caret_x_on_line(line_text, cursor_col, app, syntax_highlighted);
+                let cursor_x = self.caret_x_in_row(line_text, line_char_offset, cursor_col, app, syntax_highlighted);
                 // Centred on the line, as the line's text (and an empty
                 // input's placeholder) is: pinned to the line's bottom it
                 // sat off the text in the terminal-style inputs.
@@ -383,14 +375,10 @@ impl InputEditor {
     /// sits near the bottom of the pane.
     pub(crate) fn mention_anchor_offset(&self, app: &AppContext) -> Option<Vector2F> {
         let at = self.active_mention?;
-        let vls = self.all_visual_lines(self.layout_width.get(), app.font_cache());
-        if vls.is_empty() {
-            return None;
-        }
-        let row = Self::cursor_visual_row(at, &vls);
-        let (line_text, abs_offset) = &vls[row];
-        let col = at.saturating_sub(*abs_offset);
-        let x = self.caret_x_on_line(line_text, col, app, false);
+        let rows = self.shown_rows(app.font_cache());
+        let row = rows.row_at(at);
+        let line = rows.get(row)?;
+        let x = self.caret_x_in_row(&line.text, line.start, at.saturating_sub(line.start), app, false);
         let lh = self.line_height();
         let scroll_y = self.scroll_state.scroll_start().as_f32();
         let y = row as f32 * lh - scroll_y;
@@ -447,7 +435,7 @@ impl InputEditor {
                 .with_max_height(200.0)
                 .finish(),
         )
-        .with_background_color(self.theme.surface_2())
+        .with_background_color(self.theme.popover_background())
         .with_border(Border::all(1.5).with_border_color(self.theme.accent))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
         .finish();
@@ -669,7 +657,9 @@ impl InputEditor {
             (Some(source), Some(code)) => format!("{source}({code})"),
             (Some(source), None) => source.to_string(),
             (None, Some(code)) => code.to_string(),
-            (None, None) => "language server".to_string(),
+            (None, None) => {
+                crate::i18n::translate("workspace.input_editor.language-server", "language server")
+            }
         }
     }
 
@@ -685,7 +675,7 @@ impl InputEditor {
                     self.ui_font,
                     crate::theme::type_scale::small(),
                 )
-                .with_color(self.theme.accent)
+                .with_color(self.theme.accent_ink())
                 .finish(),
             )
             .with_padding_left(8.0)
@@ -754,7 +744,7 @@ impl InputEditor {
             )
             .with_child(
                 Container::new(self.diagnostic_text_button(
-                    "View Problem",
+                    crate::i18n::translate("workspace.input_editor.view-problem", "View Problem"),
                     InputEditorAction::OpenDiagnostic(index),
                 ))
                 .with_margin_top(7.0)
@@ -768,7 +758,7 @@ impl InputEditor {
                 .with_padding_right(14.0)
                 .with_padding_top(12.0)
                 .with_padding_bottom(8.0)
-                .with_background_color(self.theme.surface_2())
+                .with_background_color(self.theme.popover_background())
                 .with_border(Border::all(1.0).with_border_color(self.theme.accent))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
                 .finish(),
@@ -849,7 +839,8 @@ impl InputEditor {
             .as_deref()
             .and_then(Path::file_name)
             .and_then(|name| name.to_str())
-            .unwrap_or("Problem");
+            .map(str::to_string)
+            .unwrap_or_else(|| crate::i18n::translate("workspace.input_editor.problem", "Problem"));
         let header = Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -861,10 +852,14 @@ impl InputEditor {
             .with_child(
                 Container::new(
                     Text::new(
-                        format!(
-                            "{file}  {} of {} problems",
-                            index + 1,
-                            self.source_diagnostics.len()
+                        crate::i18n::translate_fmt(
+                            "workspace.input_editor.problem-counter",
+                            "{file}  {current} of {total} problems",
+                            &[
+                                ("file", file.as_str()),
+                                ("current", (index + 1).to_string().as_str()),
+                                ("total", self.source_diagnostics.len().to_string().as_str()),
+                            ],
                         ),
                         self.ui_font,
                         crate::theme::type_scale::small(),
@@ -950,15 +945,13 @@ impl InputEditor {
         }
         // Typing while the cursor sits inside a chip's interior resumes right
         // after the chip instead of splitting it.
-        self.cursor = self.cursor.min(self.buffer.chars().count());
+        self.cursor = self.cursor.min(self.buffer.len_chars());
         self.cursor = self.clamp_off_chip(self.cursor, true);
         let edit_at = self.cursor;
 
         // Smart dedent: a closing delimiter typed on a blank line aligns with
         // the indentation of the line containing its matching opener (VS
         // Code behavior) — same transaction as the character insert.
-        // Only this rare closer/JSX path builds a char vec; ordinary typing
-        // edits the String in place so a keystroke never rebuilds the buffer.
         if self.is_source_editor()
             && !self.document_capabilities.large_file
             && (matches!(c, '}' | ')' | ']')
@@ -968,83 +961,70 @@ impl InputEditor {
                         Language::TypeScript | Language::JavaScript | Language::Html
                     )))
         {
-            let chars = self.char_vec();
-            let line_start = line_start(&chars, self.cursor);
+            let line_start = self.buffer.line_range_at(self.cursor).start;
+            let before = self.buffer.slice(line_start..self.cursor);
+            let blanks = before.chars().take_while(|c| c.is_whitespace()).count();
             // Brace closers only dedent on a blank line; a JSX closing tag
             // dedents once `</` has been typed (the helper validates the
             // pattern itself).
-            let eligible = if c == '>' {
-                true
+            let indent = if c == '>' {
+                crate::workspace::smart_indent::jsx_closing_tag_indent(&self.buffer, self.cursor)
+            } else if before.trim().is_empty() {
+                crate::workspace::smart_indent::closer_line_indent(
+                    &self.buffer,
+                    self.cursor,
+                    c,
+                    self.source_language,
+                    |line| self.nesting_at(line),
+                )
             } else {
-                chars[line_start..self.cursor]
-                    .iter()
-                    .all(|character| character.is_whitespace())
+                None
             };
-            if eligible {
-                let indent = if c == '>' {
-                    crate::workspace::smart_indent::jsx_closing_tag_indent(&chars, self.cursor)
-                } else {
-                    crate::workspace::smart_indent::closer_line_indent(
-                        &chars,
-                        self.cursor,
-                        c,
-                        self.source_language,
-                    )
-                };
-                if let Some(new_indent) = indent {
-                    let new_indent_len = new_indent.chars().count();
-                    let prefix_end = line_start
-                        + chars[line_start..self.cursor]
-                            .iter()
-                            .take_while(|character| character.is_whitespace())
-                            .count();
-                    if prefix_end - line_start != new_indent_len {
-                        let byte_start = byte_index_for_char(&self.buffer, line_start);
-                        let byte_end = byte_index_for_char(&self.buffer, prefix_end);
-                        self.buffer.replace_range(byte_start..byte_end, &new_indent);
-                        self.cursor = line_start + new_indent_len;
-                    }
-                }
+            if let Some(indent) = indent.filter(|indent| indent.chars().count() != blanks) {
+                self.buffer
+                    .replace_chars(line_start..line_start + blanks, &indent);
+                self.cursor = line_start + indent.chars().count();
             }
         }
 
-        let byte_at = byte_index_for_char(&self.buffer, self.cursor);
-        self.buffer.insert(byte_at, c);
+        self.buffer.insert(self.cursor, c.encode_utf8(&mut [0; 4]));
         self.cursor += 1;
         let mut inserted_len = 1isize;
         if let Some(close) = matching_close_bracket(c) {
-            let after = byte_at + c.len_utf8();
-            if !self.buffer[after..].starts_with(close) {
-                self.buffer.insert(after, close);
+            if self.buffer.char_at(self.cursor) != Some(close) {
+                self.buffer
+                    .insert(self.cursor, close.encode_utf8(&mut [0; 4]));
                 inserted_len += 1;
             }
         }
         self.invalidate_buffer_content();
         self.rebase_chips(edit_at, inserted_len);
-        if (self.is_agent_mode || self.mention_sources) && c == '@' {
-            let chars_now = self.char_vec();
+        let named = self.more_triggers && self.mention_sources && matches!(c, '$' | '#');
+        if ((self.is_agent_mode || self.mention_sources) && c == '@') || named {
             let is_boundary = edit_at == 0
-                || chars_now
-                    .get(edit_at - 1)
-                    .map(|pc| pc.is_whitespace())
-                    .unwrap_or(true);
+                || self
+                    .buffer
+                    .char_at(edit_at - 1)
+                    .is_none_or(char::is_whitespace);
             if is_boundary {
                 self.active_mention = Some(edit_at);
-                self.mention_trigger = '@';
+                self.mention_untyped = None;
+                self.mention_trigger = c;
             }
         } else if self.mention_sources
             && self.slash_menu
             && c == '/'
             && (edit_at == 0
                 || self
-                    .char_vec()
-                    .get(edit_at - 1)
-                    .is_some_and(|p| p.is_whitespace()))
+                    .buffer
+                    .char_at(edit_at - 1)
+                    .is_some_and(char::is_whitespace))
         {
             // At the start of the message, or after a space mid-sentence
             // (where the view offers only the person's own commands and
             // skills, and shuts the menu when none match).
             self.active_mention = Some(edit_at);
+            self.mention_untyped = None;
             self.mention_trigger = '/';
         }
         self.apply_edit(ctx);
@@ -1072,16 +1052,37 @@ impl InputEditor {
         ctx: &mut ViewContext<Self>,
     ) {
         self.snapshot_undo();
-        let open_byte = byte_index_for_char(&self.buffer, start);
-        self.buffer.insert(open_byte, open);
+        self.buffer.insert(start, open.encode_utf8(&mut [0; 4]));
         self.rebase_chips(start, 1);
-        let close_byte = byte_index_for_char(&self.buffer, end + 1);
-        self.buffer.insert(close_byte, close);
+        self.buffer.insert(end + 1, close.encode_utf8(&mut [0; 4]));
         self.rebase_chips(end + 1, 1);
         self.invalidate_buffer_content();
         self.selection_anchor = Some(start + 1);
         self.cursor = end + 1;
         self.apply_edit(ctx);
+    }
+
+    /// What is wrong with the command as typed, read once for all its rows.
+    fn command_diagnostics(&self) -> Rc<Vec<CommandDiagnostic>> {
+        let mut read = self.command_diagnostics.borrow_mut();
+        if let Some((_, found)) = read
+            .as_ref()
+            .filter(|(text, _)| text.is_same_version(&self.buffer))
+        {
+            return Rc::clone(found);
+        }
+        let found = Rc::new(diagnostics_for(&self.buffer));
+        *read = Some((self.buffer.clone(), Rc::clone(&found)));
+        found
+    }
+
+    /// In a file the caret fills its line's highlight from edge to edge.
+    pub(crate) fn cursor_height(&self) -> f32 {
+        if self.is_source_editor() {
+            self.line_height()
+        } else {
+            self.font_size() + 2.0
+        }
     }
 
     pub(crate) fn cursor_element(&self) -> Box<dyn Element> {
@@ -1100,7 +1101,7 @@ impl InputEditor {
                 CursorStyle::Bar
             }
         });
-        let h = self.font_size() + 2.0;
+        let h = self.cursor_height();
         match style {
             CursorStyle::Bar => Container::new(
                 ConstrainedBox::new(Empty::new().finish())

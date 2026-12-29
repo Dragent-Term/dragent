@@ -394,6 +394,55 @@ impl Text {
         self
     }
 
+    /// Put a colour behind these character ranges, which must not overlap,
+    /// keeping every other style they have.
+    pub fn with_marks(mut self, marks: &[(Range<usize>, ColorU)]) -> Self {
+        let mark_at = |index: usize| {
+            marks
+                .iter()
+                .find(|(range, _)| range.contains(&index))
+                .map(|(_, color)| *color)
+        };
+        let mut bare: std::collections::BTreeSet<usize> =
+            marks.iter().flat_map(|(range, _)| range.clone()).collect();
+        let mut styles: Vec<Styles> = Vec::with_capacity(self.styles.len() + marks.len());
+        for held in std::mem::take(&mut self.styles) {
+            let mut run: Option<(Option<ColorU>, Vec<usize>)> = None;
+            let mut done = Vec::new();
+            for index in held.indices {
+                bare.remove(&index);
+                let mark = mark_at(index);
+                match &mut run {
+                    Some((color, indices)) if *color == mark => indices.push(index),
+                    _ => done.extend(run.replace((mark, vec![index]))),
+                }
+            }
+            done.extend(run);
+            styles.extend(done.into_iter().map(|(mark, indices)| {
+                let mut look = held.styles;
+                look.background_color = mark.or(look.background_color);
+                Styles {
+                    indices,
+                    font_properties: held.font_properties,
+                    styles: look,
+                }
+            }));
+        }
+        for (range, color) in marks {
+            let indices: Vec<usize> = range.clone().filter(|index| bare.contains(index)).collect();
+            if !indices.is_empty() {
+                styles.push(Styles {
+                    indices,
+                    font_properties: self.font_properties,
+                    styles: TextStyle::new().with_background_color(*color),
+                });
+            }
+        }
+        styles.sort_by_key(|style| style.indices.first().copied());
+        self.styles = styles;
+        self
+    }
+
     // Registers a callback that is called when a character in the given hoverable_char_range
     // is hovered or unhovered.
     pub fn with_hoverable_char_range<F>(

@@ -68,10 +68,27 @@ fn normalized(text: &str) -> String {
         .collect()
 }
 
+/// What follows the words that are in the editor already, when the snapshot
+/// tells those a little differently now.
+fn past_as_many_words<'a>(snapshot: &'a str, consumed: &str) -> &'a str {
+    if !consumed.contains(' ') {
+        let at = snapshot.char_indices().nth(consumed.chars().count());
+        return at.map_or("", |(at, _)| &snapshot[at..]);
+    }
+    let mut rest = snapshot.trim_start();
+    for _ in consumed.split_whitespace() {
+        rest = rest.split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim_start());
+    }
+    rest
+}
+
 #[derive(Default)]
 pub struct VoiceFold {
     /// Snapshot of the review preference when this recording started.
     confirm_before_insert: bool,
+    /// Every snapshot is the whole dictation and may rewrite any of it, so
+    /// one that differs never means that words were lost.
+    whole_snapshots: bool,
     /// Editor text dictation appends to (grows via rebases and freezes).
     base: String,
     /// Engine-snapshot prefix already represented in `base` — set on rebase
@@ -102,6 +119,11 @@ impl VoiceFold {
             confirm_before_insert,
             ..Self::start(editor_text)
         }
+    }
+
+    pub fn with_whole_snapshots(mut self, whole: bool) -> Self {
+        self.whole_snapshots = whole;
+        self
     }
 
     pub fn final_disposition(&self, text: String) -> super::FinalDisposition {
@@ -142,7 +164,19 @@ impl VoiceFold {
             self.active.clear();
         }
 
-        let tail = snapshot[common_prefix(snapshot, &self.consumed)..].trim_start();
+        // Thrown away: the editor holds again what it held before.
+        if snapshot.is_empty() {
+            self.active.clear();
+            self.last_set = Some(self.base.clone());
+            return self.base.clone();
+        }
+        let shared = common_prefix(snapshot, &self.consumed);
+        let tail = if self.whole_snapshots && shared < self.consumed.len() {
+            past_as_many_words(snapshot, &self.consumed)
+        } else {
+            &snapshot[shared..]
+        }
+        .trim_start();
 
         // Rule 2: the recognizer regressed (lost transcript after a pause) —
         // rendered words must not vanish. Freeze them into the base, then
@@ -154,8 +188,8 @@ impl VoiceFold {
         // rendered text the new snapshot still agrees with — not merely that
         // it diverges somewhere.
         //
-        // Cloud engines rewrite words they have already streamed as later
-        // audio settles the endpointing: Deepgram turns "Did it in the debate"
+        // Recognizers rewrite words they have already streamed as later
+        // audio settles them: one turns "Did it in the debate"
         // into "You did it in the debate" while the snapshot keeps growing.
         // That diverges mid-way but still shares the whole opening. Treating
         // any divergence as a lost transcript froze the rendered text into the
@@ -169,7 +203,7 @@ impl VoiceFold {
         let agreed = common_prefix(&tail_norm, &active_norm);
         let beyond_slack = agreed + REVISION_SLACK < active_norm.len();
         let mostly_disagrees = agreed * 2 < active_norm.len();
-        if beyond_slack && mostly_disagrees {
+        if !self.whole_snapshots && beyond_slack && mostly_disagrees {
             let active = std::mem::take(&mut self.active);
             self.base = join(&self.base, &active);
         }
@@ -217,6 +251,32 @@ mod tests {
             fold.final_disposition("Hello.".into()),
             super::super::FinalDisposition::Insert("Hello.".into())
         );
+    }
+
+    #[test]
+    fn a_whole_dictation_may_be_rewritten_from_its_first_word() {
+        let mut fold = VoiceFold::start("Note:".into()).with_whole_snapshots(true);
+        let shown = fold.apply("Note:", "I'd like to see the tests", false);
+        assert_eq!(shown, "Note: I'd like to see the tests");
+        let shown = fold.apply(&shown, "We would like to see the tests run.", false);
+        assert_eq!(shown, "Note: We would like to see the tests run.");
+    }
+
+    #[test]
+    fn what_was_said_before_an_edit_is_not_said_again() {
+        let mut fold = VoiceFold::start(String::new()).with_whole_snapshots(true);
+        fold.apply("", "open the file", false);
+        assert_eq!(
+            fold.apply("open the file main.rs", "Open the file, and run it", false),
+            "open the file main.rs and run it"
+        );
+    }
+
+    #[test]
+    fn a_dictation_thrown_away_leaves_what_was_there() {
+        let mut fold = VoiceFold::start("Draft".into()).with_whole_snapshots(true);
+        let shown = fold.apply("Draft", "never mind", false);
+        assert_eq!(fold.apply(&shown, "", false), "Draft");
     }
 
     #[test]
@@ -334,7 +394,7 @@ mod tests {
         assert_eq!(out, "new question");
     }
 
-    /// Regression test for the real Deepgram transcript that repeated itself.
+    /// Regression test for a real transcript that repeated itself.
     ///
     /// The cloud engine revises words it has already streamed ("Did it in the
     /// debate" → "You did it in the debate") while the snapshot keeps growing.

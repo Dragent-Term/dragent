@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use crate::ask::Form;
 use crate::jsonrpc::{Incoming, Peer, Responder};
+use crate::plain_error::{plain_error, plain_words, ErrorKind};
 use crate::options::{SessionOptions, SetVia};
 use crate::update::{ToolCall, Update};
 use crate::{Session, StopReason};
@@ -26,19 +28,44 @@ impl RpcError {
     pub(crate) fn timed_out(method: &str) -> Self {
         RpcError { code: -2, message: format!("The agent didn't answer ({method}).") }
     }
+    pub fn is_timeout(&self) -> bool {
+        self.code == -2
+    }
     pub(crate) fn other(message: impl Into<String>) -> Self {
         RpcError { code: -4, message: message.into() }
     }
     /// The agent needs signing in before it can work.
     pub fn needs_login(&self) -> bool {
-        let m = self.message.to_ascii_lowercase();
-        self.code == -32000 || m.contains("auth") || m.contains("log in") || m.contains("login")
+        match plain_error(&self.message).kind {
+            ErrorKind::SignIn | ErrorKind::Key => true,
+            // The code for it, which some also give when the service can't be
+            // reached or is broken.
+            ErrorKind::Other => self.code == -32000,
+            _ => false,
+        }
+    }
+    /// The error an answer carries. "Internal error" alone says nothing: what
+    /// the agent put beside it does.
+    pub(crate) fn answered(error: &Value) -> Self {
+        let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
+        let message = error.get("message").and_then(Value::as_str).unwrap_or("The agent failed.");
+        let vague = matches!(message.trim().to_lowercase().as_str(), "internal error" | "internal server error" | "");
+        let beside = error.get("data").filter(|data| vague && !data.is_null()).map(|data| match data {
+            Value::String(text) => text.clone(),
+            _ => data.to_string(),
+        });
+        let beside = beside.filter(|beside| !plain_error(beside).words.is_empty());
+        RpcError { code, message: beside.unwrap_or_else(|| message.to_string()) }
+    }
+    /// What went wrong, for a person to read.
+    pub fn words(&self) -> String {
+        plain_words(&self.message)
     }
 }
 
 impl std::fmt::Display for RpcError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
+        f.write_str(&self.words())
     }
 }
 
@@ -61,6 +88,24 @@ pub struct PermissionRequest {
     pub session_id: String,
     pub tool: ToolCall,
     pub options: Vec<PermissionOption>,
+    /// More to answer than one of the options.
+    pub form: Option<Form>,
+}
+
+impl PermissionRequest {
+    /// The option that lets it through, for this once when there is one: the
+    /// access level may be lowered later.
+    pub fn allowing(&self) -> Option<&PermissionOption> {
+        // One agent calls its "No" an "allow_once" too: never pick that.
+        let says_no = |option: &&PermissionOption| {
+            let word = |text: &str| text.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("").to_ascii_lowercase();
+            let no = |text: &str| matches!(word(text).as_str(), "no" | "deny" | "reject" | "cancel");
+            no(&option.id) || no(&option.name)
+        };
+        let once = self.options.iter().find(|option| option.kind == "allow_once" && !says_no(option));
+        let any = || self.options.iter().find(|option| option.kind.starts_with("allow") && !says_no(option));
+        once.or_else(any)
+    }
 }
 
 /// What the agent says without being asked.
@@ -68,6 +113,12 @@ pub struct PermissionRequest {
 pub enum Event {
     Update { session_id: String, update: Update },
     Permission(PermissionRequest),
+    /// The turn started with [`crate::ChatDriver::send`] as `turn` ended.
+    TurnEnded { session_id: String, turn: u64, result: Result<StopReason, RpcError> },
+    /// The agent began to work without being sent a message (background work
+    /// finished), or ended such a turn.
+    OwnTurnStarted { session_id: String },
+    OwnTurnEnded { session_id: String, result: Result<StopReason, RpcError> },
     /// The agent's output ended: it exited or crashed.
     Exited,
 }
@@ -79,7 +130,16 @@ pub struct Agent {
 }
 
 /// Turn what an ACP agent starts into events.
-fn handler(events: mpsc::Sender<Event>) -> impl FnMut(Incoming, &Responder) + Send + 'static {
+/// `first` sees each event before anyone and may answer or keep it.
+fn handler(
+    events: mpsc::Sender<Event>,
+    first: impl Fn(Event, &Responder) -> Option<Event> + Send + 'static,
+) -> impl FnMut(Incoming, &Responder) + Send + 'static {
+    let tell = move |event: Event, responder: &Responder| {
+        if let Some(event) = first(event, responder) {
+            let _ = events.send(event);
+        }
+    };
     move |incoming, responder| match incoming {
         Incoming::Request { id, method, params } if method == "session/request_permission" => {
             let mut tool = params.get("toolCall").cloned().unwrap_or(Value::Null);
@@ -104,7 +164,7 @@ fn handler(events: mpsc::Sender<Event>) -> impl FnMut(Incoming, &Responder) + Se
                 })
                 .collect();
             let session_id = params.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
-            let _ = events.send(Event::Permission(PermissionRequest { request: id, session_id, tool, options }));
+            tell(Event::Permission(PermissionRequest { request: id, session_id, tool, options, form: None }), responder);
         }
         // Nothing else was offered in `initialize`.
         Incoming::Request { id, method, .. } => {
@@ -113,11 +173,11 @@ fn handler(events: mpsc::Sender<Event>) -> impl FnMut(Incoming, &Responder) + Se
         Incoming::Notification { method, params } if method == "session/update" => {
             let session_id = params.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
             let update = Update::parse(params.get("update").unwrap_or(&Value::Null));
-            let _ = events.send(Event::Update { session_id, update });
+            tell(Event::Update { session_id, update }, responder);
         }
         Incoming::Notification { .. } => {}
         Incoming::Closed => {
-            let _ = events.send(Event::Exited);
+            tell(Event::Exited, responder);
         }
     }
 }
@@ -130,15 +190,33 @@ impl Agent {
         cwd: &std::path::Path,
         env: &[(String, String)],
     ) -> std::io::Result<Agent> {
+        Self::spawn_with(program, args, cwd, env, |event, _| Some(event))
+    }
+
+    pub(crate) fn spawn_with(
+        program: &std::path::Path,
+        args: &[String],
+        cwd: &std::path::Path,
+        env: &[(String, String)],
+        first: impl Fn(Event, &Responder) -> Option<Event> + Send + 'static,
+    ) -> std::io::Result<Agent> {
         let (tx, rx) = mpsc::channel();
-        let peer = Peer::spawn(program, args, cwd, env, true, handler(tx))?;
+        let peer = Peer::spawn(program, args, cwd, env, true, handler(tx, first))?;
         Ok(Agent { peer, events: Mutex::new(Some(rx)) })
     }
 
     /// Talk ACP over any reader and writer (a process's pipes, or a test's).
     pub fn over(reader: impl BufRead + Send + 'static, writer: impl Write + Send + 'static) -> Agent {
+        Self::over_with(reader, writer, |event, _| Some(event))
+    }
+
+    pub(crate) fn over_with(
+        reader: impl BufRead + Send + 'static,
+        writer: impl Write + Send + 'static,
+        first: impl Fn(Event, &Responder) -> Option<Event> + Send + 'static,
+    ) -> Agent {
         let (tx, rx) = mpsc::channel();
-        let peer = Peer::over(reader, writer, true, handler(tx));
+        let peer = Peer::over(reader, writer, true, handler(tx, first));
         Agent { peer, events: Mutex::new(Some(rx)) }
     }
 
@@ -165,15 +243,20 @@ impl Agent {
                 "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
                 "clientInfo": {"name": "dragent", "title": "Dragent", "version": env!("CARGO_PKG_VERSION")},
             }),
-            Some(Duration::from_secs(60)),
+            Some(Duration::from_secs(120)),
         )
     }
 
     /// A new conversation in `cwd`.
     pub fn new_session(&self, cwd: &std::path::Path) -> Result<Session, RpcError> {
+        self.new_session_with(cwd, &[])
+    }
+
+    /// [`Self::new_session`] with tools servers of ours.
+    pub(crate) fn new_session_with(&self, cwd: &std::path::Path, tools: &[Value]) -> Result<Session, RpcError> {
         let result = self.request(
             "session/new",
-            json!({"cwd": cwd.to_string_lossy(), "mcpServers": []}),
+            json!({"cwd": cwd.to_string_lossy(), "mcpServers": tools}),
             Some(Duration::from_secs(120)),
         )?;
         let id = result.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -182,9 +265,13 @@ impl Agent {
 
     /// Open an earlier conversation: the agent replays it as updates first.
     pub fn load_session(&self, id: &str, cwd: &std::path::Path) -> Result<Session, RpcError> {
+        self.load_session_with(id, cwd, &[])
+    }
+
+    pub(crate) fn load_session_with(&self, id: &str, cwd: &std::path::Path, tools: &[Value]) -> Result<Session, RpcError> {
         let result = self.request(
             "session/load",
-            json!({"sessionId": id, "cwd": cwd.to_string_lossy(), "mcpServers": []}),
+            json!({"sessionId": id, "cwd": cwd.to_string_lossy(), "mcpServers": tools}),
             Some(Duration::from_secs(120)),
         )?;
         Ok(Session { id: id.to_string(), options: SessionOptions::parse(&result) })
@@ -192,9 +279,13 @@ impl Agent {
 
     /// Send a message and wait for the turn to end.
     pub fn prompt(&self, session_id: &str, text: &str) -> Result<StopReason, RpcError> {
+        self.prompt_with(session_id, json!([{"type": "text", "text": text}]))
+    }
+
+    pub(crate) fn prompt_with(&self, session_id: &str, content: Value) -> Result<StopReason, RpcError> {
         let result = self.request(
             "session/prompt",
-            json!({"sessionId": session_id, "prompt": [{"type": "text", "text": text}]}),
+            json!({"sessionId": session_id, "prompt": content}),
             None,
         )?;
         Ok(StopReason::parse(result.get("stopReason").and_then(Value::as_str).unwrap_or("end_turn")))

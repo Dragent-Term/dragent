@@ -53,6 +53,31 @@ use crate::workspace::share_sheet::avatar;
 
 type States = RefCell<HashMap<String, MouseStateHandle>>;
 
+/// Stable catalog IDs for viewer chrome (t6).
+/// English fallbacks are the current UI copy (the bundled `en` catalog).
+/// Toast titles/bodies live under `shell.notify.*`; navbar, popover, pills
+/// and the ended card under `shell.dialog.*`. `Dragent` stays untranslated
+/// inside fallbacks (brand name, never translated).
+pub mod ids {
+    pub const EDIT_DECLINED_TITLE: &str = "shell.notify.viewer-edit-declined-title";
+    pub const EDIT_DECLINED_BODY: &str = "shell.notify.viewer-edit-declined-body";
+    pub const EDIT_GRANTED_TITLE: &str = "shell.notify.viewer-edit-granted-title";
+    pub const EDIT_GRANTED_BODY: &str = "shell.notify.viewer-edit-granted-body";
+    pub const NO_ONE_ELSE: &str = "shell.dialog.viewer-no-one-else";
+    pub const IN_THIS_SESSION: &str = "shell.dialog.viewer-in-this-session";
+    pub const GUEST: &str = "shell.dialog.viewer-guest";
+    pub const ROLE_HOST: &str = "shell.dialog.viewer-role-host";
+    pub const ROLE_EDITOR: &str = "shell.dialog.viewer-role-editor";
+    pub const ROLE_VIEWER: &str = "shell.dialog.viewer-role-viewer";
+    pub const YOU_CAN_EDIT: &str = "shell.dialog.viewer-you-can-edit";
+    pub const EDIT_REQUESTED: &str = "shell.dialog.viewer-edit-requested";
+    pub const REQUEST_EDIT: &str = "shell.dialog.viewer-request-edit";
+    pub const OPEN_DRAGENT: &str = "shell.dialog.viewer-open-dragent";
+    pub const SESSION_ENDED: &str = "shell.dialog.viewer-session-ended";
+    pub const SESSION_ENDED_DEFAULT: &str = "shell.dialog.viewer-session-ended-default";
+    pub const VIEWER_NAME: &str = "shell.dialog.viewer-name";
+}
+
 /// Avatars shown before collapsing the rest into "+N". Matches the React nav.
 const MAX_STACK: usize = 4;
 const AVATAR_SIZE: f32 = 22.0; // 28 * 0.8, rounded — 20% smaller
@@ -225,8 +250,11 @@ impl ViewerRoot {
                     this.edit_pending = false;
                     this.push_toast(
                         ToastKind::Error,
-                        "Edit request declined",
-                        "The host declined your request — you can still watch.",
+                        &crate::i18n::translate(ids::EDIT_DECLINED_TITLE, "Edit request declined"),
+                        &crate::i18n::translate(
+                            ids::EDIT_DECLINED_BODY,
+                            "The host declined your request — you can still watch.",
+                        ),
                         ctx,
                     );
                 }
@@ -244,8 +272,11 @@ impl ViewerRoot {
                 this.edit_pending = false;
                 this.push_toast(
                     ToastKind::Success,
-                    "You can edit now",
-                    "The host granted you edit access.",
+                    &crate::i18n::translate(ids::EDIT_GRANTED_TITLE, "You can edit now"),
+                    &crate::i18n::translate(
+                        ids::EDIT_GRANTED_BODY,
+                        "The host granted you edit access.",
+                    ),
                     ctx,
                 );
             }
@@ -468,9 +499,13 @@ impl ViewerRoot {
                 };
                 let inner: Box<dyn Element> = if empty {
                     Container::new(
-                        Text::new("No one else here yet".to_string(), ui, chrome_text(11.5))
-                            .with_color(GRAY500)
-                            .finish(),
+                        Text::new(
+                            crate::i18n::translate(ids::NO_ONE_ELSE, "No one else here yet"),
+                            ui,
+                            chrome_text(11.5),
+                        )
+                        .with_color(GRAY500)
+                        .finish(),
                     )
                     .with_padding_left(8.0)
                     .with_padding_right(8.0)
@@ -520,13 +555,23 @@ impl ViewerRoot {
             if narrow {
                 state_pill_icon(AppIcon::Check, EMERALD)
             } else {
-                state_pill("You can edit", AppIcon::Check, EMERALD, ui)
+                state_pill(
+                    &crate::i18n::translate(ids::YOU_CAN_EDIT, "You can edit"),
+                    AppIcon::Check,
+                    EMERALD,
+                    ui,
+                )
             }
         } else if self.edit_pending {
             if narrow {
                 state_pill_icon(AppIcon::Edit, AMBER)
             } else {
-                state_pill("Requested…", AppIcon::Edit, AMBER, ui)
+                state_pill(
+                    &crate::i18n::translate(ids::EDIT_REQUESTED, "Requested…"),
+                    AppIcon::Edit,
+                    AMBER,
+                    ui,
+                )
             }
         } else {
             request_edit_button(ui, id, self.mouse_state("request_edit"))
@@ -555,9 +600,13 @@ impl ViewerRoot {
             .with_main_axis_size(MainAxisSize::Min)
             .with_child(
                 Container::new(
-                    Text::new("IN THIS SESSION".to_string(), ui, chrome_text(10.5))
-                        .with_color(GRAY500)
-                        .finish(),
+                    Text::new(
+                        crate::i18n::translate(ids::IN_THIS_SESSION, "IN THIS SESSION"),
+                        ui,
+                        chrome_text(10.5),
+                    )
+                    .with_color(GRAY500)
+                    .finish(),
                 )
                 .with_padding_left(8.0)
                 .with_padding_top(6.0)
@@ -709,16 +758,23 @@ impl ViewerRoot {
             .with_spacing(14.0)
             .with_child(icon)
             .with_child(
-                Text::new("Session ended".to_string(), ui, chrome_text(26.0))
-                    .with_color(WHITE)
-                    .with_style(Properties {
-                        weight: Weight::Semibold,
-                        ..Default::default()
-                    })
-                    .finish(),
+                Text::new(
+                    crate::i18n::translate(ids::SESSION_ENDED, "Session ended"),
+                    ui,
+                    chrome_text(26.0),
+                )
+                .with_color(WHITE)
+                .with_style(Properties {
+                    weight: Weight::Semibold,
+                    ..Default::default()
+                })
+                .finish(),
             );
         let msg = if reason.trim().is_empty() {
-            "The host stopped sharing this session.".to_string()
+            crate::i18n::translate(
+                ids::SESSION_ENDED_DEFAULT,
+                "The host stopped sharing this session.",
+            )
         } else {
             reason.to_string()
         };
@@ -953,7 +1009,7 @@ impl TypedActionView for ViewerRoot {
 
 fn display_name(name: &str) -> String {
     if name.trim().is_empty() {
-        "Guest".to_string()
+        crate::i18n::translate(ids::GUEST, "Guest")
     } else {
         name.to_string()
     }
@@ -961,9 +1017,9 @@ fn display_name(name: &str) -> String {
 
 fn role_label(role: Role) -> String {
     match role {
-        Role::Host => "Host · Full access".to_string(),
-        Role::Controller => "Can edit".to_string(),
-        Role::Viewer => "Viewing".to_string(),
+        Role::Host => crate::i18n::translate(ids::ROLE_HOST, "Host · Full access"),
+        Role::Controller => crate::i18n::translate(ids::ROLE_EDITOR, "Can edit"),
+        Role::Viewer => crate::i18n::translate(ids::ROLE_VIEWER, "Viewing"),
     }
 }
 
@@ -1106,7 +1162,10 @@ fn request_edit_button(ui: FamilyId, id: EntityId, hover: MouseStateHandle) -> B
     Stack::new()
         .with_child(button)
         .with_positioned_overlay_child(
-            tooltip_bubble("Request edit access", ui),
+            tooltip_bubble(
+                &crate::i18n::translate(ids::REQUEST_EDIT, "Request edit access"),
+                ui,
+            ),
             OffsetPositioning::offset_from_parent(
                 Vector2F::new(0.0, -6.0),
                 ParentOffsetBounds::WindowByPosition,
@@ -1130,13 +1189,17 @@ fn open_dragent_button(ui: FamilyId, id: EntityId, hover: MouseStateHandle) -> B
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(6.0)
                     .with_child(
-                        Text::new("Open Dragent".to_string(), ui, chrome_text(12.0))
-                            .with_color(WHITE)
-                            .with_style(Properties {
-                                weight: Weight::Semibold,
-                                ..Default::default()
-                            })
-                            .finish(),
+                        Text::new(
+                            crate::i18n::translate(ids::OPEN_DRAGENT, "Open Dragent"),
+                            ui,
+                            chrome_text(12.0),
+                        )
+                        .with_color(WHITE)
+                        .with_style(Properties {
+                            weight: Weight::Semibold,
+                            ..Default::default()
+                        })
+                        .finish(),
                     )
                     .with_child(
                         Text::new("↗".to_string(), ui, chrome_text(12.0))
@@ -1166,11 +1229,11 @@ fn viewer_display_name() -> String {
     #[cfg(target_family = "wasm")]
     {
         crate::realtime::browser_global("__DRAGENT_DISPLAY_NAME__")
-            .unwrap_or_else(|| "Viewer".to_string())
+            .unwrap_or_else(|| crate::i18n::translate(ids::VIEWER_NAME, "Viewer"))
     }
     #[cfg(not(target_family = "wasm"))]
     {
-        "Viewer".to_string()
+        crate::i18n::translate(ids::VIEWER_NAME, "Viewer")
     }
 }
 

@@ -44,10 +44,10 @@ impl ProjectSortMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Manual => "Manual",
-            Self::Recent => "Recent activity",
-            Self::Created => "Created",
-            Self::Name => "Name",
+            Self::Manual => crate::i18n::intern_label(crate::i18n::translate("workspace.sidebar_order.manual", "Manual")),
+            Self::Recent => crate::i18n::intern_label(crate::i18n::translate("workspace.sidebar_order.recent-activity", "Recent activity")),
+            Self::Created => crate::i18n::intern_label(crate::i18n::translate("workspace.sidebar_order.created", "Created")),
+            Self::Name => crate::i18n::intern_label(crate::i18n::translate("workspace.sidebar_order.name", "Name")),
         }
     }
 }
@@ -57,10 +57,10 @@ impl SidebarSortMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Manual => "Manual",
-            Self::Recent => "Recent activity",
-            Self::Created => "Created",
-            Self::Name => "Name",
+            Self::Manual => crate::i18n::intern_label(crate::i18n::translate("workspace.sidebar_order.manual", "Manual")),
+            Self::Recent => crate::i18n::intern_label(crate::i18n::translate("workspace.sidebar_order.recent-activity", "Recent activity")),
+            Self::Created => crate::i18n::intern_label(crate::i18n::translate("workspace.sidebar_order.created", "Created")),
+            Self::Name => crate::i18n::intern_label(crate::i18n::translate("workspace.sidebar_order.name", "Name")),
         }
     }
 }
@@ -264,10 +264,10 @@ impl StatusLane {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::NeedsYou => "Needs you",
-            Self::Working => "Working",
-            Self::Done => "Done",
-            Self::Settled => "Settled",
+            Self::NeedsYou => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.needs-you", "Needs you")),
+            Self::Working => crate::i18n::intern_label(crate::i18n::translate("workspace.panel_tabs.status-working", "Working")),
+            Self::Done => crate::i18n::intern_label(crate::i18n::translate("automations.agent-state.done", "Done")),
+            Self::Settled => crate::i18n::intern_label(crate::i18n::translate("workspace.sidebar_order.settled", "Settled")),
         }
     }
 

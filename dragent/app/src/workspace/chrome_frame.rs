@@ -8,7 +8,7 @@
 //! pointer or hides hover from what sits beneath it.
 
 use warpui::color::ColorU;
-use warpui::elements::{Element, Point, SizeConstraint};
+use warpui::elements::{Element, Fill, Point, SizeConstraint};
 use warpui::geometry::rect::RectF;
 use warpui::geometry::vector::{vec2f, Vector2F};
 use warpui::{AfterLayoutContext, AppContext, EventContext, LayoutContext, PaintContext};
@@ -60,7 +60,15 @@ impl Element for ChromeFrame {
         ctx: &mut LayoutContext,
         app: &AppContext,
     ) -> Vector2F {
-        let size = self.child.layout(constraint, ctx, app);
+        // The bottom side has its own pixel row under the content: a web page
+        // is a view of its own above everything drawn here, so it would hide
+        // a line it reaches into.
+        let line = vec2f(0.0, 1.0);
+        let inside = SizeConstraint::new(
+            (constraint.min - line).max(Vector2F::zero()),
+            (constraint.max - line).max(Vector2F::zero()),
+        );
+        let size = self.child.layout(inside, ctx, app) + line;
         self.size = Some(size);
         size
     }
@@ -81,11 +89,19 @@ impl Element for ChromeFrame {
         }
         // The rect reaches 1 px past the window's right so only its left, top
         // and bottom sides (and the two corners on the left) are ever seen;
-        // the bottom side is the content's last pixel row, above the bar.
+        // the bottom side is the row left free under the content, above the
+        // bar.
         let frame = RectF::new(
             origin + vec2f(x, y),
             vec2f(size.x() - x + 1.0, size.y() - y),
         );
+        // The rail runs down to the bar beside the line's row.
+        ctx.scene
+            .draw_rect_without_hit_recording(RectF::new(
+                origin + vec2f(0.0, size.y() - 1.0),
+                vec2f(self.left, 1.0),
+            ))
+            .with_background(Fill::Solid(self.shell));
         // Round the content box itself: fill each left corner's square
         // outside the curve with the shell tone. A ring whose inner edge is
         // exactly the frame's curve, clipped to the corner square, paints

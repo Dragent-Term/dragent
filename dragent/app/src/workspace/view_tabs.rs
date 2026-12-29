@@ -347,7 +347,7 @@ impl WorkspaceView {
             return;
         }
 
-        let id = self.create_document_terminal(owner_root, ctx);
+        let id = self.create_document_terminal(owner_root, true, ctx);
         self.document_terminal_active_id = Some(id);
     }
 
@@ -403,6 +403,7 @@ impl WorkspaceView {
     pub(crate) fn create_document_terminal(
         &mut self,
         cwd: PathBuf,
+        take_focus: bool,
         ctx: &mut ViewContext<Self>,
     ) -> usize {
         let id = self.document_terminal_next_id;
@@ -422,7 +423,9 @@ impl WorkspaceView {
                 view_ctx.notify();
             });
         }
-        pane.focus(ctx);
+        if take_focus {
+            pane.focus(ctx);
+        }
         let surface_id = self.register_surface(&pane, ctx);
         self.document_terminals.push(DocumentTerminalTab {
             id,
@@ -430,6 +433,8 @@ impl WorkspaceView {
             pane,
             borrowed: false,
             owner_root,
+            label: None,
+            by_agent: false,
         });
         id
     }
@@ -442,7 +447,7 @@ impl WorkspaceView {
             .map(|tab| tab.pane.cwd(ctx))
             .filter(|cwd| !cwd.as_os_str().is_empty())
             .unwrap_or_else(|| self.document_index_root.clone());
-        let id = self.create_document_terminal(cwd, ctx);
+        let id = self.create_document_terminal(cwd, true, ctx);
         self.document_terminal_active_id = Some(id);
         self.document_terminal_split_id = if split { previous } else { None };
         self.document_terminal_visible = true;
@@ -556,6 +561,15 @@ impl WorkspaceView {
         }
     }
 
+    /// Where a Dragent agent starts: its project, else Home when that is in
+    /// front.
+    pub(crate) fn agent_tab_folder(&self, project_root: Option<&Path>) -> PathBuf {
+        project_root
+            .map(Path::to_path_buf)
+            .or_else(|| self.active_workspace_root().filter(|_| self.home_in_front()))
+            .unwrap_or_else(default_pane_cwd)
+    }
+
     #[cfg(test)]
     pub(crate) fn create_local_agent_tab_at(
         &mut self,
@@ -565,7 +579,7 @@ impl WorkspaceView {
         let tab_id = self.next_tab_id;
         self.next_tab_id += 1;
 
-        let cwd = project_root.clone().unwrap_or_else(default_pane_cwd);
+        let cwd = self.agent_tab_folder(project_root.as_deref());
         let pane = WorkspacePane::spawn_new_as_agent(ctx, self.theme, self.ui_font, cwd);
         subscribe_workspace_pane(tab_id, &pane, self.persistence_writer.sender(), ctx);
 

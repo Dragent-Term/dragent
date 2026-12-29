@@ -177,7 +177,10 @@ impl WorkspaceView {
                     .artifact_sharing_enabled
                 {
                     self.show_share_notice(
-                        "Artifact sharing is disabled — enable it in Settings → Skills → Sharing.",
+                        crate::i18n::translate(
+                            "workspace.action_sharing.artifact-sharing-disabled",
+                            "Artifact sharing is disabled — enable it in Settings → Skills → Sharing.",
+                        ),
                         ctx,
                     );
                     return;
@@ -209,7 +212,10 @@ impl WorkspaceView {
                     .artifact_sharing_enabled
                 {
                     self.show_share_notice(
-                        "Artifact sharing is disabled — enable it in Settings → Skills → Sharing.",
+                        crate::i18n::translate(
+                            "workspace.action_sharing.artifact-sharing-disabled",
+                            "Artifact sharing is disabled — enable it in Settings → Skills → Sharing.",
+                        ),
                         ctx,
                     );
                     return;
@@ -261,7 +267,13 @@ impl WorkspaceView {
             WorkspaceAction::EndIdleSession => {
                 let sm = SessionManager::handle(ctx);
                 ctx.update_model(&sm, |m, mctx| {
-                    m.end_with_reason(Some("Session ended due to inactivity".into()), mctx)
+                    m.end_with_reason(
+                        Some(crate::i18n::translate(
+                            "workspace.action_sharing.session-ended-due-to-inactivity",
+                            "Session ended due to inactivity",
+                        )),
+                        mctx,
+                    )
                 });
                 self.idle_warning_open = false;
                 self.share_open = false;
@@ -283,14 +295,27 @@ impl WorkspaceView {
                         .write(ClipboardContent::plain_text(value.clone()));
                     // Copying is instant and silent — confirm it, or the click
                     // gives no feedback at all.
-                    self.show_share_notice("Link copied", ctx);
+                    self.show_share_notice(
+                        crate::i18n::translate(
+                            "workspace.action_sharing.link-copied",
+                            "Link copied",
+                        ),
+                        ctx,
+                    );
                 }
             }
             WorkspaceAction::CopyPortForwardValue { port, value } => {
                 if !value.is_empty() {
                     ctx.clipboard()
                         .write(ClipboardContent::plain_text(value.clone()));
-                    self.show_ports_notice(format!("Port {port} address copied"), ctx);
+                    self.show_ports_notice(
+                        crate::i18n::translate_fmt(
+                            "workspace.action_sharing.port-address-copied",
+                            "Port {port} address copied",
+                            &[("port", &port.to_string())],
+                        ),
+                        ctx,
+                    );
                 }
                 ctx.notify();
             }
@@ -323,11 +348,17 @@ impl WorkspaceView {
                 if let Some(port) = port.filter(|p| *p != 0) {
                     let sm = SessionManager::handle(ctx);
                     ctx.update_model(&sm, |m, mctx| {
-                        m.create_port_forward(mctx, port, format!("Port {port}"))
+                        m.create_port_forward(mctx, port, crate::i18n::translate_fmt("workspace.action_menus.port-name", "Port {port}", &[("port", &format!("{port}"))]))
                     });
                     ctx.update_view(&self.ports_editor, |e, e_ctx| e.set_text("", e_ctx));
                 } else {
-                    self.show_ports_notice("Enter a valid port", ctx);
+                    self.show_ports_notice(
+                        crate::i18n::translate(
+                            "workspace.action_sharing.enter-valid-port",
+                            "Enter a valid port",
+                        ),
+                        ctx,
+                    );
                 }
                 ctx.notify();
             }
@@ -362,7 +393,13 @@ impl WorkspaceView {
                 let sm = SessionManager::handle(ctx);
                 let pid = participant.clone();
                 ctx.read_model(&sm, |m, _| m.remove_participant(&pid));
-                self.show_share_notice("Participant removed", ctx);
+                self.show_share_notice(
+                    crate::i18n::translate(
+                        "workspace.action_sharing.participant-removed",
+                        "Participant removed",
+                    ),
+                    ctx,
+                );
                 self.share_open_dropdown = None;
                 self.participant_access_open = None;
                 ctx.notify();
@@ -415,7 +452,10 @@ impl WorkspaceView {
                 {
                     self.share_scope_tab = None;
                     self.show_share_notice(
-                        "Artifact sharing is disabled — enable it in Settings → Skills → Sharing.",
+                        crate::i18n::translate(
+                            "workspace.action_sharing.artifact-sharing-disabled",
+                            "Artifact sharing is disabled — enable it in Settings → Skills → Sharing.",
+                        ),
                         ctx,
                     );
                     return;
@@ -424,7 +464,9 @@ impl WorkspaceView {
                 let tab = self.tabs.iter().find(|t| t.id == *tab_id);
                 let title = tab
                     .map(|t| t.display_label().to_string())
-                    .unwrap_or_else(|| "Terminal".to_string());
+                    .unwrap_or_else(|| {
+                        crate::i18n::translate("workspace.action_sharing.terminal", "Terminal")
+                    });
                 let pane = tab.map(|t| t.pane.pane_uuid(ctx));
                 let Some(pane) = pane else {
                     return;
@@ -482,9 +524,15 @@ impl WorkspaceView {
                 // with no indication anything happened.
                 self.show_share_notice(
                     if *control {
-                        "Edit access granted"
+                        crate::i18n::translate(
+                            "workspace.action_sharing.edit-access-granted",
+                            "Edit access granted",
+                        )
                     } else {
-                        "Changed to view only"
+                        crate::i18n::translate(
+                            "workspace.action_sharing.changed-to-view-only",
+                            "Changed to view only",
+                        )
                     },
                     ctx,
                 );

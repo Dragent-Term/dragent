@@ -120,7 +120,7 @@ pub(super) fn render_setup_card(
                     .with_child(render_icon(AppIcon::Server, theme.accent, 13.0))
                     .with_child(
                         Text::new(
-                            "Setup script".to_string(),
+                            crate::i18n::translate("workspace.left_panel.setup-script", "Setup script"),
                             ui,
                             crate::theme::type_scale::body(),
                         )
@@ -134,7 +134,7 @@ pub(super) fn render_setup_card(
                     .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                     .with_child(
                         Text::new(
-                            "Not set up".to_string(),
+                            crate::i18n::translate("workspace.left_panel.not-set-up", "Not set up"),
                             ui,
                             crate::theme::type_scale::small(),
                         )
@@ -194,9 +194,9 @@ pub(super) fn render_setup_card(
     };
     let steps = |count: usize| {
         if count == 1 {
-            "1 step".to_string()
+            crate::i18n::translate("workspace.left_panel.step-one", "1 step")
         } else {
-            format!("{count} steps")
+            crate::i18n::translate_fmt("workspace.left_panel.steps-other", "{count} steps", &[("count", &count.to_string())])
         }
     };
     let (body, buttons): (String, Vec<Box<dyn Element>>) = match card {
@@ -210,58 +210,52 @@ pub(super) fn render_setup_card(
                 shown.to_string()
             };
             (
-                format!("Detected from {source_label}: {shown}"),
+                crate::i18n::translate_fmt("workspace.left_panel.detected-from", "Detected from {source}: {shown}", &[("source", source_label.as_str()), ("shown", shown.as_str())]),
                 vec![
-                    action_button("setup-card-review", "Use this setup", crate::machine_ui::Variant::Primary, super::super::action::WorkspaceAction::ReviewSetup { root: root.clone() }),
-                    action_button("setup-card-dismiss", "Dismiss", crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::DismissSetupCard { root: root.clone() }),
+                    action_button("setup-card-review", &crate::i18n::translate("workspace.left_panel.use-this-setup", "Use this setup"), crate::machine_ui::Variant::Primary, super::super::action::WorkspaceAction::ReviewSetup { root: root.clone() }),
+                    action_button("setup-card-dismiss", &crate::i18n::translate("workspace.left_panel.dismiss", "Dismiss"), crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::DismissSetupCard { root: root.clone() }),
                 ],
             )
         }
         Card::CreationAsk { root, init_steps, .. } => (
-            format!(
-                "New workspace: this project defines {} in .dragent/workspace.json. Run setup now, or skip it?",
-                steps(*init_steps)
-            ),
+            crate::i18n::translate_fmt("workspace.left_panel.creation-ask", "New workspace: this project defines {steps} in .dragent/workspace.json. Run setup now, or skip it?", &[("steps", &steps(*init_steps))]),
             vec![
-                action_button("setup-card-run", "Run setup", crate::machine_ui::Variant::Primary, super::super::action::WorkspaceAction::RunSetup { root: root.clone() }),
-                action_button("setup-card-dismiss", "Skip", crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::DismissSetupCard { root: root.clone() }),
+                action_button("setup-card-run", &crate::i18n::translate("workspace.left_panel.run-setup", "Run setup"), crate::machine_ui::Variant::Primary, super::super::action::WorkspaceAction::RunSetup { root: root.clone() }),
+                action_button("setup-card-dismiss", &crate::i18n::translate("workspace.left_panel.skip", "Skip"), crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::DismissSetupCard { root: root.clone() }),
             ],
         ),
         Card::NeedsReview { root, init_steps, .. } => (
-            format!(
-                "This project defines {} in .dragent/workspace.json. Review them before they run in a new workspace.",
-                steps(*init_steps)
-            ),
+            crate::i18n::translate_fmt("workspace.left_panel.needs-review", "This project defines {steps} in .dragent/workspace.json. Review them before they run in a new workspace.", &[("steps", &steps(*init_steps))]),
             vec![
-                action_button("setup-card-review", "Review setup", crate::machine_ui::Variant::Primary, super::super::action::WorkspaceAction::ReviewSetup { root: root.clone() }),
-                action_button("setup-card-dismiss", "Dismiss", crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::DismissSetupCard { root: root.clone() }),
+                action_button("setup-card-review", &crate::i18n::translate("workspace.left_panel.review-setup", "Review setup"), crate::machine_ui::Variant::Primary, super::super::action::WorkspaceAction::ReviewSetup { root: root.clone() }),
+                action_button("setup-card-dismiss", &crate::i18n::translate("workspace.left_panel.dismiss", "Dismiss"), crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::DismissSetupCard { root: root.clone() }),
             ],
         ),
         Card::ReadyToRun { root, init_steps } => (
-            format!("Trusted setup script ready — {} to prepare this workspace.", steps(*init_steps)),
-            vec![action_button("setup-card-run", "Run setup", crate::machine_ui::Variant::Primary, super::super::action::WorkspaceAction::RunSetup { root: root.clone() })],
+            crate::i18n::translate_fmt("workspace.left_panel.ready-to-run", "Trusted setup script ready — {steps} to prepare this workspace.", &[("steps", &steps(*init_steps))]),
+            vec![action_button("setup-card-run", &crate::i18n::translate("workspace.left_panel.run-setup", "Run setup"), crate::machine_ui::Variant::Primary, super::super::action::WorkspaceAction::RunSetup { root: root.clone() })],
         ),
         Card::Running { root } => (
-            "Running setup…".to_string(),
-            vec![action_button("setup-card-review", "Review setup", crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::ReviewSetup { root: root.clone() })],
+            crate::i18n::translate("workspace.left_panel.running-setup", "Running setup…"),
+            vec![action_button("setup-card-review", &crate::i18n::translate("workspace.left_panel.review-setup", "Review setup"), crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::ReviewSetup { root: root.clone() })],
         ),
         Card::Failed { root, init_steps, detail } => (
-            format!("Setup failed after {}: {detail}", steps(*init_steps)),
+            crate::i18n::translate_fmt("workspace.left_panel.setup-failed", "Setup failed after {steps}: {detail}", &[("steps", &steps(*init_steps)), ("detail", detail.as_str())]),
             vec![
-                action_button("setup-card-review", "Review setup", crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::ReviewSetup { root: root.clone() }),
-                action_button("setup-card-run", "Run again", crate::machine_ui::Variant::Primary, super::super::action::WorkspaceAction::RunSetup { root: root.clone() }),
+                action_button("setup-card-review", &crate::i18n::translate("workspace.left_panel.review-setup", "Review setup"), crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::ReviewSetup { root: root.clone() }),
+                action_button("setup-card-run", &crate::i18n::translate("workspace.left_panel.run-again", "Run again"), crate::machine_ui::Variant::Primary, super::super::action::WorkspaceAction::RunSetup { root: root.clone() }),
             ],
         ),
         Card::RemoteRecipeNotice { root, recipe, init_steps } => (
             if *init_steps > 0 {
-                format!("Environment recipe “{recipe}” runs in a terminal on this machine, with {} — it can't run automatically here.", steps(*init_steps))
+                crate::i18n::translate_fmt("workspace.left_panel.remote-recipe-steps", "Environment recipe “{recipe}” runs in a terminal on this machine, with {steps} — it can't run automatically here.", &[("recipe", recipe.as_str()), ("steps", &steps(*init_steps))])
             } else {
-                format!("Environment recipe “{recipe}” runs in a terminal on this machine — it can't run automatically here.")
+                crate::i18n::translate_fmt("workspace.left_panel.remote-recipe", "Environment recipe “{recipe}” runs in a terminal on this machine — it can't run automatically here.", &[("recipe", recipe.as_str())])
             },
             vec![
-                action_button("setup-card-review", "Review setup", crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::ReviewSetup { root: root.clone() }),
-                action_button("setup-card-run", "Run in terminal", crate::machine_ui::Variant::Primary, super::super::action::WorkspaceAction::RunSetup { root: root.clone() }),
-                action_button("setup-card-dismiss", "Dismiss", crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::DismissSetupCard { root: root.clone() }),
+                action_button("setup-card-review", &crate::i18n::translate("workspace.left_panel.review-setup", "Review setup"), crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::ReviewSetup { root: root.clone() }),
+                action_button("setup-card-run", &crate::i18n::translate("workspace.left_panel.run-in-terminal", "Run in terminal"), crate::machine_ui::Variant::Primary, super::super::action::WorkspaceAction::RunSetup { root: root.clone() }),
+                action_button("setup-card-dismiss", &crate::i18n::translate("workspace.left_panel.dismiss", "Dismiss"), crate::machine_ui::Variant::Secondary, super::super::action::WorkspaceAction::DismissSetupCard { root: root.clone() }),
             ],
         ),
     };
@@ -275,7 +269,7 @@ pub(super) fn render_setup_card(
                 .with_child(render_icon(AppIcon::Server, theme.accent, 13.0))
                 .with_child(
                     Text::new(
-                        "Setup script".to_string(),
+                        crate::i18n::translate("workspace.left_panel.setup-script", "Setup script"),
                         ui,
                         crate::theme::type_scale::body(),
                     )
@@ -421,7 +415,7 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
                         format!("launch-profile-{}-{label}", profile.name),
                     ),
                     None,
-                    label,
+                    if profile.running { crate::i18n::intern_label(crate::i18n::translate("workspace.common.stop", "Stop")) } else { crate::i18n::intern_label(crate::i18n::translate("workspace.left_panel.start", "Start")) },
                     variant,
                     crate::machine_ui::Size::Xs,
                     true,
@@ -477,17 +471,11 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
         // re-runs in that same tab).
         match action.state {
             ActionState::Running => {
-                row = row
-                    .with_child(crate::icons::render_spinner(
-                        props.script_spin_frame,
-                        theme.accent,
-                        12.0,
-                    ))
-                    .with_child(
-                        Text::new("Running".to_string(), ui, crate::theme::type_scale::small())
-                            .with_color(theme.sub_text())
-                            .finish(),
-                    );
+                row = row.with_child(crate::icons::render_spinner(
+                    props.script_spin_frame,
+                    theme.accent,
+                    12.0,
+                ));
             }
             ActionState::Finished { exit_code: Some(0) } => {
                 row = row.with_child(render_icon(AppIcon::CircleCheck, theme.ui_green(), 12.0));
@@ -499,7 +487,7 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
                     .with_child(render_icon(AppIcon::CircleX, theme.ui_red(), 12.0))
                     .with_child(
                         Text::new(
-                            format!("exit {code}"),
+                            crate::i18n::translate_fmt("workspace.left_panel.exit-code", "exit {code}", &[("code", &code.to_string())]),
                             ui,
                             crate::theme::type_scale::small(),
                         )
@@ -511,12 +499,29 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
                 row = row
                     .with_child(render_icon(AppIcon::CircleX, theme.ui_red(), 12.0))
                     .with_child(
-                        Text::new("Failed".to_string(), ui, crate::theme::type_scale::small())
+                        Text::new(crate::i18n::translate("workspace.left_panel.failed", "Failed"), ui, crate::theme::type_scale::small())
                             .with_color(theme.ui_red())
                             .finish(),
                     );
             }
             ActionState::Idle => {}
+        }
+        if let Some(tab_id) = action.terminal {
+            row = row.with_child(crate::machine_ui::button(
+                theme,
+                ui,
+                view_id,
+                sidebar_mouse(
+                    props.sidebar_mouse_states,
+                    format!("project-action-terminal-{}", action.id),
+                ),
+                Some(AppIcon::Terminal),
+                "",
+                crate::machine_ui::Variant::Ghost,
+                crate::machine_ui::Size::Xs,
+                true,
+                super::super::action::WorkspaceAction::SelectTab { tab_id },
+            ));
         }
         if action.preview_url.is_some() {
             row = row.with_child(crate::machine_ui::button(
@@ -547,7 +552,7 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
                 format!("project-action-{}-{label}", action.id),
             ),
             None,
-            label,
+            if action.running { crate::i18n::intern_label(crate::i18n::translate("workspace.common.stop", "Stop")) } else { crate::i18n::intern_label(crate::i18n::translate("workspace.left_panel.run", "Run")) },
             variant,
             crate::machine_ui::Size::Xs,
             true,
@@ -570,7 +575,7 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new("Run dev".to_string(), ui, crate::theme::type_scale::body())
+                        Text::new(crate::i18n::translate("workspace.left_panel.run-dev", "Run dev"), ui, crate::theme::type_scale::body())
                             .with_color(theme.main_text())
                             .soft_wrap(false)
                             .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
@@ -584,7 +589,7 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
                     view_id,
                     sidebar_mouse(props.sidebar_mouse_states, "dev-script-fallback-run"),
                     None,
-                    "Run",
+                    &crate::i18n::translate("workspace.left_panel.run", "Run"),
                     crate::machine_ui::Variant::Primary,
                     crate::machine_ui::Size::Xs,
                     true,
@@ -608,7 +613,7 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
                     Expanded::new(
                         1.0,
                         Text::new(
-                            "Add script".to_string(),
+                            crate::i18n::translate("workspace.left_panel.add-script", "Add script"),
                             ui,
                             crate::theme::type_scale::body(),
                         )
@@ -625,7 +630,7 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
                     view_id,
                     sidebar_mouse(props.sidebar_mouse_states, "project-action-add"),
                     Some(AppIcon::Plus),
-                    "Add",
+                    &crate::i18n::translate("workspace.left_panel.add", "Add"),
                     crate::machine_ui::Variant::Ghost,
                     crate::machine_ui::Size::Xs,
                     true,
@@ -648,7 +653,7 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
                         Expanded::new(
                             1.0,
                             Text::new(
-                                "Setup script".to_string(),
+                                crate::i18n::translate("workspace.left_panel.setup-script", "Setup script"),
                                 ui,
                                 crate::theme::type_scale::body(),
                             )
@@ -664,7 +669,7 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
                         view_id,
                         sidebar_mouse(props.sidebar_mouse_states, "setup-card-restore"),
                         None,
-                        "Show",
+                        &crate::i18n::translate("teams.details.show", "Show"),
                         crate::machine_ui::Variant::Ghost,
                         crate::machine_ui::Size::Xs,
                         true,

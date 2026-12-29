@@ -11,6 +11,7 @@
 //! - persistence of projects (workspace_store)
 //!
 //! Blocks here are impl WorkspaceView: same type, same behavior.
+use crate::workspace::ErrorNotice;
 
 use super::share_sheet;
 use super::viewer_bar;
@@ -25,6 +26,7 @@ use crate::realtime::manager::{SessionManager, SessionManagerEvent};
 use crate::settings::AccountStore;
 use crate::settings::{SettingsEvent, SettingsView};
 use crate::setup::UiSettings;
+use crate::terminal::view::agent_launch_choices::command_with_access;
 use crate::terminal::{TerminalEvent, TerminalView};
 use crate::theme::{
     Theme, DEFAULT_LEFT_PANEL_WIDTH, DEFAULT_RIGHT_PANEL_WIDTH, HEADER_BAR_HEIGHT, MIN_PANEL_WIDTH,
@@ -144,62 +146,28 @@ impl WorkspaceView {
         team: Option<String>,
         ctx: &mut ViewContext<Self>,
     ) {
+        use dragent_host::naming::{Answer, Names};
         let worktree = root.clone();
         ctx.spawn(
             async move {
-                let names = super::project_workspace_creation::agent_names(&prompt, agent).await?;
+                let names = match super::naming::names_for(&prompt, agent, &worktree).await? {
+                    Answer::Names(names) => super::naming::shaped(names),
+                    // Named once the person says more.
+                    Answer::Unclear => super::naming::shaped(Names {
+                        title: super::naming::new_work(),
+                        branch: Some(super::naming::new_branch()),
+                    }),
+                };
                 let title = names.title.clone();
-                let desired = crate::settings::git_consumers::final_branch_name(&names.branch);
-                let _ = tokio::task::spawn_blocking(move || {
-                    if let Err(reason) = super::project_workspace_creation::rename_worktree_branch(
-                        &worktree, &branch, &desired,
-                    ) {
-                        log::info!("[workspace] keeping branch name: {reason}");
-                    }
-                    if let Some(team) = team {
-                        let renamed = dragent_host::HostClient::ensure_host().and_then(|client| {
-                            client.team(dragent_host::team::TeamRequest::SetTitle {
-                                team,
-                                title: names.title,
-                            })
-                        });
-                        if let Err(error) = renamed {
-                            log::info!("[workspace] keeping the team's title: {error}");
-                        }
-                    }
-                })
-                .await;
+                let _ = tokio::task::spawn_blocking(move || super::naming::carry_out(&worktree, &branch, team, &names)).await;
                 Some(title)
             },
             move |view, title, ctx| {
                 let Some(title) = title else {
                     return;
                 };
-                let root = root.canonicalize().unwrap_or(root);
-                // A linked worktree's HEAD lives in the main repository's `.git`, outside
-                // what a pane's file watcher sees, so a rename has to be announced.
-                view.on_branch_changed(&root, None, None, ctx);
-                let Some(workspace) = view
-                    .workspaces
-                    .iter_mut()
-                    .find(|workspace| workspace.root == root)
-                else {
-                    return;
-                };
-                let renamed_by_person = shown_title
-                    .as_deref()
-                    .is_some_and(|shown| workspace.title != shown);
-                if renamed_by_person {
-                    return;
-                }
-                workspace.title = title;
-                let record = workspace.clone();
-                view.persistence_writer.send(
-                    dragent_persistence::ModelEvent::RecordLocalWorkspace(record),
-                );
-                view.sync_window_title(ctx);
-                view.save_session(ctx);
-                ctx.notify();
+                let as_shown = |held: &str| shown_title.as_deref().is_none_or(|shown| held == shown);
+                view.workspace_named(&root, title, as_shown, ctx);
             },
         );
     }
@@ -227,6 +195,7 @@ impl WorkspaceView {
         let remote_team_lead = lead_of.is_some() && machine.is_some();
         // A shell on another machine can't read a prompt file written here.
         let local = machine.is_none();
+        let as_chat = self.prompt_as_chat();
         let launch_command = if agent == super::action::PromptAgent::Dragent {
             None
         } else if let Some(machine) = &machine {
@@ -250,10 +219,7 @@ impl WorkspaceView {
             let Some(command) = super::action_projects::prompt_agent_interactive_command(agent)
             else {
                 self.prompt_installed_agents.remove(&agent);
-                self.project_start_error = Some(format!(
-                    "{} is not installed. Select it again to open the installer.",
-                    agent.label()
-                ));
+                self.project_start_error = Some(crate::i18n::translate_fmt("workspace.action_projects.dispatch_prompt.agent-not-installed-select-again", "{agent} is not installed. Select it again to open the installer.", &[("agent", agent.label())]));
                 ctx.notify();
                 return;
             };
@@ -278,20 +244,30 @@ impl WorkspaceView {
                 }
             }
         }
-        if let (Some(config), Some(effort)) = (&mut launch_command, &self.prompt_effort) {
+        if let (Some(config), Some(access)) = (&mut launch_command, self.prompt_access) {
+            let provider = agent.command_key();
+            for command in [&mut config.command, &mut config.prompt_command] {
+                if let Some(with) = command_with_access(command, provider, access) {
+                    *command = with;
+                }
+            }
+        }
+        // The screen showed a level: the agent must work at that one.
+        let effort = self.prompt_effort_to_start();
+        if let (Some(config), Some(effort)) = (&mut launch_command, &effort) {
             let provider_key = agent
                 .cli()
                 .map(str::to_string)
                 .unwrap_or_else(|| agent.command_key().to_string());
-            config.command = super::action_workspace_tabs::apply_picker_launch_flags(
-                &config.command,
-                &provider_key,
-                &super::agent_launch_picker::AgentLaunchExtras {
-                    chat: false,
-                    model: None,
-                    effort: Some(effort.clone()),
-                },
-            );
+            let extras = super::agent_launch_picker::AgentLaunchExtras {
+                model: self.prompt_lead_model.clone().or_else(|| self.prompt_model.clone()),
+                effort: Some(effort.clone()),
+            };
+            for command in [&mut config.command, &mut config.prompt_command] {
+                if !command.trim().is_empty() {
+                    *command = super::action_workspace_tabs::apply_picker_effort(command, &provider_key, &extras);
+                }
+            }
         }
         if let (Some(machine), Some(config)) = (&machine, &mut launch_command) {
             config.command = machine.launch_line(&config.command);
@@ -324,7 +300,7 @@ impl WorkspaceView {
         self.prompt_voice_gen = self.prompt_voice_gen.wrapping_add(1);
 
         if agent == super::action::PromptAgent::Dragent {
-            if let Some(effort) = &self.prompt_effort {
+            if let Some(effort) = &effort {
                 let mut settings = crate::settings::AppSettings::load();
                 settings.selected_effort = match effort.as_str() {
                     "low" => crate::settings::AgentEffort::Low,
@@ -335,7 +311,14 @@ impl WorkspaceView {
                 settings.save();
             }
         }
-        let tab = if agent == super::action::PromptAgent::Dragent {
+        let tab = if as_chat {
+            let files = attachments
+                .iter()
+                .filter_map(|file| file.any_path())
+                .map(PathBuf::from)
+                .collect();
+            self.prompt_chat_tab(root.clone(), prompt.clone(), files, lead_of.clone(), ctx)
+        } else if agent == super::action::PromptAgent::Dragent {
             self.create_agent_tab_at(ctx, Some(root.clone()))
         } else {
             self.create_tab_with_cwd(
@@ -349,7 +332,7 @@ impl WorkspaceView {
         let tab_id = tab.id;
         let terminal = match &tab.pane {
             WorkspacePane::Terminal(terminal) => Some(terminal.clone()),
-            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) => None,
+            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) | WorkspacePane::Chat(_) => None,
         };
         // Register the lead and its model before delivering its first prompt.
         let team_lead = lead_of.map(|team| (team, tab.pane.pane_uuid(ctx).to_string()));
@@ -357,7 +340,8 @@ impl WorkspaceView {
             self.prompt_team = false;
         }
         let mut tab = tab;
-        tab.custom_label = Some(workspace_name);
+        // A chat is named after what it is about.
+        tab.custom_label = (!as_chat).then_some(workspace_name);
         // Bind the session to the launched agent's registry identity so
         // tabs, rail, and input editor resolve it without re-detection —
         // and so restores keep it after restart.
@@ -367,7 +351,7 @@ impl WorkspaceView {
         // chosen in the composer) so the session starts signed in as
         // that account; an inherited default that no longer resolves
         // falls back to system login instead of erroring.
-        if machine.is_none() && agent != super::action::PromptAgent::Dragent {
+        if !as_chat && machine.is_none() && agent != super::action::PromptAgent::Dragent {
             let resolve_with = |choice: &dragent_host::agent_accounts::Selection| {
                 dragent_host::agent_accounts::Registry::load_cached().and_then(|r| {
                     let project = dragent_host::agent_accounts::project_for(&root, &r)
@@ -385,12 +369,12 @@ impl WorkspaceView {
                         match resolve_with(&dragent_host::agent_accounts::Selection::System) {
                             Ok(binding) => Some(binding),
                             Err(_) => {
-                                self.show_error_notice("Provider accounts", error, ctx);
+                                self.show_error_notice(ErrorNotice::ProviderAccounts, error, ctx);
                                 return;
                             }
                         }
                     } else {
-                        self.show_error_notice("Provider accounts", error, ctx);
+                        self.show_error_notice(ErrorNotice::ProviderAccounts, error, ctx);
                         return;
                     }
                 }
@@ -399,7 +383,7 @@ impl WorkspaceView {
                 if let Err(error) =
                     dragent_host::agent_sessions::stage_account(tab.pane.pane_uuid(ctx), &binding)
                 {
-                    self.show_error_notice("Provider accounts", error, ctx);
+                    self.show_error_notice(ErrorNotice::ProviderAccounts, error, ctx);
                     return;
                 }
                 crate::remote_agent_sync::push_state_file(
@@ -416,8 +400,6 @@ impl WorkspaceView {
         self.document_terminal_visible = false;
         self.project_start_visible = false;
         self.project_start_error = None;
-        self.right_panel_visible = true;
-        self.right_panel_user_closed = false;
         self.switch_workspace_work_for_tab(tab_id, ctx);
         self.set_active_terminal_sticky_headers(true, ctx);
         self.update_active_pane(ctx);
@@ -500,7 +482,7 @@ impl WorkspaceView {
                             move |view, registered, ctx| match registered {
                                 Ok(()) => ctx.update_view(&terminal, submit),
                                 Err(error) => view.show_error_notice(
-                                    "Couldn't start coordination lead",
+                                    ErrorNotice::CouldntStartCoordinationLead,
                                     error,
                                     ctx,
                                 ),
@@ -535,7 +517,7 @@ impl WorkspaceView {
                             Ok(DevelopmentResponse::Accounts(AccountsResponse::LaunchEnv(env))) => {
                                 Ok(env)
                             }
-                            Ok(other) => Err(format!("unexpected development response: {other:?}")),
+                            Ok(other) => Err(crate::i18n::translate_fmt("workspace.past_sessions.unexpected-development-response", "unexpected development response: {response}", &[("response", &format!("{other:?}"))])),
                             Err(error) => Err(error),
                         }
                     },
@@ -549,7 +531,7 @@ impl WorkspaceView {
                                     // login (direct submit, no env prefix).
                                     run_submit(view, ctx, None);
                                 } else {
-                                    view.show_error_notice("Provider accounts", error, ctx);
+                                    view.show_error_notice(ErrorNotice::ProviderAccounts, error, ctx);
                                 }
                             }
                         }
@@ -643,6 +625,9 @@ impl WorkspaceView {
         // A remote stand-in may have no local folder yet; its machine
         // decides, so remote roots count without a local `is_dir`.
         let usable = |root: &PathBuf| crate::remote_fs::is_remote(root) || root.is_dir();
+        if let Some(place) = self.waiting_place().filter(|_| !self.settings_open) {
+            return place.project.clone();
+        }
         if self.project_start_visible {
             return self.selected_project_root().filter(|root| usable(root));
         }
@@ -652,6 +637,9 @@ impl WorkspaceView {
                 .clone()
                 .or_else(|| self.selected_project_root())
                 .filter(|root| usable(root));
+        }
+        if self.home_in_front() {
+            return None;
         }
         // A standalone terminal has no project association. Recently opened
         // folders must not turn it into a project workspace.
@@ -911,9 +899,7 @@ impl WorkspaceView {
             Some(config.command.trim().to_string())
         });
         if binary.is_some() && command.is_none() {
-            self.project_start_error = Some(format!(
-                "{label} is not installed. Select it from the agent menu to install it."
-            ));
+            self.project_start_error = Some(crate::i18n::translate_fmt("workspace.view_projects.label-not-installed", "{label} is not installed. Select it from the agent menu to install it.", &[("label", label)]));
             ctx.notify();
             return;
         }
@@ -936,7 +922,7 @@ impl WorkspaceView {
         }
         let terminal = match &new_tab.pane {
             WorkspacePane::Terminal(terminal) => Some(terminal.clone()),
-            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) => None,
+            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) | WorkspacePane::Chat(_) => None,
         };
         self.tabs.push(new_tab);
         self.active_tab_id = new_tab_id;
@@ -1094,7 +1080,7 @@ impl WorkspaceView {
         }
         let Some(root) = self.selected_project_root() else {
             self.prompt_link_loading = false;
-            self.prompt_link_error = Some("Choose a project first.".into());
+            self.prompt_link_error = Some(crate::i18n::translate("workspace.view_projects.choose-a-project-first", "Choose a project first.").into());
             ctx.notify();
             return;
         };
@@ -1115,7 +1101,7 @@ impl WorkspaceView {
                             super::project_links::search(kind, &root, &query)
                         })
                         .await
-                        .map_err(|error| format!("Search could not finish: {error}"))?
+                        .map_err(|error| crate::i18n::translate_fmt("workspace.view_projects.search-could-not-finish", "Search could not finish: {error}", &[("error", &error.to_string())]))?
                     },
                     move |view,
                           result: Result<Vec<super::project_links::PromptLink>, String>,

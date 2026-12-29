@@ -178,7 +178,11 @@ impl super::core::AgentController {
                     ..
                 } = &mut block.kind
                 {
-                    *status = crate::block::ToolStepStatus::Done;
+                    *status = if ev.tool_is_error.unwrap_or(false) {
+                        crate::block::ToolStepStatus::Error
+                    } else {
+                        crate::block::ToolStepStatus::Done
+                    };
                     *result_summary = ev.result_summary;
                     *duration_ms = ev.duration_ms;
                     if captured_diff.is_some() {

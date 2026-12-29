@@ -398,7 +398,10 @@ pub(crate) fn sidebar_project_label(root: &Path) -> String {
     if root == sessions
         || canonical_sessions_root(&sessions).is_some_and(|canonical| root == canonical)
     {
-        return "Sessions".to_string();
+        return crate::i18n::translate("workspace.project_naming.sessions", "Sessions");
+    }
+    if super::home::is_home(root) {
+        return super::home::title();
     }
     // A name set for this project (Edit project, or Project settings) wins;
     // an empty one falls back to the folder name.

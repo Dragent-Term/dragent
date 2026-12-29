@@ -236,6 +236,10 @@ impl TerminalView {
         {
             return;
         }
+        if self.suggests() {
+            self.suggest_fix(context.block_id, true, ctx);
+            return;
+        }
         let idle = self.self_heal_store.read(ctx, |store, _| {
             matches!(
                 store.state(context.block_id),

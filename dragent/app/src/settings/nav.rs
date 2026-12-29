@@ -22,7 +22,7 @@ use crate::theme::Theme;
 
 use super::action::{SettingsAction, SettingsSection};
 use super::settings_view::SettingsView;
-use super::widgets::{nav_divider, nav_item, nav_section_label, nav_umbrella_header, NAV_WIDTH};
+use super::widgets::{nav_item, nav_section_label, nav_umbrella_header, NAV_WIDTH};
 use crate::icons::{render_icon, AppIcon};
 
 #[derive(Clone, Copy, Debug)]
@@ -35,6 +35,52 @@ struct NavItemMeta {
     /// `Some` for System group rows (rendered under a plain label).
     system: bool,
     keywords: &'static str,
+}
+
+/// Draw-time text for a nav row. The English in the table stays the source.
+fn nav_label(item: &NavItemMeta) -> String {
+    // Catalogue keys whose slug differs from the section id (the English
+    // there matches the label here word for word).
+    let key = match item.section {
+        SettingsSection::AgentGeneral => "settings.nav.behavior",
+        SettingsSection::AgentModels => "settings.nav.models-keys",
+        SettingsSection::AgentMcp => "settings.nav.mcp-servers",
+        SettingsSection::AgentSkills => "settings.nav.skills",
+        SettingsSection::AgentCommands => "settings.nav.commands",
+        SettingsSection::CodeIndex => "settings.nav.code-indexing",
+        SettingsSection::Billing => "settings.nav.billing-usage",
+        SettingsSection::AgentAccounts => {
+            return crate::i18n::translate("settings.nav.provider-accounts", "Provider accounts")
+        }
+        _ => return crate::i18n::translate(&format!("settings.nav.{}", item.section.key()), item.label),
+    };
+    crate::i18n::translate(key, item.label)
+}
+
+/// Whether settings search finds `item` for query `q`: its English words,
+/// its words in the active language, and its keywords all count.
+fn nav_matches(item: &NavItemMeta, q: &str) -> bool {
+    let haystack = format!(
+        "{} {} {} {} {}",
+        item.label,
+        nav_label(item),
+        item.umbrella.unwrap_or_default(),
+        umbrella_label(item.umbrella.unwrap_or_default()),
+        item.keywords
+    )
+    .to_lowercase();
+    q.split_whitespace().all(|word| haystack.contains(word))
+}
+
+/// Draw-time text for an umbrella header (`ToggleUmbrella` keeps the English id).
+fn umbrella_label(name: &str) -> String {
+    let slug = match name {
+        UMBRELLA_AGENT => "agent",
+        UMBRELLA_EDITOR => "editor-code",
+        UMBRELLA_ORG => "organisation",
+        _ => return name.to_string(),
+    };
+    crate::i18n::translate(&format!("settings.nav.umbrella-{slug}"), name)
 }
 
 const UMBRELLA_AGENT: &str = "Agent";
@@ -278,16 +324,21 @@ pub struct SearchEntry {
     pub keywords: &'static str,
 }
 
-/// Every page in the Settings navigation, in its order.
+/// Every page in the Settings navigation, in its order. Titles and groups
+/// are translated when asked for; keywords stay English search words.
 pub fn search_entries() -> Vec<SearchEntry> {
     NAV_ITEMS
         .iter()
         .map(|item| SearchEntry {
             section: item.section,
-            title: item.label,
-            group: item
-                .umbrella
-                .unwrap_or(if item.system { "System" } else { "General" }),
+            title: crate::i18n::intern_label(nav_label(item)),
+            group: match item.umbrella {
+                Some(umbrella) => crate::i18n::intern_label(umbrella_label(umbrella)),
+                None if item.system => {
+                    crate::i18n::intern_label(crate::i18n::translate("settings.nav.section-system", "System"))
+                }
+                None => crate::i18n::intern_label(crate::i18n::translate("settings.nav.general", "General")),
+            },
             keywords: item.keywords,
         })
         .collect()
@@ -301,23 +352,17 @@ fn render_item(
     item: &NavItemMeta,
     section: SettingsSection,
     hover_prefix: &str,
-    indented: bool,
 ) -> Box<dyn Element> {
-    let el = nav_item(
+    nav_item(
         theme,
         ui_font,
         id,
         view.hover(&format!("{hover_prefix}_{:?}", item.section)),
-        item.label,
+        &nav_label(item),
         item.icon,
         item.section,
         section == item.section,
-    );
-    if indented {
-        Container::new(el).with_padding_left(12.0).finish()
-    } else {
-        el
-    }
+    )
 }
 
 pub fn render_nav(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
@@ -339,14 +384,7 @@ pub fn render_nav(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         // pattern, Warp match-count spirit).
         let mut match_count = 0;
         for item in NAV_ITEMS {
-            let haystack = format!(
-                "{} {} {}",
-                item.label,
-                item.umbrella.unwrap_or_default(),
-                item.keywords
-            )
-            .to_lowercase();
-            if q.split_whitespace().all(|word| haystack.contains(word)) {
+            if nav_matches(item, &q) {
                 match_count += 1;
                 list_col = list_col.with_child(render_item(
                     view,
@@ -356,7 +394,6 @@ pub fn render_nav(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                     item,
                     section,
                     "nav_search",
-                    false,
                 ));
             }
         }
@@ -364,11 +401,11 @@ pub fn render_nav(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             list_col = list_col.with_child(
                 Container::new(
                     Text::new(
-                        "No matches".to_string(),
+                        crate::i18n::translate("settings.nav.no-matches", "No matches").to_string(),
                         ui_font,
                         crate::theme::type_scale::body(),
                     )
-                    .with_color(theme.disabled_text())
+                    .with_color(theme.sub_text())
                     .finish(),
                 )
                 .with_uniform_padding(10.0)
@@ -381,33 +418,32 @@ pub fn render_nav(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             if item.umbrella.is_none() && !item.system && item.section != SettingsSection::Machines
             {
                 list_col = list_col.with_child(render_item(
-                    view, theme, ui_font, id, item, section, "nav_top", false,
+                    view, theme, ui_font, id, item, section, "nav_top",
                 ));
             }
         }
 
         // Umbrellas (Warp pattern): collapsible header + indented children.
         for umbrella in UMBRELLAS {
-            list_col = list_col.with_child(nav_divider(theme));
             let expanded = !view.collapsed_umbrellas.contains(umbrella);
             let child_active = NAV_ITEMS
                 .iter()
                 .any(|item| item.umbrella == Some(*umbrella) && item.section == section);
-            list_col = list_col.with_child(nav_umbrella_header(
+            list_col = list_col.with_child(Container::new(nav_umbrella_header(
                 theme,
                 ui_font,
                 id,
                 view.hover(&format!("nav_umbrella_{umbrella}")),
-                umbrella,
+                &umbrella_label(umbrella),
                 expanded,
                 child_active,
                 SettingsAction::ToggleUmbrella(umbrella),
-            ));
+            )).with_padding_top(10.0).finish());
             if expanded {
                 for item in NAV_ITEMS {
                     if item.umbrella == Some(*umbrella) {
                         list_col = list_col.with_child(render_item(
-                            view, theme, ui_font, id, item, section, "nav_umb", true,
+                            view, theme, ui_font, id, item, section, "nav_umb",
                         ));
                     }
                 }
@@ -415,8 +451,7 @@ pub fn render_nav(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         }
 
         // Remote label group (Settings → Remote → Machines).
-        list_col = list_col.with_child(nav_divider(theme));
-        list_col = list_col.with_child(nav_section_label(theme, ui_font, "Remote"));
+        list_col = list_col.with_child(nav_section_label(theme, ui_font, &crate::i18n::translate("settings.nav.section-remote", "Remote")));
         for item in NAV_ITEMS {
             if item.section == SettingsSection::Machines {
                 list_col = list_col.with_child(render_item(
@@ -427,18 +462,16 @@ pub fn render_nav(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                     item,
                     section,
                     "nav_remote",
-                    false,
                 ));
             }
         }
 
         // System label group.
-        list_col = list_col.with_child(nav_divider(theme));
-        list_col = list_col.with_child(nav_section_label(theme, ui_font, "System"));
+        list_col = list_col.with_child(nav_section_label(theme, ui_font, &crate::i18n::translate("settings.nav.section-system", "System")));
         for item in NAV_ITEMS {
             if item.system {
                 list_col = list_col.with_child(render_item(
-                    view, theme, ui_font, id, item, section, "nav_sys", false,
+                    view, theme, ui_font, id, item, section, "nav_sys",
                 ));
             }
         }
@@ -457,7 +490,7 @@ pub fn render_nav(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     )
     .finish();
     let list = ConstrainedBox::new(list)
-        .with_max_height((view.pane_height() - 202.0).max(200.0))
+        .with_max_height((view.pane_height() - 152.0).max(200.0))
         .finish();
     col = col.with_child(list);
 
@@ -482,7 +515,7 @@ fn nav_brand_header(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                     .with_child(render_icon(AppIcon::ArrowLeft, color, 15.0))
                     .with_child(
                         Text::new(
-                            "Back".to_string(),
+                            crate::i18n::translate("settings.nav.back", "Back"),
                             ui_font,
                             crate::theme::type_scale::body(),
                         )
@@ -531,7 +564,7 @@ fn nav_brand_header(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         .with_child(logo_box)
         .with_child(
             Text::new(
-                "Settings".to_string(),
+                crate::i18n::translate("settings.nav.settings-title", "Settings").to_string(),
                 ui_font,
                 crate::theme::type_scale::heading(),
             )
@@ -659,7 +692,7 @@ pub fn render_nav_rail(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         let selected = section == item.section;
         let icon = crate::settings::widgets::map_icon_str(item.icon);
         let target = item.section;
-        let label = item.label.to_string();
+        let label = nav_label(&item);
         list_col = list_col.with_child(Box::new(
             Hoverable::new(
                 view.hover(&format!("nav_rail_{:?}", item.section)),
@@ -733,7 +766,7 @@ pub fn render_nav_rail(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 rail_tooltip(
                     button,
                     state.is_hovered(),
-                    "Back".to_string(),
+                    crate::i18n::translate("settings.nav.back", "Back").to_string(),
                     theme,
                     ui_font,
                 )
@@ -764,4 +797,34 @@ pub fn render_nav_rail(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             }),
         ))
         .finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(section: SettingsSection) -> &'static NavItemMeta {
+        NAV_ITEMS.iter().find(|i| i.section == section).unwrap()
+    }
+
+    #[test]
+    fn search_finds_a_page_by_its_german_and_english_words() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("de");
+        let appearance = item(SettingsSection::Appearance);
+        assert_eq!(nav_label(appearance), "Aussehen");
+        // The remapped catalogue key resolves too.
+        assert_ne!(nav_label(item(SettingsSection::AgentGeneral)), "Behavior");
+        // Settings search finds the page by either language's words.
+        assert!(nav_matches(appearance, "aussehen"));
+        assert!(nav_matches(appearance, "appearance"));
+        assert!(!nav_matches(appearance, "aussehen xyzzy"));
+        // The palette entry shows the translated title.
+        let entry = search_entries()
+            .into_iter()
+            .find(|e| e.section == SettingsSection::Appearance)
+            .unwrap();
+        assert_eq!(entry.title, "Aussehen");
+        crate::i18n::set_main_ui_language("en");
+    }
 }

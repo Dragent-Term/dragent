@@ -60,8 +60,14 @@ pub const ANSWER_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Queue `request` in `folder`; returns its id.
 pub fn submit(folder: &Path, request: Request) -> Result<String, String> {
-    std::fs::create_dir_all(folder)
-        .map_err(|error| format!("couldn't create {}: {error}", folder.display()))?;
+    std::fs::create_dir_all(folder).map_err(|error| {
+        let folder_display = folder.display().to_string();
+        crate::i18n::translate_fmt(
+            "cli.requests.couldn-t-create-folder-error",
+            "couldn't create {folder}: {error}",
+            &[("folder", &folder_display), ("error", &error.to_string())],
+        )
+    })?;
     prune_answers(folder, ANSWER_TTL);
     #[cfg(unix)]
     {
@@ -74,8 +80,13 @@ pub fn submit(folder: &Path, request: Request) -> Result<String, String> {
         request,
     };
     let bytes = serde_json::to_vec(&envelope).map_err(|error| error.to_string())?;
-    write_private(&folder.join(format!("{id}.json")), &bytes)
-        .map_err(|error| format!("couldn't queue the request: {error}"))?;
+    write_private(&folder.join(format!("{id}.json")), &bytes).map_err(|error| {
+        crate::i18n::translate_fmt(
+            "cli.requests.couldn-t-queue-the-request-error",
+            "couldn't queue the request: {error}",
+            &[("error", &error.to_string())],
+        )
+    })?;
     Ok(id)
 }
 
@@ -186,9 +197,15 @@ pub fn claim_all(folder: &Path) -> Vec<(String, Request)> {
                         dragent_host::outcome::Failure::new(
                             dragent_host::outcome::Status::Unsupported,
                             "app_too_old",
-                            "This version of Dragent doesn't know that command. Update Dragent and try again.",
+                            crate::i18n::translate(
+                                "cli.requests.this-version-of-dragent-doesn-t-know-t",
+                                "This version of Dragent doesn't know that command. Update Dragent and try again.",
+                            ),
                         )
-                        .next("Update the Dragent app, then run the command again."),
+                        .next(crate::i18n::translate(
+                            "cli.requests.update-the-dragent-app-then-run-the-comma",
+                            "Update the Dragent app, then run the command again.",
+                        )),
                     ),
                 );
             }
@@ -204,7 +221,10 @@ pub fn claim_all(folder: &Path) -> Vec<(String, Request)> {
         }
     }
     claimed.sort_by_key(|(created, ..)| *created);
-    claimed.into_iter().map(|(_, id, request)| (id, request)).collect()
+    claimed
+        .into_iter()
+        .map(|(_, id, request)| (id, request))
+        .collect()
 }
 
 /// App side: answer a claimed request.
@@ -235,6 +255,9 @@ mod tests {
             tags: Vec::new(),
             model: None,
             background: false,
+            chat: false,
+            full_access: false,
+            team: None,
         }
     }
 
@@ -248,7 +271,10 @@ mod tests {
         assert_eq!(first, vec![(id.clone(), create("fix the tests"))]);
         assert!(claim_all(folder.path()).is_empty(), "claimed only once");
         assert!(claimed(folder.path(), &id));
-        assert!(!withdraw(folder.path(), &id), "a claimed request can't be withdrawn");
+        assert!(
+            !withdraw(folder.path(), &id),
+            "a claimed request can't be withdrawn"
+        );
 
         respond(
             folder.path(),
@@ -272,7 +298,11 @@ mod tests {
             created_at_ms: now_ms() - UNCLAIMED_TTL.as_millis() as u64 - 1_000,
             request: create("old"),
         };
-        std::fs::write(folder.path().join("old.json"), serde_json::to_vec(&stale).unwrap()).unwrap();
+        std::fs::write(
+            folder.path().join("old.json"),
+            serde_json::to_vec(&stale).unwrap(),
+        )
+        .unwrap();
         assert!(claim_all(folder.path()).is_empty());
         assert!(std::fs::read_dir(folder.path()).unwrap().next().is_none());
     }
@@ -280,7 +310,10 @@ mod tests {
     #[test]
     fn an_unknown_request_gets_an_answer() {
         let folder = tempfile::tempdir().unwrap();
-        let unknown = format!(r#"{{"created_at_ms":{},"request":{{"kind":"teleport"}}}}"#, now_ms());
+        let unknown = format!(
+            r#"{{"created_at_ms":{},"request":{{"kind":"teleport"}}}}"#,
+            now_ms()
+        );
         std::fs::write(folder.path().join("new.json"), unknown).unwrap();
         assert!(claim_all(folder.path()).is_empty());
         let response = take_response(folder.path(), "new").unwrap();
@@ -300,7 +333,11 @@ mod tests {
         assert_eq!(inspect(folder.path(), &id), State::InProgress);
         respond(folder.path(), &id, &Response::done());
         assert_eq!(inspect(folder.path(), &id), State::Done(Response::done()));
-        assert_eq!(inspect(folder.path(), &id), State::Done(Response::done()), "inspecting leaves it");
+        assert_eq!(
+            inspect(folder.path(), &id),
+            State::Done(Response::done()),
+            "inspecting leaves it"
+        );
         assert!(take_response(folder.path(), &id).is_some());
         assert_eq!(inspect(folder.path(), &id), State::Unknown);
         assert_eq!(inspect(folder.path(), "../../etc/passwd"), State::Unknown);

@@ -227,7 +227,7 @@ impl WorkspaceView {
                     ctx.update_model(&controller, |controller, mctx| {
                         controller.answer_user_question_text(
                             action_id,
-                            format!("Could not persist the question for the Principal: {error}"),
+                            crate::i18n::translate_fmt("workspace.view_attention.could-not-persist-question", "Could not persist the question for the Principal: {error}", &[("error", &error.to_string())]),
                             mctx,
                         )
                     });
@@ -452,13 +452,9 @@ impl WorkspaceView {
                     match result {
                         Ok(summary) => completion.change_summary = Some(summary),
                         Err(error) => {
-                            view.shape_coordination_error = Some(format!(
-                                "Could not capture isolated agent changes: {error}"
-                            ));
+                            view.shape_coordination_error = Some(crate::i18n::translate_fmt("workspace.view_attention.could-not-capture-changes", "Could not capture isolated agent changes: {error}", &[("error", &error.to_string())]));
                             completion.outcome = dragent_workspace_model::ExecutionAttemptStatus::Failed;
-                            completion.summary = format!(
-                                "Execution changes could not be captured safely: {error}"
-                            );
+                            completion.summary = crate::i18n::translate_fmt("workspace.view_attention.changes-could-not-be-captured", "Execution changes could not be captured safely: {error}", &[("error", &error.to_string())]);
                         }
                     }
                     // A writable worker that reports success with zero
@@ -494,10 +490,7 @@ impl WorkspaceView {
                         if empty_writable_success {
                             completion.outcome =
                                 dragent_workspace_model::ExecutionAttemptStatus::Failed;
-                            completion.summary = format!(
-                                "Blocked: the agent reported success but captured zero file changes in its isolated worktree. {}",
-                                completion.summary.trim()
-                            );
+                            completion.summary = crate::i18n::translate_fmt("workspace.view_attention.blocked-zero-changes", "Blocked: the agent reported success but captured zero file changes in its isolated worktree. {detail}", &[("detail", completion.summary.trim())]);
                         }
                     }
                     match view.workspace_execution_runtime.completion_command(
@@ -508,9 +501,7 @@ impl WorkspaceView {
                     ) {
                         Ok(command) => view.submit_workspace_runtime_command(command, ctx),
                         Err(error) => {
-                            view.shape_coordination_error = Some(format!(
-                                "Could not finish execution: {error}"
-                            ));
+                            view.shape_coordination_error = Some(crate::i18n::translate_fmt("workspace.view_attention.could-not-finish-execution", "Could not finish execution: {error}", &[("error", &error.to_string())]));
                         }
                     }
                     ctx.notify();
@@ -527,7 +518,7 @@ impl WorkspaceView {
                 Ok(command) => self.submit_workspace_runtime_command(command, ctx),
                 Err(error) => {
                     self.shape_coordination_error =
-                        Some(format!("Could not finish execution: {error}"));
+                        Some(crate::i18n::translate_fmt("workspace.view_attention.could-not-finish-execution", "Could not finish execution: {error}", &[("error", &error.to_string())]));
                 }
             }
         }
@@ -571,8 +562,10 @@ impl WorkspaceView {
             .find(|item| item.id == attention_item_id)
             .cloned()
         else {
-            self.shape_coordination_error =
-                Some("This attention item is no longer available.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_attention.this-attention-item-is-no-longer-available",
+                "This attention item is no longer available.",
+            ));
             ctx.notify();
             return;
         };
@@ -580,8 +573,10 @@ impl WorkspaceView {
             attention.status,
             AttentionStatus::Open | AttentionStatus::Acknowledged
         ) {
-            self.shape_coordination_error =
-                Some("This attention item has already been resolved.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_attention.this-attention-item-has-already-been-resolved",
+                "This attention item has already been resolved.",
+            ));
             ctx.notify();
             return;
         }
@@ -634,8 +629,10 @@ impl WorkspaceView {
         let project_id = self.workspace_state.project().id;
         let actor = ActorRef::local_user(project_id, None);
         if !attention.assigned_to.contains(&actor.id) {
-            self.shape_coordination_error =
-                Some("Only the assigned workspace owner can resolve this request.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_attention.only-the-assigned-workspace-owner-can-resolve-th",
+                "Only the assigned workspace owner can resolve this request.",
+            ));
             ctx.notify();
             return;
         }
@@ -685,8 +682,10 @@ impl WorkspaceView {
             .find(|item| item.id == attention_item_id)
             .cloned()
         else {
-            self.shape_coordination_error =
-                Some("This attention item is no longer available.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_attention.this-attention-item-is-no-longer-available",
+                "This attention item is no longer available.",
+            ));
             ctx.notify();
             return;
         };
@@ -694,8 +693,10 @@ impl WorkspaceView {
             attention.status,
             AttentionStatus::Open | AttentionStatus::Acknowledged
         ) {
-            self.shape_coordination_error =
-                Some("This attention item has already been resolved.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_attention.this-attention-item-has-already-been-resolved",
+                "This attention item has already been resolved.",
+            ));
             ctx.notify();
             return;
         }
@@ -794,20 +795,26 @@ impl WorkspaceView {
             .find(|item| item.id == attention_item_id)
             .cloned()
         else {
-            self.shape_coordination_error =
-                Some("This attention item is no longer available.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_attention.this-attention-item-is-no-longer-available",
+                "This attention item is no longer available.",
+            ));
             ctx.notify();
             return;
         };
         if attention.kind != AttentionKind::Permission {
-            self.shape_coordination_error =
-                Some("Standing approvals only apply to tool permission requests.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_attention.standing-approvals-only-apply-to-tool-permission",
+                "Standing approvals only apply to tool permission requests.",
+            ));
             ctx.notify();
             return;
         }
         let Some(tool_name) = self.attention_tool_name(&attention) else {
-            self.shape_coordination_error =
-                Some("Could not identify the tool behind this request.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_attention.could-not-identify-the-tool-behind-this-request",
+                "Could not identify the tool behind this request.",
+            ));
             ctx.notify();
             return;
         };
@@ -854,8 +861,10 @@ impl WorkspaceView {
             attention_item_id
         );
         let Some(work_item_id) = work_item_id else {
-            self.shape_coordination_error =
-                Some("This attention item is no longer available.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_attention.this-attention-item-is-no-longer-available",
+                "This attention item is no longer available.",
+            ));
             ctx.notify();
             return;
         };
@@ -865,8 +874,10 @@ impl WorkspaceView {
             .find(|tab| tab.work_item_id == Some(work_item_id))
             .map(|tab| tab.id)
         else {
-            self.shape_coordination_error =
-                Some("The work item for this request is not open in a tab.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_attention.the-work-item-for-this-request-is-not-open-in-a",
+                "The work item for this request is not open in a tab.",
+            ));
             ctx.notify();
             return;
         };

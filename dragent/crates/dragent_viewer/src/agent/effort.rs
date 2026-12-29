@@ -34,20 +34,20 @@ impl AgentEffort {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Default => "Auto",
-            Self::Low => "Low",
-            Self::Medium => "Medium",
-            Self::High => "High",
+            Self::Default => dragent_i18n::translate_static("viewer.effort.label.auto", "Auto"),
+            Self::Low => dragent_i18n::translate_static("viewer.effort.label.low", "Low"),
+            Self::Medium => dragent_i18n::translate_static("viewer.effort.label.medium", "Medium"),
+            Self::High => dragent_i18n::translate_static("viewer.effort.label.high", "High"),
         }
     }
 
     /// Hint shown under each option in the dropdown.
     pub fn subtitle(self) -> &'static str {
         match self {
-            Self::Default => "Let the model decide",
-            Self::Low => "Fastest and cheapest — short, scoped tasks",
-            Self::Medium => "Balanced depth and cost",
-            Self::High => "Deepest reasoning — slower, more tokens",
+            Self::Default => dragent_i18n::translate_static("viewer.effort.subtitle.let-the-model-decide", "Let the model decide"),
+            Self::Low => dragent_i18n::translate_static("viewer.effort.subtitle.fastest-and-cheapest-short-scoped-tasks", "Fastest and cheapest — short, scoped tasks"),
+            Self::Medium => dragent_i18n::translate_static("viewer.effort.subtitle.balanced-depth-and-cost", "Balanced depth and cost"),
+            Self::High => dragent_i18n::translate_static("viewer.effort.subtitle.deepest-reasoning-slower-more-tokens", "Deepest reasoning — slower, more tokens"),
         }
     }
 

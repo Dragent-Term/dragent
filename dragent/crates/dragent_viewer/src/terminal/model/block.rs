@@ -77,6 +77,10 @@ pub struct Block {
     /// Line count in the live emulator (O(1) proxy, avoids scanning the grid).
     pub live_line_count: usize,
 
+    /// Rows gone from the front of a finished command's output: those its
+    /// history dropped while it ran, and those over the finished limit.
+    pub cut_rows: usize,
+
     /// Immutable completion snapshot; `Some` after `set_completion`, `None` while running or pending.
     pub completion: Option<Arc<BlockContext>>,
 
@@ -168,6 +172,7 @@ impl Block {
                 configured_scrollback_lines(),
             ))),
             live_line_count: 0,
+            cut_rows: 0,
             completion: None,
             dir_entries: None,
             remote_filesystem: false,
@@ -242,6 +247,7 @@ impl Block {
         // Snapshot output from the live emulator then free it.
         if let Some(emu) = self.emulator.take() {
             let semantic_fallback = !self.uses_exact_colors();
+            self.cut_rows = emu.grid().evicted();
             let mut lines = crate::console::escape_parse::snapshot_emulator_semantic(&emu);
             // Unix: line 0 is the PTY echo of the submitted command; drop it
             // since the header already shows it.
@@ -260,15 +266,20 @@ impl Block {
                     .take_while(|l| l.plain_text().trim().is_empty())
                     .count();
                 lines.drain(0..leading_blanks);
+                self.cut_rows += leading_blanks;
             }
             // Keep a generous tail so long Codex/build responses remain usable,
             // while bounding one runaway command's retained memory.
             // Whole lines, not rows at the width the command ran at: the
             // renderer wraps them at the current width, both ways.
+            let line_starts: Vec<usize> = (0..lines.len())
+                .filter(|&row| row == 0 || !lines[row - 1].wrapped)
+                .collect();
             let mut lines = crate::console::escape_parse::join_soft_wrapped(lines);
-            let max = super::COMPLETED_BLOCK_MAX_LINES;
-            if lines.len() > max {
-                lines.drain(0..lines.len() - max);
+            let excess = lines.len().saturating_sub(super::COMPLETED_BLOCK_MAX_LINES);
+            if excess > 0 {
+                lines.drain(0..excess);
+                self.cut_rows += line_starts.get(excess).copied().unwrap_or(excess);
             }
             self.finished = Arc::new(FinishedRows::from_semantic_lines(&lines, semantic_fallback));
         }
@@ -332,7 +343,9 @@ pub fn live_primary_line_count(emu: &dragent_terminal::Emulator) -> usize {
     // only cursor_row clipped exactly that lower content and made the popup
     // appear pinned. Include the last visually occupied screen row, while still
     // excluding unused blank rows at the bottom for ordinary shell commands.
-    grid.scrollback_len() + (grid.cursor_row + 1).max(grid.screen_content_end())
+    // Rows past the history's cap are held only until a batch of them goes.
+    grid.scrollback_len() - grid.scrollback_overshoot()
+        + (grid.cursor_row + 1).max(grid.screen_content_end())
 }
 
 impl std::fmt::Debug for Block {

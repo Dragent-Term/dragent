@@ -225,6 +225,16 @@ impl Grid {
         self.scrollback.evicted
     }
 
+    /// Oldest scrollback rows past the cap, still held but not to be shown.
+    pub fn scrollback_overshoot(&self) -> usize {
+        self.scrollback.overshoot()
+    }
+
+    /// Rows that have left the shown history: evicted, or past the cap.
+    pub fn dropped_rows(&self) -> usize {
+        self.scrollback.evicted + self.scrollback.overshoot()
+    }
+
     /// Number of rows currently stored in the scrollback buffer.
     pub fn scrollback_len(&self) -> usize {
         self.scrollback.len()

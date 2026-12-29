@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, ScrollView, StyleSheet, View } from "react-native";
+import { useLingui } from "@lingui/react";
 import { AppText, Control, EmptyState, Icon, SearchField } from "../../components";
 import { useTheme } from "../../theme";
 import { spacing } from "../../theme/tokens";
@@ -31,6 +32,7 @@ export function FilesPanel({ rpc, root, onOpen }: {
   onOpen: (path: string) => void;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const [folder, setFolder] = useState(root);
   const [rows, setRows] = useState<readonly Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,13 +61,13 @@ export function FilesPanel({ rpc, root, onOpen }: {
         })
         .catch((failure: unknown) => {
           if (request.current !== id) return;
-          setError(messageOf(failure, "The desktop couldn't read this folder."));
+          setError(messageOf(failure, i18n._({ id: "workspace.files.read-error", message: "The desktop couldn't read this folder." })));
         });
     };
     // Typing a search waits a beat; opening a folder doesn't.
     const timer = setTimeout(run, searching ? 250 : 0);
     return () => clearTimeout(timer);
-  }, [rpc, root, folder, query, searching, attempt]);
+  }, [rpc, root, folder, query, searching, attempt, i18n]);
 
   const open = useCallback((row: Row) => {
     if (row.kind === "directory") {
@@ -79,7 +81,7 @@ export function FilesPanel({ rpc, root, onOpen }: {
   return (
     <View style={styles.flex}>
       <View style={styles.search}>
-        <SearchField label="Search files in this workspace" placeholder="Search files by name" value={query} onChangeText={setQuery} />
+        <SearchField label={i18n._({ id: "workspace.files.search-label", message: "Search files in this workspace" })} placeholder={i18n._({ id: "workspace.files.search-placeholder", message: "Search files by name" })} value={query} onChangeText={setQuery} />
       </View>
       {searching ? null : (
         <ScrollView
@@ -87,7 +89,7 @@ export function FilesPanel({ rpc, root, onOpen }: {
           showsHorizontalScrollIndicator={false}
           style={styles.crumbs}
           contentContainerStyle={styles.crumbsContent}
-          accessibilityLabel="Folder path"
+          accessibilityLabel={i18n._({ id: "workspace.files.folder-path", message: "Folder path" })}
         >
           {trail.map((crumb, index) => {
             const last = index === trail.length - 1;
@@ -96,7 +98,7 @@ export function FilesPanel({ rpc, root, onOpen }: {
                 {index > 0 ? <Icon name="chevron-right" size={12} tone="textSubtle" /> : null}
                 <Control
                   accessibilityRole="button"
-                  accessibilityLabel={`Go to ${crumb.label}`}
+                  accessibilityLabel={i18n._({ id: "workspace.files.go-to", message: "Go to {label}", values: { label: crumb.label } })}
                   disabled={last}
                   onPress={() => setFolder(crumb.path)}
                   style={styles.crumbButton}
@@ -109,7 +111,7 @@ export function FilesPanel({ rpc, root, onOpen }: {
         </ScrollView>
       )}
       {error ? (
-        <EmptyState title="Can't show these files" message={error} actionLabel="Try again" onAction={() => setAttempt((n) => n + 1)} />
+        <EmptyState title={i18n._({ id: "workspace.files.cant-show-title", message: "Can't show these files" })} message={error} actionLabel={i18n._({ id: "workspace.common.try-again", message: "Try again" })} onAction={() => setAttempt((n) => n + 1)} />
       ) : rows === null ? (
         <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View>
       ) : (
@@ -122,7 +124,7 @@ export function FilesPanel({ rpc, root, onOpen }: {
           renderItem={({ item }) => (
             <Control
               accessibilityRole="button"
-              accessibilityLabel={`${item.kind === "directory" ? "Folder" : "File"} ${item.name}`}
+              accessibilityLabel={item.kind === "directory" ? i18n._({ id: "workspace.files.row-folder", message: "Folder {name}", values: { name: item.name } }) : i18n._({ id: "workspace.files.row-file", message: "File {name}", values: { name: item.name } })}
               onPress={() => open(item)}
               style={({ pressed, hovered }) => [
                 styles.row,
@@ -140,8 +142,8 @@ export function FilesPanel({ rpc, root, onOpen }: {
           )}
           ListEmptyComponent={
             <EmptyState
-              title={searching ? "No files match" : "This folder is empty"}
-              message={searching ? "Try a different name. Dependency and build folders aren't searched." : "Nothing is in this folder on your desktop."}
+              title={searching ? i18n._({ id: "workspace.files.no-match-title", message: "No files match" }) : i18n._({ id: "workspace.files.empty-title", message: "This folder is empty" })}
+              message={searching ? i18n._({ id: "workspace.files.no-match-message", message: "Try a different name. Dependency and build folders aren't searched." }) : i18n._({ id: "workspace.files.empty-message", message: "Nothing is in this folder on your desktop." })}
             />
           }
         />

@@ -5,7 +5,7 @@
 //! language's rules. The only table is the theme-slot -> `TokenKind` mapping,
 //! the same role a color theme plays in any editor.
 
-use crate::folding::syntax_grammar_name;
+use crate::syntax_tree::grammar_name;
 use crate::highlighting::{HighlightSpan, TokenKind};
 use crate::Language;
 use arborium::{GrammarStore, Highlighter};
@@ -110,7 +110,7 @@ pub fn grammar_for(path: Option<&Path>, language: Language) -> Option<&'static s
     path.and_then(Path::to_str)
         .and_then(arborium::detect_language)
         .or_else(|| path.and_then(grammar_for_file_name))
-        .or_else(|| syntax_grammar_name(language))
+        .or_else(|| grammar_name(language))
 }
 
 /// Conventional file names with no (or a misleading) extension. arborium

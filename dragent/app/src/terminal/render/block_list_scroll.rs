@@ -82,6 +82,8 @@ pub fn build_visible_block_list_column(
     block_filter: Option<(usize, &BlockFilterState)>,
     clear_gap_trigger_block_id: Option<usize>,
     live_checkpoint_ids: &std::collections::HashSet<usize>,
+    turns: &crate::chat::in_terminal::Turns<'_>,
+    agent_did: HashMap<usize, Box<dyn Element>>,
     reversed: bool,
 ) -> Box<dyn Element> {
     let cell_metrics = CellMetrics::for_terminal(font_cache, ctx.mono);
@@ -107,6 +109,8 @@ pub fn build_visible_block_list_column(
         block_filter,
         clear_gap_trigger_block_id,
         live_checkpoint_ids,
+        turns,
+        agent_did,
         reversed,
     ))
 }
@@ -404,7 +408,7 @@ pub(crate) fn agent_block_selection_lines(
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
                     hyperlink: None,
-                    text: "# Todos".to_string(),
+                    text: crate::i18n::translate("terminal.block-list.todos-title", "# Todos").to_string(),
                     color: Some(theme.main_text()),
                     bg: None,
                     flags: 0,

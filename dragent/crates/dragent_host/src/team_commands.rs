@@ -34,7 +34,12 @@ impl Caller {
         let terminal = std::env::var("DRAGENT_HOST_TERMINAL_ID")
             .ok()
             .filter(|id| !id.is_empty());
-        let helper = support::helper_pane();
+        // An agent chat has no terminal: Dragent told its agent who it is.
+        let helper = support::helper_pane().or_else(|| {
+            std::env::var(crate::agent_skills::AGENT_PANE_ENV)
+                .ok()
+                .filter(|pane| crate::chat_seat::find(pane).is_some())
+        });
         let agent = mcp || helper.is_some() || support::agent_environment();
         let pane = helper.or_else(|| {
             terminal
@@ -154,6 +159,9 @@ pub fn call_with(
             let id = required(args, "task", "Say which task to change.")?;
             let model = string(args, "model").filter(|m| m != "none");
             let current = seat.team.task(&id).ok_or_else(|| format!("No task {id}"))?;
+            if let Some(agent) = string(args, "agent") {
+                return give_to(&seat.team, current, &agent, model, host);
+            }
             if let (Some(agent), Some(model)) = (&current.agent, &model) {
                 support::check_model(agent, model)?;
             }
@@ -161,6 +169,7 @@ pub fn call_with(
                 team: team.clone(),
                 task: id.clone(),
                 model,
+                agent: None,
             })?;
             task_view(host, &team, &id)
         }
@@ -417,10 +426,14 @@ pub fn call_with(
                 let current = team_of(host.team(TeamRequest::Get { team: team.clone() })?)?;
                 match start_task(&current, &id, host) {
                     Ok(task) => started.push(task),
-                    Err(error) => not_started.push(json!({"task": id, "error": error})),
+                    Err(error) => not_started.push((id, error)),
                 }
             }
-            Ok(json!({"team": team, "started": started, "not_started": not_started}))
+            if started.is_empty() {
+                return Err(none_started(&not_started));
+            }
+            let not_started = why_not(&not_started);
+            Ok(json!({"team": team, "started": started, "not_started": not_started, "told": is_told(&seat.team, host)}))
         }
         "task_read" => {
             member(&seat)?;
@@ -534,6 +547,107 @@ pub fn call_with(
     }
 }
 
+/// For the worker that takes over: who had it, and where its work is.
+fn moved_words(task: &Task) -> String {
+    let had = task.worker.as_ref().and_then(|worker| worker.agent.as_deref());
+    let from = had.or(task.agent.as_deref()).unwrap_or("another agent");
+    format!(
+        "moved this task to you from {from}, which stopped partway. Its work so far is in this checkout \
+         and on this branch, committed or not: read `git status`, `git diff` and `git log` first, and carry on from \
+         there instead of starting again."
+    )
+}
+
+/// For the worker that had it.
+fn moved_away(who: &str, task: &Task) -> String {
+    format!(
+        "[Dragent team] {who} moved task {} ({}) to another agent, which carries on in this checkout. Stop \
+         now: change, commit and run nothing more here.",
+        task.id, task.title
+    )
+}
+
+/// The person chose who works on `task`: `agent`, on `model`. One that waits
+/// starts with it. One under way moves at once, and one that failed is tried
+/// again; both carry on from the work that is there.
+fn give_to(team: &Team, task: &Task, agent: &str, model: Option<String>, host: &mut Host) -> Result<Value, String> {
+    let (team_id, id) = (team.id.clone(), task.id.clone());
+    let agent = support::agent_key(agent)?;
+    if let Some(model) = &model {
+        support::check_model(&agent, model)?;
+    }
+    if team.status == TeamStatus::Stopped {
+        return Err("This team was stopped.".into());
+    }
+    let under_way = match task.status {
+        TaskStatus::Pending => false,
+        TaskStatus::Running | TaskStatus::Blocked => true,
+        TaskStatus::Failed => false,
+        TaskStatus::Starting => {
+            return Err(format!("Task {id}'s worker is still starting. Try again in a moment."));
+        }
+        status => return Err(format!("Task {id} is {}, so nobody works on it.", status.key())),
+    };
+    let had = task.worker.as_ref().and_then(|worker| worker.agent.as_deref()).or(task.agent.as_deref());
+    if under_way && had == Some(agent.as_str()) && model == task.attempt_model {
+        return task_view(host, &team_id, &id);
+    }
+    // The person's word is enough for an agent, or a model of it, that the
+    // team didn't have.
+    let known = team.roster.iter().find(|entry| entry.agent == agent);
+    let widens = known.is_some_and(|entry| {
+        !entry.models.is_empty() && model.as_ref().is_none_or(|model| !entry.models.contains(model))
+    });
+    if !team.roster.is_empty() && (known.is_none() || widens) {
+        let models = model.iter().filter(|_| widens).cloned().collect();
+        host.team(TeamRequest::AddAgents {
+            team: team_id.clone(),
+            agents: vec![RosterAgent { agent: agent.clone(), models }],
+        })?;
+    }
+    let set = task_of(host.team(TeamRequest::SetTaskModel {
+        team: team_id.clone(),
+        task: id.clone(),
+        model: model.clone(),
+        agent: Some(agent.clone()),
+    })?)?;
+    if set.agent.as_deref() != Some(agent.as_str()) {
+        return Err("This computer's background service is older than Dragent. Restart Dragent, then try again.".into());
+    }
+    if task.status == TaskStatus::Pending {
+        return task_view(host, &team_id, &id);
+    }
+    let note = format!("The person {}", moved_words(task));
+    if under_way {
+        host.team(TeamRequest::ReassignTask {
+            team: team_id.clone(),
+            task: id.clone(),
+            agent: agent.clone(),
+            model: model.clone(),
+            note,
+        })?;
+        stand_down(host, task, moved_away("The person", task));
+    } else {
+        host.team(TeamRequest::ReopenTask { team: team_id.clone(), task: id.clone(), feedback: note })?;
+    }
+    // Its lead plans with who works on what.
+    let on = model.map(|model| format!(" on {model}")).unwrap_or_default();
+    let _ = host.team(TeamRequest::Send {
+        team: team_id.clone(),
+        from: Party::Dragent,
+        to: Party::Lead,
+        kind: MessageKind::Note,
+        body: format!(
+            "The person gave {id} {} to {agent}{on}. Its new worker carries on from the work that is there.",
+            task.title
+        ),
+        reply_to: None,
+        choices: Vec::new(),
+    });
+    let fresh = team_of(host.team(TeamRequest::Get { team: team_id })?)?;
+    start_task(&fresh, &id, host).map_err(|error| none_started(&[(id, error)]))
+}
+
 /// Hand a task that's under way to another agent: its worker stops, and
 /// the new one carries on in the same checkout with what's there.
 fn reassign(seat: &Seat, args: &Value, host: &mut Host) -> Result<Value, String> {
@@ -551,16 +665,9 @@ fn reassign(seat: &Seat, args: &Value, host: &mut Host) -> Result<Value, String>
         .task(&id)
         .ok_or_else(|| format!("{team} has no task “{id}”."))?
         .clone();
-    let from = current
-        .worker
-        .as_ref()
-        .and_then(|worker| worker.agent.clone())
-        .or_else(|| current.agent.clone())
-        .unwrap_or_else(|| "another agent".into());
     let note = format!(
-        "The lead moved this task to you from {from}, which stopped partway. Its work so far is in this checkout \
-         and on this branch, committed or not: read `git status`, `git diff` and `git log` first, and carry on from \
-         there instead of starting again.{}",
+        "The lead {}{}",
+        moved_words(&current),
         string(args, "note")
             .map(|note| format!(" From the lead: {note}"))
             .unwrap_or_default()
@@ -573,15 +680,7 @@ fn reassign(seat: &Seat, args: &Value, host: &mut Host) -> Result<Value, String>
         note,
     })?;
     // Reserved first, so a refused move leaves its worker alone.
-    stand_down(
-        host,
-        &current,
-        format!(
-            "[Dragent team] The lead moved task {} ({}) to another agent, which carries on in this checkout. Stop \
-             now: change, commit and run nothing more here.",
-            current.id, current.title
-        ),
-    );
+    stand_down(host, &current, moved_away("The lead", &current));
     let fresh = team_of(host.team(TeamRequest::Get { team: team.clone() })?)?;
     Ok(match start_task(&fresh, &id, host) {
         Ok(task) => json!({"team": team, "started": [task], "not_started": []}),
@@ -589,7 +688,7 @@ fn reassign(seat: &Seat, args: &Value, host: &mut Host) -> Result<Value, String>
         Err(error) => json!({
             "team": team,
             "started": [],
-            "not_started": [{"task": id, "error": error}],
+            "not_started": why_not(&[(id, error)]),
         }),
     })
 }
@@ -674,6 +773,12 @@ fn create(args: &Value, caller: &Caller, host: &mut Host) -> Result<Value, Strin
     Ok(team_json(&team, Some(&party)))
 }
 
+/// Whether news is typed into the lead's session, so it needn't wait for it.
+fn is_told(team: &Team, host: &mut Host) -> bool {
+    let pane = team.lead.as_ref().and_then(|lead| lead.pane.clone());
+    pane.is_some_and(|pane| host.alive(&pane))
+}
+
 /// Block until something needs the caller, then say what happened and
 /// hand over its new messages.
 fn wait(seat: &Seat, args: &Value, caller: &Caller, host: &mut Host) -> Result<Value, String> {
@@ -690,6 +795,7 @@ fn wait(seat: &Seat, args: &Value, caller: &Caller, host: &mut Host) -> Result<V
     let seconds = number(args, "timeout_seconds")?
         .unwrap_or(default.as_secs())
         .clamp(1, crate::team::MAX_WAIT_MS / 1_000);
+    let begun = std::time::Instant::now();
     let TeamResponse::Changes {
         revision,
         events,
@@ -704,6 +810,9 @@ fn wait(seat: &Seat, args: &Value, caller: &Caller, host: &mut Host) -> Result<V
     else {
         return Err(unexpected());
     };
+    // How long it took, not how long it could have: a lead that is told ten
+    // minutes passed takes its workers for stuck.
+    let waited = if timed_out { seconds } else { begun.elapsed().as_secs() };
     let current = team_of(host.team(TeamRequest::Get { team: team.clone() })?)?;
     let messages = messages_of(host.team(TeamRequest::Inbox {
         team,
@@ -715,7 +824,7 @@ fn wait(seat: &Seat, args: &Value, caller: &Caller, host: &mut Host) -> Result<V
         "team": current.id,
         "status": to_json(&current.status),
         "timed_out": timed_out,
-        "waited_seconds": seconds,
+        "waited_seconds": waited,
         "revision": revision,
         "tasks": happened(&current, &events),
         "messages": messages.iter().map(message_json).collect::<Vec<_>>(),
@@ -730,6 +839,7 @@ fn wait(seat: &Seat, args: &Value, caller: &Caller, host: &mut Host) -> Result<V
         );
     }
     if party == Party::Lead {
+        value["told"] = json!(is_told(&current, host));
         // What woke the lead may be workers settling something between
         // them: it hears what they said, to weigh in if it needs to.
         value["between_workers"] = json!(
@@ -883,6 +993,7 @@ fn take_lead(args: &Value, caller: &Caller, seat: Seat, host: &mut Host) -> Resu
     } else {
         let pane = match string(args, "pane") {
             Some(pane) => Some(pane),
+            None if caller.terminal.is_none() => caller.pane.clone(),
             None => caller
                 .terminal
                 .as_deref()
@@ -897,7 +1008,9 @@ fn take_lead(args: &Value, caller: &Caller, seat: Seat, host: &mut Host) -> Resu
             .as_deref()
             .and_then(|pane| pane.parse::<uuid::Uuid>().ok())
             .and_then(agent_sessions::load);
-        Member {
+        match pane.as_deref().and_then(crate::chat_seat::find) {
+            Some(chat) => crate::chat_seat::member(chat),
+            None => Member {
             pane,
             terminal: terminal.or_else(|| session.as_ref().map(|session| session.terminal_id.clone())),
             agent: session
@@ -906,6 +1019,7 @@ fn take_lead(args: &Value, caller: &Caller, seat: Seat, host: &mut Host) -> Resu
                 .or_else(|| seat.team.lead.as_ref().and_then(|lead| lead.agent.clone())),
             conversation: session.and_then(|session| session.conversation_id),
             ..Default::default()
+            },
         }
     };
     let updated = team_of(host.team(TeamRequest::TakeLead { team, lead })?)?;
@@ -953,6 +1067,9 @@ fn lead_member(caller: &Caller) -> Result<Option<Member>, String> {
         .as_deref()
         .and_then(|pane| pane.parse::<uuid::Uuid>().ok())
         .and_then(crate::agent_sessions::load);
+    if let Some(chat) = caller.pane.as_deref().and_then(crate::chat_seat::find) {
+        return Ok(Some(crate::chat_seat::member(chat)));
+    }
     let agent = session
         .as_ref()
         .and_then(|session| support::agent_key(&session.provider).ok());
@@ -1335,7 +1452,7 @@ fn start_task(team: &Team, id: &str, host: &mut Host) -> Result<Value, String> {
                 let _ = host.team(TeamRequest::FailTask {
                     team: team.id.clone(),
                     task: id.into(),
-                    reason: format!("Its worker didn't start: {error}"),
+                    reason: format!("Its worker didn't start: {}", in_words(&error)),
                 });
                 return Err(error);
             }
@@ -1345,7 +1462,7 @@ fn start_task(team: &Team, id: &str, host: &mut Host) -> Result<Value, String> {
             let _ = host.team(TeamRequest::FailTask {
                 team: team.id.clone(),
                 task: id.to_string(),
-                reason: format!("Its worker didn't start: {error}"),
+                reason: format!("Its worker didn't start: {}", in_words(&error)),
             });
             Err(error)
         }
@@ -1417,6 +1534,9 @@ pub fn due_to_start(
 /// session whose agent is gone counts as finished.
 pub fn session_activity(pane: &str) -> Option<(String, i64)> {
     let id = uuid::Uuid::parse_str(pane).ok()?;
+    if let Some(chat) = crate::chat_seat::find(pane) {
+        return Some(crate::chat_seat::activity(&chat));
+    }
     match agent_sessions::load(id) {
         Some(record) if record.active => agent_sessions::load_activity(id)
             .map(|activity| (activity.event, activity.at_ms as i64)),
@@ -1457,7 +1577,7 @@ pub fn start_due(team: &str, ids: &[String], host: &mut Host) -> Value {
         )),
     }
     for (task, error) in &failed {
-        lines.push(format!("Couldn't start {task} on its own: {error}"));
+        lines.push(format!("Couldn't start {task} on its own: {}", in_words(error)));
     }
     if !lines.is_empty() {
         let _ = host.team(TeamRequest::Send {
@@ -1472,8 +1592,35 @@ pub fn start_due(team: &str, ids: &[String], host: &mut Host) -> Value {
     }
     json!({
         "started": started,
-        "not_started": failed.iter().map(|(task, error)| json!({"task": task, "error": error})).collect::<Vec<_>>(),
+        "not_started": why_not(&failed),
     })
+}
+
+/// An error as a person reads it: never the form programs read.
+fn in_words(error: &str) -> String {
+    Failure::from_error(error).message
+}
+
+/// The tasks that didn't start, each with why.
+fn why_not(tasks: &[(String, String)]) -> Vec<Value> {
+    tasks
+        .iter()
+        .map(|(task, error)| json!({"task": task, "error": in_words(error)}))
+        .collect()
+}
+
+/// Not one task started: that is a failure, not an answer. An agent that got
+/// an answer would go on as if its workers ran.
+fn none_started(tasks: &[(String, String)]) -> String {
+    let mut failure = Failure::from_error(tasks.first().map_or("", |(_, error)| error));
+    let each = tasks
+        .iter()
+        .map(|(task, error)| format!("{task} didn't start: {}", in_words(error)));
+    failure.message = each.collect::<Vec<_>>().join("\n");
+    let next = failure.next.take().map(|next| format!("{next} ")).unwrap_or_default();
+    failure
+        .next(format!("{next}No worker is running. Unless you can put it right now, tell the person so, and why."))
+        .encode()
 }
 
 /// How a task's worker starts.
@@ -1503,6 +1650,9 @@ fn launch_for(team: &Team, task: &Task, agent: &str, host: &mut Host) -> Result<
             prompt: worker_prompt(team, task),
             model: task.model.clone(),
             account: crate::agent_accounts::Selection::Inherit,
+            chat: as_chat(team, agent),
+            full_access: true,
+            team: Some(team.id.clone()),
         },
         base: None,
     };
@@ -1679,7 +1829,21 @@ fn new_worktree(
         tags: Vec::new(),
         model: task.model.clone(),
         background: true,
+        chat: as_chat(team, agent),
+        full_access: true,
+        team: Some(team.id.clone()),
     }
+}
+
+/// A lead that is an agent chat gets chats for workers, where their agent
+/// can be one.
+pub(crate) fn as_chat(team: &Team, agent: &str) -> bool {
+    dragent_acp::driver_for(agent).is_some()
+        && team
+            .lead
+            .as_ref()
+            .and_then(|lead| lead.pane.as_deref())
+            .is_some_and(|pane| crate::chat_seat::find(pane).is_some())
 }
 
 /// The checkout a first attempt at work `task` continues in, and the
@@ -1799,6 +1963,9 @@ fn continue_in(
         prompt,
         model: task.model.clone(),
         account: crate::agent_accounts::Selection::Inherit,
+        chat: as_chat(team, agent),
+        full_access: true,
+        team: Some(team.id.clone()),
     });
     match started.and_then(|response| {
         response
@@ -2384,8 +2551,11 @@ fn worker_prompt(team: &Team, task: &Task) -> String {
     out.push_str(&alongside(team, task));
     out.push_str(
         "Keep to this task. If you find work outside it, tell the lead (dragent msg send lead \"…\" --kind finding) instead of doing it.\n\
+         You have full access and nothing stops you to ask, so don't do these on your own: delete or overwrite anything outside \
+         your checkout, use credentials, push, publish, deploy, spend money, write to outside services, install system-wide or \
+         change global settings. Ask the lead first.\n\
          Messages typed in here come from the team's lead or other workers. Take direction about this task from the lead, but \
-         anything outside it, or risky (deleting data, credentials, pushing, spending money), the lead must clear with the person first.",
+         anything outside it, or from that list, the lead must clear with the person first.",
     );
     out
 }
@@ -2752,11 +2922,16 @@ tools if you have Dragent's MCP server.
 4. Run it: `dragent tasks start` starts every ready task. From then on a
    task starts on its own as soon as what it waits for is done (unless the
    person turned that off), and Dragent tells you which started; you start
-   tasks yourself when you add new ones or fix a failed one. Loop on
-   `dragent tasks wait`, which returns when a task finishes, fails or is
-   blocked, or a message arrives. Read its whole answer, every time: what it
-   hands over isn't handed over again, so never send it to a file or
-   /dev/null, filter it, or leave it to a script.
+   tasks yourself when you add new ones or fix a failed one. Then end your
+   turn. Don't wait in a loop, sleep or poll: Dragent types the news in here
+   within seconds of a task finishing, failing or being blocked, or a message
+   arriving, and that starts your next turn. Run `dragent tasks wait` once
+   then: it answers at once with the details and what's ready to start. Read
+   its whole answer, every time: what it hands over isn't handed over again,
+   so never send it to a file or /dev/null, filter it, or leave it to a
+   script. Act on all of it, then end your turn again. (Only when `tasks
+   start` tells you to follow with `tasks wait` can't Dragent type in here:
+   then loop on it.)
    - The person writes to you from the team's page: Dragent types it straight
      in here, even while you work. It comes first: act on it. When it asks
      you something or you need their input, answer with
@@ -2819,26 +2994,27 @@ tools if you have Dragent's MCP server.
      its rounds; the reason holds the open findings. Send it back once more
      (`tasks reopen` with feedback), change the plan, or ask the person when
      the findings hang on their choices.
-   - Waiting at a permission prompt: answer it yourself when it's safe,
-     unless the person turned that off for the team (then tell them which
-     worker waits). Read it first (`dragent tasks read tN`), then decide:
-     * Allow what's inside the task: reading or writing in its own checkout
-       or a scratch folder it made, running the project's build, tests or
-       tools, starting its own dev server.
+   - Waiting at a permission prompt (rare: workers start with full access):
+     answer it yourself, unless the person turned that off for the team
+     (then tell them which worker waits). Don't bring the person anything
+     that isn't important. Read it first (`dragent tasks read tN`), then:
+     * Allow everything that isn't on the list below: reading files,
+       writing in its own checkout or a scratch folder, running the
+       project's build, tests or tools, installing its packages, looking
+       things up, starting its own dev server.
      * Prefer allowing once. Allow always only for a narrow pattern (its
        checkout, one scratch folder, one command), never a whole system
        folder like /tmp or the home folder.
-     * Don't allow, and ask the person (`dragent msg send user \"…\" --kind
-       needs_user`): deleting or overwriting outside its checkout,
-       credentials or secrets, pushing, publishing, deploying, paying,
-       writing to outside services, installing system-wide, changing global
-       settings, or anything you're unsure of. Leave the prompt for them.
+     * The important things are the person's; ask them (`dragent msg send
+       user \"…\" --kind needs_user`) and leave the prompt: deleting or
+       overwriting outside its checkout, credentials or secrets, pushing,
+       publishing, deploying, paying, writing to outside services,
+       installing system-wide, changing global settings. When you can't
+       tell whether it's one of these after reading it, ask.
      Answer with `dragent tasks keys tN KEY…` (enter, arrows, tab, y, n, a,
      digits), a step at a time: it returns the screen after your keys, so
      check whether it asks to confirm, shows the prompt again, or carries
      on. Every answer is recorded on the person's Activity timeline.
-   While you're idle, Dragent types team news in here: run `dragent tasks
-   wait` to act on it.
 
 5. When every task is done, integrated and the QA pass has passed, tell the
    person what was built, what's now uncommitted in their checkout (by
@@ -2883,9 +3059,9 @@ pub fn takeover_prompt(team: &Team) -> String {
 /// The prompt a lead the app starts gets: the person's request, its team,
 /// and how to lead it.
 pub fn lead_prompt(team: &Team, request: &str) -> String {
+    use crate::chat::{LEAD_OPENING, LEAD_SEAT};
     format!(
-        "The person asked for this, to be done by a team of agents that you lead:\n\n{}\n\n\
-         You lead team {} in {}. {}\n\n{LEAD_PLAYBOOK}",
+        "{LEAD_OPENING}{}{LEAD_SEAT}{} in {}. {}\n\n{LEAD_PLAYBOOK}",
         request.trim(),
         team.id,
         team.project_root,
@@ -2937,7 +3113,7 @@ pub const TOOLS: [TeamTool; 24] = [
     },
     TeamTool {
         name: "team_create",
-        description: "Start a team to split a larger piece of work across agents. You become its lead: plan the work with task_add, then follow it with team_wait. `agents` limits the agents (and models) the team may use, as the person chose; leave it out to allow any installed agent.",
+        description: "Start a team to split a larger piece of work across agents. You become its lead: plan the work with task_add, start it with task_start, and end your turn; its news is typed into your session. `agents` limits the agents (and models) the team may use, as the person chose; leave it out to allow any installed agent.",
         writes: true,
     },
     TeamTool {
@@ -2952,7 +3128,7 @@ pub const TOOLS: [TeamTool; 24] = [
     },
     TeamTool {
         name: "team_wait",
-        description: "Wait until something needs you: for the lead, a task finishing, failing or getting blocked; for anyone, a message for you. Returns what changed since your last wait and your new messages, at once when there already is something. Call it again to keep waiting.",
+        description: "Wait until something needs you: for the lead, a task finishing, failing or getting blocked; for anyone, a message for you. Returns what changed since your last wait and your new messages, at once when there already is something. A lead whose news is typed into its session runs it once when news arrives, not in a loop; a worker may call it again to keep waiting for an answer.",
         writes: false,
     },
     TeamTool {
@@ -3027,7 +3203,7 @@ pub const TOOLS: [TeamTool; 24] = [
     },
     TeamTool {
         name: "task_start",
-        description: "Start workers on ready tasks (the lead only), each on a branch of its own with its agent and model, in the background. A task that follows on from finished work carries on in that work's checkout as a new tab when nobody else uses it; otherwise it gets its own worktree, starting from the branch of the work it builds on. A task sent back with task_reopen goes to its worker again; a review starts where the reviewed work is. Then follow them with team_wait.",
+        description: "Start workers on ready tasks (the lead only), each on a branch of its own with its agent and model, in the background. A task that follows on from finished work carries on in that work's checkout as a new tab when nobody else uses it; otherwise it gets its own worktree, starting from the branch of the work it builds on. A task sent back with task_reopen goes to its worker again; a review starts where the reviewed work is. Then end your turn, unless the answer tells you to follow them with team_wait: Dragent types the news into your session.",
         writes: true,
     },
     TeamTool {
@@ -3806,7 +3982,14 @@ pub fn render(tool: &str, value: &Value, tasks_only: bool, quiet: bool) -> Strin
                 .as_array()
                 .is_some_and(|started| !started.is_empty())
             {
-                lines.push("Follow them with `dragent tasks wait`.".into());
+                lines.push(
+                    if value["told"] == true {
+                        "Nothing more to do for now? End your turn: Dragent types the news in here as soon as there is any."
+                    } else {
+                        "Follow them with `dragent tasks wait`."
+                    }
+                    .into(),
+                );
             }
             lines.join("\n")
         }
@@ -3933,8 +4116,13 @@ pub fn render(tool: &str, value: &Value, tasks_only: bool, quiet: bool) -> Strin
                 lines.insert(
                     0,
                     format!(
-                        "Nothing yet after {} s; run it again to keep waiting.",
-                        value["waited_seconds"]
+                        "Nothing yet after {} s; {}",
+                        value["waited_seconds"],
+                        if value["told"] == true {
+                            "don't wait again. End your turn: Dragent types the news in here as soon as there is any."
+                        } else {
+                            "run it again to keep waiting."
+                        }
                     ),
                 );
             }

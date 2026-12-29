@@ -146,6 +146,7 @@ pub(crate) fn build_interactive_agent_block(
             started_at_ms,
             duration_ms,
             status_note,
+            ..
         } => build_turn_group(
             block.id,
             children,

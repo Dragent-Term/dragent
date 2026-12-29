@@ -137,14 +137,19 @@ fn role_name_for_task(state: &WorkspaceState, task: &PlanTask) -> String {
         .and_then(|id| state.work_contract(id))
         .and_then(|contract| state.role_definition(contract.role_definition_id))
         .map(|role| role.name.clone())
-        .unwrap_or_else(|| "Unassigned".into())
+        .unwrap_or_else(|| {
+            crate::i18n::translate("workspace.principal_tools.unassigned", "Unassigned")
+        })
 }
 
 /// Resolve `task` (title / role name / task id / plan key) to a plan task.
 fn find_task<'a>(state: &'a WorkspaceState, needle: &str) -> Result<&'a PlanTask, String> {
-    let plan = state
-        .latest_structured_plan()
-        .ok_or_else(|| "There is no plan yet.".to_string())?;
+    let plan = state.latest_structured_plan().ok_or_else(|| {
+        crate::i18n::translate(
+            "workspace.principal_tools.there-is-no-plan-yet",
+            "There is no plan yet.",
+        )
+    })?;
     let needle_lc = needle.trim().to_ascii_lowercase();
     if needle_lc.is_empty() {
         return Err("`task` must name a task title, role, or id.".into());
@@ -300,7 +305,10 @@ impl WorkspaceView {
 
     fn principal_list_agents(&self, ctx: &ViewContext<Self>) -> String {
         let Some(plan) = self.workspace_state.latest_structured_plan() else {
-            return "There is no plan yet — nothing has been delegated.".into();
+            return crate::i18n::translate(
+                "workspace.principal_tools.there-is-no-plan-yet-nothing-has-been-delegated",
+                "There is no plan yet — nothing has been delegated.",
+            );
         };
         let mut out = Vec::new();
         for task in &plan.tasks {
@@ -378,7 +386,10 @@ impl WorkspaceView {
             task.description
         )];
         match self.latest_attempt_for(task.id) {
-            None => out.push("No execution attempt yet.".into()),
+            None => out.push(crate::i18n::translate(
+                "workspace.principal_tools.no-execution-attempt-yet",
+                "No execution attempt yet.",
+            )),
             Some(attempt) => {
                 out.push(format!(
                     "Latest attempt {} — {:?} on {}",
@@ -397,7 +408,7 @@ impl WorkspaceView {
                 }
                 match self.live_digest(attempt.id, steps, ctx) {
                     Some(digest) => out.push(format!("Agent activity:\n{digest}")),
-                    None => out.push("No live transcript for this attempt (ran in a previous session or before controller-run execution).".into()),
+                    None => out.push(crate::i18n::translate("workspace.principal_tools.no-live-transcript-for-this-attempt-ran-in-a-pre", "No live transcript for this attempt (ran in a previous session or before controller-run execution).")),
                 }
             }
         }
@@ -492,7 +503,10 @@ impl WorkspaceView {
             ));
         }
         if out.is_empty() {
-            "Nothing is blocked: no open attention items and no unanswered blockers.".into()
+            crate::i18n::translate(
+                "workspace.principal_tools.nothing-is-blocked-no-open-attention-items-and-n",
+                "Nothing is blocked: no open attention items and no unanswered blockers.",
+            )
         } else {
             out.join("\n")
         }
@@ -551,7 +565,10 @@ impl WorkspaceView {
     pub(super) fn principal_read_knowledge(&self) -> String {
         let notes = self.workspace_state.shaping_memory();
         if notes.is_empty() {
-            return "The knowledge ledger is empty.".into();
+            return crate::i18n::translate(
+                "workspace.principal_tools.the-knowledge-ledger-is-empty",
+                "The knowledge ledger is empty.",
+            );
         }
         notes
             .iter()
@@ -630,7 +647,10 @@ impl WorkspaceView {
             })
             .unwrap_or_default();
         if recipients.is_empty() {
-            return Err("That task has no agent attempt to receive a canonical message.".into());
+            return Err(crate::i18n::translate(
+                "workspace.principal_tools.that-task-has-no-agent-attempt-to-receive-a-cano",
+                "That task has no agent attempt to receive a canonical message.",
+            ));
         }
         let role = role_name_for_task(&self.workspace_state, &task);
         let message = dragent_workspace_model::AgentMessage {
@@ -684,7 +704,10 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
     ) -> Result<(), String> {
         if self.workspace_launch_pending {
-            return Err("Workspace state is being committed; retry this tool shortly.".into());
+            return Err(crate::i18n::translate(
+                "workspace.principal_tools.workspace-state-is-being-committed-retry-this-to",
+                "Workspace state is being committed; retry this tool shortly.",
+            ));
         }
         let task = find_task(
             &self.workspace_state,
@@ -694,7 +717,12 @@ impl WorkspaceView {
         let current = self
             .workspace_state
             .latest_structured_plan()
-            .ok_or_else(|| "There is no approved plan.".to_string())?;
+            .ok_or_else(|| {
+                crate::i18n::translate(
+                    "workspace.principal_tools.there-is-no-approved-plan",
+                    "There is no approved plan.",
+                )
+            })?;
         let mut plan = current.clone();
         plan.version = plan.version.saturating_add(1);
         plan.updated_at_unix_ms = chrono::Utc::now().timestamp_millis();
@@ -744,12 +772,17 @@ impl WorkspaceView {
         // after resolving the cause, without marking the review accepted.
         if task.status == PlanTaskStatus::Reviewing && task.review_target_task_id.is_some() {
             if self.workspace_launch_pending {
-                return Err("Workspace state is being committed; retry this tool shortly.".into());
+                return Err(crate::i18n::translate(
+                    "workspace.principal_tools.workspace-state-is-being-committed-retry-this-to",
+                    "Workspace state is being committed; retry this tool shortly.",
+                ));
             }
-            let attempt = self
-                .latest_attempt_for(task.id)
-                .cloned()
-                .ok_or_else(|| "No review attempt is available.".to_string())?;
+            let attempt = self.latest_attempt_for(task.id).cloned().ok_or_else(|| {
+                crate::i18n::translate(
+                    "workspace.principal_tools.no-review-attempt-is-available",
+                    "No review attempt is available.",
+                )
+            })?;
             let blocked = self
                 .workspace_state
                 .agent_messages()
@@ -761,7 +794,7 @@ impl WorkspaceView {
                         })
                 });
             if !blocked {
-                return Err("Only a blocked review can be explicitly retried; ordinary review decisions are automatic.".into());
+                return Err(crate::i18n::translate("workspace.principal_tools.only-a-blocked-review-can-be-explicitly-retried", "Only a blocked review can be explicitly retried; ordinary review decisions are automatic."));
             }
             let principal = ActorRef::principal_agent(self.workspace_state.project().id);
             let command = WorkspaceCommandEnvelope {
@@ -799,10 +832,12 @@ impl WorkspaceView {
                 task_status_label(task.status)
             ));
         }
-        let attempt = self
-            .latest_attempt_for(task.id)
-            .cloned()
-            .ok_or_else(|| "That task has no attempt to retry.".to_string())?;
+        let attempt = self.latest_attempt_for(task.id).cloned().ok_or_else(|| {
+            crate::i18n::translate(
+                "workspace.principal_tools.that-task-has-no-attempt-to-retry",
+                "That task has no attempt to retry.",
+            )
+        })?;
         let failure = self
             .workspace_state
             .attention_items()

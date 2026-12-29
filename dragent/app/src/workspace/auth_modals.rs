@@ -78,7 +78,10 @@ pub fn render_login_prompt(
             .with_child(brand_icon(56.0))
             .with_child(
                 Text::new(
-                    "Welcome to Dragent!".to_string(),
+                    crate::i18n::translate(
+                        "workspace.auth_modals.welcome-to-dragent",
+                        "Welcome to Dragent!",
+                    ),
                     ui,
                     crate::theme::type_scale::display(),
                 )
@@ -86,7 +89,7 @@ pub fn render_login_prompt(
                 .finish(),
             )
             .with_child(primary_button(
-                "Sign up",
+                &crate::i18n::translate("workspace.auth_modals.sign-up", "Sign up"),
                 "auth_signup",
                 theme,
                 ui,
@@ -94,8 +97,8 @@ pub fn render_login_prompt(
                 states,
             ))
             .with_child(link_line(
-                "Already have an account? ",
-                "Sign in",
+                &crate::i18n::translate("workspace.auth_modals.already-have-account", "Already have an account? "),
+                &crate::i18n::translate("workspace.header.sign-in", "Sign in"),
                 "signin",
                 WorkspaceAction::SignInFromHeader,
                 theme,
@@ -104,8 +107,8 @@ pub fn render_login_prompt(
                 states,
             ))
             .with_child(link_line(
-                "Don't want to sign in right now? ",
-                "Skip for now",
+                &crate::i18n::translate("workspace.auth_modals.dont-want-to-sign-in-right-now", "Don't want to sign in right now? "),
+                &crate::i18n::translate("workspace.auth_modals.skip-for-now", "Skip for now"),
                 "skip",
                 WorkspaceAction::CloseLoginPrompt,
                 theme,
@@ -149,13 +152,16 @@ fn render_sign_in_problem(
             .with_spacing(18.0)
             .with_child(brand_icon(56.0))
             .with_child(line(
-                "Sign-in didn't finish".to_string(),
+                crate::i18n::translate(
+                    "workspace.auth_modals.sign-in-didn-t-finish",
+                    "Sign-in didn't finish",
+                ),
                 22.0,
                 theme.main_text(),
             ))
             .with_child(line(problem.to_string(), 13.0, theme.sub_text()))
             .with_child(primary_button(
-                "Try again",
+                crate::i18n::translate("reviews.empty.retry", "Try again"),
                 "auth_retry",
                 theme,
                 ui,
@@ -163,8 +169,8 @@ fn render_sign_in_problem(
                 states,
             ))
             .with_child(link_line(
-                "Don't want to sign in now? ",
-                "Cancel",
+                &crate::i18n::translate("workspace.auth_modals.dont-want-to-sign-in-now", "Don't want to sign in now? "),
+                &crate::i18n::translate("workspace.common.cancel", &crate::i18n::translate("tasks.form.cancel", "Cancel")),
                 "cancel_failed_signin",
                 WorkspaceAction::CloseLoginPrompt,
                 theme,
@@ -204,7 +210,10 @@ fn render_waiting_for_browser(
             .with_child(brand_icon(56.0))
             .with_child(
                 Text::new(
-                    "Finish in your browser".to_string(),
+                    crate::i18n::translate(
+                        "workspace.auth_modals.finish-in-your-browser",
+                        "Finish in your browser",
+                    ),
                     ui,
                     crate::theme::type_scale::display(),
                 )
@@ -213,9 +222,10 @@ fn render_waiting_for_browser(
             )
             .with_child(
                 Text::new(
-                    "We opened a secure sign-in page. Check the code there matches this one, \
-                     then approve. This closes once you're signed in."
-                        .to_string(),
+                    crate::i18n::translate(
+                        "workspace.auth_modals.secure-sign-in-hint",
+                        "We opened a secure sign-in page. Check the code there matches this one, then approve. This closes once you're signed in.",
+                    ),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -226,8 +236,8 @@ fn render_waiting_for_browser(
                 theme, ui, code,
             ))
             .with_child(link_line(
-                "Didn't mean to sign in? ",
-                "Cancel",
+                &crate::i18n::translate("workspace.auth_modals.didnt-mean-to-sign-in", "Didn't mean to sign in? "),
+                &crate::i18n::translate("workspace.common.cancel", "Cancel"),
                 "cancel_signin",
                 WorkspaceAction::CloseLoginPrompt,
                 theme,
@@ -254,8 +264,8 @@ fn footer(theme: &Theme, ui: FamilyId, id: EntityId, states: &States) -> Box<dyn
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_spacing(8.0)
         .with_child(link_line(
-            "By continuing, you agree to our ",
-            "Terms of Service",
+            &crate::i18n::translate("workspace.auth_modals.by-continuing", "By continuing, you agree to our "),
+            &crate::i18n::translate("workspace.auth_modals.terms-of-service", "Terms of Service"),
             "terms",
             WorkspaceAction::OpenExternalUrl {
                 url: TERMS_URL.to_string(),
@@ -266,8 +276,8 @@ fn footer(theme: &Theme, ui: FamilyId, id: EntityId, states: &States) -> Box<dyn
             states,
         ))
         .with_child(link_line(
-            "You can adjust your ",
-            "Privacy Settings",
+            &crate::i18n::translate("workspace.auth_modals.you-can-adjust-your", "You can adjust your "),
+            &crate::i18n::translate("workspace.auth_modals.privacy-settings", "Privacy Settings"),
             "privacy",
             WorkspaceAction::OpenExternalUrl {
                 url: PRIVACY_URL.to_string(),
@@ -283,21 +293,22 @@ fn footer(theme: &Theme, ui: FamilyId, id: EntityId, states: &States) -> Box<dyn
 /// A big full-width filled "Sign up" button.
 /// A full-width button that starts the browser sign-in.
 fn primary_button(
-    label: &'static str,
+    label: impl Into<String>,
     key: &str,
     theme: &Theme,
     ui: FamilyId,
     id: EntityId,
     states: &States,
 ) -> Box<dyn Element> {
+    let label: String = label.into();
     let hover = states
         .borrow_mut()
         .entry(key.to_string())
         .or_default()
         .clone();
-    let base = theme.accent;
-    let hovered = tint(theme.accent, 220);
-    let on_accent = theme.accent_text();
+    let base = theme.solid_button_background();
+    let hovered = tint(theme.solid_button_background(), 220);
+    let on_accent = theme.solid_button_text();
     Box::new(
         Hoverable::new(hover, move |st| {
             let bg = if st.is_hovered() { hovered } else { base };
@@ -312,7 +323,7 @@ fn primary_button(
             .with_padding_top(12.0)
             .with_padding_bottom(12.0)
             .with_background_color(bg)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .finish()
         })
         .on_click(move |ectx, _, _| {
@@ -359,7 +370,7 @@ fn link_text(
         .entry(format!("authlink_{key}"))
         .or_default()
         .clone();
-    let label = label.to_string();
+    let label: String = label.into();
     let base = theme.accent;
     let hovered = tint(theme.accent, 200);
     Box::new(

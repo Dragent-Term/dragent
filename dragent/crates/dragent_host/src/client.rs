@@ -10,7 +10,10 @@ use std::time::{Duration, Instant};
 use super::discovery;
 use super::protocol::*;
 
+mod chats;
 mod terminals;
+
+pub use chats::{ChatFollow, CHAT_GONE};
 
 fn client_id() -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -596,6 +599,8 @@ impl HostClient {
     }
 
     pub fn shutdown(&self) -> Result<(), String> {
+        // Whoever asks for a host next must not be handed the one closing.
+        forget_healthy(&self.endpoint.token);
         match self.rpc(Request::Shutdown)? {
             Response::Ack => Ok(()),
             other => Err(format!("unexpected response: {other:?}")),

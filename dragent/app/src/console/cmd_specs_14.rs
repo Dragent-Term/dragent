@@ -4,6 +4,9 @@
 
 use super::cmd_suggest::{CommandSpec, FlagSpec};
 
+mod chat;
+mod work;
+
 const GLOBAL_FLAGS: &[FlagSpec] = &[
     FlagSpec {
         names: &["--json"],
@@ -352,55 +355,6 @@ const MSG_SUBS: &[CommandSpec] = &[
         ],
     ),
     cmd("help", "Help for teams, tasks and messages", 70.0, &[]),
-];
-
-const WORK_SUBS: &[CommandSpec] = &[
-    cmd("status", "The task, and what makes it done", 100.0, &[]),
-    cmd(
-        "ask",
-        "Ask the work item's lead; waits for the answer (QUESTION)",
-        96.0,
-        &[],
-    ),
-    cmd(
-        "report",
-        "Tell the lead something that affects the plan (TEXT)",
-        92.0,
-        &[],
-    ),
-    cmd(
-        "message",
-        "Tell another role something (ROLE TEXT)",
-        88.0,
-        &[],
-    ),
-    cmd(
-        "handoff",
-        "Hand another role something to take over (ROLE TEXT)",
-        84.0,
-        &[],
-    ),
-    cmd("knowledge", "What the team has recorded", 86.0, &[]),
-    cmd(
-        "note",
-        "Record a decision, discovery or limitation (TEXT)",
-        86.0,
-        &[flag(&["--kind"], "The kind of note", 80.0)],
-    ),
-    cmd(
-        "submit",
-        "Finish the task (alias: done)",
-        94.0,
-        &[
-            flag(&["--summary"], "What you changed, how you checked it", 95.0),
-            flag(
-                &["--summary-file"],
-                "Read the summary from FILE (- for stdin)",
-                85.0,
-            ),
-        ],
-    ),
-    cmd("help", "Help for the work command", 70.0, &[]),
 ];
 
 const WORKSPACES_SUBS: &[CommandSpec] = &[
@@ -1041,6 +995,12 @@ const COMPUTER_SUBS: &[CommandSpec] = &[
     cmd("help", "Computer use command reference", 70.0, &[]),
 ];
 
+const EDITOR_SUBS: &[CommandSpec] = &[
+    cmd("list", "Files open in the editor, and terminals below it", 100.0, &[]),
+    cmd("open", "Show a file in the editor, by path or name", 95.0, &[]),
+    cmd("help", "Editor command reference", 70.0, &[]),
+];
+
 pub(crate) const SPECS_14: &[CommandSpec] = &[CommandSpec {
     name: "dragent",
     description: "Dragent from the command line — workspaces, agents, automations",
@@ -1051,6 +1011,12 @@ pub(crate) const SPECS_14: &[CommandSpec] = &[CommandSpec {
             "Read and control desktop apps",
             85.0,
             COMPUTER_SUBS,
+        ),
+        group(
+            "editor",
+            "Files open in the editor, and opening one there",
+            84.0,
+            EDITOR_SUBS,
         ),
         CommandSpec {
             name: "workspaces",
@@ -1145,10 +1111,16 @@ pub(crate) const SPECS_14: &[CommandSpec] = &[CommandSpec {
         group("msg", "The team's mailbox (alias: message)", 91.0, MSG_SUBS),
         group("message", "Alias of msg", 60.0, MSG_SUBS),
         group(
+            "chat",
+            "What an agent shows in its chat beyond text",
+            86.0,
+            chat::SUBS,
+        ),
+        group(
             "work",
             "For an agent working on a work item task",
             85.0,
-            WORK_SUBS,
+            work::WORK_SUBS,
         ),
         CommandSpec {
             name: "open",

@@ -1,4 +1,5 @@
 import { ScrollView, StyleSheet, View } from "react-native";
+import { useLingui } from "@lingui/react";
 import { router } from "expo-router";
 import { AppText, Button, EmptyState, LoadingState, Section, StatusBadge } from "../../components";
 import { ScrollScreen } from "../../layout";
@@ -6,7 +7,7 @@ import { spacing } from "../../theme/tokens";
 import { useTheme } from "../../theme";
 import { useMachine } from "../../machines/MachineContext";
 import { projectKey, tabsForWorkspace, workspaceKey, workspaceProjectKey } from "../../machines/machineCatalog";
-import { dragentActivity, isDragentTab } from "../../transport/relayCatalog";
+import { dragentActivity, isDragentTab, shownAgent } from "../../transport/relayCatalog";
 import { MachineHeader } from "./MachineHeader";
 import { WorkspaceTabStrip, WorkspaceTools } from "./WorkspaceTools";
 import { Feedback } from "../shared/Feedback";
@@ -88,17 +89,18 @@ function RememberResume({ point }: { point: ResumePoint }) {
   return null;
 }
 
-function tabKindLabel(kind: string, agentKind: string | null): string {
-  if (kind === "agent") return agentKind ? `Agent · ${agentKind}` : "Agent";
-  if (kind === "terminal") return agentKind ? `Terminal · ${agentKind}` : "Terminal";
-  if (kind === "browser") return "Browser";
-  return "Settings";
+type TFn = (id: string, message: string, values?: Record<string, string | number>) => string;
+function tabKindLabel(t: TFn, kind: string, agentKind: string | null): string {
+  if (kind === "agent") return agentKind ? t("machines.tab.kind-agent", "Agent · {agent}", { agent: agentKind }) : t("machines.tab.kind-agent-plain", "Agent");
+  if (kind === "terminal") return agentKind ? t("machines.tab.kind-terminal", "Terminal · {agent}", { agent: agentKind }) : t("machines.tab.kind-terminal-plain", "Terminal");
+  if (kind === "browser") return t("machines.tab.kind-browser", "Browser");
+  return t("machines.tab.kind-settings", "Settings");
 }
 
-function agentStateLabel(state: string | null): string {
-  if (state === "working") return "Working";
-  if (state === "review") return "In review";
-  return "Idle";
+function agentStateLabel(t: TFn, state: string | null): string {
+  if (state === "working") return t("machines.tab.state-working", "Working");
+  if (state === "review") return t("machines.tab.state-review", "In review");
+  return t("machines.tab.state-idle", "Idle");
 }
 
 /**
@@ -118,6 +120,9 @@ export function MachineTabScreen({
   tabId: number;
 }) {
   const machine = useMachine();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const { catalog } = machine;
   const { theme } = useTheme();
   // Every state paints the theme background: without it the screen showed the
@@ -132,18 +137,18 @@ export function MachineTabScreen({
   if (catalog.status === "loading") {
     return (
       <View style={frame}>
-        <MachineHeader title="Tab" onBack={() => router.back()} backLabel="Back" online={null} />
-        <LoadingState label="Loading this tab…" />
+        <MachineHeader title={t("machines.tab.title", "Tab")} onBack={() => router.back()} backLabel={t("machines.common.back", "Back")} online={null} />
+        <LoadingState label={t("machines.tab.loading", "Loading this tab…")} />
       </View>
     );
   }
   if (catalog.status === "unavailable") {
     return (
       <View style={frame}>
-        <MachineHeader title="Tab" onBack={() => router.back()} backLabel="Back" online={null} />
+        <MachineHeader title={t("machines.tab.title", "Tab")} onBack={() => router.back()} backLabel={t("machines.common.back", "Back")} online={null} />
         <View style={styles.padded}>
           <Feedback message={catalog.reason} />
-          <Button label="Retry" size="sm" variant="ghost" onPress={machine.reconnect} />
+          <Button label={t("machines.common.retry", "Retry")} size="sm" variant="ghost" onPress={machine.reconnect} />
         </View>
       </View>
     );
@@ -151,11 +156,11 @@ export function MachineTabScreen({
   if (!catalog.machine.online) {
     return (
       <View style={frame}>
-        <MachineHeader title="Tab" onBack={() => router.back()} backLabel="Back" online={false} />
+        <MachineHeader title={t("machines.tab.title", "Tab")} onBack={() => router.back()} backLabel={t("machines.common.back", "Back")} online={false} />
         <EmptyState
-          title="This machine is offline"
-          message="Tab detail resumes when the desktop reconnects."
-          actionLabel="Retry"
+          title={t("machines.common.offline-title", "This machine is offline")}
+          message={t("machines.tab.offline-message", "Tab detail resumes when the desktop reconnects.")}
+          actionLabel={t("machines.common.retry", "Retry")}
           onAction={machine.reconnect}
         />
       </View>
@@ -166,11 +171,11 @@ export function MachineTabScreen({
   if (!tab) {
     return (
       <View style={frame}>
-        <MachineHeader title="Tab unavailable" onBack={() => router.back()} backLabel="Back" online />
+        <MachineHeader title={t("machines.tab.unavailable-title", "Tab unavailable")} onBack={() => router.back()} backLabel={t("machines.common.back", "Back")} online />
         <EmptyState
-          title="Tab not found"
-          message="This live tab is not part of that machine's catalog."
-          actionLabel="Back to machine"
+          title={t("machines.tab.not-found-title", "Tab not found")}
+          message={t("machines.tab.not-found-message", "This live tab is not part of that machine's catalog.")}
+          actionLabel={t("machines.project.back-to-machine", "Back to machine")}
           onAction={() => router.replace({ pathname: "/machine/[deviceId]", params: { deviceId } })}
         />
       </View>
@@ -195,9 +200,9 @@ export function MachineTabScreen({
           tab.project_id)
         : null);
 
-  const title = tab.title || tabKindLabel(tab.kind, tab.agent_kind);
+  const title = tab.title || tabKindLabel(t, tab.kind, shownAgent(tab));
   const subtitle = [projectName, workspaceName].filter(Boolean).join(" · ") || catalog.machine.name;
-  const backLabel = workspaceName ? `Back to ${workspaceName}` : "Back";
+  const backLabel = workspaceName ? t("machines.project.back-to", "Back to {name}", { name: workspaceName }) : t("machines.common.back", "Back");
   // Back, and the strip's "All tabs", go to this workspace's tab list
   // whichever way the person came (a workspace row, Resume, a notification,
   // a team): back to it when it's already behind this screen, else in place
@@ -215,7 +220,7 @@ export function MachineTabScreen({
         context: [projectName, workspaceName].filter(Boolean).join(" · "),
         desktopName: catalog.catalog.machine?.name || catalog.machine.name,
         at: Date.now(),
-        mark: isDragentTab(tab) ? "dragent" : tab.agent_kind || (tab.kind === "browser" ? "browser" : "terminal"),
+        mark: shownAgent(tab) || (tab.kind === "browser" ? "browser" : "terminal"),
       }}
     />
   );
@@ -272,13 +277,14 @@ export function MachineTabScreen({
               that can't stream it keeps the earlier view (activity or PTY). */}
           <DragentAgentView
             tabId={tab.id}
+            chatAgent={tab.chat_agent ?? null}
             workspaceRoot={workspace?.path ?? null}
             fallback={
               activity.length > 0 ? (
                 <ScrollView
                   style={styles.feed}
                   contentContainerStyle={styles.feedContent}
-                  accessibilityLabel="Dragent activity"
+                  accessibilityLabel={t("machines.tab.dragent-activity", "Dragent activity")}
                   contentInsetAdjustmentBehavior="never"
                   automaticallyAdjustContentInsets={false}
                 >
@@ -342,22 +348,22 @@ export function MachineTabScreen({
         {remember}
       <ScrollScreen maxWidth={640} contentStyle={styles.content}>
         <Section
-          title={tabKindLabel(tab.kind, tab.agent_kind)}
-          description={[projectName, workspaceName].filter(Boolean).join(" · ") || "Live tab"}
+          title={tabKindLabel(t, tab.kind, shownAgent(tab))}
+          description={[projectName, workspaceName].filter(Boolean).join(" · ") || t("machines.tab.live-tab", "Live tab")}
           actions={
             <StatusBadge
-              label={agentStateLabel(tab.agent_state)}
+              label={agentStateLabel(t, tab.agent_state)}
               tone={tab.agent_state === "working" ? "accent" : tab.agent_state === "review" ? "warning" : "neutral"}
             />
           }
         >
           <View style={styles.facts}>
-            <AppText variant="caption" tone="textMuted">Tab id {tab.id}</AppText>
+            <AppText variant="caption" tone="textMuted">{t("machines.tab.id", "Tab id {id}", { id: tab.id })}</AppText>
             <AppText variant="caption" tone="textMuted">
-              {tab.active ? "Active" : "Inactive"} · {tab.visible ? "Visible" : "Hidden"}
+              {t("machines.tab.visibility", "{active} · {visible}", { active: tab.active ? t("machines.tab.active", "Active") : t("machines.tab.inactive", "Inactive"), visible: tab.visible ? t("machines.tab.visible", "Visible") : t("machines.tab.hidden", "Hidden") })}
             </AppText>
             <AppText variant="caption" tone="textMuted">
-              Workspace {workspaceName ?? "not linked"} · Project {projectName ?? "not linked"}
+              {t("machines.tab.links", "Workspace {workspace} · Project {project}", { workspace: workspaceName ?? t("machines.tab.not-linked", "not linked"), project: projectName ?? t("machines.tab.not-linked", "not linked") })}
             </AppText>
           </View>
         </Section>

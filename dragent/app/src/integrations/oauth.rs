@@ -58,18 +58,19 @@ const SIGN_IN_SECONDS: u64 = 300;
 /// Sign in through the browser; the tokens it returns, ready to save.
 pub(super) fn sign_in(app: &App) -> Result<Credentials, String> {
     let client_id = app.client_id().ok_or_else(|| {
-        format!(
-            "{} sign-in isn't available in this build of Dragent yet.",
-            app.provider.label()
+        crate::i18n::translate_fmt(
+            "integrations.oauth.unavailable",
+            "{provider} sign-in isn't available in this build of Dragent yet.",
+            &[("provider", app.provider.label())],
         )
     })?;
     let verifier = pkce_generate_verifier();
     let challenge = pkce_challenge(&verifier);
     let listener = std::net::TcpListener::bind("127.0.0.1:0")
-        .map_err(|error| format!("Couldn't wait for the sign-in: {error}"))?;
+        .map_err(|error| { let detail = error.to_string(); crate::i18n::translate_fmt("integrations.oauth.wait-failed", "Couldn't wait for the sign-in: {error}", &[("error", &detail)]) })?;
     let port = listener
         .local_addr()
-        .map_err(|error| format!("Couldn't wait for the sign-in: {error}"))?
+        .map_err(|error| { let detail = error.to_string(); crate::i18n::translate_fmt("integrations.oauth.wait-failed", "Couldn't wait for the sign-in: {error}", &[("error", &detail)]) })?
         .port();
     let redirect = format!("http://127.0.0.1:{port}/callback");
     let mut url = format!(
@@ -84,7 +85,7 @@ pub(super) fn sign_in(app: &App) -> Result<Credentials, String> {
     }
     open_in_browser(&url);
     let code = wait_for_oauth_code(listener, SIGN_IN_SECONDS)
-        .map_err(|error| format!("The sign-in didn't finish: {error}"))?;
+        .map_err(|error| { let detail = error.to_string(); crate::i18n::translate_fmt("integrations.oauth.didnt-finish", "The sign-in didn't finish: {error}", &[("error", &detail)]) })?;
     let mut form = vec![
         ("grant_type", "authorization_code".to_string()),
         ("code", code),
@@ -121,7 +122,7 @@ fn parse_tokens(
 ) -> Result<Credentials, String> {
     let access = data["access_token"]
         .as_str()
-        .ok_or("The sign-in returned no token.")?;
+        .ok_or_else(|| crate::i18n::translate("integrations.oauth.no-token", "The sign-in returned no token."))?;
     let mut credentials = Credentials::from([("access_token".to_string(), access.to_string())]);
     if let Some(refresh) = data["refresh_token"].as_str().or(previous_refresh) {
         credentials.insert("refresh_token".into(), refresh.to_string());
@@ -148,7 +149,7 @@ pub(super) fn access_token(connection: &mut Connection, app: &App) -> Result<Str
     let refresh = connection.required("refresh_token")?.to_string();
     let client_id = app
         .client_id()
-        .ok_or("Sign-in isn't available in this build.")?;
+        .ok_or_else(|| crate::i18n::translate("integrations.oauth.sign-in-unavailable", "Sign-in isn't available in this build."))?;
     let mut form = vec![
         ("grant_type", "refresh_token".to_string()),
         ("refresh_token", refresh.clone()),
@@ -161,9 +162,10 @@ pub(super) fn access_token(connection: &mut Connection, app: &App) -> Result<Str
         form.push(("scope", app.scopes.to_string()));
     }
     let fresh = tokens(app, &form, Some(&refresh)).map_err(|error| {
-        format!(
-            "{error} Sign in to {} again in Settings → Integrations.",
-            app.provider.label()
+        crate::i18n::translate_fmt(
+            "integrations.oauth.sign-in-again",
+            "{error} Sign in to {provider} again in Settings → Integrations.",
+            &[("error", &error), ("provider", app.provider.label())],
         )
     })?;
     let token = fresh["access_token"].clone();

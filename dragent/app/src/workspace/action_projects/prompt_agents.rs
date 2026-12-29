@@ -3,6 +3,7 @@
 //! paths repointed one level up). No behaviour change.
 
 use super::super::share_sheet;
+use super::super::installs::What;
 use super::super::viewer_bar;
 use super::super::{InputEditor, InputEditorEvent, InputMode, LanguageNavigationCapabilities};
 use crate::agent::workspace_execution::{
@@ -160,7 +161,11 @@ impl WorkspaceView {
                     view.cached_custom_agents = customs;
                     view.prompt_agent_checking = false;
                     #[cfg(not(target_family = "wasm"))]
-                    view.sync_automation_agents(ctx);
+                    {
+                        view.sync_automation_agents(ctx);
+                        view.look_who_is_signed_in(false, ctx);
+                    }
+                    view.sync_left_panel(ctx);
                     ctx.notify();
                 }
                 // The follow-up keeps showing these results while it runs.
@@ -171,7 +176,7 @@ impl WorkspaceView {
         );
     }
 
-    pub(super) fn open_prompt_agent_install(
+    pub(in crate::workspace) fn open_prompt_agent_install(
         &mut self,
         agent: super::super::action::PromptAgent,
         ctx: &mut ViewContext<Self>,
@@ -182,82 +187,42 @@ impl WorkspaceView {
             .contains_key(agent.command_key())
             && agent_command_config(agent, &settings).validate().is_ok()
         {
-            self.prompt_agent = agent;
+            self.turn_prompt_to(agent);
             self.prompt_menu = None;
             ctx.notify();
             return;
         }
+        #[cfg(not(target_family = "wasm"))]
+        if crate::agent_setup::alone(agent) {
+            return self.set_up_agent(Some(agent), ctx);
+        }
         let Some(command) = agent.install_command() else {
             self.close_prompt_agent_install(ctx);
-            self.prompt_install_error = Some(format!(
-                "{0} does not publish an automatic installer. Install its CLI, then choose Check again.",
-                agent.label()
-            ));
+            self.prompt_install_error = Some(crate::i18n::translate_fmt("workspace.action_projects.prompt_agents.no-automatic-installer-cli", "{agent} does not publish an automatic installer. Install its CLI, then choose Check again.", &[("agent", agent.label())]));
             self.prompt_install_agent = Some(agent);
             self.prompt_menu = None;
             ctx.notify();
             return;
         };
-        self.close_prompt_agent_install(ctx);
-        self.prompt_menu = None;
-        let (terminal, generation) = self.create_installer_terminal(None, command, ctx);
-        // Set after the helper: it closes any previous installer, which
-        // clears the subject being replaced.
-        self.prompt_install_agent = Some(agent);
-        let model = terminal.read(ctx, |view, _| view.terminal_model());
-        ctx.subscribe_to_model(&model, move |view, _, event, ctx| {
-            if view.prompt_install_generation != generation {
-                return;
-            }
-            if let TerminalEvent::BlockCompleted { context } = event {
-                if context.success() {
-                    // Success means the agent resolves through the same PATH
-                    // detection uses — not merely that the installer exited 0.
-                    // The probe is fresh (new login-shell subprocess), so
-                    // profile edits from the install are visible immediately.
-                    if let Some(agent) = view
-                        .prompt_install_agent
-                        .filter(|agent| prompt_agent_launch_command(*agent).is_some())
-                    {
-                        view.prompt_installed_agents.insert(agent);
-                        // Reconcile every surface through the startup
-                        // mechanism, then close: rail, menus, and customs all
-                        // settle on one verified state with no restart.
-                        view.refresh_prompt_agents(ctx);
-                        view.close_prompt_agent_install(ctx);
-                    } else {
-                        view.prompt_install_error = Some(not_on_path_message(
-                            view.prompt_install_agent
-                                .and_then(|agent| agent.cli())
-                                .unwrap_or("the agent binary"),
-                        ));
-                        ctx.notify();
-                    }
-                } else {
-                    view.prompt_install_error = Some(format!(
-                        "The installer exited with {}. Fix the terminal output and try again.",
-                        context.exit_code.map_or_else(
-                            || "an unknown status".to_string(),
-                            |code| code.to_string()
-                        )
-                    ));
-                    ctx.notify();
-                }
-            }
+        // Checked for npm and a folder it may write to, where that is known.
+        let checked = agent.cli().filter(|_| cfg!(unix)).and_then(|cli| {
+            use crate::settings::tool_catalog::{recommended, Os};
+            recommended(cli, Os::of(std::env::consts::OS)).map(|method| method.install)
         });
-        ctx.notify();
+        // Rovo's signs in as well.
+        let asks = agent == super::super::action::PromptAgent::Rovo;
+        let command = checked.unwrap_or_else(|| command.to_string());
+        self.begin_install(What::Agent(agent), command, None, asks, ctx);
     }
 
-    /// Install a user-provided custom agent through the same embedded-
-    /// terminal modal as built-ins. Verification re-probes customs and the
-    /// success path lands in `custom_installed_agents`, so the rail flips
-    /// to launchable with no restart.
+    /// Install a user-provided custom agent in the background, like a
+    /// built-in one.
     pub(super) fn open_custom_agent_install(
         &mut self,
         agent_id: String,
         ctx: &mut ViewContext<Self>,
     ) {
-        use super::super::agent_definition::{custom_id, detect_custom_agents};
+        use super::super::agent_definition::custom_id;
         let settings = crate::setup::UiSettings::load();
         let Some(custom) = settings
             .custom_agents
@@ -274,76 +239,16 @@ impl WorkspaceView {
         let Some(command) = command else {
             self.close_prompt_agent_install(ctx);
             self.custom_install_agent = Some(custom.clone());
-            self.prompt_install_error = Some(format!(
-                "{} does not publish an automatic installer. Install its command, then choose Check again.",
-                custom.name
-            ));
+            self.prompt_install_error = Some(crate::i18n::translate_fmt("workspace.action_projects.prompt_agents.no-automatic-installer-command", "{agent} does not publish an automatic installer. Install its command, then choose Check again.", &[("agent", custom.name.as_str())]));
             self.prompt_menu = None;
             ctx.notify();
             return;
         };
-        self.close_prompt_agent_install(ctx);
-        self.prompt_menu = None;
-        let (terminal, generation) = self.create_installer_terminal(None, &command, ctx);
-        // Set after the helper: it closes any previous installer, which
-        // clears the subject being replaced.
-        self.custom_install_agent = Some(custom);
-        let model = terminal.read(ctx, |view, _| view.terminal_model());
-        ctx.subscribe_to_model(&model, move |view, _, event, ctx| {
-            if view.prompt_install_generation != generation {
-                return;
-            }
-            if let TerminalEvent::BlockCompleted { context } = event {
-                if context.success() {
-                    let settings = crate::setup::UiSettings::load();
-                    let installed = detect_custom_agents(&settings);
-                    let done = view
-                        .custom_install_agent
-                        .as_ref()
-                        .is_some_and(|custom| installed.contains(&custom_id(&custom.id)));
-                    if done {
-                        view.custom_installed_agents = installed;
-                        view.cached_custom_agents = settings.custom_agents;
-                        view.close_prompt_agent_install(ctx);
-                    } else {
-                        view.prompt_install_error = Some(not_on_path_message(
-                            view.custom_install_agent
-                                .as_ref()
-                                .and_then(|custom| {
-                                    custom.cli.clone().or_else(|| {
-                                        custom
-                                            .launch
-                                            .command
-                                            .split_whitespace()
-                                            .next()
-                                            .map(str::to_string)
-                                    })
-                                })
-                                .as_deref()
-                                .unwrap_or("the agent command"),
-                        ));
-                        ctx.notify();
-                    }
-                } else {
-                    view.prompt_install_error = Some(format!(
-                        "The installer exited with {}. Fix the terminal output and try again.",
-                        context.exit_code.map_or_else(
-                            || "an unknown status".to_string(),
-                            |code| code.to_string()
-                        )
-                    ));
-                    ctx.notify();
-                }
-            }
-        });
-        ctx.notify();
+        self.begin_install(What::Custom(custom), command, None, false, ctx);
     }
 
-    /// Shared embedded-installer terminal: closes any previous installer,
-    /// opens a fresh auxiliary pane, and submits the install command.
-    /// Callers set their install subject first and subscribe verification.
-    /// The install sheet's embedded terminal, running `command` in `cwd`
-    /// (home by default). A remote stand-in folder puts it on that machine.
+    /// The terminal over the page, running `command` in `cwd` (home by
+    /// default). Closes the one shown before.
     pub(in crate::workspace) fn create_installer_terminal(
         &mut self,
         cwd: Option<PathBuf>,
@@ -354,7 +259,21 @@ impl WorkspaceView {
         self.prompt_menu = None;
         self.prompt_install_error = None;
         self.prompt_install_generation = self.prompt_install_generation.wrapping_add(1);
-        let generation = self.prompt_install_generation;
+        let terminal = self.new_installer_terminal(cwd, command, true, ctx);
+        self.prompt_install_terminal = Some(terminal.clone());
+        (terminal, self.prompt_install_generation)
+    }
+
+    /// A terminal of no tab, running `command` in `cwd` (home by default). A
+    /// remote stand-in folder puts it on that machine. Out of sight, it takes
+    /// neither the keyboard nor a place in the person's command history.
+    pub(in crate::workspace) fn new_installer_terminal(
+        &mut self,
+        cwd: Option<PathBuf>,
+        command: &str,
+        in_sight: bool,
+        ctx: &mut ViewContext<Self>,
+    ) -> ViewHandle<TerminalView> {
         let cwd = cwd.unwrap_or_else(|| {
             dirs::home_dir()
                 .or_else(|| std::env::current_dir().ok())
@@ -365,14 +284,16 @@ impl WorkspaceView {
         let terminal = match self.create_host_auxiliary_pane(cwd, ctx) {
             super::super::pane::WorkspacePane::Terminal(terminal) => terminal,
             super::super::pane::WorkspacePane::Settings(_)
-            | super::super::pane::WorkspacePane::Browser(_) => {
+            | super::super::pane::WorkspacePane::Browser(_)
+            | super::super::pane::WorkspacePane::Chat(_) => {
                 unreachable!("installer terminal")
             }
         };
         #[cfg(test)]
         let terminal =
             ctx.add_typed_action_view(|terminal_ctx| TerminalView::new(cwd, None, terminal_ctx));
-        self.prompt_install_terminal = Some(terminal.clone());
+        #[cfg(test)]
+        terminal.read(ctx, |view, _| view.terminal_model()).read(ctx, |model, _| model.starting_for_test());
         let theme = self.theme;
         ctx.update_view(&terminal, |view, terminal_ctx| {
             view.set_theme(theme, terminal_ctx);
@@ -382,9 +303,16 @@ impl WorkspaceView {
                 .clone()
                 .unwrap_or_else(|| dragent_pty::resolve_shell(None));
             view.use_system_browser(popup_shell_setup(&shell, remote));
-            view.submit_shell_command(command, terminal_ctx);
+            match in_sight {
+                true => view.submit_shell_command(command, terminal_ctx),
+                false => {
+                    let (width, height) = super::super::project_prompt::POPUP_TERMINAL;
+                    view.size_for(width, height, terminal_ctx);
+                    view.submit_shell_command_preserving_focus_no_history(command, terminal_ctx)
+                }
+            }
         });
-        (terminal, generation)
+        terminal
     }
 
     /// Run a page's interactive command without changing the active workspace,
@@ -409,20 +337,20 @@ impl WorkspaceView {
             .as_deref()
             .and_then(crate::remote_fs::resolve)
             .map(|remote| format!("SSH machine {}", remote.machine_id))
-            .unwrap_or_else(|| "this computer".into());
+            .unwrap_or_else(|| crate::i18n::translate("workspace.provider_sign_in.this-computer-lower", "this computer"));
         if let Some(root) = &cwd {
             crate::remote_fs::ensure_stand_in(root);
         }
         let (terminal, generation) = self.create_installer_terminal(cwd, command, ctx);
-        self.page_command = Some((title.into(), format!(
-            "Running on {location}. Answer prompts here, then close this window to return to the page."
-        )));
+        self.page_command = Some((title.into(), crate::i18n::translate_fmt("workspace.action_projects.prompt_agents.running-on-location", "Running on {location}. Answer prompts here, then close this window to return to the page.", &[("location", location.as_str())])));
         let model = terminal.read(ctx, |view, _| view.terminal_model());
         ctx.subscribe_to_model(&model, move |view, _, event, ctx| {
             if view.prompt_install_generation != generation || view.page_command.is_none() {
                 return;
             }
             if let TerminalEvent::BlockCompleted { context } = event {
+                #[cfg(not(target_family = "wasm"))]
+                view.chat_looks_again(ctx);
                 #[cfg(not(target_family = "wasm"))]
                 if context.success() && view.pull_requests_open {
                     ctx.update_view(&view.pull_requests_view, |page, c| {
@@ -437,8 +365,8 @@ impl WorkspaceView {
 
     pub(super) fn check_prompt_agent_install(&mut self, ctx: &mut ViewContext<Self>) {
         use super::super::agent_definition::{custom_id, detect_custom_agents};
-        if self.remote_tool_install.is_some() {
-            self.check_remote_tool_install(ctx);
+        if let Some(id) = self.installs.shown {
+            self.check_install(id, ctx);
             return;
         }
         // Customs resolve through their own subject first; builtins keep
@@ -471,10 +399,7 @@ impl WorkspaceView {
                     {
                         view.close_prompt_agent_install(ctx);
                     } else {
-                        view.prompt_install_error = Some(format!(
-                            "{} is still not available on PATH. Finish installation in the terminal, then choose Check again.",
-                            custom.name
-                        ));
+                        view.prompt_install_error = Some(crate::i18n::translate_fmt("workspace.action_projects.prompt_agents.still-not-on-path", "{agent} is still not available on PATH. Finish installation in the terminal, then choose Check again.", &[("agent", custom.name.as_str())]));
                         ctx.notify();
                     }
                 },
@@ -517,17 +442,16 @@ impl WorkspaceView {
 
     pub(in crate::workspace) fn close_prompt_agent_install(&mut self, ctx: &mut ViewContext<Self>) {
         self.prompt_install_generation = self.prompt_install_generation.wrapping_add(1);
+        let was_install = self.hide_install(ctx);
         if let Some(terminal) = self.prompt_install_terminal.take() {
             self.close_host_pane_session(terminal.id());
             ctx.update_view(&terminal, |view, _| view.shutdown());
         }
-        let was_page_command = self.page_command.take().is_some();
+        let was_page_command = self.page_command.take().is_some() || was_install;
         let signing_in =
             self.account_sign_in.take().is_some() | self.provider_sign_in.take().is_some();
         self.prompt_install_agent = None;
         self.custom_install_agent = None;
-        self.remote_tool_install = None;
-        self.remote_tool_checking = false;
         self.prompt_install_error = None;
         self.prompt_agent_checking = false;
         if was_page_command {

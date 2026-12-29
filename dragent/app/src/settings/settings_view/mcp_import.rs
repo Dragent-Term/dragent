@@ -10,16 +10,16 @@ impl SettingsView {
         let config_path =
             dirs::config_dir().map(|d| d.join("claude").join("claude_desktop_config.json"));
         let Some(path) = config_path else {
-            self.mcp_status_message = Some("Could not locate config directory.".to_string());
+            self.mcp_status_message = Some(crate::i18n::translate("settings.view.no-config-dir", "Could not locate config directory.").to_string());
             return;
         };
         let Ok(content) = std::fs::read_to_string(&path) else {
             self.mcp_status_message =
-                Some("No Claude Desktop config found. Install Claude Desktop first.".to_string());
+                Some(crate::i18n::translate("settings.view.no-claude-config", "No Claude Desktop config found. Install Claude Desktop first.").to_string());
             return;
         };
         let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else {
-            self.mcp_status_message = Some("Failed to parse Claude Desktop config.".to_string());
+            self.mcp_status_message = Some(crate::i18n::translate("settings.view.parse-failed", "Failed to parse Claude Desktop config.").to_string());
             return;
         };
 
@@ -88,10 +88,10 @@ impl SettingsView {
             ctx.emit(SettingsEvent::AppSettingsChanged);
         }
         self.mcp_status_message = Some(match (added, skipped) {
-            (0, 0) => "No MCP servers found in Claude Desktop config.".to_string(),
-            (a, 0) => format!("Imported {a} server(s) from Claude Desktop."),
-            (0, s) => format!("All {s} Claude Desktop server(s) already configured."),
-            (a, s) => format!("Imported {a} server(s); skipped {s} already present."),
+            (0, 0) => crate::i18n::translate("settings.view.no-servers-found", "No MCP servers found in Claude Desktop config.").to_string(),
+            (a, 0) => crate::i18n::translate_fmt("settings.mcp_import.imported-a-server-s-from-claude-desktop", "Imported {a} server(s) from Claude Desktop.", &[("a", a.to_string().as_str())]),
+            (0, s) => crate::i18n::translate_fmt("settings.mcp_import.all-s-claude-desktop-server-s-already-configured", "All {s} Claude Desktop server(s) already configured.", &[("s", s.to_string().as_str())]),
+            (a, s) => crate::i18n::translate_fmt("settings.mcp_import.imported-a-server-s-skipped-s-already-present", "Imported {a} server(s); skipped {s} already present.", &[("a", a.to_string().as_str()), ("s", s.to_string().as_str())]),
         });
     }
 }

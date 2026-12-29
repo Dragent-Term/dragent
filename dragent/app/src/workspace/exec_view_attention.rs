@@ -47,7 +47,7 @@ pub(crate) fn attention_card(
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(7.0)
         .with_child(label(
-            attention_label(item.kind),
+            &ui_attention_label(item.kind),
             theme.main_text(),
             9.8,
             font,
@@ -58,7 +58,7 @@ pub(crate) fn attention_card(
             Flex::row()
                 .with_spacing(7.0)
                 .with_child(action_button(
-                    "Reject",
+                    crate::i18n::translate("workspace.exec_view_cards.reject", "Reject"),
                     theme.main_text(),
                     WorkspaceAction::ResolveWorkspaceAttention {
                         attention_item_id: item.id,
@@ -69,7 +69,10 @@ pub(crate) fn attention_card(
                     view_id,
                 ))
                 .with_child(action_button(
-                    "Approve once",
+                    crate::i18n::translate(
+                        "workspace.exec_view_cards.approve-once",
+                        "Approve once",
+                    ),
                     theme.accent,
                     WorkspaceAction::ResolveWorkspaceAttention {
                         attention_item_id: item.id,
@@ -91,15 +94,18 @@ pub(crate) fn attention_card(
         // own verb instead of the generic acknowledgement label — otherwise
         // "retry a failed agent" has no discoverable affordance at all.
         let resolve_label = if item.kind == AttentionKind::Failure {
-            "Retry"
+            crate::i18n::translate("workspace.common.retry", "Retry")
         } else {
-            "Mark resolved"
+            crate::i18n::translate(
+                "workspace.exec_view_attention.mark-resolved",
+                "Mark resolved",
+            )
         };
         content = content.with_child(
             Flex::row()
                 .with_spacing(7.0)
                 .with_child(action_button(
-                    "Dismiss",
+                    crate::i18n::translate("workspace.exec_view_attention.dismiss", "Dismiss"),
                     theme.main_text(),
                     WorkspaceAction::ResolveWorkspaceAttention {
                         attention_item_id: item.id,
@@ -141,19 +147,39 @@ pub(crate) fn checkpoint_card(
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(6.0)
-            .with_child(label("Agent checkpoint", theme.main_text(), 10.5, font))
             .with_child(label(
-                &format!(
-                    "{} file{} · +{} -{}",
-                    checkpoint.changed_files,
-                    if checkpoint.changed_files == 1 {
-                        ""
-                    } else {
-                        "s"
-                    },
-                    checkpoint.added_lines,
-                    checkpoint.deleted_lines
+                &crate::i18n::translate(
+                    "workspace.exec_view_attention.checkpoint-title",
+                    "Agent checkpoint",
                 ),
+                theme.main_text(),
+                10.5,
+                font,
+            ))
+            .with_child(label(
+                &{
+                    let files = checkpoint.changed_files.to_string();
+                    let added = checkpoint.added_lines.to_string();
+                    let deleted = checkpoint.deleted_lines.to_string();
+                    let vars: &[(&str, &str)] = &[
+                        ("files", files.as_str()),
+                        ("added", added.as_str()),
+                        ("deleted", deleted.as_str()),
+                    ];
+                    if checkpoint.changed_files == 1 {
+                        crate::i18n::translate_fmt(
+                            "workspace.exec_view_attention.checkpoint-summary-one",
+                            "{files} file · +{added} -{deleted}",
+                            vars,
+                        )
+                    } else {
+                        crate::i18n::translate_fmt(
+                            "workspace.exec_view_attention.checkpoint-summary-other",
+                            "{files} files · +{added} -{deleted}",
+                            vars,
+                        )
+                    }
+                },
                 theme.sub_text(),
                 9.6,
                 font,
@@ -162,7 +188,10 @@ pub(crate) fn checkpoint_card(
                 Flex::row()
                     .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                     .with_child(action_button(
-                        "Restore",
+                        crate::i18n::translate(
+                            "workspace.exec_view_attention.checkpoint-restore",
+                            "Restore",
+                        ),
                         theme.accent,
                         WorkspaceAction::RestoreWorkspaceCheckpoint {
                             attempt_id: checkpoint.attempt_id,
@@ -237,10 +266,19 @@ pub(crate) fn activity_dock(
     // No row caps: the dock scrolls, so every attempt, message, and
     // evidence item stays reachable.
     for attempt in attempts.iter().rev() {
+        let attempt_number = attempt.attempt_number.to_string();
+        let attempt_status = format!("{:?}", attempt.status);
         rows = rows.with_child(activity_row(
             &format_time(attempt.updated_at_unix_ms),
-            "Agent",
-            &format!("Attempt {} · {:?}", attempt.attempt_number, attempt.status),
+            &crate::i18n::translate("workspace.action_menus.agent", "Agent"),
+            &crate::i18n::translate_fmt(
+                "workspace.exec_view_attention.attempt-summary",
+                "Attempt {number} · {status}",
+                &[
+                    ("number", attempt_number.as_str()),
+                    ("status", attempt_status.as_str()),
+                ],
+            ),
             &attempt.model_route,
             attempt_color(attempt.status, theme),
             Some(WorkspaceAction::OpenWorkspaceAgentTimeline {
@@ -268,9 +306,12 @@ pub(crate) fn activity_dock(
         };
         rows = rows.with_child(activity_row(
             &format_time(message.created_at_unix_ms),
-            message_kind_label(message.kind),
+            &ui_message_kind_label(message.kind),
             &message.body,
-            "Agent communication",
+            &crate::i18n::translate(
+                "workspace.exec_view_attention.agent-communication",
+                "Agent communication",
+            ),
             message_kind_color(message.kind, theme),
             open,
             view_id,
@@ -282,7 +323,7 @@ pub(crate) fn activity_dock(
         let open = item.task_id.and_then(|task_id| open_attempt(task_id, None));
         rows = rows.with_child(activity_row(
             &format_time(item.created_at_unix_ms),
-            "Evidence",
+            &crate::i18n::translate("workspace.exec_view_tasks.evidence", "Evidence"),
             &item.summary,
             &item.source,
             evidence_color(item.kind, theme),
@@ -294,7 +335,10 @@ pub(crate) fn activity_dock(
     }
     if attempts.is_empty() && messages.is_empty() && evidence.is_empty() {
         rows = rows.with_child(label(
-            "Execution activity will appear here as the Principal dispatches real work.",
+            &crate::i18n::translate(
+                "workspace.exec_view_attention.empty-hint",
+                "Execution activity will appear here as the Principal dispatches real work.",
+            ),
             theme.disabled_text(),
             10.0,
             font,
@@ -305,12 +349,17 @@ pub(crate) fn activity_dock(
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Max)
             .with_child(
-                Container::new(label("Activity", theme.main_text(), 11.5, font))
-                    .with_padding_left(16.0)
-                    .with_padding_top(7.0)
-                    .with_padding_bottom(7.0)
-                    .with_border(Border::bottom(1.0).with_border_color(theme.border()))
-                    .finish(),
+                Container::new(label(
+                    &crate::i18n::translate("workspace.shape_view_nav.tab-activity", &crate::i18n::translate("reviews.tabs.activity", &crate::i18n::translate("workspace.shape_view_nav.tab-activity", "Activity"))),
+                    theme.main_text(),
+                    11.5,
+                    font,
+                ))
+                .with_padding_left(16.0)
+                .with_padding_top(7.0)
+                .with_padding_bottom(7.0)
+                .with_border(Border::bottom(1.0).with_border_color(theme.border()))
+                .finish(),
             )
             .with_child(
                 Expanded::new(

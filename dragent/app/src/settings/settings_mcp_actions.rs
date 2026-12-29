@@ -17,7 +17,11 @@ impl SettingsView {
                     let name = self.app_settings.mcp_servers[*index].name.clone();
                     self.app_settings.mcp_servers.remove(*index);
                     self.persist_mcp_servers(ctx);
-                    self.mcp_status_message = Some(format!("Removed '{}'.", name));
+                    self.mcp_status_message = Some(crate::i18n::translate_fmt(
+                        "settings.mcp-actions.removed-name",
+                        "Removed '{name}'.",
+                        &[("name", &name.to_string())],
+                    ));
                     ctx.emit(SettingsEvent::AppSettingsChanged);
                 }
             }
@@ -87,7 +91,7 @@ impl SettingsView {
                 if let Some(server) = self.app_settings.mcp_servers.get(*index) {
                     if server.enabled {
                         let name = server.name.clone();
-                        self.mcp_status_message = Some(format!("Reconnecting '{name}'…"));
+                        self.mcp_status_message = Some(crate::i18n::translate_fmt("settings.settings_mcp_actions.reconnecting-name", "Reconnecting '{name}'…", &[("name", name.as_str())]));
                         let tx = self.mcp_reconnect_tx.clone();
                         let name_for_cb = name.clone();
                         crate::agent::mcp::reinit_server(
@@ -110,7 +114,7 @@ impl SettingsView {
                 if names.is_empty() {
                     return;
                 }
-                self.mcp_status_message = Some(format!("Reconnecting {} server(s)…", names.len()));
+                self.mcp_status_message = Some(crate::i18n::translate_fmt("settings.settings_mcp_actions.reconnecting-servers", "Reconnecting {count} server(s)…", &[("count", names.len().to_string().as_str())]));
                 let tx = self.mcp_reconnect_tx.clone();
                 for name in names {
                     let tx = tx.clone();
@@ -135,7 +139,11 @@ impl SettingsView {
                         // Reconnect and re-discover tools from the server.
                         let tx = self.mcp_reconnect_tx.clone();
                         let name_for_cb = name.clone();
-                        self.mcp_status_message = Some(format!("Connecting '{name}'…"));
+                        self.mcp_status_message = Some(crate::i18n::translate_fmt(
+                            "settings.mcp-actions.connecting-name",
+                            "Connecting '{name}'…",
+                            &[("name", &name.to_string())],
+                        ));
                         crate::agent::mcp::reinit_server(
                             &name,
                             Some(Box::new(move || {
@@ -149,7 +157,11 @@ impl SettingsView {
                                 mgr.remove_server(&name);
                             }
                         }
-                        self.mcp_status_message = Some(format!("'{name}' disconnected."));
+                        self.mcp_status_message = Some(crate::i18n::translate_fmt(
+                            "settings.mcp-actions.name-disconnected",
+                            "'{name}' disconnected.",
+                            &[("name", &name.to_string())],
+                        ));
                     }
                 }
             }
@@ -160,8 +172,10 @@ impl SettingsView {
                     }
                     let name = server.name.clone();
                     let tx = self.mcp_reconnect_tx.clone();
-                    self.mcp_status_message = Some(format!(
-                        "Connecting '{name}' — a browser window may open for authentication…"
+                    self.mcp_status_message = Some(crate::i18n::translate_fmt(
+                        "settings.mcp-actions.connecting-browser",
+                        "Connecting '{name}' — a browser window may open for authentication…",
+                        &[("name", &name.to_string())],
                     ));
                     let name_for_cb = name.clone();
                     crate::agent::mcp::reinit_server(
@@ -176,7 +190,11 @@ impl SettingsView {
                 if let Some(server) = self.app_settings.mcp_servers.get(*index) {
                     let name = server.name.clone();
                     clear_mcp_token_file(&name);
-                    self.mcp_status_message = Some(format!("Disconnected '{}'.", name));
+                    self.mcp_status_message = Some(crate::i18n::translate_fmt(
+                        "settings.mcp-actions.disconnected-name-2",
+                        "Disconnected '{name}'.",
+                        &[("name", &name.to_string())],
+                    ));
                 }
             }
             SettingsAction::ImportClaudeDesktop => {
@@ -227,15 +245,15 @@ impl SettingsView {
                 match dragent_host::mcp_gateway::set_sign_in_once(on) {
                     Ok(()) => {
                         self.mcp_status_message = Some(if on {
-                            "Agents now sign in to MCP servers through Dragent.".into()
+                            crate::i18n::translate("settings.settings_mcp_actions.agents-sign-in-through-dragent", "Agents now sign in to MCP servers through Dragent.")
                         } else {
-                            "Agents now get each MCP server's own settings.".into()
+                            crate::i18n::translate("settings.settings_mcp_actions.agents-get-own-settings", "Agents now get each MCP server's own settings.")
                         });
                         self.sync_mcp_agents(ctx);
                     }
                     Err(error) => {
                         self.mcp_status_message =
-                            Some(format!("Couldn't save the MCP sign-in setting: {error}"));
+                            Some(crate::i18n::translate_fmt("settings.settings_mcp_actions.couldnt-save-sign-in-setting", "Couldn't save the MCP sign-in setting: {error}", &[("error", error.as_str())]));
                     }
                 }
                 ctx.notify();
@@ -244,12 +262,12 @@ impl SettingsView {
                 match dragent_host::mcp_gateway::rotate_token() {
                     Ok(()) => {
                         self.mcp_status_message = Some(
-                            "Rotated the gateway key. Agents pick it up on the next sync.".into(),
+                            crate::i18n::translate("settings.settings_mcp_actions.gateway-key-rotated", "Rotated the gateway key. Agents pick it up on the next sync."),
                         );
                     }
                     Err(error) => {
                         self.mcp_status_message =
-                            Some(format!("Couldn't rotate the MCP gateway key: {error}"));
+                            Some(crate::i18n::translate_fmt("settings.settings_mcp_actions.couldnt-rotate-gateway-key", "Couldn't rotate the MCP gateway key: {error}", &[("error", error.as_str())]));
                     }
                 }
                 ctx.notify();
@@ -259,9 +277,9 @@ impl SettingsView {
                 self.app_settings.load_mcp_tools_on_demand = on;
                 self.app_settings.save();
                 self.mcp_status_message = Some(if on {
-                    "MCP tools load on demand once there are more than 20.".into()
+                    crate::i18n::translate("settings.settings_mcp_actions.tools-on-demand", "MCP tools load on demand once there are more than 20.")
                 } else {
-                    "Every MCP tool is sent with each turn.".into()
+                    crate::i18n::translate("settings.settings_mcp_actions.every-tool-each-turn", "Every MCP tool is sent with each turn.")
                 });
                 ctx.emit(SettingsEvent::AppSettingsChanged);
                 ctx.notify();
@@ -294,7 +312,14 @@ impl SettingsView {
                     return;
                 };
                 view.mcp_status_message = Some(match view.mcp_status_message.take() {
-                    Some(message) => format!("{message} {summary}"),
+                    Some(message) => crate::i18n::translate_fmt(
+                        "settings.mcp-actions.message-summary",
+                        "{message} {summary}",
+                        &[
+                            ("message", &message.to_string()),
+                            ("summary", &summary.to_string()),
+                        ],
+                    ),
                     None => summary,
                 });
                 ctx.notify();

@@ -18,7 +18,6 @@ use super::terminal_view::TerminalView;
 
 /// How long the toast stays up after the last copy.
 pub(crate) const COPIED_TOAST_FOR: Duration = Duration::from_millis(2500);
-const MESSAGE: &str = "Copied to clipboard";
 
 #[derive(Default)]
 pub(crate) struct CopiedToast {
@@ -59,6 +58,11 @@ impl TerminalView {
         if self.block_selectable_handle.is_selecting() || self.side_selectable.is_selecting() {
             return;
         }
+        // Of an agent's block, or of the terminal's own text: one bar.
+        match self.words_were_chosen(&text) {
+            true => self.quote_bar = None,
+            false => self.show_quote_bar(&text, ctx),
+        }
         if self.write_output_clipboard(text, ctx) {
             self.show_copied_toast(ctx);
         }
@@ -88,7 +92,7 @@ impl TerminalView {
             .with_border_color(theme.accent);
         let toast = Container::new(
             Text::new(
-                MESSAGE.to_string(),
+                crate::i18n::translate_static("chat.tab.copied", "Copied to clipboard"),
                 crate::fonts::ui_role(self.mono_family),
                 crate::theme::type_scale::title(),
             )

@@ -57,10 +57,10 @@ pub(crate) struct MachineMenuInfo {
 pub(crate) fn state_label(status: MachineStatus) -> Option<&'static str> {
     match status {
         MachineStatus::Connected => None,
-        MachineStatus::Connecting => Some("Connecting…"),
-        MachineStatus::Reconnecting => Some("Reconnecting…"),
-        MachineStatus::Error => Some("Unreachable"),
-        MachineStatus::Idle => Some("Not connected"),
+        MachineStatus::Connecting => Some(crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.connecting", "Connecting…"))),
+        MachineStatus::Reconnecting => Some(crate::i18n::intern_label(crate::i18n::translate("workspace.machine_sidebar.reconnecting-state", "Reconnecting…"))),
+        MachineStatus::Error => Some(crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.status-unreachable", "Unreachable"))),
+        MachineStatus::Idle => Some(crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.status-not-connected", crate::i18n::intern_label(crate::i18n::translate("machines.status.not-connected", "Not connected"))))),
     }
 }
 
@@ -201,7 +201,7 @@ pub(crate) fn machine_choices(
     let mut choices = vec![
         MachineChoice {
             filter: MachineFilter::All,
-            label: "All machines".to_string(),
+            label: crate::i18n::translate("workspace.machine_sidebar.all-machines", "All machines"),
         },
         MachineChoice {
             filter: MachineFilter::Local,
@@ -242,7 +242,7 @@ pub(crate) fn filter_menu_rows(
     column = column.with_child(
         Container::new(
             Text::new(
-                "Machines".to_string(),
+                crate::i18n::translate("workspace.machine_sidebar.machines", "Machines"),
                 ui,
                 crate::theme::type_scale::small(),
             )

@@ -180,6 +180,7 @@ impl TerminalView {
         let mut items: Vec<(String, i64)> = fetch_recent_commands()
             .into_iter()
             .filter(|(c, _)| !is_noise(c))
+            .map(|(command, at)| (crate::console::shell_history::as_typed(command), at))
             .collect();
         if items.is_empty() {
             // No persisted rows yet — show this session's commands as "just now".
@@ -433,7 +434,7 @@ impl TerminalView {
         // ── Header: HISTORY label ─────────────────────────────────────────────
         let header = Container::new(
             Text::new(
-                "HISTORY".to_string(),
+                crate::i18n::translate(crate::terminal::ids::HISTORY_TITLE, "HISTORY").to_string(),
                 crate::fonts::ui_role(mono),
                 crate::theme::type_scale::body(),
             )
@@ -558,7 +559,10 @@ impl TerminalView {
                 .with_child(footer_pill("\u{2193}"))
                 .with_child(
                     Text::new(
-                        "to navigate".to_string(),
+                        crate::i18n::translate(
+                            crate::terminal::ids::HISTORY_NAVIGATE,
+                            "to navigate",
+                        ).to_string(),
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::caption(),
                     )
@@ -573,7 +577,7 @@ impl TerminalView {
                 .with_child(footer_pill("esc"))
                 .with_child(
                     Text::new(
-                        "to dismiss".to_string(),
+                        crate::i18n::translate(crate::terminal::ids::HISTORY_DISMISS, "to dismiss").to_string(),
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::caption(),
                     )
@@ -804,13 +808,19 @@ impl TerminalView {
             })
             .map(|cmd| {
                 let (prefix, what) = match cmd.action {
-                    QuickKind::TerminalCommand => (QUICK_TERMINAL_PREFIX, "Quick command"),
-                    QuickKind::AgentPrompt => (QUICK_AGENT_PREFIX, "Quick prompt"),
+                    QuickKind::TerminalCommand => (
+                        QUICK_TERMINAL_PREFIX,
+                        crate::i18n::translate_static("terminal.history.quick-command", "Quick command"),
+                    ),
+                    QuickKind::AgentPrompt => (
+                        QUICK_AGENT_PREFIX,
+                        crate::i18n::translate_static("terminal.history.quick-prompt", "Quick prompt"),
+                    ),
                 };
                 crate::console::workflows::WorkflowMatch {
                     workflow: Workflow {
                         name: cmd.label.clone(),
-                        description: format!("{what} · {}", cmd.command),
+                        description: crate::i18n::translate_fmt("terminal.history.quick-kind", "{what} · {command}", &[("what", what), ("command", cmd.command.as_str())]),
                         command: format!("{prefix}{}", cmd.id),
                         arguments: vec![],
                     },
@@ -1102,11 +1112,28 @@ impl TerminalView {
             let cwd = self.model.read(ctx, |m, _| m.cwd().to_path_buf());
             self.suggest_engine.on_cwd_changed(&cwd);
             self.suggest_engine
-                .suggest(text, &self.command_history, &cwd)
+                .suggest_after(self.ended_command.as_ref(), text, &self.command_history, &cwd)
         };
         ctx.update_view(&self.command_editor, |editor, ectx| {
             editor.set_ghost_suffix(ghost, ectx);
         });
+    }
+
+    /// A command ended: what is likely run next shows in the empty input.
+    pub(crate) fn suggest_after_command(
+        &mut self,
+        ended: &crate::terminal::model::BlockContext,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        self.ended_command = Some(crate::console::next_command::Ended::new(
+            &ended.command,
+            ended.failed,
+            &ended.output_text,
+        ));
+        let text = self
+            .command_editor
+            .read(ctx, |editor, _| editor.get_text().to_string());
+        self.refresh_command_ghost(&text, ctx);
     }
 
     pub(crate) fn accept_command_ghost(&mut self, ctx: &mut ViewContext<Self>) {

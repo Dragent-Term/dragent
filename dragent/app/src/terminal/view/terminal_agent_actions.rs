@@ -1,6 +1,7 @@
 //! Terminal agent flows actions.
 //!
 //! handle_terminal_agent_action: moved verbatim; same behavior.
+use crate::workspace::ErrorNotice;
 
 use super::terminal_helpers::{
     checkpoint_preview_body, current_branch, fetch_conversation_for_resume,
@@ -141,8 +142,9 @@ impl TerminalView {
                 }
                 ctx.notify();
             }
-            TerminalAction::SetAgentModel { model_id, .. } if self.cli_model_picker(ctx).is_some() => {
-                self.model_menu_open = false;
+            TerminalAction::SetAgentModel { model_id, .. }
+                if self.cli_model_picker(ctx).is_some() =>
+            {
                 let provider = self.cli_chat_provider(ctx);
                 if provider.as_deref() == Some("claude") {
                     self.switch_cli_model(model_id.clone(), ctx);
@@ -156,26 +158,36 @@ impl TerminalView {
                         .unwrap_or_else(|| {
                             // No name known: its id, as words (OpenCode's list
                             // matches loosely).
-                            model_id.rsplit('/').next().unwrap_or(model_id).replace(['-', '_'], " ")
+                            model_id
+                                .rsplit('/')
+                                .next()
+                                .unwrap_or(model_id)
+                                .replace(['-', '_'], " ")
                         });
                     if model_id != "default" {
                         self.switch_opencode_model(model_id.clone(), name, ctx);
                     }
-                } else if self.cli_model_picker(ctx).is_some_and(|picker| picker.current != *model_id) {
+                } else if self
+                    .cli_model_picker(ctx)
+                    .is_some_and(|picker| picker.current != *model_id)
+                {
                     // Other agents take a model at launch: start it again on
                     // the same conversation with the new one.
                     self.cli_chat_model_pick = Some(model_id.clone());
-                    ctx.dispatch_typed_action_deferred(crate::workspace::WorkspaceAction::RelaunchAgentWith {
-                        pane_uuid: self.pane_uuid,
-                        access: None,
-                        model: Some(model_id.clone()),
-                        effort: None,
-                    });
+                    ctx.dispatch_typed_action_deferred(
+                        crate::workspace::WorkspaceAction::RelaunchAgentWith {
+                            pane_uuid: self.pane_uuid,
+                            access: None,
+                            model: Some(model_id.clone()),
+                            effort: None,
+                        },
+                    );
                     ctx.notify();
                 }
             }
-            TerminalAction::SetAgentModel { model_id, .. } if self.acp_model_picker(ctx).is_some() => {
-                self.model_menu_open = false;
+            TerminalAction::SetAgentModel { model_id, .. }
+                if self.acp_model_picker(ctx).is_some() =>
+            {
                 self.acp_choose_model(model_id.clone(), ctx);
             }
             TerminalAction::SetChatEffort { level } => {
@@ -206,13 +218,16 @@ impl TerminalView {
                     // the level once the pointer has rested a moment.
                     self.effort_drag_moves += 1;
                     let moves = self.effort_drag_moves;
-                    ctx.spawn(warpui::r#async::Timer::after(std::time::Duration::from_millis(900)), move |view, _, ctx| {
-                        if view.effort_drag_moves == moves {
-                            if let Some(level) = view.effort_drag.take() {
-                                view.set_chat_effort(level, ctx);
+                    ctx.spawn(
+                        warpui::r#async::Timer::after(std::time::Duration::from_millis(900)),
+                        move |view, _, ctx| {
+                            if view.effort_drag_moves == moves {
+                                if let Some(level) = view.effort_drag.take() {
+                                    view.set_chat_effort(level, ctx);
+                                }
                             }
-                        }
-                    });
+                        },
+                    );
                 }
                 ctx.notify();
             }
@@ -221,14 +236,13 @@ impl TerminalView {
                 // the global snapshot that submit_agent_query reads.
                 let mut settings = crate::settings::AppSettings::load();
                 settings.selected_model = model_id.clone();
-                if self.agent_model_override.is_some() { self.agent_model_override = Some(model_id.clone()); }
+                if self.agent_model_override.is_some() {
+                    self.agent_model_override = Some(model_id.clone());
+                }
                 // Written together: the picker chose both in one click, and a
                 // model with no effort support must not inherit a stale level.
                 settings.selected_effort = *effort;
                 settings.save();
-                self.model_menu_open = false;
-                // The new model may not accept an effort level; close the picker
-                // so it can't linger over a control that just disappeared.
                 ctx.notify();
             }
             TerminalAction::SetChatMode { mode } => {
@@ -393,6 +407,10 @@ impl TerminalView {
                 ctx.update_model(&self.agent_controller, |c, mctx| {
                     c.clear_conversation(mctx);
                 });
+                #[cfg(not(target_family = "wasm"))]
+                if !self.is_builtin_agent_tab() {
+                    crate::agent::terminal_helper::forget(self.pane_uuid, self.cwd(ctx));
+                }
             }
             TerminalAction::StopAgentStream => {
                 if self.is_remote_controller() {
@@ -431,7 +449,16 @@ impl TerminalView {
                         ctx,
                     );
                 } else {
-                    self.show_error_notice(("Agent request failed".to_string(), "There is no interrupted agent task to continue.".to_string()), ctx);
+                    self.show_error_notice(
+                        (
+                            ErrorNotice::AgentRequestFailed,
+                            crate::i18n::translate(
+                                crate::terminal::ids::ERR_AGENT_NO_CONTINUE,
+                                "There is no interrupted agent task to continue.",
+                            ),
+                        ),
+                        ctx,
+                    );
                     ctx.notify();
                 }
             }
@@ -442,6 +469,26 @@ impl TerminalView {
                     ctx,
                 );
             }
+            TerminalAction::Suggest(act) => self.act_on_suggestion(*act, ctx),
+            TerminalAction::SuggestOn(turn, act) => self.act_on_block(*turn, *act, ctx),
+            TerminalAction::SignInLater => {
+                self.needs_account = false;
+                ctx.notify();
+            }
+            TerminalAction::SuggestTeam(act) => self.act_on_team(act.clone(), ctx),
+            TerminalAction::OnBlock(turn, act) => self.act_on_agent_block(*turn, act.clone(), ctx),
+            TerminalAction::QuoteToAgent { text } => self.quote_to_agent(text.clone(), ctx),
+            TerminalAction::AskAboutBlock { block_id } => {
+                self.close_block_menu();
+                self.ask_about_block(*block_id, ctx);
+            }
+            TerminalAction::AnalyzeBlock { block_id }
+            | TerminalAction::AutoFixBlock { block_id }
+            | TerminalAction::OpenInAgent { block_id }
+                if self.suggests() =>
+            {
+                self.suggest_fix(*block_id, false, ctx)
+            }
             TerminalAction::AnalyzeBlock { block_id } => {
                 // Explicit user request — always shows the full card flow.
                 self.auto_analyzed_blocks.remove(block_id);
@@ -451,67 +498,32 @@ impl TerminalView {
                 self.revealed_fix_blocks.insert(*block_id);
                 ctx.notify();
             }
-            TerminalAction::AutoFixBlock { block_id } => {
+            TerminalAction::AutoFixBlock { block_id } | TerminalAction::OpenInAgent { block_id } => {
                 let bid = *block_id;
-                let Some(analysis) =
-                    self.self_heal_store
-                        .read(ctx, |store, _| match store.state(bid) {
-                            crate::agent::self_heal::BlockHealState::Ready(analysis) => {
-                                Some(analysis.clone())
-                            }
-                            _ => None,
-                        })
-                else {
-                    log::warn!(
-                        "[self-heal] fix requested for block {bid} without completed analysis"
-                    );
-                    return;
-                };
                 let Some(snapshot) = self.build_block_snapshot(bid, ctx) else {
                     return;
                 };
-
-                let analysis_context = format!(
-                    "Failed command: `{}`\nWorking directory: `{}`\nExit code: {:?}\nCommand output:\n```text\n{}\n```\n\nDiagnosis:\n{}\n\nSuggested command from the analyzer: {}",
-                    snapshot.command,
-                    snapshot.cwd.display(),
-                    snapshot.exit_code,
-                    snapshot.output_text,
-                    analysis.explanation,
-                    analysis.suggested_command.as_deref().unwrap_or("none; investigate and implement the required change"),
-                );
-
-                self.set_tab_session_kind(TabSessionKind::Agent, ctx);
-                self.input_config.input_type = DetectedInputType::Agent;
-                self.input_config.is_locked = true;
-                self.submit_agent_query_with_system_context(
-                    format!("Fix the failed command from block {bid}. Analyze the workspace, make the necessary changes, run verification, and report the result."),
-                    Some(analysis_context),
-                    None,
-                    ctx,
-                );
+                // What an earlier look at it found, if there was one.
+                let analysis = self.self_heal_store.read(ctx, |store, _| match store.state(bid) {
+                    crate::agent::self_heal::BlockHealState::Ready(analysis) => Some(analysis.clone()),
+                    _ => None,
+                });
+                let found = analysis.map(|analysis| match &analysis.suggested_command {
+                    Some(command) => format!("{} (suggested: {command})", analysis.explanation),
+                    None => analysis.explanation.clone(),
+                });
+                let request = super::terminal_agent_reply::fix_words(&snapshot.command);
+                if !self.attached_blocks.iter().any(|block| block.block_id == bid) {
+                    self.attached_blocks
+                        .push(crate::agent::api::session::AttachedBlock { block_id: bid, snapshot });
+                }
+                self.ask_from_the_terminal(request, found, ctx);
             }
             TerminalAction::CancelAgentCommand { task_id } => {
                 if crate::agent::local_tools::kill_command(task_id) {
                     log::info!("[agent] user cancelled command task {task_id}");
                 }
                 ctx.notify();
-            }
-            TerminalAction::OpenInAgent { block_id } => {
-                let snapshot = self.build_block_snapshot(*block_id, ctx);
-                if let Some(snapshot) = snapshot {
-                    let mut attached = self.attached_blocks.clone();
-                    if !attached.iter().any(|b| b.block_id == *block_id) {
-                        attached.push(crate::agent::api::session::AttachedBlock {
-                            block_id: *block_id,
-                            snapshot,
-                        });
-                    }
-                    self.attached_blocks = attached;
-                    self.set_tab_session_kind(TabSessionKind::Agent, ctx);
-                    self.input_config.input_type = DetectedInputType::Agent;
-                    ctx.notify();
-                }
             }
             TerminalAction::RunBlockFix { block_id } => {
                 // The diagnosis is "rerun this corrected command". Submit it
@@ -560,14 +572,15 @@ impl TerminalView {
                         checkpoint_preview_body(&stats, removed_user_turns)
                     })
                     .unwrap_or_else(|| {
-                        "This restores tracked files to the snapshot taken before the \
-                         agent's last change. Files created since are left in place."
-                            .to_string()
+                        crate::i18n::translate(
+                            "terminal.confirm.revert-body",
+                            "This restores tracked files to the snapshot taken before the agent's last change. Files created since are left in place.",
+                        )
                     });
                 self.pending_confirm = Some(crate::confirm::ConfirmRequest::destructive(
-                    "Revert agent edits?",
+                    crate::i18n::translate_static("terminal.confirm.revert-title", "Revert agent edits?"),
                     body,
-                    "Revert",
+                    crate::i18n::translate_static("terminal.confirm.revert-label", "Revert"),
                     TerminalAction::RevertLastAgentTurnConfirmed,
                 ));
                 ctx.notify();

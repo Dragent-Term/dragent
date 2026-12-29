@@ -27,9 +27,12 @@ pub(crate) fn build_plan_revision_payload(
     actor_id: dragent_workspace_model::ActorId,
     now: i64,
 ) -> Result<WorkspaceCommandPayload, String> {
-    let team = workspace_state
-        .latest_proposed_team()
-        .ok_or_else(|| "A proposed team is required".to_string())?;
+    let team = workspace_state.latest_proposed_team().ok_or_else(|| {
+        crate::i18n::translate(
+            "workspace.shape_build.a-proposed-team-is-required",
+            "A proposed team is required",
+        )
+    })?;
     let roles = team
         .roles
         .iter()
@@ -71,7 +74,10 @@ pub(crate) fn build_plan_revision_payload(
         .cloned()
         .collect::<Vec<_>>();
     if work_contracts.len() != team.roles.len() {
-        return Err("A proposed role contract is no longer available".into());
+        return Err(crate::i18n::translate(
+            "workspace.shape_build.a-proposed-role-contract-is-no-longer-available",
+            "A proposed role contract is no longer available",
+        ));
     }
     for contract in &mut work_contracts {
         contract.task_ids.clear();
@@ -329,7 +335,10 @@ pub(crate) fn build_proposed_role_records(
         mission: role.mission,
         task_ids: Vec::new(),
         input_artifact_ids: Vec::new(),
-        expected_outputs: vec!["Evidence-backed completion report".into()],
+        expected_outputs: vec![crate::i18n::translate(
+            "workspace.shape_build.evidence-backed-completion-report",
+            "Evidence-backed completion report",
+        )],
         success_criteria: Vec::new(),
         write_scope,
         capabilities: role
@@ -343,7 +352,10 @@ pub(crate) fn build_proposed_role_records(
         tools: role.tools,
         permissions,
         budget: dragent_workspace_model::WorkBudget::default(),
-        escalation_rules: vec!["Escalate blockers and scope changes to the Principal".into()],
+        escalation_rules: vec![crate::i18n::translate(
+            "workspace.shape_build.escalate-blockers-and-scope-changes-to-the-princ",
+            "Escalate blockers and scope changes to the Principal",
+        )],
         execution_location: dragent_workspace_model::ExecutionLocation::Local,
         preferred_model_route: role.preferred_model_route,
         created_by: principal_id,
@@ -450,7 +462,7 @@ pub(crate) fn shape_composer_model_options(
         0,
         (
             crate::settings::AUTO_MODEL_ID.to_string(),
-            "Auto".to_string(),
+            crate::i18n::translate("workspace.shape_build.auto", "Auto"),
         ),
     );
     let has_byok = settings.has_any_user_credential();
@@ -647,7 +659,10 @@ pub(crate) fn proposed_team_records(
             .insert(identity, work_contract_id)
             .is_some()
         {
-            return Err("Proposed role names must be unique".into());
+            return Err(crate::i18n::translate(
+                "workspace.shape_build.proposed-role-names-must-be-unique",
+                "Proposed role names must be unique",
+            ));
         }
         let mut role_definition = dragent_workspace_model::RoleDefinition {
             id: role_definition_id,
@@ -713,7 +728,10 @@ pub(crate) fn proposed_team_records(
             mission: role.mission,
             task_ids: Vec::new(),
             input_artifact_ids: input_artifact_ids.to_vec(),
-            expected_outputs: vec!["Evidence-backed completion report".into()],
+            expected_outputs: vec![crate::i18n::translate(
+                "workspace.shape_build.evidence-backed-completion-report",
+                "Evidence-backed completion report",
+            )],
             success_criteria: all_success_criteria.clone(),
             write_scope,
             capabilities: role
@@ -727,7 +745,10 @@ pub(crate) fn proposed_team_records(
             tools: role.tools,
             permissions,
             budget: dragent_workspace_model::WorkBudget::default(),
-            escalation_rules: vec!["Escalate blockers and scope changes to the Principal".into()],
+            escalation_rules: vec![crate::i18n::translate(
+                "workspace.shape_build.escalate-blockers-and-scope-changes-to-the-princ",
+                "Escalate blockers and scope changes to the Principal",
+            )],
             execution_location: dragent_workspace_model::ExecutionLocation::Local,
             preferred_model_route: role.preferred_model_route,
             created_by: principal_id,

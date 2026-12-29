@@ -54,11 +54,18 @@ fn without_noise(text: &str, branch: Option<&str>) -> String {
     let mut words: Vec<&str> = rest.split_whitespace().collect();
     if words.first().is_some_and(|word| is_task_number(word)) {
         words.remove(0);
-        if words.first().is_some_and(|word| word.trim_end_matches(':').eq_ignore_ascii_case("done")) {
+        if words
+            .first()
+            .is_some_and(|word| word.trim_end_matches(':').eq_ignore_ascii_case("done"))
+        {
             words.remove(0);
         }
     }
-    words.join(" ").replace(" ,", ",").replace(" .", ".").replace(" :", ":")
+    words
+        .join(" ")
+        .replace(" ,", ",")
+        .replace(" .", ".")
+        .replace(" :", ":")
 }
 
 /// `t3`, `T4:`: how agents refer to their own task, which means nothing here.
@@ -72,7 +79,11 @@ fn is_task_number(word: &str) -> bool {
 fn first_sentence(text: &str) -> &str {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     for (index, (position, ch)) in chars.iter().enumerate() {
-        if *ch == '.' && chars.get(index + 1).is_some_and(|(_, next)| next.is_whitespace()) {
+        if *ch == '.'
+            && chars
+                .get(index + 1)
+                .is_some_and(|(_, next)| next.is_whitespace())
+        {
             return &text[..=*position];
         }
     }
@@ -93,25 +104,121 @@ pub(super) fn headline(summary: &str, branch: Option<&str>) -> String {
 /// One plain line for what a task was asked to do.
 pub(super) fn brief(prompt: &str) -> String {
     let prompt = plain(prompt);
-    let first = prompt.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    let first = prompt
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
     clip(first_sentence(first), HEADLINE_LIMIT)
 }
 
 /// How a run stands, in a sentence.
 pub(super) fn standing(team: &Team) -> String {
     let total = team.tasks.len();
-    let count = |status| team.tasks.iter().filter(|task| task.status == status).count();
+    let count = |status| {
+        team.tasks
+            .iter()
+            .filter(|task| task.status == status)
+            .count()
+    };
     let done = count(TaskStatus::Done);
     let running = count(TaskStatus::Running);
-    let tasks = if total == 1 { "task" } else { "tasks" };
     match team.status {
-        TeamStatus::Done if total == done => format!("All {total} {tasks} finished."),
-        TeamStatus::Done => format!("Finished, with {done} of {total} {tasks} done."),
-        TeamStatus::Stopped if total == done => format!("Stopped after all {total} {tasks} finished."),
-        TeamStatus::Stopped => format!("Stopped before the end: {done} of {total} {tasks} finished."),
-        TeamStatus::Planning => "The lead is still planning.".to_string(),
-        _ if running > 0 => format!("{done} of {total} {tasks} finished, {running} in progress."),
-        _ => format!("{done} of {total} {tasks} finished."),
+        TeamStatus::Done if total == done => {
+            if total == 1 {
+                crate::i18n::translate("teams.summary.all-finished-one", "All 1 task finished.")
+            } else {
+                crate::i18n::translate_fmt(
+                    "teams.summary.all-finished-other",
+                    "All {count} tasks finished.",
+                    &[("count", &total.to_string())],
+                )
+            }
+        }
+        TeamStatus::Done => {
+            if total == 1 {
+                crate::i18n::translate_fmt(
+                    "teams.summary.finished-with-one",
+                    "Finished, with {done} of 1 task done.",
+                    &[("done", &done.to_string())],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "teams.summary.finished-with-other",
+                    "Finished, with {done} of {total} tasks done.",
+                    &[("done", &done.to_string()), ("total", &total.to_string())],
+                )
+            }
+        }
+        TeamStatus::Stopped if total == done => {
+            if total == 1 {
+                crate::i18n::translate(
+                    "teams.summary.stopped-after-all-one",
+                    "Stopped after all 1 task finished.",
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "teams.summary.stopped-after-all-other",
+                    "Stopped after all {count} tasks finished.",
+                    &[("count", &total.to_string())],
+                )
+            }
+        }
+        TeamStatus::Stopped => {
+            if total == 1 {
+                crate::i18n::translate_fmt(
+                    "teams.summary.stopped-before-end-one",
+                    "Stopped before the end: {done} of 1 task finished.",
+                    &[("done", &done.to_string())],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "teams.summary.stopped-before-end-other",
+                    "Stopped before the end: {done} of {total} tasks finished.",
+                    &[("done", &done.to_string()), ("total", &total.to_string())],
+                )
+            }
+        }
+        TeamStatus::Planning => {
+            crate::i18n::translate("teams.summary.planning", "The lead is still planning.")
+        }
+        _ if running > 0 => {
+            if total == 1 {
+                crate::i18n::translate_fmt(
+                    "teams.summary.progress-one",
+                    "{done} of 1 task finished, {running} in progress.",
+                    &[
+                        ("done", &done.to_string()),
+                        ("running", &running.to_string()),
+                    ],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "teams.summary.progress-other",
+                    "{done} of {total} tasks finished, {running} in progress.",
+                    &[
+                        ("done", &done.to_string()),
+                        ("total", &total.to_string()),
+                        ("running", &running.to_string()),
+                    ],
+                )
+            }
+        }
+        _ => {
+            if total == 1 {
+                crate::i18n::translate_fmt(
+                    "teams.summary.done-one",
+                    "{done} of 1 task finished.",
+                    &[("done", &done.to_string())],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "teams.summary.done-other",
+                    "{done} of {total} tasks finished.",
+                    &[("done", &done.to_string()), ("total", &total.to_string())],
+                )
+            }
+        }
     }
 }
 
@@ -136,10 +243,15 @@ pub(super) fn totals(team: &Team) -> (usize, usize) {
 pub(super) fn why_unfinished(task: &Task) -> String {
     match (&task.reason, task.status) {
         (Some(reason), _) if !reason.trim().is_empty() => clip(reason.trim(), HEADLINE_LIMIT),
-        (_, TaskStatus::Cancelled) => "Cancelled when the run stopped.".to_string(),
-        (_, TaskStatus::Failed) => "It failed.".to_string(),
-        (_, TaskStatus::NeedsDecision) => "It waits for a decision on its review.".to_string(),
-        _ => "It never started.".to_string(),
+        (_, TaskStatus::Cancelled) => {
+            crate::i18n::translate("teams.summary.cancelled", "Cancelled when the run stopped.")
+        }
+        (_, TaskStatus::Failed) => crate::i18n::translate("teams.summary.failed", "It failed."),
+        (_, TaskStatus::NeedsDecision) => crate::i18n::translate(
+            "teams.summary.needs-decision",
+            "It waits for a decision on its review.",
+        ),
+        _ => crate::i18n::translate("teams.summary.never-started", "It never started."),
     }
 }
 
@@ -169,7 +281,10 @@ pub(super) fn plain(markdown: &str) -> String {
             out.push('\n');
         }
     };
-    for event in Parser::new_ext(markdown, Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES) {
+    for event in Parser::new_ext(
+        markdown,
+        Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES,
+    ) {
         match event {
             Event::Text(text) | Event::Code(text) => out.push_str(&text),
             Event::SoftBreak => out.push(' '),
@@ -188,9 +303,13 @@ pub(super) fn plain(markdown: &str) -> String {
                     _ => out.push_str("• "),
                 }
             }
-            Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::CodeBlock | TagEnd::TableRow | TagEnd::TableHead) => {
-                newline(&mut out)
-            }
+            Event::End(
+                TagEnd::Paragraph
+                | TagEnd::Heading(_)
+                | TagEnd::CodeBlock
+                | TagEnd::TableRow
+                | TagEnd::TableHead,
+            ) => newline(&mut out),
             Event::End(TagEnd::TableCell) => out.push_str("  "),
             _ => {}
         }
@@ -211,7 +330,11 @@ pub(super) fn quiet_headings(markdown: &str) -> String {
             }
             let hashes = trimmed.chars().take_while(|c| *c == '#').count();
             let title = trimmed[hashes..].trim();
-            if fenced || !(1..=6).contains(&hashes) || !trimmed[hashes..].starts_with(' ') || title.is_empty() {
+            if fenced
+                || !(1..=6).contains(&hashes)
+                || !trimmed[hashes..].starts_with(' ')
+                || title.is_empty()
+            {
                 return line.to_string();
             }
             format!("**{}**", title.trim_end_matches('#').trim())
@@ -224,10 +347,25 @@ pub(super) fn quiet_headings(markdown: &str) -> String {
 pub(super) fn duration(task: &Task) -> Option<String> {
     let minutes = (task.finished_at_ms? - task.started_at_ms?) / 60_000;
     Some(match minutes {
-        0 => "under a minute".to_string(),
-        1..=59 => format!("{minutes}m"),
-        _ if minutes % 60 == 0 => format!("{}h", minutes / 60),
-        _ => format!("{}h {}m", minutes / 60, minutes % 60),
+        0 => crate::i18n::translate("teams.summary.duration-under-minute", "under a minute"),
+        1..=59 => crate::i18n::translate_fmt(
+            "teams.summary.duration-minutes",
+            "{count}m",
+            &[("count", &minutes.to_string())],
+        ),
+        _ if minutes % 60 == 0 => crate::i18n::translate_fmt(
+            "teams.summary.duration-hours",
+            "{count}h",
+            &[("count", &(minutes / 60).to_string())],
+        ),
+        _ => crate::i18n::translate_fmt(
+            "teams.summary.duration-hours-minutes",
+            "{hours}h {minutes}m",
+            &[
+                ("hours", &(minutes / 60).to_string()),
+                ("minutes", &(minutes % 60).to_string()),
+            ],
+        ),
     })
 }
 
@@ -241,8 +379,14 @@ mod tests {
             plain("## Done\n\n**Added** `invite()` and [docs](https://x.dev).\n\n- one\n- two"),
             "Done\nAdded invite() and docs.\n• one\n• two"
         );
-        assert_eq!(headline("**Fixed** the `parse` bug.", None), "Fixed the parse bug.");
-        assert_eq!(quiet_headings("## Plan\n```\n# keep\n```"), "**Plan**\n```\n# keep\n```");
+        assert_eq!(
+            headline("**Fixed** the `parse` bug.", None),
+            "Fixed the parse bug."
+        );
+        assert_eq!(
+            quiet_headings("## Plan\n```\n# keep\n```"),
+            "**Plan**\n```\n# keep\n```"
+        );
     }
 
     #[test]
@@ -252,33 +396,54 @@ mod tests {
             "Scaffolded greenfield Expo SDK58 app on branch {branch} (commit d089dff). Fresh \
              package.json (expo ~58.0.19, RN 0.88, React 19.3). Legacy src files removed."
         );
-        assert_eq!(headline(&report, Some(branch)), "Scaffolded greenfield Expo SDK58 app.");
+        assert_eq!(
+            headline(&report, Some(branch)),
+            "Scaffolded greenfield Expo SDK58 app."
+        );
     }
 
     #[test]
     fn a_leading_task_number_or_commit_is_dropped() {
         assert_eq!(
-            headline("Committed a4c51f0: camera-free hook and tests. Only five files changed.", None),
+            headline(
+                "Committed a4c51f0: camera-free hook and tests. Only five files changed.",
+                None
+            ),
             "Camera-free hook and tests."
         );
         assert_eq!(
-            headline("t3: added the detection screen (VisionCamera). Committed a3a514a.", None),
+            headline(
+                "t3: added the detection screen (VisionCamera). Committed a3a514a.",
+                None
+            ),
             "Added the detection screen."
         );
     }
 
     #[test]
     fn an_agents_reference_to_its_own_task_is_dropped() {
-        assert_eq!(headline("T4 greenfield integration. Checks pass.", None), "Greenfield integration.");
-        assert_eq!(headline("T5 DONE via simulator build.", None), "Via simulator build.");
-        assert_eq!(headline("QA pass over the rebuild : all green.", None), "QA pass over the rebuild: all green.");
+        assert_eq!(
+            headline("T4 greenfield integration. Checks pass.", None),
+            "Greenfield integration."
+        );
+        assert_eq!(
+            headline("T5 DONE via simulator build.", None),
+            "Via simulator build."
+        );
+        assert_eq!(
+            headline("QA pass over the rebuild : all green.", None),
+            "QA pass over the rebuild: all green."
+        );
         // Only a whole word counts: this is a real first word.
         assert_eq!(headline("Tests pass.", None), "Tests pass.");
     }
 
     #[test]
     fn a_version_number_does_not_end_the_sentence() {
-        assert_eq!(headline("Uses RN 0.88 now. Tests pass.", None), "Uses RN 0.88 now.");
+        assert_eq!(
+            headline("Uses RN 0.88 now. Tests pass.", None),
+            "Uses RN 0.88 now."
+        );
     }
 
     #[test]
@@ -292,7 +457,10 @@ mod tests {
     #[test]
     fn a_plain_summary_stays_as_written() {
         assert_eq!(
-            headline("People can invite teammates by email, and links expire after a week.", None),
+            headline(
+                "People can invite teammates by email, and links expire after a week.",
+                None
+            ),
             "People can invite teammates by email, and links expire after a week."
         );
     }
@@ -300,7 +468,10 @@ mod tests {
     #[test]
     fn the_lead_preview_says_when_there_is_more() {
         assert_eq!(lead_preview("  "), None);
-        assert_eq!(lead_preview("All done."), Some(("All done.".to_string(), false)));
+        assert_eq!(
+            lead_preview("All done."),
+            Some(("All done.".to_string(), false))
+        );
         assert!(lead_preview("First part.\n\nSecond part.").unwrap().1);
     }
 }

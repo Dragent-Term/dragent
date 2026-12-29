@@ -23,12 +23,14 @@ macOS additionally runs `/usr/bin/codesign --verify --deep --strict` with this
 test requirement before the existing atomic bundle swap:
 
 ```text
-=anchor apple generic and certificate leaf[subject.OU] = "HG9R2F47TR" and identifier "com.dragent.app"
+=anchor apple generic and certificate leaf[subject.OU] = "HG9R2F47TR" and identifier "com.dragent.desktop"
 ```
 
 The Team ID comes from `.github/workflows/self-hosted-release.yml`'s
 notarization configuration; the bundle identifier comes from
-`scripts/package-macos.sh` and the app Info.plist. The replacement must pass
+`scripts/package-macos.sh` and the app Info.plist. Releases up to 0.2.9-rc.27
+were `com.dragent.app` and accept only that identifier, so they can't update
+to a later release: those Macs need the new app downloaded once. The replacement must pass
 even when the currently installed bundle is unsigned or damaged.
 
 Windows persists the signed manifest with the pending marker and verifies

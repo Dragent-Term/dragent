@@ -424,14 +424,14 @@ fn fs(
     path: &Path,
     request: impl FnOnce(String) -> FsRequest,
 ) -> Result<DevelopmentResponse, String> {
-    let remote = resolve(path).ok_or("Not a remote path")?;
+    let remote = resolve(path).ok_or_else(|| crate::i18n::translate_static("remote-fs.not-remote-path", "Not a remote path"))?;
     client(&remote.machine_id)?.development(DevelopmentRequest::Fs(request(remote.path)))
 }
 
 pub fn stat(path: &Path) -> Result<FsStat, String> {
     match fs(path, |path| FsRequest::Stat { path })? {
         DevelopmentResponse::Stat(stat) => Ok(stat),
-        other => Err(format!("Unexpected response: {other:?}")),
+        other => Err(crate::i18n::translate_fmt("remote-fs.unexpected-response", "Unexpected response: {other}", &[("other", &format!("{other:?}"))])),
     }
 }
 
@@ -446,14 +446,14 @@ pub fn is_dir(path: &Path) -> bool {
 pub fn list(path: &Path) -> Result<Vec<FileEntry>, String> {
     match fs(path, |path| FsRequest::List { path })? {
         DevelopmentResponse::Entries(entries) => Ok(entries),
-        other => Err(format!("Unexpected response: {other:?}")),
+        other => Err(crate::i18n::translate_fmt("remote-fs.unexpected-response", "Unexpected response: {other}", &[("other", &format!("{other:?}"))])),
     }
 }
 
 pub fn read(path: &Path) -> Result<Vec<u8>, String> {
     match fs(path, |path| FsRequest::Read { path })? {
         DevelopmentResponse::File { data, .. } => Ok(data),
-        other => Err(format!("Unexpected response: {other:?}")),
+        other => Err(crate::i18n::translate_fmt("remote-fs.unexpected-response", "Unexpected response: {other}", &[("other", &format!("{other:?}"))])),
     }
 }
 
@@ -472,14 +472,14 @@ pub fn create_file(path: &Path) -> Result<(), String> {
 
 pub fn rename(from: &Path, to: &Path) -> Result<(), String> {
     let to = resolve(to)
-        .ok_or("Destination is not on the same machine")?
+        .ok_or_else(|| crate::i18n::translate_static("remote-fs.destination-not-same-machine", "Destination is not on the same machine"))?
         .path;
     fs(from, move |from| FsRequest::Rename { from, to }).map(|_| ())
 }
 
 pub fn copy(from: &Path, to: &Path) -> Result<(), String> {
     let to = resolve(to)
-        .ok_or("Destination is not on the same machine")?
+        .ok_or_else(|| crate::i18n::translate_static("remote-fs.destination-not-same-machine", "Destination is not on the same machine"))?
         .path;
     fs(from, move |from| FsRequest::Copy { from, to }).map(|_| ())
 }

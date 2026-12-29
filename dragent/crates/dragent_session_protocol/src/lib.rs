@@ -387,6 +387,9 @@ pub enum WireAgentKind {
         status_note: Option<String>,
         #[serde(default)]
         expanded: bool,
+        /// The agent that did the work, by CLI name. `None`: Dragent's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
     },
     ActivityGroup {
         blocks: Vec<WireAgentBlock>,
@@ -482,6 +485,10 @@ pub enum TerminalDelta {
     /// a complete snapshot whenever the agent block list changes — agent turns are
     /// small and this keeps the viewer's reducer trivial.
     AgentBlocks { blocks: Vec<WireAgentBlock> },
+    /// An end-to-end sealed frame the relay must pass through unread (a shared
+    /// chat). Older clients do not know it: they fail to decode the frame and
+    /// show an error, without crashing or acting on it.
+    Sealed { data: String },
 }
 
 // ── Host ↔ server ────────────────────────────────────────────────────────────
@@ -888,6 +895,11 @@ mod tests {
                 data_base64: "aGVsbG8=".into(),
             },
         });
+        round_trip(HostToServer::Delta {
+            delta: TerminalDelta::Sealed {
+                data: "sealed".into(),
+            },
+        });
         round_trip(HostToServer::ResolveCommand {
             request_id: Uuid::new_v4(),
             approved: true,
@@ -1100,6 +1112,7 @@ mod tests {
                             duration_ms: Some(1500),
                             status_note: None,
                             expanded: true,
+                            agent: None,
                         },
                     },
                 ],

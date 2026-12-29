@@ -216,7 +216,7 @@ impl WorkspaceView {
                                 let mut counter = 0;
                                 let dir = loop {
                                     let name = if counter == 0 {
-                                        "Untitled project".to_string()
+                                        crate::i18n::translate("workspace.action_projects.untitled-project", "Untitled project").to_string()
                                     } else {
                                         format!("Untitled project {}", counter + 1)
                                     };
@@ -297,9 +297,9 @@ impl WorkspaceView {
                 });
                 if clone_target_name(&url).is_none() {
                     self.clone_url_error =
-                        Some("Enter a valid HTTPS or Git SSH repository URL.".into());
+                        Some(crate::i18n::translate("workspace.action_projects.enter-a-valid-https-or-git-ssh-repository-url", &crate::i18n::translate("workspace.add_project.enter-valid-url", &crate::i18n::translate("workspace.action_projects.enter-a-valid-https-or-git-ssh-repository-url", "Enter a valid HTTPS or Git SSH repository URL."))).into());
                 } else if location.is_empty() {
-                    self.clone_url_error = Some("Choose a project directory.".into());
+                    self.clone_url_error = Some(crate::i18n::translate("workspace.action_projects.choose-a-project-directory", &crate::i18n::translate("workspace.add_project.choose-project-directory", &crate::i18n::translate("workspace.action_projects.choose-a-project-directory", "Choose a project directory."))).into());
                 } else {
                     let parent = if location == "~" {
                         dragent_paths::home()
@@ -310,7 +310,7 @@ impl WorkspaceView {
                     };
                     if !parent.is_absolute() {
                         self.clone_url_error =
-                            Some("Use an absolute project directory path.".into());
+                            Some(crate::i18n::translate("workspace.action_projects.use-an-absolute-project-directory-path", "Use an absolute project directory path.").into());
                     } else {
                         self.pending_clone_repository = Some(url);
                         self.handle_projects_action(
@@ -383,7 +383,7 @@ impl WorkspaceView {
                     });
                 if !valid_project_name(&name) {
                     self.create_project_error =
-                        Some("Enter a project name without path separators.".to_string());
+                        Some(crate::i18n::translate("workspace.action_projects.enter-a-project-name-without-path-separators", "Enter a project name without path separators.").to_string());
                     ctx.notify();
                     return;
                 }
@@ -394,13 +394,13 @@ impl WorkspaceView {
                 };
                 let dir = location.join(&name);
                 if dir.exists() {
-                    self.create_project_error = Some(format!("{} already exists.", dir.display()));
+                    self.create_project_error = Some(crate::i18n::translate_fmt("workspace.add_project.already-exists", "{path} already exists.", &[("path", &dir.display().to_string())]));
                     ctx.notify();
                     return;
                 }
                 if let Err(error) = std::fs::create_dir_all(&dir) {
                     self.create_project_error =
-                        Some(format!("Could not create {}: {error}", dir.display()));
+                        Some(crate::i18n::translate_fmt("workspace.add_project.could-not-create", "Could not create {path}: {error}", &[("path", &dir.display().to_string()), ("error", &error.to_string())]));
                     ctx.notify();
                     return;
                 }
@@ -417,7 +417,7 @@ impl WorkspaceView {
                             .current_dir(&init_dir)
                             .no_window()
                             .output()
-                            .map_err(|error| format!("Could not start git init: {error}"))
+                            .map_err(|error| crate::i18n::translate_fmt("workspace.add_project.could-not-start-git-init", "Could not start git init: {error}", &[("error", &error.to_string())]))
                     },
                     |_, _, _| {},
                 );

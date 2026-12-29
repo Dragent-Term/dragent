@@ -41,7 +41,7 @@ pub(crate) fn build_todo_list(
     if todos.is_empty() {
         col = col.with_child(
             Text::new(
-                "No todos yet.".to_string(),
+                crate::i18n::translate(crate::terminal::ids::STEPS_NO_TODOS, "No todos yet.").to_string(),
                 crate::fonts::ui_role(mono),
                 crate::theme::type_scale::body(),
             )
@@ -101,7 +101,7 @@ pub(crate) fn build_todo_list(
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_child(agent_block_header(
-                "Agent · Todos",
+                &crate::i18n::translate(crate::terminal::ids::BLOCK_TODOS_HEADER, "Agent · Todos"),
                 theme.accent,
                 theme,
                 mono,
@@ -148,7 +148,7 @@ pub(crate) fn build_action_result(
     } else {
         theme.ui_red()
     };
-    let header = agent_block_header("Agent · Result", accent, theme, mono);
+    let header = agent_block_header(&crate::i18n::translate(crate::terminal::ids::BLOCK_RESULT_HEADER, "Agent · Result"), accent, theme, mono);
 
     let exit_text = match exit_code {
         Some(0) => "exit 0".to_string(),
@@ -269,8 +269,10 @@ pub(crate) fn build_tool_step(
     // Semantic header: monochrome glyph + human verb, e.g. "◇ Read" / "◆ Edited"
     // / "▷ Ran". No emoji, no snake_case tool name, no raw arg blob.
     let pres = crate::terminal::render::agent_presentation::tool_presentation(name, args_summary);
-    let verb = if matches!(status, ToolStepStatus::Running) && pres.verb == "Ran" {
-        "Running"
+    let verb_owned;
+    let verb: &str = if matches!(status, ToolStepStatus::Running) && pres.is_run {
+        verb_owned = crate::i18n::translate("terminal.steps.running-verb", "Running");
+        &verb_owned
     } else {
         &pres.verb
     };
@@ -396,20 +398,28 @@ pub(crate) fn build_tool_step(
             const FRAMES: [&str; 4] = ["◐", "◓", "◑", "◒"];
             let frame = FRAMES[(run.elapsed_secs as usize) % FRAMES.len()];
             let where_label = if run.backgrounded {
-                " · background"
+                crate::i18n::translate("terminal.steps.background", " · background")
             } else {
-                ""
+                "".to_string()
             };
             let mut live_row = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(8.0)
                 .with_child(
                     Text::new(
-                        format!("{frame} running — {}s{where_label}", run.elapsed_secs),
+                        crate::i18n::translate_fmt(
+                            crate::terminal::ids::STEPS_RUNNING,
+                            "{frame} running — {secs}s{where}",
+                            &[
+                                ("frame", frame),
+                                ("secs", &run.elapsed_secs.to_string()),
+                                ("where", &where_label),
+                            ],
+                        ),
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::body(),
                     )
-                    .with_color(theme.accent)
+                    .with_color(theme.accent_ink())
                     .finish(),
                 );
             // Deliberately NO output/last-line here: output lines carry file
@@ -431,7 +441,7 @@ pub(crate) fn build_tool_step(
                         let icon = Container::new(
                             warpui::elements::Align::new(
                                 Text::new(
-                                    "Stop",
+                                    crate::i18n::translate_static(crate::terminal::ids::ASTRIP_STOP, "Stop"),
                                     crate::fonts::ui_role(mono),
                                     crate::theme::type_scale::small(),
                                 )
@@ -485,12 +495,24 @@ pub(crate) fn build_tool_step(
         let hidden = crate::terminal::render::agent_presentation::diff_hidden_lines(d);
         if hidden > 0 {
             let label = if expanded {
-                "▾  Show less".to_string()
+                crate::i18n::translate(crate::terminal::ids::BLOCK_DIFF_LESS, "▾  Show less").to_string()
             } else {
-                format!(
-                    "▸  +{hidden} more line{} — show all",
-                    if hidden == 1 { "" } else { "s" }
-                )
+                {
+                    let hidden_s = hidden.to_string();
+                    if hidden == 1 {
+                        crate::i18n::translate_fmt(
+                            crate::terminal::ids::BLOCK_DIFF_MORE_ONE,
+                            "▸  +{hidden} more line — show all",
+                            &[("hidden", hidden_s.as_str())],
+                        )
+                    } else {
+                        crate::i18n::translate_fmt(
+                            crate::terminal::ids::BLOCK_DIFF_MORE_OTHER,
+                            "▸  +{hidden} more lines — show all",
+                            &[("hidden", hidden_s.as_str())],
+                        )
+                    }
+                }
             };
             let toggle_state = ctx.mouse_state(&format!("diff-expand-{tool_id}"));
             let tool_id_owned = tool_id.to_string();
@@ -771,14 +793,20 @@ pub(crate) fn build_error_card(
     let accent = theme.ui_red();
 
     let label = match kind {
-        ErrorKind::Auth => "Agent · Sign in Required",
-        ErrorKind::InsufficientCredits => "Agent · Credits Exhausted",
-        ErrorKind::Network => "Agent · Network Error",
-        ErrorKind::Busy => "Agent · Busy",
-        ErrorKind::Internal => "Agent · Error",
+        ErrorKind::Auth => crate::i18n::translate(
+            crate::terminal::ids::ERR_AUTH_REQUIRED,
+            "Agent · Sign in Required",
+        ),
+        ErrorKind::InsufficientCredits => crate::i18n::translate(
+            crate::terminal::ids::ERR_CREDITS_EXHAUSTED,
+            "Agent · Credits Exhausted",
+        ),
+        ErrorKind::Network => crate::i18n::translate(crate::terminal::ids::ERR_NETWORK, "Agent · Network Error"),
+        ErrorKind::Busy => crate::i18n::translate(crate::terminal::ids::ERR_BUSY, "Agent · Busy"),
+        ErrorKind::Internal => crate::i18n::translate(crate::terminal::ids::ERR_INTERNAL, "Agent · Error"),
     };
 
-    let header = agent_block_header(label, accent, theme, mono);
+    let header = agent_block_header(&label, accent, theme, mono);
 
     let body_text = render_markdown(message, theme, mono);
 
@@ -793,7 +821,7 @@ pub(crate) fn build_error_card(
     let body: Box<dyn Element> = if can_retry {
         let mouse_state = ctx.mouse_state(&format!("error-continue-{block_id}"));
         let btn_label = Text::new(
-            "Continue".to_string(),
+            crate::i18n::translate(crate::terminal::ids::APPROVAL_CONTINUE, "Continue"),
             crate::fonts::ui_role(mono),
             crate::theme::type_scale::body(),
         )

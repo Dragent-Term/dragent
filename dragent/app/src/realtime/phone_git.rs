@@ -552,7 +552,7 @@ mod tests {
                 {"__typename": "CheckRun", "name": "test", "workflowName": "CI", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://ci/1"},
                 {"__typename": "CheckRun", "name": "lint", "workflowName": "CI", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://ci/2"},
                 {"__typename": "CheckRun", "name": "build", "workflowName": "CI", "status": "IN_PROGRESS", "conclusion": "", "detailsUrl": ""},
-                {"__typename": "CheckRun", "name": "deploy", "status": "QUEUED"},
+                {"__typename": "CheckRun", "name": "deploy", "status": crate::i18n::translate(crate::terminal::ids::BLOCK_QUEUED, "QUEUED")},
                 {"__typename": "CheckRun", "name": "docs", "status": "COMPLETED", "conclusion": "SKIPPED"},
                 {"__typename": "StatusContext", "context": "vercel", "state": "SUCCESS", "targetUrl": "https://v/1"}
             ]

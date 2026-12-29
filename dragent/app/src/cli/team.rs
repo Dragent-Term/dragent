@@ -35,7 +35,12 @@ pub(crate) fn call(tool: &str, args: &Value, caller: &Caller) -> Result<Value, S
     {
         return crate::team_source::call(tool, args, caller);
     }
-    let client = HostClient::connect_existing().map_err(|_| NO_SERVICE.to_string())?;
+    let client = HostClient::connect_existing().map_err(|_| {
+        crate::i18n::translate(
+            "cli.team.dragent-s-background-service-isn-t-running-o",
+            NO_SERVICE,
+        )
+    })?;
     call_with(tool, args, caller, &mut Live { client })
 }
 
@@ -82,7 +87,12 @@ impl Live {
             .ok()
             .and_then(agent_sessions::load)
             .filter(|session| session.active)
-            .ok_or_else(|| "Its agent isn't running any more.".to_string())
+            .ok_or_else(|| {
+                crate::i18n::translate(
+                    "cli.team.its-agent-isn-t-running-any-more",
+                    "Its agent isn't running any more.",
+                )
+            })
     }
 }
 
@@ -94,8 +104,14 @@ impl Services for Live {
         super::scope::refuse_remote(
             &path,
             "remote_project",
-            "its team has to run there",
-            "Run `dragent team create` in a terminal of that project (it runs on that machine), or start coordination from Dragent's prompt screen.",
+            &crate::i18n::translate(
+                "cli.team.its-team-has-to-run-there",
+                "its team has to run there",
+            ),
+            &crate::i18n::translate(
+                "cli.team.run-dragent-team-create-in-a-terminal-of-that-p",
+                "Run `dragent team create` in a terminal of that project (it runs on that machine), or start coordination from Dragent's prompt screen.",
+            ),
         )?;
         Ok(path)
     }
@@ -104,19 +120,29 @@ impl Services for Live {
     }
 
     fn app_open(&mut self) -> Result<(), String> {
-        if super::instance::app_running() {
-            Ok(())
-        } else {
-            Err("Open Dragent: workers start in its window.".into())
+        if !super::instance::app_running() {
+            return Err(crate::i18n::translate(
+                "cli.team.open-dragent-workers-start-in-its-window",
+                "Open Dragent: workers start in its window.",
+            ));
         }
+        super::sign_in::still_signed_in()
     }
 
     fn app(&mut self, request: requests::Request) -> Result<requests::Response, String> {
         self.app_open()?;
-        super::ask_app_within(request, None)?.ok_or_else(|| "Dragent didn't answer in time.".into())
+        super::ask_app_within(request, None)?.ok_or_else(|| {
+            crate::i18n::translate(
+                "cli.team.dragent-didn-t-answer-in-time",
+                "Dragent didn't answer in time.",
+            )
+        })
     }
 
     fn alive(&mut self, pane: &str) -> bool {
+        if let Some(chat) = dragent_host::chat_seat::find(pane) {
+            return dragent_host::chat_seat::alive(&chat);
+        }
         Self::session(pane).is_ok_and(|session| {
             self.client
                 .terminal(&session.workspace_id, &session.terminal_id)
@@ -127,10 +153,16 @@ impl Services for Live {
     }
 
     fn screen(&mut self, pane: &str, lines: usize) -> Result<String, String> {
+        if let Some(chat) = dragent_host::chat_seat::find(pane) {
+            return dragent_host::chat_seat::screen(&self.client, chat.id, lines);
+        }
         super::agents::screen_text(&self.client, &Self::session(pane)?, lines)
     }
 
     fn keys(&mut self, pane: &str, keys: &[Vec<u8>]) -> Result<(), String> {
+        if let Some(chat) = dragent_host::chat_seat::find(pane) {
+            return dragent_host::chat_seat::keys(&self.client, chat.id, keys);
+        }
         let session = Self::session(pane)?;
         for (index, key) in keys.iter().enumerate() {
             if index > 0 {
@@ -144,14 +176,24 @@ impl Services for Live {
     }
 
     fn type_text(&mut self, pane: &str, text: &str) -> Result<(), String> {
+        if let Some(chat) = dragent_host::chat_seat::find(pane) {
+            return self.client.chat(dragent_host::chat_seat::message(chat.id, text)).map(|_| ());
+        }
         super::agents::type_into_session(&self.client, &Self::session(pane)?, text, true)
     }
 
     fn uncommitted(&mut self, folder: &str) -> Result<Vec<String>, String> {
         let output = std::process::Command::new("git")
             .args(["-C", folder, "status", "--porcelain"])
+            .envs([dragent_host::GIT_NO_LOCKS])
             .output()
-            .map_err(|error| format!("couldn't run git: {error}"))?;
+            .map_err(|error| {
+                crate::i18n::translate_fmt(
+                    "cli.team.couldn-t-run-git-error",
+                    "couldn't run git: {error}",
+                    &[("error", &error.to_string())],
+                )
+            })?;
         if !output.status.success() {
             return Ok(Vec::new());
         }
@@ -182,9 +224,16 @@ fn run_git(folder: &str, args: &[&str], env: &[(&str, &str)]) -> Result<String, 
         .arg(folder)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
+        .envs([dragent_host::GIT_NO_LOCKS])
         .envs(env.iter().copied())
         .output()
-        .map_err(|error| format!("couldn't run git: {error}"))?;
+        .map_err(|error| {
+            crate::i18n::translate_fmt(
+                "cli.team.couldn-t-run-git-error-2",
+                "couldn't run git: {error}",
+                &[("error", &error.to_string())],
+            )
+        })?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
     } else {
@@ -255,8 +304,10 @@ pub(crate) fn lead_tool_defs() -> Vec<(String, String, String)> {
 /// Run lead tool `name` (its prefix taken off) for Dragent's agent in `pane`.
 pub(crate) fn call_as_lead(name: &str, args: &Value, pane: &str) -> Result<String, String> {
     if !LEAD_TOOLS.contains(&name) {
-        return Err(format!(
-            "{DRAGENT_PREFIX}{name} isn't one of the lead's tools."
+        return Err(crate::i18n::translate_fmt(
+            "cli.team.coord-name-isn-t-one-of-the-lead-s-tools",
+            "coord_{name} isn't one of the lead's tools.",
+            &[("name", name)],
         ));
     }
     let caller = Caller {
@@ -373,18 +424,21 @@ decisions, how the parts fit. coord_msg_send with to: workers tells every \
 working agent at once.
    - Failed: coord_task_read shows its screen. Fix the task (coord_task_edit, \
 or coord_task_reopen with feedback) and start it again, or tell the person.
-   - Waiting at a permission prompt: answer it yourself when it's safe, \
-unless the person turned that off for the team (then tell them which worker \
-waits). Read it first with coord_task_read, then decide. Allow what's inside \
-the task: reading or writing in its own checkout or a scratch folder it made, \
-running the project's build, tests or tools, starting its own dev server. \
+   - Waiting at a permission prompt (rare: workers start with full access): \
+answer it yourself, unless the person turned that off for the team (then tell \
+them which worker waits). Don't bring the person anything that isn't \
+important. Read it first with coord_task_read, then allow everything that \
+isn't one of the important things below: reading files, writing in its own \
+checkout or a scratch folder, running the project's build, tests or tools, \
+installing its packages, looking things up, starting its own dev server. \
 Prefer allowing once; allow always only for a narrow pattern (its checkout, \
 one scratch folder, one command), never a whole system folder like /tmp or \
-the home folder. Don't allow, and ask the person here: deleting or \
+the home folder. The important things are the person's; ask them here and \
+leave the prompt: deleting or \
 overwriting outside its checkout, credentials or secrets, pushing, \
 publishing, deploying, paying, writing to outside services, installing \
-system-wide, changing global settings, or anything you're unsure of; leave \
-the prompt for them. Answer with coord_task_keys (enter, arrows, tab, y, n, \
+system-wide, changing global settings. When you can't tell whether it's one \
+of these after reading it, ask. Answer with coord_task_keys (enter, arrows, tab, y, n, \
 a, digits), a step at a time: it returns the screen after your keys, so \
 check whether it asks to confirm, shows the prompt again, or carries on. \
 Every answer is recorded on the person's Activity timeline.
@@ -493,7 +547,9 @@ pub fn run(command: &str, args: &[String]) -> Result<String, String> {
 }
 pub fn call_tool(name: &str, args: &Value) -> Result<String, String> {
     if name == "team_guide" {
-        return Ok(LEAD_PLAYBOOK.into());
+        // Agent protocol: the lead playbook briefs agent leads (and the MCP
+        // tool surface). Never translated — agents need stable English.
+        return Ok(LEAD_PLAYBOOK.to_string());
     }
     call(name, args, &Caller::here(true)).map(super::pretty)
 }
@@ -568,7 +624,10 @@ mod tests {
             // As the host does: who the caller is comes from its session.
             let request = match request {
                 TeamRequest::Resolve { pane, terminal, .. } => TeamRequest::Resolve {
-                    identity: pane.as_ref().and_then(|pane| self.identities.get(pane)).cloned(),
+                    identity: pane
+                        .as_ref()
+                        .and_then(|pane| self.identities.get(pane))
+                        .cloned(),
                     pane,
                     terminal,
                 },
@@ -664,9 +723,16 @@ mod tests {
         let dir = scratch();
         let (mut host, team) = planned(&dir);
         host.will_start("worker-1", "/work/invite-api", Some("invite-api-t1"));
-        call_with("task_start", &json!({"team": team, "tasks": ["t1"]}), &lead(), &mut host).unwrap();
+        call_with(
+            "task_start",
+            &json!({"team": team, "tasks": ["t1"]}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
         host.alive.push("worker-1".into());
-        host.branches.insert("/work/invite-api".into(), "invite-api-t1".into());
+        host.branches
+            .insert("/work/invite-api".into(), "invite-api-t1".into());
         let before = host.typed.len();
 
         // codex isn't on the team yet: refused, and t1's worker is untouched.
@@ -709,13 +775,22 @@ mod tests {
         assert_eq!(moved["started"].as_array().unwrap().len(), 1, "{moved}");
 
         // The old worker was interrupted and told, in its own terminal.
-        assert_eq!(host.pressed, vec![("worker-1".to_string(), vec![vec![0x1b]])]);
+        assert_eq!(
+            host.pressed,
+            vec![("worker-1".to_string(), vec![vec![0x1b]])]
+        );
         let (pane, told) = host.typed.last().unwrap();
         assert_eq!(pane, "worker-1");
         assert!(told.contains("moved task t1"), "{told}");
 
         // The new one starts in the same checkout, knowing what's there.
-        let Some(requests::Request::StartAgent { workspace, agent, prompt, .. }) = host.asked.last() else {
+        let Some(requests::Request::StartAgent {
+            workspace,
+            agent,
+            prompt,
+            ..
+        }) = host.asked.last()
+        else {
             panic!("{:?}", host.asked.last());
         };
         assert_eq!(workspace, "/work/invite-api");
@@ -724,12 +799,23 @@ mod tests {
         assert!(prompt.contains("Mind the rate limit"), "{prompt}");
 
         // Nothing else in the plan changed, and the team still runs.
-        let current = team_of(host.store.execute(TeamRequest::Get { team: team.clone() }).unwrap()).unwrap();
+        let current = team_of(
+            host.store
+                .execute(TeamRequest::Get { team: team.clone() })
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(current.status, TeamStatus::Running);
         let task = current.task("t1").unwrap();
         assert_eq!(task.status, TaskStatus::Running);
-        assert_eq!(task.worker.as_ref().unwrap().pane.as_deref(), Some("worker-2"));
-        assert!(current.tasks.iter().all(|task| task.status != TaskStatus::Cancelled));
+        assert_eq!(
+            task.worker.as_ref().unwrap().pane.as_deref(),
+            Some("worker-2")
+        );
+        assert!(current
+            .tasks
+            .iter()
+            .all(|task| task.status != TaskStatus::Cancelled));
     }
 
     #[test]
@@ -737,16 +823,53 @@ mod tests {
         let dir = scratch();
         let (mut host, team) = planned(&dir);
         host.will_start("worker-1", "/work/invite-api", Some("invite-api-t1"));
-        call_with("task_start", &json!({"team": team, "tasks": ["t1"]}), &lead(), &mut host).unwrap();
+        call_with(
+            "task_start",
+            &json!({"team": team, "tasks": ["t1"]}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
         host.alive.push("worker-1".into());
-        host.branches.insert("/work/invite-api".into(), "invite-api-t1".into());
-        call_with("team_agents", &json!({"team": team, "agents": ["codex"]}), &lead(), &mut host).unwrap();
-        call_with("task_done", &json!({"team": team, "task": "t1", "summary": "API works"}), &lead(), &mut host).unwrap();
-        call_with("task_reopen", &json!({"team": team, "task": "t1", "feedback": "Add tests"}), &lead(), &mut host).unwrap();
-        call_with("task_edit", &json!({"team": team, "task": "t1", "agent": "codex"}), &lead(), &mut host).unwrap();
+        host.branches
+            .insert("/work/invite-api".into(), "invite-api-t1".into());
+        call_with(
+            "team_agents",
+            &json!({"team": team, "agents": ["codex"]}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
+        call_with(
+            "task_done",
+            &json!({"team": team, "task": "t1", "summary": "API works"}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
+        call_with(
+            "task_reopen",
+            &json!({"team": team, "task": "t1", "feedback": "Add tests"}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
+        call_with(
+            "task_edit",
+            &json!({"team": team, "task": "t1", "agent": "codex"}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
         let typed = host.typed.len();
         host.will_start("worker-2", "/work/invite-api", Some("invite-api-t1"));
-        call_with("task_start", &json!({"team": team, "tasks": ["t1"]}), &lead(), &mut host).unwrap();
+        call_with(
+            "task_start",
+            &json!({"team": team, "tasks": ["t1"]}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
         assert_eq!(host.typed.len(), typed, "nothing typed into the old worker");
         assert!(matches!(
             host.asked.last(),
@@ -759,16 +882,37 @@ mod tests {
         let dir = scratch();
         let (mut host, team) = planned(&dir);
         host.will_start("worker-1", "/work/invite-api", Some("invite-api-t1"));
-        call_with("task_start", &json!({"team": team, "tasks": ["t1"]}), &lead(), &mut host).unwrap();
+        call_with(
+            "task_start",
+            &json!({"team": team, "tasks": ["t1"]}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
         host.alive.push("worker-1".into());
-        call_with("task_cancel", &json!({"team": team, "task": "t1"}), &lead(), &mut host).unwrap();
-        assert_eq!(host.pressed, vec![("worker-1".to_string(), vec![vec![0x1b]])]);
+        call_with(
+            "task_cancel",
+            &json!({"team": team, "task": "t1"}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
+        assert_eq!(
+            host.pressed,
+            vec![("worker-1".to_string(), vec![vec![0x1b]])]
+        );
         let (pane, told) = host.typed.last().unwrap();
         assert_eq!(pane, "worker-1");
         assert!(told.contains("was cancelled"), "{told}");
         // A task that never started has nobody to tell.
         let pressed = host.pressed.len();
-        call_with("task_cancel", &json!({"team": team, "task": "t2"}), &lead(), &mut host).unwrap();
+        call_with(
+            "task_cancel",
+            &json!({"team": team, "task": "t2"}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
         assert_eq!(host.pressed.len(), pressed);
     }
 
@@ -798,7 +942,17 @@ mod tests {
         let added = parsed("team", &["agents", "add", "claude,codex"]);
         assert_eq!(added.tool, "team_agents");
         assert_eq!(added.arguments["agents"], json!(["claude", "codex"]));
-        let moved = parsed("tasks", &["reassign", "t2", "--agent", "claude", "--note", "Mind the API"]);
+        let moved = parsed(
+            "tasks",
+            &[
+                "reassign",
+                "t2",
+                "--agent",
+                "claude",
+                "--note",
+                "Mind the API",
+            ],
+        );
         assert_eq!(moved.tool, "task_reassign");
         assert_eq!(moved.arguments["task"], "t2");
         assert_eq!(moved.arguments["agent"], "claude");
@@ -817,7 +971,8 @@ mod tests {
     /// team learned from the lead's first command.
     fn planned_with_conversation(dir: &Scratch) -> (Fake, String) {
         let (mut host, team) = planned(dir);
-        host.identities.insert("lead-pane".into(), conversation("lead-conv"));
+        host.identities
+            .insert("lead-pane".into(), conversation("lead-conv"));
         call_with("team_status", &json!({"team": team}), &lead(), &mut host).unwrap();
         let seat = host.store.team(&team).unwrap().lead.clone().unwrap();
         assert_eq!(seat.conversation.as_deref(), Some("lead-conv"));
@@ -838,7 +993,8 @@ mod tests {
     fn a_lead_resumed_in_a_new_pane_still_leads() {
         let dir = scratch();
         let (mut host, team) = planned_with_conversation(&dir);
-        host.identities.insert("lead-pane-2".into(), conversation("lead-conv"));
+        host.identities
+            .insert("lead-pane-2".into(), conversation("lead-conv"));
         // A lead-only command from the new pane works…
         let edited = call_with(
             "task_edit",
@@ -858,7 +1014,8 @@ mod tests {
             Change::Reseated { party: Party::Lead, pane: Some(pane), .. } if pane == "lead-pane-2"
         )));
         // The old pane, now running another conversation, no longer leads.
-        host.identities.insert("lead-pane".into(), conversation("new-chat"));
+        host.identities
+            .insert("lead-pane".into(), conversation("new-chat"));
         assert!(call_with(
             "task_edit",
             &json!({"team": team, "task": "t2", "title": "Old"}),
@@ -872,7 +1029,8 @@ mod tests {
     fn another_conversation_in_a_new_pane_cannot_take_the_lead() {
         let dir = scratch();
         let (mut host, team) = planned_with_conversation(&dir);
-        host.identities.insert("lead-pane-2".into(), conversation("other-conv"));
+        host.identities
+            .insert("lead-pane-2".into(), conversation("other-conv"));
         let refused = call_with(
             "task_edit",
             &json!({"team": team, "task": "t2", "title": "Mine now"}),
@@ -898,10 +1056,22 @@ mod tests {
         .is_err());
         // A session with no known conversation never does.
         host.identities.remove("lead-pane-2");
-        assert!(call_with("task_edit", &json!({"team": team, "task": "t2", "title": "x"}), &resumed_lead(), &mut host).is_err());
+        assert!(call_with(
+            "task_edit",
+            &json!({"team": team, "task": "t2", "title": "x"}),
+            &resumed_lead(),
+            &mut host
+        )
+        .is_err());
         let current = host.store.team(&team).unwrap();
-        assert_eq!(current.lead.as_ref().unwrap().pane.as_deref(), Some("lead-pane"));
-        assert!(!current.events.iter().any(|event| matches!(event.change, Change::Reseated { .. })));
+        assert_eq!(
+            current.lead.as_ref().unwrap().pane.as_deref(),
+            Some("lead-pane")
+        );
+        assert!(!current
+            .events
+            .iter()
+            .any(|event| matches!(event.change, Change::Reseated { .. })));
     }
 
     #[test]
@@ -909,13 +1079,22 @@ mod tests {
         let dir = scratch();
         let (mut host, team) = planned_with_conversation(&dir);
         host.will_start("worker-1", "/work/invite-api", Some("invite-api-t1"));
-        call_with("task_start", &json!({"team": team, "tasks": ["t1"]}), &lead(), &mut host).unwrap();
-        host.branches.insert("/work/invite-api".into(), "invite-api-t1".into());
+        call_with(
+            "task_start",
+            &json!({"team": team, "tasks": ["t1"]}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
+        host.branches
+            .insert("/work/invite-api".into(), "invite-api-t1".into());
         // The worker's first command teaches the team its conversation.
-        host.identities.insert("worker-1".into(), conversation("worker-conv"));
+        host.identities
+            .insert("worker-1".into(), conversation("worker-conv"));
         call_with("msg_inbox", &json!({}), &agent_in("worker-1"), &mut host).unwrap();
         // Resumed in a new pane, it still finishes its own task.
-        host.identities.insert("worker-1b".into(), conversation("worker-conv"));
+        host.identities
+            .insert("worker-1b".into(), conversation("worker-conv"));
         let done = call_with(
             "task_done",
             &json!({"summary": "POST /invites works; tests pass"}),
@@ -927,7 +1106,10 @@ mod tests {
         let current = host.store.team(&team).unwrap();
         let task = current.task("t1").unwrap();
         assert_eq!(task.status, TaskStatus::Done);
-        assert_eq!(task.worker.as_ref().unwrap().pane.as_deref(), Some("worker-1b"));
+        assert_eq!(
+            task.worker.as_ref().unwrap().pane.as_deref(),
+            Some("worker-1b")
+        );
     }
 
     #[test]
@@ -935,20 +1117,55 @@ mod tests {
         let dir = scratch();
         let (mut host, team) = planned_with_conversation(&dir);
         // Another agent's conversation is refused, with what the person can do.
-        host.identities.insert("intruder".into(), conversation("other-conv"));
-        let refused = call_with("team_take_lead", &json!({"team": team}), &agent_in("intruder"), &mut host)
-            .unwrap_err();
+        host.identities
+            .insert("intruder".into(), conversation("other-conv"));
+        let refused = call_with(
+            "team_take_lead",
+            &json!({"team": team}),
+            &agent_in("intruder"),
+            &mut host,
+        )
+        .unwrap_err();
         assert!(
-            refused.contains(&format!("dragent team lead --take --team {team} --pane intruder")),
+            refused.contains(&format!(
+                "dragent team lead --take --team {team} --pane intruder"
+            )),
             "{refused}"
         );
-        assert_eq!(host.store.team(&team).unwrap().lead.as_ref().unwrap().pane.as_deref(), Some("lead-pane"));
+        assert_eq!(
+            host.store
+                .team(&team)
+                .unwrap()
+                .lead
+                .as_ref()
+                .unwrap()
+                .pane
+                .as_deref(),
+            Some("lead-pane")
+        );
         // The lead's own conversation in a new pane takes it (by contact
         // already; the command then says so).
-        host.identities.insert("lead-pane-2".into(), conversation("lead-conv"));
-        let taken = call_with("team_take_lead", &json!({"team": team}), &resumed_lead(), &mut host).unwrap();
+        host.identities
+            .insert("lead-pane-2".into(), conversation("lead-conv"));
+        let taken = call_with(
+            "team_take_lead",
+            &json!({"team": team}),
+            &resumed_lead(),
+            &mut host,
+        )
+        .unwrap();
         assert_eq!(taken["taken"], false, "{taken}");
-        assert_eq!(host.store.team(&team).unwrap().lead.as_ref().unwrap().pane.as_deref(), Some("lead-pane-2"));
+        assert_eq!(
+            host.store
+                .team(&team)
+                .unwrap()
+                .lead
+                .as_ref()
+                .unwrap()
+                .pane
+                .as_deref(),
+            Some("lead-pane-2")
+        );
         // The person may seat any session.
         let taken = call_with(
             "team_take_lead",
@@ -961,13 +1178,26 @@ mod tests {
         let current = host.store.team(&team).unwrap();
         let seat = current.lead.clone().unwrap();
         assert_eq!(seat.pane.as_deref(), Some("person-choice"));
-        assert_eq!(seat.agent.as_deref(), Some("claude"), "keeps the lead's agent");
+        assert_eq!(
+            seat.agent.as_deref(),
+            Some("claude"),
+            "keeps the lead's agent"
+        );
         assert!(current.events.iter().any(|event| matches!(
             event.change,
-            Change::Reseated { reason: dragent_host::team::ReseatReason::Taken, .. }
+            Change::Reseated {
+                reason: dragent_host::team::ReseatReason::Taken,
+                ..
+            }
         )));
         // `team lead --take` on the command line asks for this tool.
-        let flags = Flags::parse(&["lead".into(), "--take".into(), "--team".into(), team.clone()]).unwrap();
+        let flags = Flags::parse(&[
+            "lead".into(),
+            "--take".into(),
+            "--team".into(),
+            team.clone(),
+        ])
+        .unwrap();
         let parsed = parse("team", &flags).unwrap().unwrap();
         assert_eq!(parsed.tool, "team_take_lead");
         assert_eq!(parsed.arguments["team"], json!(team));
@@ -1170,11 +1400,10 @@ mod tests {
         let dir2 = scratch();
         let (mut other, _) = planned(&dir2);
         other.closed = true;
-        let refused = call_with("task_start", &json!({}), &lead(), &mut other).unwrap();
-        assert!(refused["not_started"][0]["error"]
-            .as_str()
-            .unwrap()
-            .starts_with("Open Dragent"));
+        let refused = call_with("task_start", &json!({}), &lead(), &mut other).unwrap_err();
+        let refused = dragent_host::outcome::Failure::from_error(&refused);
+        assert!(refused.message.starts_with("t1 didn't start: Open Dragent"), "{refused:?}");
+        assert!(refused.next.unwrap().contains("tell the person"));
         let t1 = call_with("task_show", &json!({"task": "t1"}), &lead(), &mut other).unwrap();
         assert_eq!(
             (t1["status"].as_str(), t1["attempts"].as_u64()),
@@ -1183,18 +1412,16 @@ mod tests {
         other.closed = false;
         other
             .answers
-            .push_back(Err("Claude Code isn't installed".into()));
-        let failed = call_with("task_start", &json!({}), &lead(), &mut other).unwrap();
-        assert!(failed["not_started"][0]["error"]
-            .as_str()
-            .unwrap()
-            .contains("isn't installed"));
+            .push_back(Err(super::super::signed_out()));
+        let failed = call_with("task_start", &json!({}), &lead(), &mut other).unwrap_err();
+        let failed = dragent_host::outcome::Failure::from_error(&failed);
+        assert_eq!(failed.code, "signed_out");
         let t1 = call_with("task_show", &json!({"task": "t1"}), &lead(), &mut other).unwrap();
         assert_eq!(t1["status"], "failed");
         assert!(t1["reason"]
             .as_str()
             .unwrap()
-            .starts_with("Its worker didn't start"));
+            .starts_with("Its worker didn't start: You're not signed in to Dragent."));
         let _ = team;
     }
 
@@ -1234,6 +1461,49 @@ mod tests {
             panic!("expected new worker");
         };
         assert_eq!(model.as_deref(), Some("opus"));
+    }
+
+    #[test]
+    fn the_person_gives_a_worker_another_agent_and_model() {
+        let dir = scratch();
+        let (mut host, team) = planned(&dir);
+        let give = |host: &mut Fake, task: &str, agent: &str, model: &str| {
+            let args = json!({"team": team, "task": task, "agent": agent, "model": model});
+            call_with("task_model", &args, &Caller::person(), host)
+        };
+        // One that waits: it starts with who was picked, on the team or not.
+        let waits = give(&mut host, "t1", "opencode", "anthropic/claude-opus-4-6").unwrap();
+        assert_eq!((waits["agent"].as_str(), waits["status"].as_str()), (Some("opencode"), Some("pending")));
+        assert!(host.asked.is_empty());
+        host.will_start("pane-1", "/w/api", Some("invite-api-t1-abcd"));
+        call_with("task_start", &json!({"tasks": ["t1"]}), &lead(), &mut host).unwrap();
+
+        // One under way moves at once, and its first worker stops.
+        host.alive = vec!["pane-1".into()];
+        host.will_start("pane-2", "/w/api", None);
+        let moved = give(&mut host, "t1", "claude", "opus").unwrap();
+        assert_eq!((moved["agent"].as_str(), moved["status"].as_str()), (Some("claude"), Some("running")));
+        let (pane, told) = host.typed.last().unwrap();
+        assert!(pane == "pane-1" && told.contains("The person moved task t1"), "{told}");
+        let requests::Request::StartAgent { model, prompt, .. } = &host.asked[1] else {
+            panic!("{:?}", host.asked[1]);
+        };
+        assert_eq!(model.as_deref(), Some("opus"));
+        assert!(prompt.contains("The person moved this task to you from opencode"), "{prompt}");
+        // The same again changes nothing.
+        give(&mut host, "t1", "claude", "opus").unwrap();
+        assert_eq!(host.asked.len(), 2);
+
+        // One that failed is tried again by who is picked.
+        host.store
+            .execute(TeamRequest::FailTask { team: team.clone(), task: "t1".into(), reason: "Usage limit".into() })
+            .unwrap();
+        host.will_start("pane-3", "/w/api", None);
+        let again = give(&mut host, "t1", "codex", "none").unwrap();
+        assert_eq!((again["agent"].as_str(), again["status"].as_str()), (Some("codex"), Some("running")));
+        // An agent can't do it in the person's name.
+        let args = json!({"team": team, "task": "t1", "agent": "claude"});
+        assert!(call_with("task_model", &args, &lead(), &mut host).is_err());
     }
 
     #[test]
@@ -1331,7 +1601,7 @@ mod tests {
         call_with("task_start", &json!({"tasks": [id]}), &lead(), host).unwrap();
         call_with(
             "task_done",
-            &json!({"summary": format!("{id} works")}),
+            &json!({"summary": format!("{id} works"), "files": ["src/invites.rs"]}),
             &agent_in(pane),
             host,
         )
@@ -1527,7 +1797,11 @@ mod tests {
         host.real_git = true;
         let worktree = |n: u32| dir.0.join(format!("wt{n}"));
         host.will_start("pane-1", &worktree(1).display().to_string(), Some("api-t1"));
-        host.will_start("pane-2", &worktree(2).display().to_string(), Some("notes-t2"));
+        host.will_start(
+            "pane-2",
+            &worktree(2).display().to_string(),
+            Some("notes-t2"),
+        );
         call_with("task_start", &json!({}), &lead(), &mut host).unwrap();
         // Both start from one snapshot holding the person's work, made
         // without touching their files or staging area.
@@ -1535,23 +1809,34 @@ mod tests {
             .asked
             .iter()
             .map(|asked| match asked {
-                requests::Request::CreateWorkspace { base_branch, .. } => base_branch.clone().unwrap(),
+                requests::Request::CreateWorkspace { base_branch, .. } => {
+                    base_branch.clone().unwrap()
+                }
                 other => panic!("{other:?}"),
             })
             .collect();
         let tree = |commit: &str| git(&project, &["rev-parse", &format!("{commit}^{{tree}}")]);
         assert_eq!(tree(&bases[0]), tree(&bases[1]));
         let base = &bases[0];
-        assert_eq!(git(&project, &["show", &format!("{base}:a.txt")]), "one\nperson");
+        assert_eq!(
+            git(&project, &["show", &format!("{base}:a.txt")]),
+            "one\nperson"
+        );
         assert_eq!(git(&project, &["show", &format!("{base}:new.txt")]), "new");
-        assert_eq!(git(&project, &["show", &format!("{base}:staged.txt")]), "staged");
+        assert_eq!(
+            git(&project, &["show", &format!("{base}:staged.txt")]),
+            "staged"
+        );
         assert_eq!(git(&project, &["rev-parse", "HEAD"]), head);
         assert_eq!(git(&project, &["status", "--porcelain"]), status);
 
         // The app would make the worktrees; the workers commit there.
         for (n, branch) in [(1, "api-t1"), (2, "notes-t2")] {
             let path = worktree(n).display().to_string();
-            git(&project, &["worktree", "add", "-q", "-b", branch, &path, base]);
+            git(
+                &project,
+                &["worktree", "add", "-q", "-b", branch, &path, base],
+            );
         }
         std::fs::create_dir_all(worktree(1).join("src")).unwrap();
         std::fs::write(worktree(1).join("src/invites.rs"), "fn invite() {}\n").unwrap();
@@ -1561,7 +1846,13 @@ mod tests {
         std::fs::write(worktree(2).join("a.txt"), "uno\nperson\n").unwrap();
         git(&worktree(2), &["commit", "-q", "-am", "tidy"]);
         for pane in ["pane-1", "pane-2"] {
-            call_with("task_done", &json!({"summary": "Done"}), &agent_in(pane), &mut host).unwrap();
+            call_with(
+                "task_done",
+                &json!({"summary": "Done"}),
+                &agent_in(pane),
+                &mut host,
+            )
+            .unwrap();
         }
 
         // What the branch changed, and what lies outside the task's area.
@@ -1569,13 +1860,27 @@ mod tests {
         assert_eq!(t1["files"], json!(["README.md", "src/invites.rs"]));
         assert_eq!(t1["outside_area"], json!(["README.md"]));
         assert_eq!(t1["stage"], "implemented");
-        let diff = call_with("task_diff", &json!({"task": "t1", "patch": true}), &lead(), &mut host)
-            .unwrap();
+        let diff = call_with(
+            "task_diff",
+            &json!({"task": "t1", "patch": true}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
         assert_eq!(diff["outside_area"], json!(["README.md"]));
-        assert!(diff["patch"].as_str().unwrap().contains("+fn invite() {}"), "{diff}");
+        assert!(
+            diff["patch"].as_str().unwrap().contains("+fn invite() {}"),
+            "{diff}"
+        );
 
         // Workers can't integrate; the lead brings t1 in, uncommitted.
-        assert!(call_with("task_integrate", &json!({"tasks": ["t1"]}), &agent_in("pane-2"), &mut host).is_err());
+        assert!(call_with(
+            "task_integrate",
+            &json!({"tasks": ["t1"]}),
+            &agent_in("pane-2"),
+            &mut host
+        )
+        .is_err());
         let done = call_with(
             "task_integrate",
             &json!({"tasks": ["t1"], "checks": ["cargo test: pass"]}),
@@ -1583,24 +1888,56 @@ mod tests {
             &mut host,
         )
         .unwrap();
-        assert_eq!(done["integrated"][0]["files"], json!(["README.md", "src/invites.rs"]));
-        assert_eq!(std::fs::read_to_string(project.join("src/invites.rs")).unwrap(), "fn invite() {}\n");
-        assert_eq!(std::fs::read_to_string(project.join("a.txt")).unwrap(), "one\nperson\n");
-        assert_eq!(git(&project, &["rev-parse", "HEAD"]), head, "nothing committed");
-        assert_eq!(git(&project, &["diff", "--cached", "--name-only"]), "staged.txt", "staging untouched");
+        assert_eq!(
+            done["integrated"][0]["files"],
+            json!(["README.md", "src/invites.rs"])
+        );
+        assert_eq!(
+            std::fs::read_to_string(project.join("src/invites.rs")).unwrap(),
+            "fn invite() {}\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(project.join("a.txt")).unwrap(),
+            "one\nperson\n"
+        );
+        assert_eq!(
+            git(&project, &["rev-parse", "HEAD"]),
+            head,
+            "nothing committed"
+        );
+        assert_eq!(
+            git(&project, &["diff", "--cached", "--name-only"]),
+            "staged.txt",
+            "staging untouched"
+        );
         let t1 = call_with("task_show", &json!({"task": "t1"}), &lead(), &mut host).unwrap();
         assert_eq!(t1["stage"], "integrated");
-        let again = call_with("task_integrate", &json!({"tasks": ["t1"]}), &lead(), &mut host).unwrap();
+        let again = call_with(
+            "task_integrate",
+            &json!({"tasks": ["t1"]}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
         assert_eq!(again["integrated"][0]["skipped"], "already integrated");
 
         // The person changed the same line meanwhile: t2 doesn't apply, and
         // nothing of it lands.
         std::fs::write(project.join("a.txt"), "ONE\nperson\n").unwrap();
-        let refused = call_with("task_integrate", &json!({"tasks": ["t2"]}), &lead(), &mut host).unwrap_err();
+        let refused = call_with(
+            "task_integrate",
+            &json!({"tasks": ["t2"]}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap_err();
         let failure = dragent_host::outcome::Failure::from_error(&refused);
         assert_eq!(failure.code, "integration_conflict", "{refused}");
         assert!(failure.message.contains("a.txt"), "{refused}");
-        assert_eq!(std::fs::read_to_string(project.join("a.txt")).unwrap(), "ONE\nperson\n");
+        assert_eq!(
+            std::fs::read_to_string(project.join("a.txt")).unwrap(),
+            "ONE\nperson\n"
+        );
         let t2 = call_with("task_show", &json!({"task": "t2"}), &lead(), &mut host).unwrap();
         assert_eq!(t2["stage"], "implemented");
         assert!(!git(&project, &["rev-parse", "--git-path", "x"]).is_empty());
@@ -1631,7 +1968,11 @@ mod tests {
         host.real_git = true;
         let worktree = |n: u32| dir.0.join(format!("wt{n}"));
         for n in 1..=3 {
-            host.will_start(&format!("pane-{n}"), &worktree(n).display().to_string(), Some(&format!("b-t{n}")));
+            host.will_start(
+                &format!("pane-{n}"),
+                &worktree(n).display().to_string(),
+                Some(&format!("b-t{n}")),
+            );
         }
         call_with("task_start", &json!({}), &lead(), &mut host).unwrap();
         let base = match &host.asked[0] {
@@ -1645,16 +1986,38 @@ mod tests {
         ];
         for (n, written) in (1..=3).zip(files) {
             let path = worktree(n).display().to_string();
-            git(&project, &["worktree", "add", "-q", "-b", &format!("b-t{n}"), &path, &base]);
+            git(
+                &project,
+                &[
+                    "worktree",
+                    "add",
+                    "-q",
+                    "-b",
+                    &format!("b-t{n}"),
+                    &path,
+                    &base,
+                ],
+            );
             for (name, text) in written {
                 std::fs::write(worktree(n).join(name), text).unwrap();
             }
             git(&worktree(n), &["add", "-A"]);
             git(&worktree(n), &["commit", "-q", "-m", "work"]);
-            call_with("task_done", &json!({"summary": "Done"}), &agent_in(&format!("pane-{n}")), &mut host)
-                .unwrap();
+            call_with(
+                "task_done",
+                &json!({"summary": "Done"}),
+                &agent_in(&format!("pane-{n}")),
+                &mut host,
+            )
+            .unwrap();
         }
-        call_with("task_integrate", &json!({"tasks": ["t1"]}), &lead(), &mut host).unwrap();
+        call_with(
+            "task_integrate",
+            &json!({"tasks": ["t1"]}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
 
         // --already-applied is refused while some of t3's changes are missing.
         let refused = call_with(
@@ -1670,14 +2033,35 @@ mod tests {
         assert!(!project.join("z.txt").exists());
 
         // t2's change came in with t1: noticed, recorded, nothing touched.
-        let done = call_with("task_integrate", &json!({"tasks": ["t2"]}), &lead(), &mut host).unwrap();
-        assert!(done["integrated"][0]["note"].as_str().unwrap().contains("already in the checkout"), "{done}");
+        let done = call_with(
+            "task_integrate",
+            &json!({"tasks": ["t2"]}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap();
+        assert!(
+            done["integrated"][0]["note"]
+                .as_str()
+                .unwrap()
+                .contains("already in the checkout"),
+            "{done}"
+        );
         let t2 = call_with("task_show", &json!({"task": "t2"}), &lead(), &mut host).unwrap();
         assert_eq!(t2["stage"], "integrated");
-        assert_eq!(std::fs::read_to_string(project.join("x.txt")).unwrap(), "x\n");
+        assert_eq!(
+            std::fs::read_to_string(project.join("x.txt")).unwrap(),
+            "x\n"
+        );
 
         // t3's is only partly there: still a conflict, naming the file.
-        let refused = call_with("task_integrate", &json!({"tasks": ["t3"]}), &lead(), &mut host).unwrap_err();
+        let refused = call_with(
+            "task_integrate",
+            &json!({"tasks": ["t3"]}),
+            &lead(),
+            &mut host,
+        )
+        .unwrap_err();
         let failure = dragent_host::outcome::Failure::from_error(&refused);
         assert_eq!(failure.code, "integration_conflict", "{refused}");
         assert!(failure.message.contains("x.txt"), "{refused}");
@@ -1694,7 +2078,8 @@ mod tests {
         .unwrap();
         assert!(done["integrated"][0]["note"].is_string(), "{done}");
         // The command line asks for it with --already-applied.
-        let flags = Flags::parse(&["integrate".into(), "t3".into(), "--already-applied".into()]).unwrap();
+        let flags =
+            Flags::parse(&["integrate".into(), "t3".into(), "--already-applied".into()]).unwrap();
         let parsed = parse("tasks", &flags).unwrap().unwrap();
         assert_eq!(parsed.arguments["already_applied"], json!(true));
     }
@@ -1718,8 +2103,9 @@ mod tests {
             current.waiting_on(current.task("t3").unwrap()),
             vec!["t1 to be integrated", "t2 to be integrated"]
         );
-        let refused = call_with("task_start", &json!({"tasks": ["t3"]}), &lead(), &mut host).unwrap();
-        assert!(refused["not_started"][0]["error"].as_str().unwrap().contains("t1 to be integrated"));
+        let refused =
+            call_with("task_start", &json!({"tasks": ["t3"]}), &lead(), &mut host).unwrap_err();
+        assert!(refused.contains("t1 to be integrated"), "{refused}");
 
         for id in ["t1", "t2"] {
             host.store
@@ -1737,11 +2123,19 @@ mod tests {
         // Then it starts from the person's checkout, not either branch.
         host.will_start("pane-3", "/w/page", Some("invite-page-t3"));
         call_with("task_start", &json!({"tasks": ["t3"]}), &lead(), &mut host).unwrap();
-        let requests::Request::CreateWorkspace { base_branch, prompt, .. } = host.asked.last().unwrap() else {
+        let requests::Request::CreateWorkspace {
+            base_branch,
+            prompt,
+            ..
+        } = host.asked.last().unwrap()
+        else {
             panic!("{:?}", host.asked.last())
         };
         assert_eq!(base_branch.as_deref(), Some("head-commit"));
-        assert!(prompt.contains("where that work has been integrated"), "{prompt}");
+        assert!(
+            prompt.contains("where that work has been integrated"),
+            "{prompt}"
+        );
         assert!(!host.git_runs.iter().any(|run| run.contains("checkout")));
     }
 
@@ -1756,7 +2150,12 @@ mod tests {
             ],
         );
         // Two ends: a plain QA pass can't pick one, the integrated one can.
-        let plain = call_with("task_add", &json!({"title": "QA", "prompt": "Test", "qa": true}), &lead(), &mut host);
+        let plain = call_with(
+            "task_add",
+            &json!({"title": "QA", "prompt": "Test", "qa": true}),
+            &lead(),
+            &mut host,
+        );
         assert!(plain.unwrap_err().contains("--integrated"));
         let qa = call_with(
             "task_add",
@@ -1765,7 +2164,10 @@ mod tests {
             &mut host,
         )
         .unwrap();
-        assert_eq!((qa["kind"].as_str(), qa["tests"].as_str()), (Some("review"), Some("integrated")));
+        assert_eq!(
+            (qa["kind"].as_str(), qa["tests"].as_str()),
+            (Some("review"), Some("integrated"))
+        );
         assert_eq!(qa["after"], json!(["t1", "t2"]));
         worked(&mut host, "t1", "pane-1", "/w/api", "invite-api-t1");
         worked(&mut host, "t2", "pane-2", "/w/emails", "invite-emails-t2");
@@ -1791,16 +2193,27 @@ mod tests {
         };
         integrate(&mut host, "t1", now());
         let current = only_team(&mut host);
-        assert_eq!(current.waiting_on(current.task("t3").unwrap()), vec!["t2 to be integrated"]);
+        assert_eq!(
+            current.waiting_on(current.task("t3").unwrap()),
+            vec!["t2 to be integrated"]
+        );
         integrate(&mut host, "t2", now());
 
         host.will_start("pane-3", "/w/qa", Some("qa-it-all-t3"));
         call_with("task_start", &json!({"tasks": ["t3"]}), &lead(), &mut host).unwrap();
-        let requests::Request::CreateWorkspace { base_branch, prompt, .. } = host.asked.last().unwrap() else {
+        let requests::Request::CreateWorkspace {
+            base_branch,
+            prompt,
+            ..
+        } = host.asked.last().unwrap()
+        else {
             panic!("{:?}", host.asked.last())
         };
         assert_eq!(base_branch.as_deref(), Some("head-commit"));
-        assert!(prompt.contains("a snapshot of the person's checkout with the team's work integrated"), "{prompt}");
+        assert!(
+            prompt.contains("a snapshot of the person's checkout with the team's work integrated"),
+            "{prompt}"
+        );
 
         // Problems go to the lead; QA waits for an integrated fix.
         call_with(
@@ -2141,9 +2554,15 @@ mod tests {
             dragent_host::outcome::Failure::from_error(&result.unwrap_err()).code
         };
         // No prompt up: the lead may only interrupt.
-        assert_eq!(code(call_with("task_keys", &keys(&["y"]), &lead(), &mut host)), "no_prompt");
+        assert_eq!(
+            code(call_with("task_keys", &keys(&["y"]), &lead(), &mut host)),
+            "no_prompt"
+        );
         call_with("task_keys", &keys(&["esc"]), &lead(), &mut host).unwrap();
-        assert_eq!(host.pressed[0], ("pane-1".to_string(), vec![b"\x1b".to_vec()]));
+        assert_eq!(
+            host.pressed[0],
+            ("pane-1".to_string(), vec![b"\x1b".to_vec()])
+        );
 
         // At a prompt: it answers with answer keys only, and gets the screen back.
         host.prompting = vec!["pane-1".into()];
@@ -2151,7 +2570,8 @@ mod tests {
             code(call_with("task_keys", &keys(&["x"]), &lead(), &mut host)),
             "not_an_answer_key"
         );
-        let answered = call_with("task_keys", &keys(&["right", "enter"]), &lead(), &mut host).unwrap();
+        let answered =
+            call_with("task_keys", &keys(&["right", "enter"]), &lead(), &mut host).unwrap();
         assert_eq!(answered["answered_prompt"], true);
         assert_eq!(answered["screen_after"], "30 lines of pane-1");
         assert_eq!(host.pressed[1].1, vec![b"\x1b[C".to_vec(), b"\r".to_vec()]);
@@ -2176,7 +2596,12 @@ mod tests {
         .unwrap();
         host.prompting = vec!["pane-1".into()];
         assert_eq!(
-            code(call_with("task_keys", &keys(&["enter"]), &lead(), &mut host)),
+            code(call_with(
+                "task_keys",
+                &keys(&["enter"]),
+                &lead(),
+                &mut host
+            )),
             "person_answers_prompts"
         );
         call_with("task_keys", &keys(&["ctrl-c"]), &lead(), &mut host).unwrap();
@@ -2189,8 +2614,20 @@ mod tests {
         .is_err());
 
         // The person presses anything; workers press nothing.
-        call_with("task_keys", &keys(&["down", "enter", "2"]), &person(), &mut host).unwrap();
-        assert!(call_with("task_keys", &keys(&["enter"]), &agent_in("pane-1"), &mut host).is_err());
+        call_with(
+            "task_keys",
+            &keys(&["down", "enter", "2"]),
+            &person(),
+            &mut host,
+        )
+        .unwrap();
+        assert!(call_with(
+            "task_keys",
+            &keys(&["enter"]),
+            &agent_in("pane-1"),
+            &mut host
+        )
+        .is_err());
         assert!(
             call_with("task_keys", &keys(&["launch"]), &person(), &mut host)
                 .unwrap_err()
@@ -2227,6 +2664,9 @@ mod tests {
         );
         assert!(prompt.contains("Its workers may be: claude."), "{prompt}");
         assert!(prompt.ends_with(LEAD_PLAYBOOK));
+        // A chat shows only what the person asked.
+        assert_eq!(dragent_host::chat::own_words(&prompt), "Let teammates invite people by email");
+        assert_eq!(dragent_host::chat::own_words("Fix it"), "Fix it");
         // The same playbook, for an agent that leads on its own.
         assert_eq!(parsed("team", &["guide"]).tool, "team_guide");
         let guide = call_with("team_guide", &json!({}), &lead(), &mut host).unwrap();
@@ -2785,6 +3225,10 @@ mod tests {
             render("team_wait", &waited, false, false),
             "Nothing yet after 100 s; run it again to keep waiting."
         );
+        // A lead that is told of news doesn't wait for it.
+        let told = json!({"status": "running", "timed_out": true, "waited_seconds": 100, "tasks": [], "messages": [], "ready": [], "told": true});
+        let text = render("team_wait", &told, false, false);
+        assert!(text.contains("End your turn") && !text.contains("run it again"), "{text}");
         let message = json!([{"id": 4, "from": "t2", "kind": "needs_user", "text": "Approve the schema?", "reply_to": 3}]);
         assert_eq!(
             render("msg_inbox", &message, false, false),

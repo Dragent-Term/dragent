@@ -67,7 +67,7 @@ pub(crate) fn composer(
     requirements_complete: bool,
 ) -> Box<dyn Element> {
     // Terminal agent parity: same InputEditor, same bottom controls
-    // ([+] attach, model picker, mic, salmon send/stop). No branch chip/div.
+    // ([+] attach, model picker, mic, solid send/stop). No branch chip/div.
     let busy = principal_pending;
     let has_text = composer_has_text || !composer_attachments.is_empty();
     let top_divider = Container::new(Empty::new().finish())
@@ -133,7 +133,10 @@ pub(crate) fn composer(
     if busy {
         // Turn/loading status never echoes notice text inside the input.
         content = content.with_child(label(
-            "Principal is updating the work plan…",
+            &crate::i18n::translate(
+                "workspace.shape_view_composer.principal-updating",
+                "Principal is updating the work plan…",
+            ),
             theme.accent,
             10.0,
             font,
@@ -315,10 +318,10 @@ pub(crate) fn composer(
     if crate::voice::supported() {
         let (icon_color, border_color) = match voice_state {
             crate::voice::VoiceUiState::Idle => (theme.sub_text(), None),
-            crate::voice::VoiceUiState::Connecting => (theme.accent, Some(theme.accent)),
+            crate::voice::VoiceUiState::Connecting | crate::voice::VoiceUiState::Finishing => (theme.accent, Some(theme.accent)),
             crate::voice::VoiceUiState::Recording => (theme.ui_red(), Some(theme.ui_red())),
         };
-        let glyph = if voice_state == crate::voice::VoiceUiState::Connecting {
+        let glyph = if voice_state.waits() {
             crate::icons::render_spinner(voice_spin, icon_color, 14.0)
         } else {
             render_icon(AppIcon::Microphone, icon_color, 14.0)
@@ -333,7 +336,7 @@ pub(crate) fn composer(
             mic = mic.with_border(Border::all(1.0).with_border_color(bc));
         }
         controls = controls.with_child(
-            EventHandler::new(mic.finish())
+            EventHandler::new(crate::voice::mic(mic.finish()))
                 .on_left_mouse_down(move |ctx, _, _| {
                     ctx.dispatch_typed_action_for(
                         workspace_view_id,
@@ -344,8 +347,8 @@ pub(crate) fn composer(
                 .finish(),
         );
     }
-    let salmon = theme.accent;
-    let glyph_dark = theme.background;
+    let solid = theme.solid_button_background();
+    let glyph_dark = theme.solid_button_text();
     let (inner, action): (Box<dyn Element>, WorkspaceAction) = if busy {
         let square = Container::new(Empty::new().finish())
             .with_background_color(glyph_dark)
@@ -365,12 +368,12 @@ pub(crate) fn composer(
         )
     };
     let bg = if busy || has_text {
-        salmon
+        solid
     } else {
         ColorU {
-            r: salmon.r,
-            g: salmon.g,
-            b: salmon.b,
+            r: solid.r,
+            g: solid.g,
+            b: solid.b,
             a: 110,
         }
     };
@@ -435,6 +438,7 @@ pub(crate) fn composer(
         .with_padding_bottom(4.0)
         .with_background_color(theme.pane_surface())
         .finish();
+    let content = crate::voice::place(workspace_view_id, content);
     super::composer_input::file_drop_target(content, workspace_view_id, |paths| {
         WorkspaceAction::AttachShapeFiles { paths }
     })
@@ -458,9 +462,12 @@ pub(crate) fn legacy_approve_shape_row(
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(6.0)
                 .with_child(label(
-                    "Approve Shape",
+                    &crate::i18n::translate(
+                        "workspace.shape_view_composer.approve-shape",
+                        "Approve Shape",
+                    ),
                     if enabled {
-                        theme_owned.accent_text()
+                        theme_owned.solid_button_text()
                     } else {
                         theme_owned.disabled_text()
                     },
@@ -470,7 +477,7 @@ pub(crate) fn legacy_approve_shape_row(
                 .with_child(render_icon(
                     AppIcon::Check,
                     if enabled {
-                        theme_owned.accent_text()
+                        theme_owned.solid_button_text()
                     } else {
                         theme_owned.disabled_text()
                     },
@@ -484,19 +491,19 @@ pub(crate) fn legacy_approve_shape_row(
         .with_padding_bottom(6.0)
         .with_background_color(if enabled {
             if state.is_hovered() {
-                theme_owned.link()
+                theme_owned.solid_button_hover()
             } else {
-                theme_owned.accent
+                theme_owned.solid_button_background()
             }
         } else {
             theme_owned.surface_2()
         })
         .with_border(Border::all(1.0).with_border_color(if enabled {
-            theme_owned.accent
+            theme_owned.solid_button_background()
         } else {
             theme_owned.outline()
         }))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
+        .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
         .finish()
     })
     .with_cursor(if enabled {
@@ -515,7 +522,10 @@ pub(crate) fn legacy_approve_shape_row(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(10.0)
             .with_child(label(
-                "Approve Shape unlocks on confirmation",
+                &crate::i18n::translate(
+                    "workspace.shape_view_composer.approve-unlocks-hint",
+                    "Approve Shape unlocks on confirmation",
+                ),
                 theme.sub_text(),
                 WI_SMALL,
                 font,
@@ -550,9 +560,16 @@ pub(crate) fn legacy_principal_error_card(
         .with_spacing(8.0)
         .with_child(dot)
         .with_child(
-            Text::new("Agent · Error".to_string(), font, crate::theme::text_size(WI_HEADING))
-                .with_color(accent)
-                .finish(),
+            Text::new(
+                crate::i18n::translate(
+                    "workspace.shape_view_composer.agent-error",
+                    "Agent · Error",
+                ),
+                font,
+                crate::theme::text_size(WI_HEADING),
+            )
+            .with_color(accent)
+            .finish(),
         )
         .finish();
     let header = Container::new(
@@ -699,24 +716,20 @@ pub(crate) fn submit_message_button(
     let theme = *theme;
     Hoverable::new(mouse_state, move |state| {
         let foreground = if enabled {
-            theme.accent_text()
+            theme.solid_button_text()
         } else {
             theme.disabled_text()
+        };
+        let send_label = if has_active_work {
+            crate::i18n::translate("workspace.shape_view_composer.send", "Send")
+        } else {
+            crate::i18n::translate("workspace.shape_view_composer.create-work", "Create work")
         };
         Container::new(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(6.0)
-                .with_child(label(
-                    if has_active_work {
-                        "Send"
-                    } else {
-                        "Create work"
-                    },
-                    foreground,
-                    10.4,
-                    font,
-                ))
+                .with_child(label(&send_label, foreground, 10.4, font))
                 .with_child(render_icon(AppIcon::ArrowUp, foreground, 11.0))
                 .finish(),
         )
@@ -726,19 +739,19 @@ pub(crate) fn submit_message_button(
         .with_padding_bottom(6.0)
         .with_background_color(if enabled {
             if state.is_hovered() {
-                theme.link()
+                theme.solid_button_hover()
             } else {
-                theme.accent
+                theme.solid_button_background()
             }
         } else {
             theme.surface_2()
         })
         .with_border(Border::all(1.0).with_border_color(if enabled {
-            theme.accent
+            theme.solid_button_background()
         } else {
             theme.outline()
         }))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
+        .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
         .finish()
     })
     .with_cursor(if enabled {

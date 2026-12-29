@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Dragent",
+    "NSCameraUsageDescription": "데스크톱 페어링 QR 코드를 스캔할 수 있도록 Dragent의 카메라 사용을 허용합니다.",
+    "NSMicrophoneUsageDescription": "마이크를 탭하면 Dragent가 마이크를 사용하므로, 입력 대신 에이전트에게 말로 메시지를 보낼 수 있습니다.",
+    "NSPhotoLibraryUsageDescription": "Dragent는 에이전트에게 보낼 이미지를 선택한 경우에만 사진 라이브러리를 엽니다.",
+    "NSSpeechRecognitionUsageDescription": "Dragent는 말한 내용을 메시지 입력란의 텍스트로 변환합니다. 음성 인식은 가능한 경우 이 iPhone에서 실행됩니다."
+  },
+  "android": {
+    "app_name": "Dragent"
+  }
+}

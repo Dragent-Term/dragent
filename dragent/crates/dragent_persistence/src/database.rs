@@ -185,9 +185,22 @@ pub fn project_root_for(path: &Path) -> Option<PathBuf> {
         if dir.join(".git").symlink_metadata().is_ok() {
             return Some(dir.to_path_buf());
         }
+        // Chats outside any project work here: a repository around
+        // Dragent's own folder is not theirs.
+        if is_home_folder(dir) {
+            return None;
+        }
         current = dir.parent();
     }
     None
+}
+
+fn is_home_folder(dir: &Path) -> bool {
+    if !dir.ends_with("home") {
+        return false;
+    }
+    let home = dragent_paths::organisation_dir().join("home");
+    dir == home || home.canonicalize().is_ok_and(|home| dir == home)
 }
 
 /// Read resolution: override, else the existing per-root file, else the

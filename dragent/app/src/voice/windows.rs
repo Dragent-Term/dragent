@@ -94,23 +94,14 @@ pub(crate) fn run_session(
     let friendly = |e: &windows::core::Error| -> String {
         if e.code().0 == SPERR_SPEECH_PRIVACY_POLICY_NOT_ACCEPTED {
             open_settings("ms-settings:privacy-speech");
-            return "Windows needs you to accept the speech privacy policy before dictation can run. \
-                    We opened Settings → Privacy & security → Speech — turn on \"Online speech recognition\", \
-                    then click the mic again."
-                .to_string();
+            return super::windows_privacy_policy_notice();
         }
-        format!(
-            "Speech recognition failed: {}. Check Settings → Privacy & security → Speech (online speech recognition) and Microphone access (under 'Let desktop apps access your microphone').",
-            e.message()
-        )
+        super::windows_recognition_failed_notice(&e.message().to_string())
     };
 
     if microphone_denied() {
         open_settings("ms-settings:privacy-microphone");
-        return Err("Microphone access is turned off for desktop apps. \
-                    We opened Settings → Privacy & security → Microphone — scroll down and turn on \
-                    \"Let desktop apps access your microphone\", then click the mic again."
-            .to_string());
+        return Err(super::windows_mic_denied_notice());
     }
 
     if stop_flag.load(Ordering::Relaxed) {
@@ -128,9 +119,7 @@ pub(crate) fn run_session(
     if compilation.Status().map_err(|e| friendly(&e))?
         != windows::Media::SpeechRecognition::SpeechRecognitionResultStatus::Success
     {
-        return Err(format!(
-            "Windows speech is unavailable for '{language}'. Install speech support in Settings → Time & language → Speech, or choose another language in Dragent Settings → Voice.",
-        ));
+        return Err(super::windows_unsupported_language_notice(language));
     }
 
     let session = recognizer

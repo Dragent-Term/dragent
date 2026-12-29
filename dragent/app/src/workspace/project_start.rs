@@ -210,7 +210,7 @@ fn recent_project_row(
     let name = root
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or("Project")
+        .unwrap_or(&crate::i18n::translate("reviews.dialog.project", "Project"))
         .to_string();
     let path = root.to_string_lossy().into_owned();
     Hoverable::new(
@@ -276,7 +276,7 @@ fn recent_project_row(
 fn ssh_host_row(
     props: &ProjectStartProps<'_>,
     destination: &SshDestination,
-    source: &'static str,
+    source: &str,
     index: usize,
 ) -> Box<dyn Element> {
     let workspace_view_id = props.workspace_view_id;
@@ -339,7 +339,7 @@ fn ssh_host_row(
     .finish()
 }
 
-fn action_rows(props: &ProjectStartProps<'_>) -> Box<dyn Element> {
+fn action_rows(props: &ProjectStartProps<'_>, chats: bool) -> Box<dyn Element> {
     let id = props.workspace_view_id;
     let theme = props.theme;
     let ui = props.ui_font;
@@ -354,8 +354,8 @@ fn action_rows(props: &ProjectStartProps<'_>) -> Box<dyn Element> {
     let (primary_title, primary_description, primary_action) =
         if let Some(root) = props.active_project {
             (
-                "Open project terminal",
-                "Start a shell in this project",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_start.open-project-terminal", "Open project terminal")),
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_start.start-a-shell", "Start a shell in this project")),
                 WorkspaceAction::ProjectFolderSelected {
                     root: root.clone(),
                     intent: ProjectFolderIntent::OpenFolder,
@@ -363,12 +363,12 @@ fn action_rows(props: &ProjectStartProps<'_>) -> Box<dyn Element> {
             )
         } else {
             (
-                "Open project",
-                "A folder on this computer",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.render_picker.open-project", "Open project")),
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_start.folder-on-this-computer", "A folder on this computer")),
                 WorkspaceAction::OpenFolder,
             )
         };
-    Flex::column()
+    let mut rows = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(12.0)
         .with_child(row(
@@ -388,8 +388,8 @@ fn action_rows(props: &ProjectStartProps<'_>) -> Box<dyn Element> {
                 ui,
                 mouse_state(props.mouse_states, "start-clone"),
                 AppIcon::ArrowDown,
-                "Clone repository",
-                "From an HTTPS or SSH URL",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.clone-repository", &crate::i18n::translate("workspace.overlays_sharing.clone-repository", "Clone repository"))),
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_start.from-https-or-ssh-url", "From an HTTPS or SSH URL")),
                 WorkspaceAction::ShowProjectClone,
             ),
         ))
@@ -400,8 +400,8 @@ fn action_rows(props: &ProjectStartProps<'_>) -> Box<dyn Element> {
                 ui,
                 mouse_state(props.mouse_states, "start-terminal"),
                 AppIcon::Terminal,
-                "Open terminal",
-                "A local shell, no project",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_start.open-terminal", "Open terminal")),
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_start.local-shell-no-project", "A local shell, no project")),
                 WorkspaceAction::NewTab,
             ),
             action_card(
@@ -410,12 +410,25 @@ fn action_rows(props: &ProjectStartProps<'_>) -> Box<dyn Element> {
                 ui,
                 mouse_state(props.mouse_states, "start-ssh"),
                 AppIcon::Monitor,
-                "Remote machine",
-                "A project on a server, over SSH",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.remote-machine", "Remote machine")),
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_start.project-on-a-server", "A project on a server, over SSH")),
                 WorkspaceAction::ShowProjectSsh,
             ),
-        ))
-        .finish()
+        ));
+    // Not on a project's own page: a chat in Home would leave that project.
+    if chats && props.active_project.is_none() {
+        rows = rows.with_child(action_card(
+            id,
+            theme,
+            ui,
+            mouse_state(props.mouse_states, "start-chat"),
+            AppIcon::MessageSquare,
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_start.chat-no-project", "Chat, no project")),
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_start.chat-without-a-folder", "Talk with an agent without opening a folder")),
+            WorkspaceAction::ChatList(super::chat_list::ChatListAction::New),
+        ));
+    }
+    rows.finish()
 }
 
 fn input_form(props: &ProjectStartProps<'_>, mode: ProjectStartMode) -> Box<dyn Element> {
@@ -423,15 +436,15 @@ fn input_form(props: &ProjectStartProps<'_>, mode: ProjectStartMode) -> Box<dyn 
     let theme = props.theme;
     let ui = props.ui_font;
     let title = match mode {
-        ProjectStartMode::Clone => "Repository URL",
-        ProjectStartMode::Ssh => "SSH destination",
+        ProjectStartMode::Clone => crate::i18n::translate("workspace.project_start.repository-url", "Repository URL"),
+        ProjectStartMode::Ssh => crate::i18n::translate("workspace.project_start.ssh-destination", "SSH destination"),
     };
     let button = if props.busy {
-        "Working…"
+        crate::i18n::translate("workspace.project_start.working", "Working…")
     } else if mode == ProjectStartMode::Clone {
-        "Choose destination"
+        crate::i18n::translate("workspace.project_start.choose-destination", "Choose destination")
     } else {
-        "Connect"
+        crate::i18n::translate("workspace.project_prompt.connect", "Connect")
     };
     let enabled = props.has_input && !props.busy;
     let submit = Hoverable::new(
@@ -583,11 +596,10 @@ fn machine_row(
                     .with_child(
                         Text::new(
                             if state.is_hovered() {
-                                "Add project"
+                                crate::i18n::translate("workspace.add_project.add-project", &crate::i18n::translate("workspace.add_project.add-project-title", "Add project"))
                             } else {
-                                status_word(status)
-                            }
-                            .to_string(),
+                                status_word(status).to_string()
+                            },
                             ui_font,
                             crate::theme::type_scale::caption(),
                         )
@@ -628,30 +640,33 @@ fn machine_row(
 fn status_word(status: crate::settings::machines_store::MachineStatus) -> &'static str {
     use crate::settings::machines_store::MachineStatus;
     match status {
-        MachineStatus::Connected => "Connected",
-        MachineStatus::Connecting => "Connecting",
-        MachineStatus::Reconnecting => "Reconnecting",
-        MachineStatus::Error => "Unreachable",
-        MachineStatus::Idle => "Not connected",
+        MachineStatus::Connected => crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.status-connected", crate::i18n::intern_label(crate::i18n::translate("machines.status.connected", "Connected")))),
+        MachineStatus::Connecting => crate::i18n::intern_label(crate::i18n::translate("machines.status.connecting", "Connecting")),
+        MachineStatus::Reconnecting => crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.status-reconnecting", "Reconnecting")),
+        MachineStatus::Error => crate::i18n::intern_label(crate::i18n::translate("machines.status.unreachable", "Unreachable")),
+        MachineStatus::Idle => crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.status-not-connected", "Not connected")),
     }
 }
 
 pub fn render(props: ProjectStartProps<'_>) -> Box<dyn Element> {
+    render_with(props, crate::chat::tab::enabled())
+}
+
+/// The screen with or without the chat card.
+pub fn render_with(props: ProjectStartProps<'_>, chats: bool) -> Box<dyn Element> {
     let (title, description) = if let Some(root) = props.active_project {
         let project = root
             .file_name()
             .and_then(|name| name.to_str())
-            .unwrap_or("Project");
+            .map(|n| n.to_string()).unwrap_or_else(|| crate::i18n::translate("workspace.project_start.project-fallback", "Project"));
         (
             project.to_string(),
-            "No terminal is open. Start one when you're ready; the project remains available."
-                .to_string(),
+            crate::i18n::translate("workspace.project_start.no-terminal-open", "No terminal is open. Start one when you're ready; the project remains available."),
         )
     } else {
         (
-            "Start with a project".to_string(),
-            "Open a project, clone a repository, or start a terminal when you're ready."
-                .to_string(),
+            crate::i18n::translate("workspace.project_start.start-with-a-project", "Start with a project").to_string(),
+            crate::i18n::translate("workspace.project_start.open-a-project-clone-or-terminal", "Open a project, clone a repository, or start a terminal when you're ready."),
         )
     };
     // The brand mark over a centred heading, then the actions.
@@ -691,7 +706,7 @@ pub fn render(props: ProjectStartProps<'_>) -> Box<dyn Element> {
                 .with_padding_bottom(12.0)
                 .finish(),
         )
-        .with_child(action_rows(&props));
+        .with_child(action_rows(&props, chats));
 
     if let Some(mode) = props.mode {
         body = body.with_child(input_form(&props, mode));
@@ -703,7 +718,7 @@ pub fn render(props: ProjectStartProps<'_>) -> Box<dyn Element> {
             .with_spacing(2.0)
             .with_child(
                 Text::new(
-                    "Recent projects".to_string(),
+                    crate::i18n::translate("workspace.project_prompt.recent-projects", &crate::i18n::translate("workspace.project_start.recent-projects", "Recent projects")).to_string(),
                     props.ui_font,
                     crate::theme::type_scale::small(),
                 )
@@ -719,7 +734,7 @@ pub fn render(props: ProjectStartProps<'_>) -> Box<dyn Element> {
         let mut machines = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(2.0)
-            .with_child(section_label(&props, "Remote machines"));
+            .with_child(section_label(&props, &crate::i18n::translate("workspace.add_project.remote-machines", &crate::i18n::translate("workspace.project_start.remote-machines", "Remote machines"))));
         for (index, machine) in props.machines.iter().take(6).enumerate() {
             machines = machines.with_child(machine_row(&props, machine, index));
         }
@@ -743,14 +758,14 @@ pub fn render(props: ProjectStartProps<'_>) -> Box<dyn Element> {
         let mut recent = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(2.0)
-            .with_child(section_label(&props, "From your SSH config"));
+            .with_child(section_label(&props, &crate::i18n::translate("workspace.project_start.from-ssh-config", "From your SSH config")));
         for (index, destination) in ssh_hosts.iter().take(6).enumerate() {
             let source = if props.recent_ssh_hosts.contains(destination) {
-                "Recent"
+                crate::i18n::translate("workspace.project_start.recent", "Recent")
             } else {
-                "Add"
+                crate::i18n::translate("workspace.project_start.add", "Add")
             };
-            recent = recent.with_child(ssh_host_row(&props, destination, source, index));
+            recent = recent.with_child(ssh_host_row(&props, destination, &source, index));
         }
         body = body.with_child(recent.finish());
     }

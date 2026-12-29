@@ -28,9 +28,10 @@ use crate::workspace::editor_render::{
 };
 use dragent_document::{
     capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow,
+    TextStore,
 };
 use dragent_editor::{
-    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldParser, FoldRegion,
+    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldRegion,
     FoldState, Language, LineChangeKind, ResolvedDiagnostic,
 };
 use std::cell::RefCell;
@@ -99,7 +100,7 @@ impl TypedActionView for InputEditor {
                     .is_some_and(|(start, end)| clicked >= start && clicked <= end);
                 if !preserve_selection {
                     self.clear_selection();
-                    self.cursor = clicked.min(self.buffer.chars().count());
+                    self.cursor = clicked.min(self.buffer.len_chars());
                 }
                 // Event positions are window-space, while WindowByPosition
                 // expects an offset from this view's parent. Keeping the
@@ -206,15 +207,14 @@ impl TypedActionView for InputEditor {
                 if *delta_y > 0.0 {
                     self.follow_bottom.set(false);
                 } else if *delta_y < 0.0 {
-                    let visual_lines =
-                        self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
+                    let rows = self.shown_rows(ctx.font_cache()).len();
                     let viewport_h = self.vertical_viewport_height(
                         ctx.element_position_by_id(&self.viewport_position_id())
                             .map(|bounds| bounds.height()),
                     );
-                    let current = self.clamped_vertical_scroll(visual_lines.len(), viewport_h);
+                    let current = self.clamped_vertical_scroll(rows, viewport_h);
                     let line_h = self.line_height();
-                    let content_h = visual_lines.len().max(1) as f32 * line_h;
+                    let content_h = rows.max(1) as f32 * line_h;
                     let max_scroll = (content_h - viewport_h).max(0.0);
                     if current - *delta_y >= max_scroll - 2.0 {
                         self.follow_bottom.set(true);
@@ -281,29 +281,13 @@ impl TypedActionView for InputEditor {
         } else if uses_visual {
             if self.is_source_editor() {
                 if !is_mouse_positioning && source_cursor_was_visible.unwrap_or(true) {
-                    if self.document_capabilities.large_file {
-                        let index = self.large_source_index();
-                        let bounds_h = ctx
-                            .element_position_by_id(&self.viewport_position_id())
-                            .or_else(|| ctx.element_position_by_id(&self.position_id()))
-                            .map(|bounds| bounds.height());
-                        let viewport_h = self.vertical_viewport_height(bounds_h);
-                        self.scroll_cursor_into_view(
-                            index.line_for_char(self.cursor),
-                            index.line_count(),
-                            viewport_h,
-                        );
-                    } else {
-                        let vls = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
-                        self.scroll_cursor_into_view_for_layout(&vls, ctx);
-                    }
+                    self.scroll_cursor_row_into_view(ctx);
                     self.scroll_source_cursor_horizontally_into_view(ctx);
                 }
             } else if self.follow_bottom.get() {
                 self.scroll_state.scroll_to(f32::MAX.into_pixels());
             } else if !is_mouse_positioning {
-                let vls = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
-                self.scroll_cursor_into_view_for_layout(&vls, ctx);
+                self.scroll_cursor_row_into_view(ctx);
             }
         } else {
             self.scroll_horizontal_cursor_into_view(ctx);

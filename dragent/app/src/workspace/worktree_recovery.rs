@@ -211,7 +211,7 @@ fn recover(session: &mut SerializedSession, candidates: Vec<(PathBuf, PathBuf, S
         let uuid = Uuid::new_v4();
         let pane = SerializedTab {
             id: next_pane,
-            title: "Terminal".into(),
+            title: crate::i18n::translate("workspace.action_sharing.terminal", "Terminal"),
             custom_label: None,
             color: None,
             hidden_from_sidebar: false,
@@ -230,7 +230,7 @@ fn recover(session: &mut SerializedSession, candidates: Vec<(PathBuf, PathBuf, S
         };
         document.parked_workspace_tabs.push(SerializedWorkspaceTab {
             id: next_surface,
-            name: "Terminal".into(),
+            name: crate::i18n::translate("workspace.action_sharing.terminal", "Terminal"),
             tabs: vec![pane],
             active_tab_id: next_pane,
             active_pane_uuid: Some(uuid),

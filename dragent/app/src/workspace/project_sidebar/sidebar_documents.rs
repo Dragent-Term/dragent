@@ -186,7 +186,10 @@ pub(crate) fn render_buffer_search_bar(
     let count = view.buffer_search_matches.len();
     let current = view.buffer_search_active.map_or(0, |index| index + 1);
     let status = if view.buffer_search_error.is_some() {
-        "Invalid pattern".to_string()
+        crate::i18n::translate(
+            "workspace.project_sidebar.invalid-pattern",
+            "Invalid pattern",
+        )
     } else {
         format!("{current}/{count}")
     };
@@ -212,6 +215,11 @@ pub(crate) fn render_buffer_search_bar(
 
     // Measure the controls at their natural width before giving the input
     // the remaining space. Larger match counts must never wrap or overlap.
+    let replace_toggle_label = if view.buffer_replace_open {
+        crate::i18n::translate("workspace.project_sidebar.hide-replace", "Hide replace")
+    } else {
+        crate::i18n::translate("workspace.project_sidebar.show-replace", "Show replace")
+    };
     let search_controls = Flex::row()
         .with_main_axis_size(MainAxisSize::Min)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -219,7 +227,7 @@ pub(crate) fn render_buffer_search_bar(
         .with_spacing(2.0)
         .with_child(buffer_search_option_button(
             "Aa",
-            "Match case",
+            &crate::i18n::translate("workspace.project_sidebar.match-case", "Match case"),
             "buffer_search_case",
             WorkspaceAction::ToggleBufferSearchCaseSensitive,
             view.buffer_search_options.case_sensitive,
@@ -229,7 +237,10 @@ pub(crate) fn render_buffer_search_bar(
         ))
         .with_child(buffer_search_option_button(
             "W",
-            "Match whole word",
+            &crate::i18n::translate(
+                "workspace.project_sidebar.match-whole-word",
+                "Match whole word",
+            ),
             "buffer_search_word",
             WorkspaceAction::ToggleBufferSearchWholeWord,
             view.buffer_search_options.whole_word,
@@ -239,7 +250,10 @@ pub(crate) fn render_buffer_search_bar(
         ))
         .with_child(buffer_search_option_button(
             ".*",
-            "Use regular expression",
+            &crate::i18n::translate(
+                "workspace.project_sidebar.use-regex",
+                "Use regular expression",
+            ),
             "buffer_search_regex",
             WorkspaceAction::ToggleBufferSearchRegex,
             view.buffer_search_options.regex,
@@ -270,7 +284,7 @@ pub(crate) fn render_buffer_search_bar(
         )
         .with_child(buffer_search_icon_button(
             AppIcon::ArrowUp,
-            "Previous match (Shift+Enter)",
+            &crate::i18n::translate("workspace.project_sidebar.sidebar_documents.previous-match", "Previous match (Shift+Enter)"),
             "buffer_search_previous",
             WorkspaceAction::BufferSearchPrevious,
             theme,
@@ -278,7 +292,7 @@ pub(crate) fn render_buffer_search_bar(
         ))
         .with_child(buffer_search_icon_button(
             AppIcon::ArrowDown,
-            "Next match (Enter)",
+            &crate::i18n::translate("workspace.project_sidebar.sidebar_documents.next-match", "Next match (Enter)"),
             "buffer_search_next",
             WorkspaceAction::BufferSearchNext,
             theme,
@@ -286,7 +300,7 @@ pub(crate) fn render_buffer_search_bar(
         ))
         .with_child(buffer_search_icon_button(
             AppIcon::XClose,
-            "Close search (Escape)",
+            &crate::i18n::translate("workspace.project_sidebar.sidebar_documents.close-search", "Close search (Escape)"),
             "buffer_search_close",
             WorkspaceAction::CloseBufferSearch,
             theme,
@@ -304,11 +318,7 @@ pub(crate) fn render_buffer_search_bar(
             } else {
                 AppIcon::ChevronRight
             },
-            if view.buffer_replace_open {
-                "Hide replace"
-            } else {
-                "Show replace"
-            },
+            replace_toggle_label.as_str(),
             "buffer_search_replace_toggle",
             WorkspaceAction::ToggleBufferSearchReplace,
             theme,
@@ -350,7 +360,7 @@ pub(crate) fn render_buffer_search_bar(
                         .with_spacing(2.0)
                         .with_child(buffer_search_icon_button(
                             AppIcon::Replace,
-                            "Replace current match (Enter)",
+                            &crate::i18n::translate("workspace.project_sidebar.sidebar_documents.replace-current", "Replace current match (Enter)"),
                             "buffer_search_replace_current",
                             WorkspaceAction::BufferSearchReplaceCurrent,
                             theme,
@@ -358,7 +368,10 @@ pub(crate) fn render_buffer_search_bar(
                         ))
                         .with_child(buffer_search_icon_button(
                             AppIcon::ReplaceAll,
-                            "Replace all matches",
+                            &crate::i18n::translate(
+                                "workspace.project_sidebar.replace-all-matches",
+                                "Replace all matches",
+                            ),
                             "buffer_search_replace_all",
                             WorkspaceAction::BufferSearchReplaceAll,
                             theme,
@@ -414,7 +427,11 @@ pub(crate) fn render_quick_actions_section(
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min)
-            .with_child(section_title("Quick Actions", ui, theme))
+            .with_child(section_title(
+                &crate::i18n::translate("workspace.project_sidebar.quick-actions", "Quick Actions"),
+                ui,
+                theme,
+            ))
             .with_child(col.finish())
             .finish(),
         Some(theme.border()),
@@ -691,6 +708,7 @@ mod line_change_tests {
                     line: line + 1,
                     col: 1,
                     line_text: "match".to_string(),
+                    text_start: 0,
                     match_range: Some((0, 5)),
                 })
                 .collect(),
@@ -725,6 +743,7 @@ mod line_change_tests {
                 line: 1,
                 col: 1,
                 line_text: "match".to_string(),
+                    text_start: 0,
                 match_range: Some((0, 5)),
             }],
         };
@@ -760,6 +779,7 @@ mod line_change_tests {
                     line: line + 1,
                     col: 1,
                     line_text: "match".to_string(),
+                    text_start: 0,
                     match_range: Some((0, 5)),
                 })
                 .collect(),

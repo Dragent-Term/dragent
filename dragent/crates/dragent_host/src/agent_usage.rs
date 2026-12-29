@@ -16,8 +16,9 @@
 //! uploaded.
 //!
 //! On top of those, [`crate::agent_usage_live`] asks each provider for the
-//! account's limits directly, so they show before any reply; the newest
-//! reading wins.
+//! account's limits directly, so they show before any reply, and saves the
+//! answer here too, so the last known limits show as soon as the app opens
+//! and while a check fails. The newest reading wins.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -34,6 +35,10 @@ pub const STATUS_LINE_ARG: &str = "--dragent-claude-status-line";
 const OWN_STATUS_LINE_TIMEOUT: Duration = Duration::from_secs(4);
 /// Status-line input larger than this is not Claude Code's.
 const MAX_INPUT: u64 = 4 * 1024 * 1024;
+
+/// A window that has started over since the reading is shown as unused for
+/// this long; after that the reading says nothing about it.
+const RESET_SHOWN: i64 = 24 * 60 * 60;
 
 /// One limit window.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -75,6 +80,55 @@ pub struct UsageLine {
 }
 
 impl Usage {
+    /// The windows as they stand at `now`. One that has started over since
+    /// the reading counts as unused, so a limit doesn't drop out of sight
+    /// between its reset and the next check.
+    pub fn windows_at(&self, now: i64) -> Vec<Window> {
+        let running = |window: &Window| window.resets_at.is_none_or(|at| at > now);
+        let recent = now - self.updated_at < RESET_SHOWN || self.windows.iter().any(running);
+        self.windows
+            .iter()
+            .filter(|window| recent || running(window))
+            .map(|window| {
+                if running(window) {
+                    window.clone()
+                } else {
+                    Window {
+                        label: window.label.clone(),
+                        used_percent: 0.0,
+                        resets_at: None,
+                    }
+                }
+            })
+            .collect()
+    }
+
+    /// When [`Usage::windows_at`] next answers differently.
+    pub fn windows_change_at(&self, now: i64) -> Option<i64> {
+        self.windows
+            .iter()
+            .filter_map(|window| window.resets_at)
+            .chain([self.updated_at + RESET_SHOWN])
+            .filter(|at| *at > now)
+            .min()
+    }
+
+    /// Fill in what this reading left out from an `older` one: an agent's
+    /// own report has only its main windows, never the plan or extra lines.
+    fn completed_from(mut self, older: Usage) -> Usage {
+        for window in older.windows {
+            let running = window.resets_at.is_none_or(|at| at > self.updated_at);
+            if running && !self.windows.iter().any(|w| w.label == window.label) {
+                self.windows.push(window);
+            }
+        }
+        self.plan = self.plan.or(older.plan);
+        if self.lines.is_empty() {
+            self.lines = older.lines;
+        }
+        self
+    }
+
     /// The most used window that has not reset yet.
     pub fn highest(&self, now: i64) -> Option<&Window> {
         self.windows
@@ -116,7 +170,7 @@ fn safe_key(key: &str) -> String {
         .collect()
 }
 
-fn save(usage: &Usage) -> Result<(), String> {
+pub(crate) fn save(usage: &Usage) -> Result<(), String> {
     let folder = store();
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let path = folder.join(format!(
@@ -133,6 +187,24 @@ fn save(usage: &Usage) -> Result<(), String> {
 fn saved(provider: &str, account: &str) -> Option<Usage> {
     let path = store().join(format!("{provider}-{}.json", safe_key(account)));
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+pub(crate) fn has_saved(provider: &str, account: &str) -> bool {
+    saved(provider, account).is_some()
+}
+
+/// Drop the saved reading of an account that no longer has any limits.
+pub(crate) fn forget(provider: &str, account: &str) {
+    let _ = std::fs::remove_file(store().join(format!("{provider}-{}.json", safe_key(account))));
+}
+
+/// The newer of two readings of one account, completed from the other.
+fn newest(a: Option<Usage>, b: Option<Usage>) -> Option<Usage> {
+    match (a, b) {
+        (Some(a), Some(b)) if a.updated_at > b.updated_at => Some(a.completed_from(b)),
+        (Some(a), Some(b)) => Some(b.completed_from(a)),
+        (a, b) => a.or(b),
+    }
 }
 
 // ── Claude Code ──────────────────────────────────────────────────────────────
@@ -257,7 +329,7 @@ pub fn run_status_line(account: &str) -> i32 {
         return 0;
     };
     if let Some(windows) = claude_windows(&document) {
-        let _ = save(&Usage {
+        let reading = Usage {
             provider: "claude".into(),
             account: account.to_string(),
             windows,
@@ -265,6 +337,10 @@ pub fn run_status_line(account: &str) -> i32 {
             updated_at: now(),
             note: None,
             lines: Vec::new(),
+        };
+        let _ = save(&match saved("claude", account) {
+            Some(older) => reading.completed_from(older),
+            None => reading,
         });
     }
     if let Some(command) = own_status_line(&document) {
@@ -499,12 +575,9 @@ fn account_list_in(registry: &crate::agent_accounts::Registry) -> Vec<(String, S
 fn merged(local: Option<Usage>, live: Option<crate::agent_usage_live::Live>) -> Option<Usage> {
     let Some(live) = live else { return local };
     let mut picked = match (local, live.last_good.clone()) {
-        (Some(local), Some(fetched)) => Some(if local.updated_at > fetched.updated_at {
-            local
-        } else {
-            fetched
-        }),
-        (one, other) => one.or(other),
+        // The provider's own answer is complete as it is.
+        (Some(local), Some(fetched)) if local.updated_at <= fetched.updated_at => Some(fetched),
+        (local, fetched) => newest(local, fetched),
     };
     if let Some(usage) = picked.as_mut() {
         if usage.plan.is_none() {
@@ -529,7 +602,7 @@ fn merged(local: Option<Usage>, live: Option<crate::agent_usage_live::Live>) -> 
 
 /// Every agent account on this machine (see [`account_list`]) with its
 /// latest reading. Reads files and memory only; call it off the UI thread. The
-/// live readings come from [`crate::agent_usage_live::refresh_due`].
+/// live readings come from [`crate::agent_usage_live::claim_due`].
 pub fn accounts() -> Vec<AccountUsage> {
     use crate::agent_accounts::{Registry, Selection};
     let registry = Registry::load().unwrap_or_default();
@@ -545,10 +618,11 @@ pub fn accounts() -> Vec<AccountUsage> {
                 Selection::Profile(id) => id.to_string() == account,
                 Selection::System | Selection::Inherit => account == "system",
             };
-            let local = match provider.as_str() {
-                "codex" => codex_home(&account).and_then(|home| codex_usage(&home, &account)),
-                _ => saved(&provider, &account),
-            };
+            let mut local = saved(&provider, &account);
+            if provider == "codex" {
+                let own = codex_home(&account).and_then(|home| codex_usage(&home, &account));
+                local = newest(own, local);
+            }
             let mut usage = merged(local, crate::agent_usage_live::live(&provider, &account));
             if let Some(usage) = usage.as_mut() {
                 usage.provider = provider.clone();
@@ -697,6 +771,73 @@ mod tests {
         let shown = merged(None, Some(only_note)).unwrap();
         assert!(shown.windows.is_empty() && shown.note.as_deref() == Some("Sign in"));
         assert_eq!(merged(None, Some(Live::default())), None);
+    }
+
+    #[test]
+    fn a_window_that_started_over_shows_unused_instead_of_vanishing() {
+        let window = |label: &str, used: f64, at: i64| Window {
+            label: label.into(),
+            used_percent: used,
+            resets_at: Some(at),
+        };
+        let usage = Usage {
+            provider: "claude".into(),
+            account: "system".into(),
+            windows: vec![
+                window("5-hour", 90.0, 1_000),
+                window("Weekly", 40.0, 500_000),
+            ],
+            plan: None,
+            updated_at: 0,
+            note: None,
+            lines: Vec::new(),
+        };
+        assert_eq!(usage.windows_at(999), usage.windows);
+        assert_eq!(usage.windows_change_at(0), Some(1_000));
+        // The 5-hour window is over; the weekly one still runs.
+        let after = usage.windows_at(200_000);
+        assert_eq!((after[0].used_percent, after[0].resets_at), (0.0, None));
+        assert_eq!(after[1], usage.windows[1]);
+        // Both over and the reading long past: nothing is known any more.
+        assert!(usage.windows_at(500_000).is_empty());
+    }
+
+    #[test]
+    fn an_agents_own_report_keeps_what_only_the_provider_says() {
+        let window = |label: &str, used: f64| Window {
+            label: label.into(),
+            used_percent: used,
+            resets_at: Some(10_000),
+        };
+        let fetched = Usage {
+            provider: "claude".into(),
+            account: "system".into(),
+            windows: vec![window("5-hour", 10.0), window("Weekly · Opus", 7.0)],
+            plan: Some("Max".into()),
+            updated_at: 100,
+            note: None,
+            lines: vec![UsageLine {
+                label: "Extra usage".into(),
+                value: "$1.00 spent".into(),
+            }],
+        };
+        let own = Usage {
+            windows: vec![window("5-hour", 12.0)],
+            plan: None,
+            updated_at: 200,
+            lines: Vec::new(),
+            ..fetched.clone()
+        };
+        let live = crate::agent_usage_live::Live {
+            last_good: Some(fetched.clone()),
+            ..Default::default()
+        };
+        let shown = merged(Some(own), Some(live)).unwrap();
+        assert_eq!(
+            shown.windows,
+            [window("5-hour", 12.0), window("Weekly · Opus", 7.0)]
+        );
+        assert_eq!((shown.plan, shown.lines), (fetched.plan, fetched.lines));
     }
 
     #[test]

@@ -152,7 +152,7 @@ pub(crate) fn dev_server_kind(lineage: &[Vec<String>]) -> Option<&'static str> {
             other => other,
         };
         if script.is_some_and(|script| is_serving_script(script)) {
-            return Some("Dev server");
+            return Some(crate::i18n::intern_label(crate::i18n::translate("workspace.listening_ports.dev-server", "Dev server")));
         }
     }
     None

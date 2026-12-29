@@ -7,6 +7,8 @@ import { ArrowRight, Loader2, Mail, ShieldAlert, ShieldCheck } from "lucide-reac
 import SessionControl from "@/components/SessionControl";
 import { SIGNED_IN_KEY, markSignedIn } from "@/lib/token";
 import { appPart, appScheme, rememberScheme, stashHandoff } from "@/lib/desktopHandoff";
+import { useI18n } from "@/i18n/client";
+import { LanguageSwitcher } from "@/i18n/LanguageSwitcher";
 
 // Custom Google SVG icon
 const GoogleIcon = () => (
@@ -48,6 +50,17 @@ function LoginDesktopContent() {
   const [loading, setLoading] = useState(false);
   const [magicLinkSent, setMagicLinkSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const { t, locale } = useI18n();
+  // Same-English pairs get their own IDs: auth.login.title ("Welcome back"
+  // alone) vs dashboard.welcome-back ("Welcome back, {name}").
+  const secureSignin = t("auth.secure-signin", "Secure sign-in");
+  const signinTitle = t("auth.login.title", "Welcome back");
+  const signupTitle = t("auth.signup.title", "Create your account");
+  const popupBlockedError = t(
+    "auth.error.popup-blocked",
+    "Popup was blocked by your browser. Please allow popups for this site.",
+  );
   
   // Auth Success State
   const [session, setSession] = useState<{
@@ -176,7 +189,7 @@ function LoginDesktopContent() {
     );
 
     if (!popup) {
-      setError("Popup was blocked by your browser. Please allow popups for this site.");
+      setError(popupBlockedError);
     }
   };
 
@@ -244,13 +257,16 @@ function LoginDesktopContent() {
       <div className="mx-auto flex w-full max-w-sm flex-1 flex-col">
           <div className="mb-10 flex items-center justify-between lg:mb-12">
             <div className="flex items-center gap-2.5 text-sm font-semibold"><img src="/dragent-icon.png" alt="Dragent" className="h-8 w-8 rounded-[24%]" /> Dragent</div>
-            <span className="inline-flex items-center gap-1.5 text-xs text-white/45"><ShieldCheck className="h-3.5 w-3.5 text-[#ffb08a]" /> Secure sign-in</span>
+            <div className="flex items-center gap-3">
+              <LanguageSwitcher current={locale} className="text-white/45" />
+              <span className="inline-flex items-center gap-1.5 text-xs text-white/45"><ShieldCheck className="h-3.5 w-3.5 text-[#ffb08a]" /> {secureSignin}</span>
+            </div>
           </div>
 
           <div className="my-auto w-full rounded-2xl border border-white/10 bg-[#1d1d1d] p-6 sm:p-8">
             <div className="mb-7">
-              <h1 className="font-[family-name:var(--font-outfit)] text-3xl font-semibold tracking-tight text-white">{mode === "signup" ? "Create your account" : "Welcome back"}</h1>
-              <p className="mt-2 text-sm leading-6 text-white/50">{isDesktopFlow ? "Sign in to securely connect your Dragent desktop app." : mode === "signup" ? "Start managing your work in one secure workspace." : "Sign in to continue to your Dragent workspace."}</p>
+              <h1 className="font-[family-name:var(--font-outfit)] text-3xl font-semibold tracking-tight text-white">{mode === "signup" ? signupTitle : signinTitle}</h1>
+              <p className="mt-2 text-sm leading-6 text-white/50">{isDesktopFlow ? t("auth.login.desktop-sub", "Sign in to securely connect your Dragent desktop app.") : mode === "signup" ? t("auth.signup.sub", "Start managing your work in one secure workspace.") : t("auth.login.sub", "Sign in to continue to your Dragent workspace.")}</p>
             </div>
 
             {error && (
@@ -321,14 +337,14 @@ function LoginDesktopContent() {
                     <form onSubmit={handleEmailSubmit} className="space-y-3 sm:space-y-4">
                       <div>
                         <label htmlFor="email" className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1.5 font-inter">
-                          Email Address
+                          {t("auth.email.label", "Email Address")}
                         </label>
                         <div className="relative">
                           <input
                             id="email"
                             type="email"
                             required
-                            placeholder="Enter your email address"
+                            placeholder={t("auth.email.placeholder", "Enter your email address")}
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             className="w-full rounded-xl border border-white/5 bg-[#262626] py-2.5 pl-11 pr-4 text-sm text-white placeholder-gray-500 outline-none transition-all focus:border-brand-accent/50 focus:ring-1 focus:ring-brand-accent/30 font-inter sm:py-3"
@@ -346,7 +362,7 @@ function LoginDesktopContent() {
                           <Loader2 className="w-5 h-5 animate-spin" />
                         ) : (
                           <>
-                            Continue
+                            {t("auth.continue", "Continue")}
                             <ArrowRight className="w-4 h-4 ml-1.5" />
                           </>
                         )}
@@ -358,7 +374,7 @@ function LoginDesktopContent() {
                           onClick={() => { setMode("signup"); setError(null); }}
                           className="text-xs text-gray-400 hover:text-white transition-colors underline underline-offset-4"
                         >
-                          Don&apos;t have an account? Sign up
+                          {t("auth.login.to-signup", "Don't have an account? Sign up")}
                         </button>
                       </div>
                     </form>
@@ -368,13 +384,13 @@ function LoginDesktopContent() {
                       <div className="flex gap-3">
                         <div className="flex-1">
                           <label htmlFor="firstName" className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1.5 font-inter">
-                            First Name
+                            {t("auth.first-name.label", "First Name")}
                           </label>
                           <input
                             id="firstName"
                             type="text"
                             required
-                            placeholder="First"
+                            placeholder={t("auth.first-name.placeholder", "First")}
                             value={firstName}
                             onChange={(e) => setFirstName(e.target.value)}
                             className="w-full rounded-xl border border-white/5 bg-[#262626] px-4 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition-all focus:border-brand-accent/50 focus:ring-1 focus:ring-brand-accent/30 font-inter sm:py-3"
@@ -382,13 +398,13 @@ function LoginDesktopContent() {
                         </div>
                         <div className="flex-1">
                           <label htmlFor="lastName" className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1.5 font-inter">
-                            Last Name
+                            {t("auth.last-name.label", "Last Name")}
                           </label>
                           <input
                             id="lastName"
                             type="text"
                             required
-                            placeholder="Last"
+                            placeholder={t("auth.last-name.placeholder", "Last")}
                             value={lastName}
                             onChange={(e) => setLastName(e.target.value)}
                             className="w-full bg-[#262626] border border-white/5 rounded-xl py-3 px-4 text-sm text-white placeholder-gray-500 outline-none focus:border-brand-accent/50 focus:ring-1 focus:ring-brand-accent/30 transition-all font-inter"
@@ -398,14 +414,14 @@ function LoginDesktopContent() {
 
                       <div>
                         <label htmlFor="email-signup" className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1.5 font-inter">
-                          Email Address
+                          {t("auth.email.label", "Email Address")}
                         </label>
                         <div className="relative">
                           <input
                             id="email-signup"
                             type="email"
                             required
-                            placeholder="Enter your email address"
+                            placeholder={t("auth.email.placeholder", "Enter your email address")}
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             className="w-full rounded-xl border border-white/5 bg-[#262626] py-2.5 pl-11 pr-4 text-sm text-white placeholder-gray-500 outline-none transition-all focus:border-brand-accent/50 focus:ring-1 focus:ring-brand-accent/30 font-inter sm:py-3"
@@ -423,7 +439,7 @@ function LoginDesktopContent() {
                           <Loader2 className="w-5 h-5 animate-spin" />
                         ) : (
                           <>
-                            Create Account
+                            {t("auth.signup.submit", "Create Account")}
                             <ArrowRight className="w-4 h-4 ml-1.5" />
                           </>
                         )}
@@ -435,7 +451,7 @@ function LoginDesktopContent() {
                           onClick={() => { setMode("signin"); setError(null); }}
                           className="text-xs text-gray-400 hover:text-white transition-colors underline underline-offset-4"
                         >
-                          Already have an account? Sign in
+                          {t("auth.signup.to-signin", "Already have an account? Sign in")}
                         </button>
                       </div>
                     </form>
@@ -455,7 +471,7 @@ function LoginDesktopContent() {
                       className="flex w-full items-center justify-center rounded-xl border border-white/5 bg-[#18181b] py-2.5 text-sm font-medium text-white transition-all hover:border-white/10 hover:bg-[#202024] active:bg-[#151518] sm:py-3"
                     >
                       <GithubIcon />
-                      Continue with GitHub
+                      {t("auth.continue-github", "Continue with GitHub")}
                     </button>
 
                     <button
@@ -463,7 +479,7 @@ function LoginDesktopContent() {
                       className="flex w-full items-center justify-center rounded-xl border border-white/5 bg-[#18181b] py-2.5 text-sm font-medium text-white transition-all hover:border-white/10 hover:bg-[#202024] active:bg-[#151518] sm:py-3"
                     >
                       <GoogleIcon />
-                      Continue with Google
+                      {t("auth.continue-google", "Continue with Google")}
                     </button>
                   </div>
 
@@ -486,26 +502,26 @@ function LoginDesktopContent() {
                   </div>
 
                   <div className="space-y-2">
-                    <h2 className="text-xl font-bold text-white font-outfit">Check your inbox</h2>
+                    <h2 className="text-xl font-bold text-white font-outfit">{t("auth.sent.title", "Check your inbox")}</h2>
                     <p className="text-sm text-gray-400 max-w-xs mx-auto leading-relaxed font-inter">
                       We sent a magic sign-in link to <span className="text-brand-accent/85 font-semibold">{email}</span>.{" "}
                       {mode === "signup"
-                        ? "We'll create your account when you click the link."
-                        : "Click the link to log in."}
+                        ? t("auth.sent.signup-note", "We'll create your account when you click the link.")
+                        : t("auth.sent.signin-note", "Click the link to log in.")}
                     </p>
                   </div>
 
                   {/* Loader indicator while polling */}
                   <div className="flex items-center justify-center gap-2 p-3 bg-white/5 rounded-xl max-w-xs mx-auto text-xs text-gray-300 border border-white/5">
                     <Loader2 className="w-4 h-4 text-brand-accent animate-spin" />
-                    <span>Waiting for authorization link click...</span>
+                    <span>{t("auth.sent.waiting", "Waiting for authorization link click...")}</span>
                   </div>
 
                   <button
                     onClick={() => setMagicLinkSent(false)}
                     className="text-xs text-gray-400 hover:text-white transition-colors underline underline-offset-4"
                   >
-                    Use a different email or sign-in provider
+                    {t("auth.sent.retry", "Use a different email or sign-in provider")}
                   </button>
                 </motion.div>
               )}

@@ -146,11 +146,20 @@ impl TerminalView {
                 .with_spacing(8.0)
                 .with_child(
                     Text::new(
-                        format!("{frame} agent running `{cmd}` — {elapsed}{tag}"),
+                        crate::i18n::translate_fmt(
+                            crate::terminal::ids::ASTRIP_RUNNING_LINE,
+                            "{frame} agent running `{cmd}` — {elapsed}{tag}",
+                            &[
+                                ("frame", frame),
+                                ("cmd", cmd.as_str()),
+                                ("elapsed", elapsed.as_str()),
+                                ("tag", tag),
+                            ],
+                        ),
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::small(),
                     )
-                    .with_color(theme.accent)
+                    .with_color(theme.accent_ink())
                     .finish(),
                 );
             // No output/last-line: it carries file paths and arbitrary text
@@ -207,7 +216,22 @@ impl TerminalView {
         if runs.len() > 4 {
             col = col.with_child(
                 Text::new(
-                    format!("… and {} more running", runs.len() - 4),
+                    {
+                        let count = (runs.len() - 4).to_string();
+                        if runs.len() - 4 == 1 {
+                            crate::i18n::translate_fmt(
+                                crate::terminal::ids::ASTRIP_RUNNING_ONE,
+                                "… and {count} more running",
+                                &[("count", count.as_str())],
+                            )
+                        } else {
+                            crate::i18n::translate_fmt(
+                                crate::terminal::ids::ASTRIP_RUNNING_OTHER,
+                                "… and {count} more running",
+                                &[("count", count.as_str())],
+                            )
+                        }
+                    },
                     crate::fonts::ui_role(mono),
                     crate::theme::type_scale::small(),
                 )
@@ -246,7 +270,7 @@ impl TerminalView {
 
         // ── Header: title  ·  live dot  ·  Stop  ·  ⟲  ·  × ───────────────────
         let title = Text::new(
-            "Shell".to_string(),
+            crate::i18n::translate(crate::terminal::ids::ASTRIP_SHELL, "Shell").to_string(),
             crate::fonts::ui_role(mono),
             crate::theme::type_scale::body(),
         )
@@ -341,7 +365,7 @@ impl TerminalView {
                     };
                     Container::new(
                         Text::new(
-                            "Stop".to_string(),
+                            crate::i18n::translate(crate::terminal::ids::ASTRIP_STOP, "Stop"),
                             crate::fonts::ui_role(mono),
                             crate::theme::type_scale::caption(),
                         )
@@ -438,7 +462,10 @@ impl TerminalView {
         let default_fg = theme.main_text();
         let text_el = if colored.is_empty() {
             Text::new(
-                "Scratch shell — cd and env persist across `!` commands.".to_string(),
+                crate::i18n::translate(
+                    crate::terminal::ids::ASTRIP_SCRATCH_HINT,
+                    "Scratch shell — cd and env persist across `!` commands.",
+                ).to_string(),
                 crate::fonts::ui_role(mono),
                 font_size,
             )
@@ -562,13 +589,14 @@ impl TerminalView {
             .iter()
             .filter_map(|(id, st)| match st {
                 BlockHealState::Analyzing => {
-                    Some((*id, "analyzing failed command".to_string(), false))
+                    Some((*id, crate::i18n::translate("terminal.astrips.analyzing", "analyzing failed command"), false))
                 }
                 BlockHealState::AgentRunning { round } => Some((
                     *id,
-                    format!(
-                        "fixing — step {} (diagnosing, editing, verifying)",
-                        round + 1
+                    crate::i18n::translate_fmt(
+                        "terminal.astrips.fixing-step",
+                        "fixing — step {step} (diagnosing, editing, verifying)",
+                        &[("step", &(round + 1).to_string())],
                     ),
                     true,
                 )),
@@ -614,7 +642,11 @@ impl TerminalView {
                 .with_child(dot)
                 .with_child(
                     Text::new(
-                        format!("Self-heal · {phase} #{block_id}…"),
+                        crate::i18n::translate_fmt(
+                            "terminal.astrips.self-heal-line",
+                            "Self-heal · {phase} #{id}…",
+                            &[("phase", phase), ("id", &block_id.to_string())],
+                        ),
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::small(),
                     )

@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Dragent",
+    "NSCameraUsageDescription": "デスクトップのペアリング用 QR コードをスキャンできるよう、Dragent にカメラの使用を許可します。",
+    "NSMicrophoneUsageDescription": "Dragent はマイクをタップしたときにマイクを使用します。そのため、入力の代わりにエージェントに話しかけてメッセージを送ることができます。",
+    "NSPhotoLibraryUsageDescription": "Dragent は、エージェントに送信する画像を選択した場合にのみフォトライブラリを開きます。",
+    "NSSpeechRecognitionUsageDescription": "Dragent は発言内容をメッセージボックスのテキストに変換します。音声認識は、可能な場合はこの iPhone 上で実行されます。"
+  },
+  "android": {
+    "app_name": "Dragent"
+  }
+}

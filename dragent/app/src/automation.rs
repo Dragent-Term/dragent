@@ -37,6 +37,8 @@
 //!   {"cmd":"workspace_open_agent","agent":"codex"} -> open an agent in a new tab
 //!   {"cmd":"workspace_select_theme","theme":"..."} -> as if picked in Settings
 //!   {"cmd":"workspace_start_prompt","agent":"codex","prompt":"...","project":"..."} -> as if sent on the start screen
+//!   {"cmd":"workspace_team","action":"fill|send|lead|board|worker|back|page|allow|deny|state",...}
+//!                                      -> a coordination's screens, then its state
 //!   {"cmd":"workspace_agent_panes"}    -> each host tab's pane, command and colours
 //!   {"cmd":"workspace_commit","message":"...","push":false} -> Source Control commit
 //!   {"cmd":"workspace_git_panel"}      -> what Source Control acts on
@@ -374,6 +376,11 @@ pub enum WorkspaceAutomationCommand {
     },
     SelectTheme(String),
     AgentPanes(std::sync::mpsc::Sender<serde_json::Value>),
+    /// Drive a coordination's screens, then reply with its state.
+    Team {
+        ask: serde_json::Value,
+        reply: std::sync::mpsc::Sender<serde_json::Value>,
+    },
     Commit {
         message: String,
         push: bool,
@@ -450,6 +457,7 @@ fn handle_workspace_cmd(req: &serde_json::Value) -> Option<serde_json::Value> {
             | "workspace_start_prompt"
             | "workspace_select_theme"
             | "workspace_agent_panes"
+            | "workspace_team"
             | "workspace_commit"
             | "workspace_git_panel"
             | "workspace_git_sync"
@@ -583,6 +591,17 @@ fn handle_workspace_cmd(req: &serde_json::Value) -> Option<serde_json::Value> {
                 bridge,
                 WorkspaceAutomationCommand::SelectTheme(theme.to_string()),
             )
+        }
+        "workspace_team" => {
+            let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+            let command = WorkspaceAutomationCommand::Team { ask: req.clone(), reply: reply_tx };
+            if let Err(error) = bridge.command_tx.send_blocking(command) {
+                return Some(json!({"ok": false, "error": format!("send: {error}")}));
+            }
+            match reply_rx.recv_timeout(std::time::Duration::from_secs(10)) {
+                Ok(state) => state,
+                Err(error) => json!({"ok": false, "error": format!("no reply: {error}")}),
+            }
         }
         "workspace_agent_panes" => {
             let (reply_tx, reply_rx) = std::sync::mpsc::channel();

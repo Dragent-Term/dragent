@@ -350,6 +350,9 @@ fn shared_skills(home: &Path, project: &Path) -> BTreeMap<String, PathBuf> {
 
 /// The repository containing `cwd`, or `cwd` itself outside one.
 fn project_root(cwd: &Path) -> PathBuf {
+    if dragent_paths::in_chats_home(cwd) {
+        return cwd.to_path_buf();
+    }
     cwd.ancestors()
         .find(|dir| dir.join(".git").exists())
         .unwrap_or(cwd)

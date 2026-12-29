@@ -6,8 +6,8 @@
 //!   per-host display label / worktree location, local runtime (host vs WSL),
 //!   WSL distro, SSH workspace-routing toggles.
 
-use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 // ── Task settings ─────────────────────────────────────────────────────────
 
@@ -22,7 +22,10 @@ fn default_source() -> String {
 /// Every task service is offered until the user hides one, as before this
 /// setting existed.
 fn default_visible_providers() -> Vec<String> {
-    TASK_PROVIDER_KEYS.iter().map(|key| key.to_string()).collect()
+    TASK_PROVIDER_KEYS
+        .iter()
+        .map(|key| key.to_string())
+        .collect()
 }
 
 /// All provider keys the Tasks UI can toggle, beyond GitHub, Linear and
@@ -88,7 +91,11 @@ impl TaskSettings {
             return;
         }
         if visible {
-            if !self.visible_providers.iter().any(|k| normalize_provider_key(k) == key) {
+            if !self
+                .visible_providers
+                .iter()
+                .any(|k| normalize_provider_key(k) == key)
+            {
                 self.visible_providers.push(key);
             }
         } else {
@@ -106,11 +113,7 @@ impl TaskSettings {
         if visible.contains(&default) {
             ordered.push(default.clone());
         }
-        let mut rest: Vec<String> = visible
-            .iter()
-            .filter(|k| **k != default)
-            .cloned()
-            .collect();
+        let mut rest: Vec<String> = visible.iter().filter(|k| **k != default).cloned().collect();
         rest.sort();
         ordered.extend(rest);
         ordered
@@ -194,8 +197,8 @@ pub enum LocalRuntime {
 impl LocalRuntime {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Auto => "Auto",
-            Self::Host => "This machine",
+            Self::Auto => crate::i18n::intern_label(crate::i18n::translate("settings.task_settings.auto", "Auto")),
+            Self::Host => crate::i18n::intern_label(crate::i18n::translate("settings.task_settings.this-machine", "This machine")),
             Self::Wsl => "WSL",
         }
     }
@@ -275,8 +278,7 @@ impl HostSettings {
                 o.default_worktree_location = None;
             }
         } else {
-            self.override_mut(id).default_worktree_location =
-                Some(location.to_string());
+            self.override_mut(id).default_worktree_location = Some(location.to_string());
         }
         self.prune(id);
     }
@@ -317,7 +319,11 @@ impl HostSettings {
         if target.is_empty() {
             return false;
         }
-        if let Some(pos) = self.routing_disabled_targets.iter().position(|t| t == &target) {
+        if let Some(pos) = self
+            .routing_disabled_targets
+            .iter()
+            .position(|t| t == &target)
+        {
             self.routing_disabled_targets.remove(pos);
             false
         } else {
@@ -363,8 +369,12 @@ impl HostSettings {
     /// new-project device chip.
     pub fn execution_backend_label(&self) -> String {
         match self.effective_wsl_distro() {
-            Some(distro) => format!("WSL: {distro}"),
-            None => "This machine".to_string(),
+            Some(distro) => crate::i18n::translate_fmt(
+                "settings.tasks.wsl-distro",
+                "WSL: {distro}",
+                &[("distro", &distro.to_string())],
+            ),
+            None => crate::i18n::translate("settings.tasks.this-machine", "This machine"),
         }
     }
 
@@ -372,7 +382,14 @@ impl HostSettings {
     /// `wsl -d <distro> -- …`; the host runs unchanged.
     pub fn wrap_local_command(&self, command: &str) -> String {
         match self.effective_wsl_distro() {
-            Some(distro) => format!("wsl -d {distro} -- {command}"),
+            Some(distro) => crate::i18n::translate_fmt(
+                "settings.tasks.wsl-d-distro-command",
+                "wsl -d {distro} -- {command}",
+                &[
+                    ("distro", &distro.to_string()),
+                    ("command", &command.to_string()),
+                ],
+            ),
             None => command.to_string(),
         }
     }
@@ -380,7 +397,12 @@ impl HostSettings {
     /// Pick the default machine for a new project: the configured host when
     /// it still exists, else the first available.
     pub fn default_machine<'a>(&self, available: &'a [String]) -> Option<&'a String> {
-        if let Some(active) = self.active_runtime_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(active) = self
+            .active_runtime_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             if let Some(found) = available.iter().find(|id| id.as_str() == active) {
                 return Some(found);
             }
@@ -398,7 +420,10 @@ fn wsl_distro_cache() -> &'static std::sync::Mutex<Vec<String>> {
 /// The WSL distros found by the last [`refresh_wsl_distros`]. Never blocks,
 /// so settings can call it while rendering.
 pub fn available_wsl_distros() -> Vec<String> {
-    wsl_distro_cache().lock().map(|distros| distros.clone()).unwrap_or_default()
+    wsl_distro_cache()
+        .lock()
+        .map(|distros| distros.clone())
+        .unwrap_or_default()
 }
 
 /// List the installed WSL distros again (`wsl -l -q`, so off the main
@@ -532,7 +557,7 @@ mod tests {
     fn local_runtime_wraps_wsl_commands() {
         let mut h = HostSettings::default();
         h.local_runtime = LocalRuntime::Wsl;
-        h.wsl_distro = Some("Ubuntu".into());
+        h.wsl_distro = Some(crate::i18n::translate("settings.task_settings.ubuntu", "Ubuntu").into());
         assert_eq!(h.effective_wsl_distro(), Some("Ubuntu"));
         assert_eq!(h.wrap_local_command("ls"), "wsl -d Ubuntu -- ls");
         h.local_runtime = LocalRuntime::Host;

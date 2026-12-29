@@ -150,7 +150,7 @@ impl TerminalView {
         use super::cli_question::{Answer, ENTER, ESC};
         match self.chat_prompt(ctx) {
             None => {
-                self.show_chat_notice("It isn't waiting for an answer any more.".into(), ctx);
+                self.show_chat_notice(crate::i18n::translate(crate::terminal::ids::CHAT_NOT_WAITING, "It isn't waiting for an answer any more."), ctx);
             }
             Some(ChatPrompt::Permission { .. }) => {
                 let key = if option.is_some() { ENTER } else { ESC };
@@ -285,7 +285,10 @@ impl TerminalView {
         let Some(form) = form else { return };
         let Some(keys) = answer_keys(form, &ask, &progress.answers) else {
             self.show_chat_notice(
-                "Those answers don't fit its form: answer it in its terminal.".into(),
+                crate::i18n::translate(
+                    crate::terminal::ids::CHAT_ANSWERS_MISMATCH,
+                    "Those answers don't fit its form: answer it in its terminal.",
+                ).into(),
                 ctx,
             );
             return;
@@ -337,7 +340,10 @@ impl TerminalView {
                             "[chat-question] the agent's review never showed; not submitted"
                         );
                         view.show_chat_notice(
-                            "Its form is waiting for you to submit: finish it in its terminal."
+                            crate::i18n::translate(
+                                crate::terminal::ids::CHAT_FORM_WAIT_SUBMIT,
+                                "Its form is waiting for you to submit: finish it in its terminal.",
+                            )
                                 .into(),
                             ctx,
                         );
@@ -467,7 +473,7 @@ impl TerminalView {
         let agent = self
             .cli_chat_provider(app)
             .map(|provider| agent_display_name(&provider).to_string())
-            .unwrap_or_else(|| "The agent".into());
+            .unwrap_or_else(|| crate::i18n::translate("terminal.cli.the-agent", "The agent"));
         let ctx = self.block_render_context(app);
         let mono = self.mono_family;
         let terminal = TerminalAction::SetChatView { chat: false };

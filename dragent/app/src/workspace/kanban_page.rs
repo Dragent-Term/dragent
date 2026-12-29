@@ -54,28 +54,28 @@ impl KanbanColumn {
 
     fn label(self) -> &'static str {
         match self {
-            KanbanColumn::Draft => "Draft",
-            KanbanColumn::InProgress => "In progress",
-            KanbanColumn::AwaitingYou => "Awaiting you",
-            KanbanColumn::Done => "Done",
+            KanbanColumn::Draft => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.draft", "Draft")),
+            KanbanColumn::InProgress => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.in-progress", "In progress")),
+            KanbanColumn::AwaitingYou => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.awaiting-you", "Awaiting you")),
+            KanbanColumn::Done => crate::i18n::intern_label(crate::i18n::translate("automations.agent-state.done", "Done")),
         }
     }
 
     fn short_state(self) -> &'static str {
         match self {
-            KanbanColumn::Draft => "draft",
-            KanbanColumn::InProgress => "working",
-            KanbanColumn::AwaitingYou => "awaiting you",
-            KanbanColumn::Done => "done",
+            KanbanColumn::Draft => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.draft-lower", "draft")),
+            KanbanColumn::InProgress => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.working-lower", "working")),
+            KanbanColumn::AwaitingYou => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.awaiting-you-lower", "awaiting you")),
+            KanbanColumn::Done => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.done-lower", "done")),
         }
     }
 
     fn empty_words(self) -> &'static str {
         match self {
-            KanbanColumn::Draft => "Nothing waiting.",
-            KanbanColumn::InProgress => "No agent at work.",
-            KanbanColumn::AwaitingYou => "Nothing for you.",
-            KanbanColumn::Done => "Nothing finished yet.",
+            KanbanColumn::Draft => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.nothing-waiting", "Nothing waiting.")),
+            KanbanColumn::InProgress => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.no-agent-at-work", "No agent at work.")),
+            KanbanColumn::AwaitingYou => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.nothing-for-you", "Nothing for you.")),
+            KanbanColumn::Done => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.nothing-finished-yet", "Nothing finished yet.")),
         }
     }
 
@@ -185,6 +185,7 @@ impl WorkspaceView {
                     })
                 })
                 .filter(|tab| !tab_is_asleep(tab))
+                .filter(|tab| !super::home::is_home(Path::new(&tab.cwd)))
                 .collect();
 
             let mut columns: Vec<Vec<&TabData>> =
@@ -213,7 +214,7 @@ impl WorkspaceView {
                 .and_then(|root| root.file_name())
                 .map(|name| name.to_string_lossy().into_owned())
                 .or_else(|| tabs.first().and_then(|tab| tab.project_label.clone()))
-                .unwrap_or_else(|| "Kanban".to_string());
+                .unwrap_or_else(|| crate::i18n::translate("workspace.kanban.title", "Kanban"));
             let working = columns[1].len();
             let awaiting = columns[2].len();
 
@@ -274,9 +275,7 @@ impl WorkspaceView {
                                 )
                                 .with_child(
                                     Text::new(
-                                        format!(
-                                            "Kanban · {working} working · {awaiting} awaiting you"
-                                        ),
+                                        crate::i18n::translate_fmt("workspace.kanban.subtitle", "Kanban · {working} working · {awaiting} awaiting you", &[("working", &working.to_string()), ("awaiting", &awaiting.to_string())]),
                                         ui,
                                         crate::theme::type_scale::body(),
                                     )
@@ -509,15 +508,15 @@ impl WorkspaceView {
             .with_child(label(ui, &tab.label, 13.0, theme.main_text()));
 
         let words = match tab.agent_status {
-            WorktreeAgentStatus::Working { .. } => "Working",
-            WorktreeAgentStatus::Permission => "Needs you",
-            WorktreeAgentStatus::Review => "Ready for review",
-            WorktreeAgentStatus::Failed => "Failed",
+            WorktreeAgentStatus::Working { .. } => crate::i18n::intern_label(crate::i18n::translate("workspace.panel_tabs.status-working", "Working")),
+            WorktreeAgentStatus::Permission => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.needs-you", "Needs you")),
+            WorktreeAgentStatus::Review => crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.ready-for-review", "Ready for review")),
+            WorktreeAgentStatus::Failed => crate::i18n::intern_label(crate::i18n::translate("workspace.panel_tabs.status-failed", "Failed")),
             WorktreeAgentStatus::Idle => {
                 if tab.agents.iter().any(|agent| agent.activity_known) {
-                    "Done"
+                    crate::i18n::intern_label(crate::i18n::translate("automations.agent-state.done", "Done")) 
                 } else {
-                    "Not started"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.kanban.not-started", "Not started")) 
                 }
             }
         };
@@ -761,10 +760,12 @@ mod tests {
                 base_status: WorktreeAgentStatus::Idle,
                 cli: true,
                 activity_known,
+                now: Default::default(),
             }],
             diff_files: 0,
             diff_added: 0,
             diff_deleted: 0,
+            committed: false,
             pr: None,
             git_root: None,
             branch: None,

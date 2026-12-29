@@ -7,6 +7,7 @@
 //! The data is what the window already holds (workspace records, sidebar
 //! projects, the Settings navigation, the theme catalog); only earlier
 //! agent conversations and folder listings are read, off the UI thread.
+use crate::workspace::ErrorNotice;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -110,6 +111,8 @@ pub(crate) enum ActionId {
     AddProject,
     CloneRepository,
     PastSessions,
+    /// A fresh agent in the chat in front.
+    RestartAgentSession,
     NewWindow,
     Screen(Screen),
     NewAutomation,
@@ -330,7 +333,8 @@ impl WorkspaceView {
         ctx.spawn(
             async move {
                 folders.retain(|folder| folder.is_dir());
-                dragent_host::agent_history::list(&folders, 200)
+                let sessions = dragent_host::agent_history::list(&folders, 200);
+                super::past_chats::with_past_chats(sessions, &folders, 200)
             },
             |view, sessions, ctx| {
                 if let Some(state) = view.search_palette.as_mut() {
@@ -377,7 +381,7 @@ impl WorkspaceView {
             ctx.spawn(
                 async move {
                     std::fs::read_dir(&path)
-                        .map_err(|error| format!("Can't open {}: {error}", path.display()))
+                        .map_err(|error| crate::i18n::translate_fmt("workspace.search_palette.cant-open-path", "Can't open {path}: {error}", &[("path", &path.display().to_string()), ("error", &error.to_string())]))
                         .map(|entries| {
                             entries
                                 .flatten()
@@ -502,7 +506,7 @@ impl WorkspaceView {
                 #[cfg(not(target_family = "wasm"))]
                 if let Some(session) = past {
                     if let Err(error) = self.resume_session(session, ctx) {
-                        self.show_error_notice("Past session", error, ctx);
+                        self.show_error_notice(ErrorNotice::PastSession, error, ctx);
                     }
                 }
             }
@@ -531,6 +535,7 @@ impl WorkspaceView {
             }
             ActionId::CloneRepository => WorkspaceAction::ShowProjectClone,
             ActionId::PastSessions => WorkspaceAction::OpenPastSessions,
+            ActionId::RestartAgentSession => return self.restart_agent_session(ctx),
             ActionId::NewWindow => WorkspaceAction::NewWindow,
             ActionId::Screen(Screen::Home) => WorkspaceAction::GoHome,
             ActionId::Screen(Screen::Tasks) => WorkspaceAction::OpenTasks,
@@ -619,11 +624,11 @@ impl WorkspaceView {
         ctx.spawn(
             async move {
                 if target.is_file() {
-                    return Err(format!("{} is a file, not a folder.", target.display()));
+                    return Err(crate::i18n::translate_fmt("workspace.search_palette.is-a-file", "{path} is a file, not a folder.", &[("path", &target.display().to_string())]));
                 }
                 if !target.exists() {
                     std::fs::create_dir_all(&target).map_err(|error| {
-                        format!("Could not create {}: {error}", target.display())
+                        crate::i18n::translate_fmt("workspace.search_palette.could-not-create-path", "Could not create {path}: {error}", &[("path", &target.display().to_string()), ("error", &error.to_string())])
                     })?;
                 }
                 Ok(target)
@@ -716,11 +721,13 @@ impl WorkspaceView {
             .filter(|(id, _)| orgs.active_id.as_deref() != Some(id.as_str()))
             .cloned()
             .collect();
-        action_list(
+        let mut actions = action_list(
             !self.sidebar_project_roots().is_empty(),
             orgs.signed_in,
             &others,
-        )
+        );
+        actions.extend(self.agent_session_action(app));
+        actions
     }
 
     fn search_sections(&self, query: &str, ctx: &ViewContext<Self>) -> Vec<Section> {
@@ -799,7 +806,7 @@ pub(crate) fn action_list(
         (
             ActionId::NewWorkspace,
             item(
-                "New workspace",
+                &crate::i18n::translate("workspace.search_palette.new-workspace", "New workspace"),
                 &["chat", "thread", "worktree", "start", "prompt", "create"],
             ),
             AppIcon::Plus,
@@ -807,26 +814,26 @@ pub(crate) fn action_list(
         ),
         (
             ActionId::NewTab,
-            item("New tab", &["terminal", "shell"]),
+            item(&crate::i18n::translate("workspace.search_palette.new-tab", "New tab"), &["terminal", "shell"]),
             AppIcon::Terminal,
             shortcut("new-tab"),
         ),
         (
             ActionId::NewAgentTab,
-            item("New agent tab", &["agent", "chat", "claude", "codex"]),
+            item(&crate::i18n::translate("workspace.search_palette.new-agent-tab", "New agent tab"), &["agent", "chat", "claude", "codex"]),
             AppIcon::Agent,
             shortcut("new-agent-tab"),
         ),
         (
             ActionId::AddProject,
-            item("Add project…", &["folder", "open", "repository", "import"]),
+            item(&crate::i18n::translate("workspace.search_palette.add-project", "Add project…"), &["folder", &crate::i18n::translate("tasks.link.state-open", "open"), "repository", "import"]),
             AppIcon::FolderPlus,
             None,
         ),
         (
             ActionId::CloneRepository,
             item(
-                "Clone repository…",
+                &crate::i18n::translate("workspace.search_palette.clone-repository", "Clone repository…"),
                 &["git", "clone", "url", "github", "import"],
             ),
             AppIcon::GitBranch,
@@ -835,7 +842,7 @@ pub(crate) fn action_list(
         (
             ActionId::PastSessions,
             item(
-                "Past sessions…",
+                &crate::i18n::translate("workspace.search_palette.past-sessions", "Past sessions…"),
                 &["history", "resume", "conversation", "import"],
             ),
             AppIcon::History,
@@ -843,38 +850,38 @@ pub(crate) fn action_list(
         ),
         (
             ActionId::NewWindow,
-            item("New window", &["window"]),
+            item(&crate::i18n::translate("workspace.search_palette.new-window", "New window"), &["window"]),
             AppIcon::Maximize2,
             shortcut("new-window"),
         ),
         (
             ActionId::Screen(Screen::Home),
-            item("Go to Home", &["home", "workspace"]),
+            item(&crate::i18n::translate("workspace.search_palette.go-to-home", "Go to Home"), &["home", "workspace"]),
             AppIcon::Home,
             None,
         ),
         (
             ActionId::Screen(Screen::Tasks),
-            item("Go to Tasks", &["tasks", "issues", "board"]),
+            item(&crate::i18n::translate("workspace.search_palette.go-to-tasks", "Go to Tasks"), &["tasks", "issues", "board"]),
             AppIcon::TaskList,
             None,
         ),
         (
             ActionId::Screen(Screen::CodeReviews),
-            item("Go to Code reviews", &["pull requests", "prs", "review"]),
+            item(&crate::i18n::translate("workspace.search_palette.go-to-code-reviews", "Go to Code reviews"), &["pull requests", "prs", "review"]),
             AppIcon::PullRequest,
             None,
         ),
         (
             ActionId::Screen(Screen::Automations),
-            item("Go to Automations", &["automations", "schedule", "cron"]),
+            item(&crate::i18n::translate("workspace.search_palette.go-to-automations", "Go to Automations"), &["automations", "schedule", "cron"]),
             AppIcon::Clock,
             None,
         ),
         (
             ActionId::Screen(Screen::Coordination),
             item(
-                "Go to Agent Coordination",
+                &crate::i18n::translate("workspace.search_palette.go-to-coordination", "Go to Agent Coordination"),
                 &["teams", "coordination", "lead", "workers"],
             ),
             AppIcon::Layers,
@@ -884,7 +891,7 @@ pub(crate) fn action_list(
     if has_projects {
         out.push((
             ActionId::NewAutomation,
-            item("New automation", &["automation", "schedule", "cron"]),
+            item(&crate::i18n::translate("automations.page.new", &crate::i18n::translate("workspace.automation_runs.new-automation", "New automation")), &["automation", "schedule", "cron"]),
             AppIcon::Clock,
             None,
         ));
@@ -892,13 +899,13 @@ pub(crate) fn action_list(
     if signed_in {
         out.push((
             ActionId::NewOrganisation,
-            item("New organisation", &["organization", "space", "team"]),
+            item(&crate::i18n::translate("workspace.search_palette.new-organisation", "New organisation"), &["organization", "space", "team"]),
             AppIcon::Plus,
             None,
         ));
         for (id, name) in others {
             let mut switch = item(
-                &format!("Switch to {name}"),
+                &crate::i18n::translate_fmt("workspace.search_palette.switch-to-name", "Switch to {name}", &[("name", name.as_str())]),
                 &["organisation", "organization", "space"],
             );
             switch.requires_query = true;
@@ -912,19 +919,19 @@ pub(crate) fn action_list(
     }
     out.push((
         ActionId::Feedback,
-        item("Feedback", &["bug", "report", "idea", "help"]),
+        item(&crate::i18n::translate("workspace.search_palette.feedback", "Feedback"), &["bug", "report", "idea", "help"]),
         AppIcon::MessageSquare,
         None,
     ));
     out.push((
         ActionId::Settings,
-        item("Settings", &["preferences", "options", "config"]),
+        item(&crate::i18n::translate("workspace.panel_tabs.settings", "Settings"), &["preferences", "options", "config"]),
         AppIcon::Settings,
         shortcut("open-settings"),
     ));
     out.push((
         ActionId::UsageSettings,
-        item("Usage settings", &["usage", "limits", "tokens", "cost"]),
+        item(&crate::i18n::translate("workspace.search_palette.usage-settings", "Usage settings"), &["usage", "limits", "tokens", "cost"]),
         AppIcon::Activity,
         None,
     ));
@@ -1000,7 +1007,7 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
                 let (item, agent) = &inputs.past[i];
                 rows.push(Row {
                     mark_title: true,
-                    detail: Some((String::new(), "Past session".into())),
+                    detail: Some((String::new(), crate::i18n::translate("workspace.error_notices.past-session", "Past session").into())),
                     ..plain_row(
                         Target::Past(i),
                         agent.map_or(RowIcon::App(AppIcon::Agent), RowIcon::Agent),
@@ -1014,11 +1021,10 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
     if !rows.is_empty() {
         sections.push(Section {
             heading: if typing {
-                "Workspaces"
+                crate::i18n::translate("workspace.search_palette.workspaces", "Workspaces")
             } else {
-                "Recent workspaces"
-            }
-            .into(),
+                crate::i18n::translate("workspace.search_palette.recent-workspaces", "Recent workspaces")
+            },
             rows,
         });
     }
@@ -1051,13 +1057,13 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
     }
     if !quick.is_empty() {
         sections.push(Section {
-            heading: if typing { "Actions" } else { "Quick actions" }.into(),
+            heading: if typing { crate::i18n::translate("workspace.search_palette.actions", "Actions") } else { crate::i18n::translate("workspace.search_palette.quick-actions", "Quick actions") },
             rows: quick,
         });
     }
     if !settings_group.is_empty() {
         sections.push(Section {
-            heading: "Settings".into(),
+            heading: crate::i18n::translate("workspace.panel_tabs.settings", "Settings"),
             rows: settings_group,
         });
     }
@@ -1085,7 +1091,7 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
         .collect();
     if !rows.is_empty() {
         sections.push(Section {
-            heading: "Settings".into(),
+            heading: crate::i18n::translate("workspace.panel_tabs.settings", "Settings"),
             rows,
         });
     }
@@ -1105,7 +1111,7 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
         .collect();
     if !rows.is_empty() {
         sections.push(Section {
-            heading: "Projects".into(),
+            heading: crate::i18n::translate("workspace.search_palette.projects", "Projects"),
             rows,
         });
     }
@@ -1134,14 +1140,14 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
         .collect();
     if !rows.is_empty() {
         sections.push(Section {
-            heading: "Configure".into(),
+            heading: crate::i18n::translate("workspace.search_palette.configure", "Configure"),
             rows,
         });
     }
     let kind = if dark_now {
-        "Dark color theme"
+        crate::i18n::translate("workspace.search_palette.dark-color-theme", "Dark color theme")
     } else {
-        "Light color theme"
+        crate::i18n::translate("workspace.search_palette.light-color-theme", "Light color theme")
     };
     let rows: Vec<Row> = logic::match_themes(&inputs.themes, query, dark_now)
         .into_iter()
@@ -1153,7 +1159,7 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
                     Target::Theme(t.id.clone()),
                     RowIcon::Theme(t.id.clone()),
                     t.name.clone(),
-                    kind.into(),
+                    kind.clone(),
                 )
             }
         })
@@ -1161,11 +1167,10 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
     if !rows.is_empty() {
         sections.push(Section {
             heading: if dark_now {
-                "Dark themes"
+                crate::i18n::translate("workspace.search_palette.dark-themes", "Dark themes")
             } else {
-                "Light themes"
-            }
-            .into(),
+                crate::i18n::translate("workspace.search_palette.light-themes", "Light themes")
+            },
             rows,
         });
     }
@@ -1621,9 +1626,9 @@ fn footer(theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(16.0)
-                .with_child(hint(&["↑", "↓"], "Navigate"))
-                .with_child(hint(&["↵"], "Open"))
-                .with_child(hint(&["esc"], "Close"))
+                .with_child(hint(&["↑", "↓"], &crate::i18n::translate("workspace.search_palette.navigate-hint", "Navigate")))
+                .with_child(hint(&["↵"], &crate::i18n::translate("workspace.search_palette.open-hint", "Open")))
+                .with_child(hint(&["esc"], &crate::i18n::translate("workspace.search_palette.close-hint", "Close")))
                 .finish(),
         )
         .with_padding_left(16.0)
@@ -1725,10 +1730,7 @@ pub(crate) fn search_palette_overlay(props: SearchPaletteProps<'_>) -> Box<dyn E
             card = card.with_child(boxed_note(error, theme.ui_red(), theme.ui_red(), theme, ui));
         } else if state.missing_leaf() {
             card = card.with_child(boxed_note(
-                &format!(
-                    "Press Enter to create {} and add it as a project",
-                    state.query.trim()
-                ),
+                &crate::i18n::translate_fmt("workspace.search_palette.press-enter-to-create", "Press Enter to create {path} and add it as a project", &[("path", state.query.trim())]),
                 theme.sub_text(),
                 theme.outline(),
                 theme,
@@ -1737,26 +1739,19 @@ pub(crate) fn search_palette_overlay(props: SearchPaletteProps<'_>) -> Box<dyn E
         } else if let Some(Err(error)) = &browse.names {
             card = card.with_child(boxed_note(error, theme.ui_red(), theme.ui_red(), theme, ui));
         } else if matches!(&browse.names, Some(Ok(_))) && index <= 1 && !browse.leaf.is_empty() {
-            card = card.with_child(status_line("No matching folders.", "", theme, ui));
+            card = card.with_child(status_line(&crate::i18n::translate("workspace.search_palette.no-matching-folders", "No matching folders."), "", theme, ui));
         }
         let left = if state.adding {
-            "Adding project…"
+            crate::i18n::translate("workspace.search_palette.adding-project", "Adding project…")
         } else {
-            "Type a path to navigate folders"
+            crate::i18n::translate("workspace.search_palette.type-a-path", "Type a path to navigate folders")
         };
         let right = match state.highlight.and_then(|i| state.row(i)) {
-            None => "Enter to add project".to_string(),
-            Some(row) if row.title == ".." => "Enter to go up".to_string(),
-            Some(_) => format!(
-                "{} Enter to add · Enter to open",
-                if cfg!(target_os = "macos") {
-                    "⌘"
-                } else {
-                    "Ctrl+"
-                }
-            ),
+            None => crate::i18n::translate("workspace.search_palette.enter-to-add-project", "Enter to add project"),
+            Some(row) if row.title == ".." => crate::i18n::translate("workspace.search_palette.enter-to-go-up", "Enter to go up"),
+            Some(_) => crate::i18n::translate_fmt("workspace.search_palette.enter-to-add-open", "{key} Enter to add · Enter to open", &[("key", if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" })]),
         };
-        card = card.with_child(status_line(left, &right, theme, ui));
+        card = card.with_child(status_line(&left, &right, theme, ui));
     } else {
         if index == 0 && !logic::normalize(query).is_empty() {
             card = card.with_child(empty_results(query, theme, ui));
@@ -1824,7 +1819,7 @@ fn empty_results(query: &str, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
             .with_child(render_icon(AppIcon::Search, theme.disabled_text(), 22.0))
             .with_child(
                 Text::new(
-                    format!("No results for \u{201c}{}\u{201d}", query.trim()),
+                    crate::i18n::translate_fmt("workspace.search_palette.no-results-for", "No results for “{query}”", &[("query", query.trim())]),
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -1833,7 +1828,7 @@ fn empty_results(query: &str, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
             )
             .with_child(
                 Text::new(
-                    "Try a workspace, project, setting or command.".to_string(),
+                    crate::i18n::translate("workspace.search_palette.try-a-workspace", "Try a workspace, project, setting or command."),
                     ui,
                     crate::theme::type_scale::small(),
                 )

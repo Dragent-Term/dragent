@@ -88,11 +88,20 @@ pub fn load(path: &Path) -> Result<LoadedAttachment, String> {
         .unwrap_or_else(|| path.display().to_string());
 
     if let Some(mt) = media_type_for(path) {
-        let bytes = std::fs::read(path).map_err(|e| format!("Cannot read {name}: {e}"))?;
+        let bytes = std::fs::read(path).map_err(|e| {
+            let e_s = e.to_string();
+            crate::i18n::translate_fmt(
+                crate::agent::ids::ATTACH_READ_FAILED,
+                "Cannot read {name}: {e}",
+                &[("name", &name), ("e", e_s.as_str())],
+            )
+        })?;
         let data_b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
         if data_b64.len() > MAX_IMAGE_B64 {
-            return Err(format!(
-                "{name} is too large (max ~5 MB). Resize or compress the image."
+            return Err(crate::i18n::translate_fmt(
+                crate::agent::ids::ATTACH_IMAGE_TOO_LARGE,
+                "{name} is too large (max ~5 MB). Resize or compress the image.",
+                &[("name", &name)],
             ));
         }
         return Ok(LoadedAttachment::Image(MessageAttachment {
@@ -103,10 +112,19 @@ pub fn load(path: &Path) -> Result<LoadedAttachment, String> {
         }));
     }
 
-    let meta = std::fs::metadata(path).map_err(|e| format!("Cannot read {name}: {e}"))?;
+    let meta = std::fs::metadata(path).map_err(|e| {
+        let e_s = e.to_string();
+        crate::i18n::translate_fmt(
+            crate::agent::ids::ATTACH_READ_FAILED,
+            "Cannot read {name}: {e}",
+            &[("name", &name), ("e", e_s.as_str())],
+        )
+    })?;
     if meta.len() > MAX_TEXT_BYTES {
-        return Err(format!(
-            "{name} is too large to inline (max 256 KB of text). Point the agent at the path instead — it can read files itself."
+        return Err(crate::i18n::translate_fmt(
+            crate::agent::ids::ATTACH_TEXT_TOO_LARGE,
+            "{name} is too large to inline (max 256 KB of text). Point the agent at the path instead — it can read files itself.",
+            &[("name", &name)],
         ));
     }
     match std::fs::read_to_string(path) {
@@ -115,8 +133,10 @@ pub fn load(path: &Path) -> Result<LoadedAttachment, String> {
             content,
             path: path.to_path_buf(),
         }),
-        Err(_) => Err(format!(
-            "{name} is not an image or text file. Supported: png/jpg/webp/gif and any text file."
+        Err(_) => Err(crate::i18n::translate_fmt(
+            crate::agent::ids::ATTACH_UNSUPPORTED,
+            "{name} is not an image or text file. Supported: png/jpg/webp/gif and any text file.",
+            &[("name", &name)],
         )),
     }
 }

@@ -191,5 +191,29 @@ fn isolated_project_actions_settle_and_bind() {
             }),
             "the bound action's terminal wasn't created"
         );
+
+        // Each script's row opens its own terminal, from another tab of the
+        // workspace too.
+        workspace.update(&mut app, |view, ctx| {
+            let terminals = |view: &WorkspaceView| -> Vec<usize> {
+                let rows = view.project_action_rows(&root);
+                rows.iter().filter_map(|row| row.terminal).collect()
+            };
+            let open = terminals(view);
+            assert_eq!(open.len(), 2);
+            assert_ne!(open[0], open[1]);
+            view.handle_action(&super::action::WorkspaceAction::NewWorkspaceTab, ctx);
+            assert!(open.iter().all(|tab| view.tabs.iter().all(|t| t.id != *tab)));
+            for tab_id in [open[0], open[1], open[0]] {
+                view.handle_action(&super::action::WorkspaceAction::SelectTab { tab_id }, ctx);
+                assert_eq!(view.active_tab_id, tab_id);
+                assert!(view.tabs.iter().any(|tab| tab.id == tab_id));
+            }
+            assert_eq!(terminals(view), open);
+
+            // A closed terminal has nothing to open.
+            view.project_action_runs.values_mut().for_each(|run| run.tab_id = usize::MAX);
+            assert!(terminals(view).is_empty());
+        });
     });
 }

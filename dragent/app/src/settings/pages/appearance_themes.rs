@@ -17,7 +17,8 @@ use warpui_core::scene::{Border, CornerRadius, Radius};
 use super::super::action::SettingsAction;
 use super::super::settings_view::SettingsView;
 use super::super::theme_editor::{
-    ThemeEditor, ACCENT_KEY, ANSI_KEY_PREFIX, ANSI_NAMES, BACKGROUND_KEY, FOREGROUND_KEY,
+    ansi_name_label, ThemeEditor, ACCENT_KEY, ANSI_KEY_PREFIX, ANSI_NAMES, BACKGROUND_KEY,
+    FOREGROUND_KEY,
 };
 use super::super::theme_library::{self as library, Appearance, ColorScheme, ThemeFamily};
 use crate::icons::{render_icon, AppIcon};
@@ -25,8 +26,10 @@ use crate::machine_ui::{self as mui, Size, Variant};
 use crate::shared_input::{shared_input, SharedInputOpts, SharedInputWidth};
 use crate::theme::Theme;
 
-/// Width of a library card; the grid wraps them.
-const CARD_WIDTH: f32 = 196.0;
+/// The room between library cards, which wrap.
+const CARD_GAP: f32 = 12.0;
+/// Width of a library card: three fill a page.
+const CARD_WIDTH: f32 = (crate::settings::widgets::CONTENT_MAX_WIDTH - 2.0 * CARD_GAP) / 3.0 - 0.1;
 const CIRCLE: f32 = 52.0;
 const EDITOR_WIDTH: f32 = 360.0;
 
@@ -224,7 +227,7 @@ fn picked_circle(chrome: &Theme, theme: &Theme, picked: bool, hovered: bool) -> 
 }
 
 fn heading(view: &SettingsView, theme: &Theme, label: &str) -> Box<dyn Element> {
-    mui::semibold(view.ui_font, label, 15.0, theme.main_text())
+    mui::eyebrow(view.ui_font, theme, label)
 }
 
 // ── Colour scheme ───────────────────────────────────────────────────────────
@@ -242,16 +245,16 @@ pub(crate) fn render_color_scheme(view: &SettingsView, theme: &Theme) -> Box<dyn
     for scheme in [ColorScheme::System, ColorScheme::Light, ColorScheme::Dark] {
         let selected = scheme == current;
         let (label, themes) = match scheme {
-            ColorScheme::System => ("System", vec![light, dark]),
-            ColorScheme::Light => ("Light", vec![light]),
-            ColorScheme::Dark => ("Dark", vec![dark]),
+            ColorScheme::System => (crate::i18n::translate("settings.appearance_themes.system", "System").to_string(), vec![light, dark]),
+            ColorScheme::Light => (crate::i18n::translate("settings.appearance.weight-light", "Light"), vec![light]),
+            ColorScheme::Dark => (crate::i18n::translate("settings.appearance_themes.dark", "Dark").to_string(), vec![dark]),
         };
         let chrome = *theme;
         let tile = Hoverable::new(view.hover(&format!("color_scheme_{label}")), move |state| {
             let background = if selected || state.is_hovered() {
                 chrome.surface_1()
             } else {
-                ColorU::transparent_black()
+                chrome.settings_card()
             };
             let (border_width, border) = if selected {
                 (2.0, chrome.accent)
@@ -298,28 +301,18 @@ pub(crate) fn render_color_scheme(view: &SettingsView, theme: &Theme) -> Box<dyn
             .unwrap_or_else(|| theme_id.to_string())
     };
     let summary = match current {
-        ColorScheme::System => format!(
-            "Follows your system: {} when it’s light, {} when it’s dark.",
-            name_of(&light_id),
-            name_of(&dark_id)
-        ),
-        ColorScheme::Light => format!(
-            "Always light, with {}. Dark uses {}.",
-            name_of(&light_id),
-            name_of(&dark_id)
-        ),
-        ColorScheme::Dark => format!(
-            "Always dark, with {}. Light uses {}.",
-            name_of(&dark_id),
-            name_of(&light_id)
-        ),
+        ColorScheme::System => crate::i18n::translate_fmt("settings.appearance_themes.follows-your-system-when-it-s-light-when-it-s-da", "Follows your system: {value1} when it’s light, {value2} when it’s dark.", &[("value1", &(name_of(&light_id)).to_string()), ("value2", &(name_of(&dark_id)).to_string())]),
+        ColorScheme::Light => crate::i18n::translate_fmt("settings.appearance_themes.always-light-with-dark-uses", "Always light, with {value1}. Dark uses {value2}.", &[("value1", &(name_of(&light_id)).to_string()), ("value2", &(name_of(&dark_id)).to_string())]),
+        ColorScheme::Dark => crate::i18n::translate_fmt("settings.appearance_themes.always-dark-with-light-uses", "Always dark, with {value1}. Light uses {value2}.", &[("value1", &(name_of(&dark_id)).to_string()), ("value2", &(name_of(&light_id)).to_string())]),
     };
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_spacing(12.0)
-        .with_child(heading(view, theme, "Colour scheme"))
+        .with_spacing(10.0)
+        .with_child(heading(view, theme, &crate::i18n::translate("settings.appearance_themes.colour-scheme", "Colour scheme")))
         .with_child(tiles.finish())
-        .with_child(mui::text(ui, summary, 12.0, theme.sub_text()))
+        .with_child(
+            crate::settings::widgets::note_text(summary, ui).with_color(theme.sub_text()).finish(),
+        )
         .finish()
 }
 
@@ -345,7 +338,7 @@ pub(crate) fn render_theme_library(view: &SettingsView, theme: &Theme) -> Box<dy
     let header = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(8.0)
-        .with_child(Expanded::new(1.0, heading(view, theme, "Themes")).finish())
+        .with_child(Expanded::new(1.0, heading(view, theme, &crate::i18n::translate("settings.appearance.themes", "Themes"))).finish())
         .with_child(search)
         .with_child(mui::button(
             theme,
@@ -353,7 +346,7 @@ pub(crate) fn render_theme_library(view: &SettingsView, theme: &Theme) -> Box<dy
             id,
             view.hover("theme_create"),
             Some(AppIcon::Palette),
-            "Create theme",
+            &crate::i18n::translate("settings.appearance_themes.create-theme", "Create theme"),
             Variant::Secondary,
             Size::Xs,
             true,
@@ -368,7 +361,7 @@ pub(crate) fn render_theme_library(view: &SettingsView, theme: &Theme) -> Box<dy
             id,
             view.hover("theme_add"),
             Some(AppIcon::Plus),
-            "Add theme",
+            &crate::i18n::translate("settings.appearance_themes.add-theme", "Add theme"),
             Variant::Secondary,
             Size::Xs,
             true,
@@ -380,20 +373,20 @@ pub(crate) fn render_theme_library(view: &SettingsView, theme: &Theme) -> Box<dy
     let families = library::families(Theme::all_infos(), &view.theme_search_query);
     let mut body = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_spacing(12.0)
+        .with_spacing(10.0)
         .with_child(header);
     if let Some(status) = &view.theme_status_message {
-        body = body.with_child(mui::text(ui, status.clone(), 12.0, theme.sub_text()));
+        body = body.with_child(mui::text(ui, status.clone(), 11.5, theme.sub_text()));
     }
     if families.is_empty() {
         body = body.with_child(mui::text(
             ui,
-            format!("No themes match “{}”.", view.theme_search_query.trim()),
-            12.5,
+            crate::i18n::translate_fmt("settings.appearance_themes.no-themes-match", "No themes match “{value}”.", &[("value", &(view.theme_search_query.trim()).to_string())]),
+            11.5,
             theme.sub_text(),
         ));
     } else {
-        let mut grid = Wrap::row().with_spacing(12.0).with_run_spacing(12.0);
+        let mut grid = Wrap::row().with_spacing(CARD_GAP).with_run_spacing(CARD_GAP);
         for family in &families {
             grid = grid.with_child(theme_card(view, theme, family, &light_id, &dark_id));
         }
@@ -455,9 +448,9 @@ fn theme_card(
     .finish();
 
     let caption = match (family.light, family.dark) {
-        (Some(_), Some(_)) => "Light and dark",
-        (Some(_), None) => "Light only",
-        _ => "Dark only",
+        (Some(_), Some(_)) => crate::i18n::translate("settings.appearance_themes.light-and-dark", "Light and dark"),
+        (Some(_), None) => crate::i18n::translate("settings.appearance_themes.light-only", "Light only"),
+        _ => crate::i18n::translate("settings.appearance_themes.dark-only", "Dark only"),
     };
     let mut actions = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -554,7 +547,7 @@ fn theme_card(
                 .with_background_color(if state.is_hovered() {
                     chrome.surface_1()
                 } else {
-                    ColorU::transparent_black()
+                    chrome.settings_card()
                 })
                 .with_border(Border::all(1.0).with_border_color(chrome.outline()))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
@@ -695,9 +688,9 @@ pub(crate) fn render_theme_editor(
                     mui::semibold(
                         ui,
                         if editor.editing {
-                            "Edit theme"
+                            crate::i18n::translate("settings.appearance_themes.edit-theme", "Edit theme")
                         } else {
-                            "Create theme"
+                            crate::i18n::translate("settings.appearance_themes.create-theme", "Create theme")
                         },
                         15.0,
                         theme.main_text(),
@@ -760,9 +753,9 @@ pub(crate) fn render_theme_editor(
         "dark"
     };
     let pair_note = if editor.is_pair() {
-        "Saved as a light and dark pair.".to_string()
+        crate::i18n::translate("settings.appearance_themes.saved-as-a-light-and-dark-pair", "Saved as a light and dark pair.").to_string()
     } else {
-        format!("Switch to {other} to give it a {other} palette too.")
+        crate::i18n::translate_fmt("settings.appearance_themes.switch-to-other-to-give-it-a-other-palette-too", "Switch to {other} to give it a {other} palette too.", &[("other", other.to_string().as_str())])
     };
 
     let mut colors = Flex::column()
@@ -777,13 +770,13 @@ pub(crate) fn render_theme_editor(
                         1.0,
                         Flex::column()
                             .with_spacing(2.0)
-                            .with_child(mui::medium(ui, "Colours", 13.0, theme.main_text()))
+                            .with_child(mui::medium(ui, crate::i18n::translate("settings.appearance_themes.colours", "Colours"), 14.0, theme.main_text()))
                             .with_child(mui::text(
                                 ui,
                                 if editor.advanced {
-                                    "Every colour, terminal included"
+                                    crate::i18n::translate("settings.appearance_themes.every-colour-terminal-included", "Every colour, terminal included")
                                 } else {
-                                    "Two colours, the rest derived"
+                                    crate::i18n::translate("settings.appearance_themes.two-colours-the-rest-derived", "Two colours, the rest derived")
                                 },
                                 11.5,
                                 theme.sub_text(),
@@ -792,7 +785,7 @@ pub(crate) fn render_theme_editor(
                     )
                     .finish(),
                 )
-                .with_child(mui::text(ui, "Advanced", 12.0, theme.sub_text()))
+                .with_child(mui::text(ui, crate::i18n::translate("machines.form.advanced", "Advanced"), 11.5, theme.sub_text()))
                 .with_child(mui::switch(
                     theme,
                     id,
@@ -805,7 +798,7 @@ pub(crate) fn render_theme_editor(
         .with_child(labelled(
             view,
             theme,
-            "Background",
+            &crate::i18n::translate("settings.appearance_themes.background", "Background"),
             color_field(view, theme, editor, BACKGROUND_KEY, draft.background, 96.0),
         ))
         .with_child(presets(
@@ -817,7 +810,7 @@ pub(crate) fn render_theme_editor(
         .with_child(labelled(
             view,
             theme,
-            "Accent",
+            &crate::i18n::translate("settings.appearance_themes.accent", "Accent"),
             color_field(view, theme, editor, ACCENT_KEY, draft.accent, 96.0),
         ))
         .with_child(presets(view, theme, ACCENT_KEY, library::accent_presets()));
@@ -826,13 +819,13 @@ pub(crate) fn render_theme_editor(
             .with_child(labelled(
                 view,
                 theme,
-                "Text",
+                &crate::i18n::translate("settings.appearance.text", "Text"),
                 color_field(view, theme, editor, FOREGROUND_KEY, draft.foreground, 96.0),
             ))
             .with_child(labelled(
                 view,
                 theme,
-                "Contrast",
+                &crate::i18n::translate("settings.appearance_themes.contrast", "Contrast"),
                 super::super::widgets::slider_control(
                     theme,
                     ui,
@@ -855,17 +848,17 @@ pub(crate) fn render_theme_editor(
                     .with_child(
                         Expanded::new(
                             1.0,
-                            mui::medium(ui, "Terminal colours", 12.5, theme.main_text()),
+                            mui::medium(ui, crate::i18n::translate("settings.appearance_themes.terminal-colours", "Terminal colours"), 12.5, theme.main_text()),
                         )
                         .finish(),
                     )
-                    .with_child(mui::text(ui, "Normal", 11.0, theme.sub_text()))
+                    .with_child(mui::text(ui, crate::i18n::translate("settings.appearance_themes.normal", "Normal"), 11.0, theme.sub_text()))
                     .with_child(
                         ConstrainedBox::new(Empty::new().finish())
                             .with_width(46.0)
                             .finish(),
                     )
-                    .with_child(mui::text(ui, "Bright", 11.0, theme.sub_text()))
+                    .with_child(mui::text(ui, crate::i18n::translate("settings.appearance_themes.bright", "Bright"), 11.0, theme.sub_text()))
                     .with_child(
                         ConstrainedBox::new(Empty::new().finish())
                             .with_width(40.0)
@@ -879,7 +872,7 @@ pub(crate) fn render_theme_editor(
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(8.0)
                     .with_child(
-                        Expanded::new(1.0, mui::text(ui, *name, 12.0, theme.main_text())).finish(),
+                        Expanded::new(1.0, mui::text(ui, &ansi_name_label(name), 12.0, theme.main_text())).finish(),
                     )
                     .with_child(color_field(
                         view,
@@ -910,7 +903,7 @@ pub(crate) fn render_theme_editor(
                         id,
                         view.hover("theme_editor_reset_terminal"),
                         Some(AppIcon::RotateCcw),
-                        "Match the theme",
+                        &crate::i18n::translate("settings.appearance_themes.match-the-theme", "Match the theme"),
                         Variant::Ghost,
                         Size::Xs,
                         true,
@@ -928,7 +921,7 @@ pub(crate) fn render_theme_editor(
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(16.0)
         .with_child(framed_wireframe(&[draft], 120.0, theme.outline()))
-        .with_child(labelled(view, theme, "Theme name", name))
+        .with_child(labelled(view, theme, &crate::i18n::translate("settings.appearance_themes.theme-name", "Theme name"), name))
         .with_child(
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -936,7 +929,7 @@ pub(crate) fn render_theme_editor(
                 .with_child(labelled(
                     view,
                     theme,
-                    "Appearance",
+                    &crate::i18n::translate("settings.appearance.title", "Appearance"),
                     ConstrainedBox::new(mui::segmented(theme, ui, id, segments, true))
                         .with_width(200.0)
                         .finish(),
@@ -973,7 +966,7 @@ pub(crate) fn render_theme_editor(
                 id,
                 view.hover("theme_editor_cancel"),
                 None,
-                "Cancel",
+                &crate::i18n::translate("settings.computer-use.cancel", "Cancel"),
                 Variant::Secondary,
                 Size::Md,
                 true,
@@ -985,10 +978,10 @@ pub(crate) fn render_theme_editor(
                 id,
                 view.hover("theme_editor_save"),
                 None,
-                if editor.editing {
-                    "Save changes"
+                &if editor.editing {
+                    crate::i18n::translate("settings.agent-commands.save", "Save changes")
                 } else {
-                    "Create theme"
+                    crate::i18n::translate("settings.appearance_themes.create-theme", "Create theme").to_string()
                 },
                 Variant::Primary,
                 Size::Md,
@@ -1030,11 +1023,11 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
         let body = mui::text(
             ui,
             if pair {
-                "Both its light and dark themes go. You can bring them back by importing their files again."
+                crate::i18n::translate("settings.appearance_themes.both-its-light-and-dark-themes-go-you-can-bring", "Both its light and dark themes go. You can bring them back by importing their files again.")
             } else {
-                "You can bring it back by importing its file again."
+                crate::i18n::translate("settings.appearance_themes.you-can-bring-it-back-by-importing-its-file-agai", "You can bring it back by importing its file again.")
             },
-            12.5,
+            11.5,
             theme.sub_text(),
         );
         let footer = mui::dialog_footer(
@@ -1046,7 +1039,7 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
                     id,
                     view.hover("theme_remove_cancel"),
                     None,
-                    "Cancel",
+                    &crate::i18n::translate("settings.integrations.oauth-cancel", "Cancel"),
                     Variant::Secondary,
                     Size::Md,
                     true,
@@ -1058,7 +1051,7 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
                     id,
                     view.hover("theme_remove_confirm"),
                     Some(AppIcon::Trash),
-                    "Remove theme",
+                    &crate::i18n::translate("settings.appearance_themes.remove-theme", "Remove theme"),
                     Variant::Destructive,
                     Size::Md,
                     true,
@@ -1076,7 +1069,7 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
                 theme,
                 ui,
                 AppIcon::Trash,
-                &format!("Remove “{}”?", removal.label),
+                &crate::i18n::translate_fmt("settings.appearance_themes.remove", "Remove “{value}”?", &[("value", &(removal.label).to_string())]),
                 None,
             ),
             body,
@@ -1096,13 +1089,13 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
                     1.0,
                     Flex::column()
                         .with_spacing(2.0)
-                        .with_child(mui::medium(ui, "Theme file", 13.0, theme.main_text()))
+                        .with_child(mui::medium(ui, crate::i18n::translate("settings.appearance_themes.theme-file", "Theme file"), 14.0, theme.main_text()))
                         .with_child(mui::line(
                             ui,
                             import.source.clone().unwrap_or_else(|| {
-                                "Dragent or Warp .yaml, or a VS Code colour theme .json".to_string()
+                                crate::i18n::translate("settings.appearance_themes.dragent-or-warp-yaml-or-a-vs-code-colour-theme-j", "Dragent or Warp .yaml, or a VS Code colour theme .json").to_string()
                             }),
-                            12.0,
+                            11.5,
                             theme.sub_text(),
                         ))
                         .finish(),
@@ -1115,7 +1108,7 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
                 id,
                 view.hover("theme_import_choose"),
                 Some(AppIcon::FolderOpen),
-                "Choose file",
+                &crate::i18n::translate("settings.appearance_themes.choose-file", "Choose file"),
                 Variant::Secondary,
                 Size::Xs,
                 true,
@@ -1133,7 +1126,7 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(10.0)
         .with_child(rule())
-        .with_child(mui::text(ui, "OR", 10.5, theme.disabled_text()))
+        .with_child(mui::text(ui, "OR", 10.5, theme.sub_text()))
         .with_child(rule())
         .finish();
     let paste_row = Flex::row()
@@ -1144,8 +1137,8 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
                 1.0,
                 mui::text(
                     ui,
-                    "Copied a theme’s text? Add it straight from the clipboard.",
-                    12.5,
+                    crate::i18n::translate("settings.appearance_themes.copied-a-theme-s-text-add-it-straight-from-the-c", "Copied a theme’s text? Add it straight from the clipboard."),
+                    11.5,
                     theme.sub_text(),
                 ),
             )
@@ -1157,7 +1150,7 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
             id,
             view.hover("theme_import_paste"),
             Some(AppIcon::Copy),
-            "Paste",
+            &crate::i18n::translate("settings.appearance_themes.paste", "Paste"),
             Variant::Secondary,
             Size::Xs,
             true,
@@ -1191,11 +1184,11 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
                                 .with_child(mui::text(
                                     ui,
                                     if parsed.theme.is_dark {
-                                        "Dark theme"
+                                        crate::i18n::translate("settings.appearance_themes.dark-theme", "Dark theme")
                                     } else {
-                                        "Light theme"
+                                        crate::i18n::translate("settings.appearance_themes.light-theme", "Light theme")
                                     },
-                                    12.0,
+                                    11.5,
                                     theme.sub_text(),
                                 ))
                                 .finish(),
@@ -1212,10 +1205,7 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
         if import.conflict.is_some() {
             body = body.with_child(mui::text(
                 ui,
-                format!(
-                    "You already have a theme called “{}”. Update it, or keep both.",
-                    parsed.name
-                ),
+                crate::i18n::translate_fmt("settings.appearance_themes.you-already-have-a-theme-called-update-it-or-kee", "You already have a theme called “{value}”. Update it, or keep both.", &[("value", &(parsed.name).to_string())]),
                 12.5,
                 theme.ui_yellow(),
             ));
@@ -1230,7 +1220,7 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
         id,
         view.hover("theme_import_cancel"),
         None,
-        "Cancel",
+        &crate::i18n::translate("settings.keyboard.cancel", "Cancel"),
         Variant::Secondary,
         Size::Md,
         true,
@@ -1243,7 +1233,7 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
             id,
             view.hover("theme_import_keep"),
             None,
-            "Keep both",
+            &crate::i18n::translate("settings.appearance_themes.keep-both", "Keep both"),
             Variant::Secondary,
             Size::Md,
             true,
@@ -1255,7 +1245,7 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
             id,
             view.hover("theme_import_update"),
             None,
-            "Update existing",
+            &crate::i18n::translate("settings.appearance_themes.update-existing", "Update existing"),
             Variant::Primary,
             Size::Md,
             true,
@@ -1268,7 +1258,7 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
             id,
             view.hover("theme_import_add"),
             Some(AppIcon::Plus),
-            "Add theme",
+            &crate::i18n::translate("settings.appearance_themes.add-theme", "Add theme"),
             Variant::Primary,
             Size::Md,
             import.parsed.is_some(),
@@ -1285,8 +1275,8 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
             theme,
             ui,
             AppIcon::Palette,
-            "Add a theme",
-            Some("Bring in a theme from a file or the clipboard."),
+            &crate::i18n::translate("settings.appearance_themes.add-a-theme", "Add a theme"),
+            Some(&crate::i18n::translate("settings.appearance_themes.bring-in-a-theme-from-a-file-or-the-clipboard", "Bring in a theme from a file or the clipboard.")),
         ),
         body.finish(),
         Some(mui::dialog_footer(None, actions)),

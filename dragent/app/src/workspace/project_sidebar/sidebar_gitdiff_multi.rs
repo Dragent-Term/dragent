@@ -158,7 +158,7 @@ pub(crate) fn render_git_multi_diff(
                         Text::new(
                             diff.subtitle
                                 .clone()
-                                .unwrap_or_else(|| format!("{} changed files", diff.files.len())),
+                                .unwrap_or_else(|| crate::i18n::translate_fmt("workspace.sidebar_gitdiff_multi.changed-files-count", "{count} changed files", &[("count", &diff.files.len().to_string())])),
                             ui,
                             crate::theme::type_scale::small(),
                         )
@@ -181,13 +181,12 @@ pub(crate) fn render_git_multi_diff(
         return Align::new(
             Text::new(
                 if loading {
-                    "Loading changed files…"
+                    crate::i18n::translate("workspace.sidebar_gitdiff_multi.loading-changed-files", "Loading changed files…")
                 } else if diff.read_only {
-                    "No changed files in this commit."
+                    crate::i18n::translate("workspace.sidebar_gitdiff_multi.no-changed-files", "No changed files in this commit.")
                 } else {
-                    "Working tree is clean."
-                }
-                .to_string(),
+                    crate::i18n::translate("workspace.sidebar_gitdiff_multi.working-tree-clean", "Working tree is clean.")
+                },
                 ui,
                 crate::theme::type_scale::body(),
             )
@@ -303,7 +302,7 @@ pub(crate) fn render_git_multi_diff(
                     ))
                     .with_child(
                         Text::new(
-                            "Open File".to_string(),
+                            crate::i18n::translate("workspace.project_sidebar.sidebar_gitdiff_multi.open-file", "Open File").to_string(),
                             ui,
                             crate::theme::type_scale::caption(),
                         )
@@ -889,7 +888,7 @@ fn render_git_multi_sticky_header(
                     ))
                     .with_child(
                         Text::new(
-                            "Open File".to_string(),
+                            crate::i18n::translate("workspace.sidebar_gitdiff_multi.open-file", "Open File"),
                             ui,
                             crate::theme::type_scale::caption(),
                         )
@@ -1008,7 +1007,7 @@ fn render_git_multi_file_rows(
     if file.binary {
         return Container::new(
             Text::new(
-                "Binary file not shown".to_string(),
+                crate::i18n::translate("workspace.project_sidebar.sidebar_gitdiff_multi.binary-file-not-shown", "Binary file not shown").to_string(),
                 mono,
                 crate::theme::type_scale::small(),
             )
@@ -1081,9 +1080,9 @@ fn render_git_multi_file_rows(
                         AppIcon::Plus
                     },
                     if target == crate::git_status::diff_head::GitDiffTarget::Staged {
-                        "Unstage hunk"
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.sidebar_gitdiff_multi.unstage-hunk", "Unstage hunk"))
                     } else {
-                        "Stage hunk"
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.sidebar_gitdiff_multi.stage-hunk", "Stage hunk"))
                     },
                     if target == crate::git_status::diff_head::GitDiffTarget::Staged {
                         theme.sub_text()
@@ -1104,7 +1103,7 @@ fn render_git_multi_file_rows(
             {
                 git_multi_hunk_action_button(
                     AppIcon::Undo2,
-                    "Discard hunk",
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.sidebar_gitdiff_multi.discard-hunk", "Discard hunk")),
                     theme.ui_red(),
                     WorkspaceAction::RequestDiscardGitHunk {
                         rel_path: action_path,
@@ -1142,7 +1141,7 @@ fn render_git_multi_file_rows(
                                     mono,
                                     crate::theme::type_scale::caption(),
                                 )
-                                .with_color(theme.accent)
+                                .with_color(theme.accent_ink())
                                 .finish(),
                             )
                             .finish(),
@@ -1334,9 +1333,10 @@ fn render_git_multi_file_rows(
                                     .with_child(code)
                                     .with_child(
                                         Text::new(
-                                            format!(
-                                                "… {} more characters (open the file to see the full line)",
-                                                thousands(hidden_chars)
+                                            crate::i18n::translate_fmt(
+                                                "workspace.sidebar_gitdiff_multi.more-characters",
+                                                "… {count} more characters (open the file to see the full line)",
+                                                &[("count", &thousands(hidden_chars))],
                                             ),
                                             ui,
                                             crate::theme::type_scale::caption(),
@@ -1404,8 +1404,10 @@ fn render_git_multi_file_rows(
         rows = rows.with_child(
             Container::new(
                 Text::new(
-                    format!(
-                        "Showing the first {line_limit} changed/context lines. Open the file to review the rest."
+                    crate::i18n::translate_fmt(
+                        "workspace.sidebar_gitdiff_multi.render-limit",
+                        "Showing the first {count} changed/context lines. Open the file to review the rest.",
+                        &[("count", &line_limit.to_string())],
                     ),
                     mono,
                     crate::theme::type_scale::caption(),

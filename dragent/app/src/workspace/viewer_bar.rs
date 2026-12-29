@@ -58,9 +58,9 @@ pub fn render_viewer_bar(
     states: &States,
 ) -> Box<dyn Element> {
     let (dot, status) = if snap.online {
-        (theme.ui_green(), "Live")
+        (theme.ui_green(), crate::i18n::translate("workspace.content_header.live", "Live"))
     } else {
-        (theme.ui_yellow(), "Connecting…")
+        (theme.ui_yellow(), crate::i18n::translate("workspace.add_project.connecting", "Connecting…"))
     };
 
     let mut row = Flex::row()
@@ -69,7 +69,7 @@ pub fn render_viewer_bar(
         .with_child(status_dot(dot))
         .with_child(
             Text::new(
-                "Viewing shared session".to_string(),
+                crate::i18n::translate("workspace.viewer_bar.viewing-shared-session", "Viewing shared session").to_string(),
                 ui,
                 crate::theme::type_scale::body(),
             )
@@ -138,7 +138,7 @@ fn edit_control(
                 .with_child(render_icon(AppIcon::Edit, theme.ui_green(), 13.0))
                 .with_child(
                     Text::new(
-                        "You can edit".to_string(),
+                        crate::i18n::translate("workspace.viewer_bar.you-can-edit", "You can edit").to_string(),
                         ui,
                         crate::theme::type_scale::body(),
                     )
@@ -161,8 +161,8 @@ fn edit_control(
         .entry("viewer_request_edit".to_string())
         .or_default()
         .clone();
-    let accent = theme.accent;
-    let on_accent = theme.accent_text();
+    let accent = theme.solid_button_background();
+    let on_accent = theme.solid_button_text();
     Box::new(
         Hoverable::new(hover, move |st| {
             let bg = if st.is_hovered() {
@@ -177,7 +177,7 @@ fn edit_control(
                     .with_child(render_icon(AppIcon::Edit, on_accent, 13.0))
                     .with_child(
                         Text::new(
-                            "Request edit".to_string(),
+                            crate::i18n::translate("workspace.viewer_bar.request-edit", "Request edit").to_string(),
                             ui,
                             crate::theme::type_scale::body(),
                         )
@@ -191,7 +191,7 @@ fn edit_control(
             .with_padding_top(5.0)
             .with_padding_bottom(5.0)
             .with_background_color(bg)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .finish()
         })
         .on_click(move |ectx, _, _| {

@@ -77,7 +77,7 @@ fn stripe_color(status: BlockStatus, theme: Theme) -> ColorU {
     }
 }
 
-fn format_duration(ms: u64) -> String {
+pub(crate) fn format_duration(ms: u64) -> String {
     if ms < 1000 {
         format!("{ms}ms")
     } else if ms < 60_000 {
@@ -142,7 +142,6 @@ pub fn build_sticky_block_header(
     let expanded = info.expanded;
     let duration_ms = info.duration_ms;
     let status = info.status;
-    let heal_state = info.heal_state.clone();
     let started_at = info.started_at;
 
     let header_mouse_state = ctx.mouse_state(&format!("sticky_header:{block_id}"));
@@ -302,12 +301,11 @@ pub fn build_sticky_block_header(
             // Fix button — mirrors the card header's, so it stays reachable
             // for a failed block once its header has scrolled up and pinned.
             if crate::terminal::render::block_list_element::is_error_status(status) {
-                let fix_btn = crate::terminal::render::block_list_element::render_fix_button(
-                    block_id,
-                    &heal_state,
-                    ctx,
-                );
-                right_side = right_side.with_child(fix_btn);
+                if let Some(fix_btn) =
+                    crate::terminal::render::block_list_element::render_fix_button(block_id, ctx)
+                {
+                    right_side = right_side.with_child(fix_btn);
+                }
             }
         }
 

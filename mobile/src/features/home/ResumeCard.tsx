@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
+import { useLingui } from "@lingui/react";
 import { AgentMark, AppText, BrowserMark, Icon, TerminalMark } from "../../components";
 import { useTheme } from "../../theme";
 import { radii, spacing } from "../../theme/tokens";
@@ -13,6 +14,7 @@ import { pairedDesktopName } from "../../transport/e2ee/native";
  */
 export function ResumeCard() {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const point = useResumePoint();
   if (!point || !pairedDesktopName(point.deviceId)) return null;
   const where = [point.context, point.desktopName].filter(Boolean).join(" · ");
@@ -20,7 +22,19 @@ export function ResumeCard() {
     <Pressable
       onPress={() => router.push(machineTabPath(point.deviceId, point.tabId))}
       accessibilityRole="button"
-      accessibilityLabel={`Resume ${point.title}${where ? `, ${where}` : ""}`}
+      accessibilityLabel={
+        where
+          ? i18n._({
+              id: "home.resume.label-with-context",
+              message: "Resume {title}, {where}",
+              values: { title: point.title, where },
+            })
+          : i18n._({
+              id: "home.resume.label",
+              message: "Resume {title}",
+              values: { title: point.title },
+            })
+      }
       style={({ pressed }) => [
         styles.card,
         {
@@ -41,7 +55,13 @@ export function ResumeCard() {
         )}
       </View>
       <View style={styles.text}>
-        <AppText variant="caption" tone="textMuted">Resume · {ageLabel(point.at)}</AppText>
+        <AppText variant="caption" tone="textMuted">
+          {i18n._({
+            id: "home.resume.subtitle",
+            message: "Resume · {age}",
+            values: { age: ageLabel(point.at) },
+          })}
+        </AppText>
         <AppText variant="body" style={styles.title} numberOfLines={1}>{point.title}</AppText>
         {where ? <AppText variant="caption" tone="textSubtle" numberOfLines={1}>{where}</AppText> : null}
       </View>

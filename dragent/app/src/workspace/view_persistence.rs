@@ -267,7 +267,8 @@ impl WorkspaceView {
                         .or_else(|| (i == 0).then_some(tab.color.as_deref()).flatten())
                         .and_then(color_from_hex),
                     work_item_id: work_item.map(|item| item.work_item_id).or_else(|| {
-                        (!pane.is_settings() && !pane.is_browser()).then(WorkItemId::new)
+                        (!pane.is_settings() && !pane.is_browser() && !pane.is_chat())
+                            .then(WorkItemId::new)
                     }),
                     project_root: work_item
                         .and_then(|item| item.project_root.clone())
@@ -282,7 +283,8 @@ impl WorkspaceView {
                             let cwd = pane.cwd(ctx);
                             (cwd.is_dir() && cwd != super::project_naming::default_pane_cwd())
                                 .then_some(cwd)
-                        }),
+                        })
+                        .filter(|root| !super::home::is_home(root)),
                     hidden_from_sidebar: metadata
                         .map(|metadata| metadata.hidden_from_sidebar)
                         .unwrap_or(i != 0 || tab.hidden_from_sidebar),
@@ -358,6 +360,14 @@ impl WorkspaceView {
                 uuid,
                 ..
             } => {
+                if let Some(address) = crate::chat::tab::Address::parse(url) {
+                    let root = (!cwd.as_os_str().is_empty() && !super::home::is_home(cwd))
+                        .then(|| cwd.clone());
+                    let pane = Self::spawn_chat_pane(
+                        address, *uuid, cwd.clone(), root, theme, ui_font, ctx,
+                    );
+                    return (pane, None);
+                }
                 // A browser leaf: restored as a dormant pane that loads its
                 // address (a plain GET) once it is shown again.
                 let project_root = (!cwd.as_os_str().is_empty()).then(|| cwd.clone());
@@ -464,7 +474,7 @@ impl WorkspaceView {
                             expect_agent: host_binding.is_some_and(|binding| binding.agent)
                                 || agent_id.is_some(),
                         }),
-                        WorkspacePane::Settings(_) | WorkspacePane::Browser(_) => None,
+                        WorkspacePane::Settings(_) | WorkspacePane::Browser(_) | WorkspacePane::Chat(_) => None,
                     };
                     return (pane, reattach);
                 }
@@ -538,6 +548,9 @@ impl WorkspaceView {
             browser_url: match pane {
                 WorkspacePane::Browser(browser) => {
                     Some(browser.read(app, |b, _| b.session().url.as_str().to_string()))
+                }
+                WorkspacePane::Chat(chat) => {
+                    Some(chat.read(app, |chat, _| chat.address().to_string()))
                 }
                 _ => None,
             },
@@ -1005,6 +1018,10 @@ impl WorkspaceView {
                 dock_terminals,
                 dock_browsers,
                 dock_browser_active,
+                #[cfg(not(target_family = "wasm"))]
+                chat_copies: self.copies_to_save(app),
+                #[cfg(target_family = "wasm")]
+                chat_copies: Default::default(),
                 host_terminal_bindings,
                 parked_workspace_tabs,
                 workspace_tab_order: self.workspace_tab_order.clone(),

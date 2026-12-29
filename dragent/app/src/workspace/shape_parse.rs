@@ -171,7 +171,10 @@ pub(crate) fn parse_execution_location(
         "local" => Ok(dragent_workspace_model::ExecutionLocation::Local),
         "cloud" => Ok(dragent_workspace_model::ExecutionLocation::Cloud),
         "hybrid" => Ok(dragent_workspace_model::ExecutionLocation::Hybrid),
-        _ => Err("Execution location must be Local, Cloud, or Hybrid".into()),
+        _ => Err(crate::i18n::translate(
+            "workspace.shape_parse.execution-location-must-be-local-cloud-or-hybrid",
+            "Execution location must be Local, Cloud, or Hybrid",
+        )),
     }
 }
 
@@ -185,7 +188,10 @@ pub(crate) fn parse_preferred_model_route(value: &str) -> Result<Option<String>,
             .chars()
             .any(|character| character.is_whitespace() || character.is_control())
     {
-        return Err("Model route must be Auto or a model ID without whitespace".into());
+        return Err(crate::i18n::translate(
+            "workspace.shape_parse.model-route-must-be-auto-or-a-model-id-without-w",
+            "Model route must be Auto or a model ID without whitespace",
+        ));
     }
     Ok(Some(route.to_string()))
 }
@@ -197,7 +203,10 @@ pub(crate) fn parse_shape_artifact(
     let mut kind = dragent_workspace_model::ArtifactKind::Other;
     for line in value.lines().map(str::trim).filter(|line| !line.is_empty()) {
         let Some((key, value)) = line.split_once('=') else {
-            return Err("Repository artifact entries must use path= and kind=".into());
+            return Err(crate::i18n::translate(
+                "workspace.shape_parse.repository-artifact-entries-must-use-path-and-ki",
+                "Repository artifact entries must use path= and kind=",
+            ));
         };
         match key.trim().to_ascii_lowercase().as_str() {
             "path" => path = Some(PathBuf::from(value.trim())),
@@ -216,7 +225,12 @@ pub(crate) fn parse_shape_artifact(
                     "review" => dragent_workspace_model::ArtifactKind::Review,
                     "design" => dragent_workspace_model::ArtifactKind::Design,
                     "other" => dragent_workspace_model::ArtifactKind::Other,
-                    _ => return Err("Unknown artifact kind".into()),
+                    _ => {
+                        return Err(crate::i18n::translate(
+                            "workspace.shape_parse.unknown-artifact-kind",
+                            "Unknown artifact kind",
+                        ))
+                    }
                 };
             }
             other => return Err(format!("Unknown repository artifact field '{other}'")),
@@ -224,7 +238,12 @@ pub(crate) fn parse_shape_artifact(
     }
     let path = path
         .filter(|path| !path.as_os_str().is_empty())
-        .ok_or_else(|| "Repository artifact path is required".to_string())?;
+        .ok_or_else(|| {
+            crate::i18n::translate(
+                "workspace.shape_parse.repository-artifact-path-is-required",
+                "Repository artifact path is required",
+            )
+        })?;
     let candidate = dragent_workspace_model::ArtifactRef {
         id: dragent_workspace_model::ArtifactId::new(),
         work_item_id: dragent_workspace_model::WorkItemId::new(),
@@ -245,7 +264,10 @@ pub(crate) fn parse_success_criteria(
         .filter(|line| !line.is_empty())
         .collect::<Vec<_>>();
     if requested.is_empty() {
-        return Err("At least one acceptance criterion must be assigned".into());
+        return Err(crate::i18n::translate(
+            "workspace.shape_parse.at-least-one-acceptance-criterion-must-be-assign",
+            "At least one acceptance criterion must be assigned",
+        ));
     }
 
     let mut resolved = Vec::with_capacity(requested.len());
@@ -342,7 +364,10 @@ pub(crate) fn parse_plan_task_edit(
     criteria: &[dragent_workspace_model::AcceptanceCriterion],
 ) -> Result<dragent_workspace_model::PlanTask, String> {
     let Some(mut task) = plan.tasks.iter().find(|task| task.id == task_id).cloned() else {
-        return Err("The plan task is no longer available".into());
+        return Err(crate::i18n::translate(
+            "workspace.shape_parse.the-plan-task-is-no-longer-available",
+            "The plan task is no longer available",
+        ));
     };
     let mut title = None;
     let mut description = None;
@@ -381,7 +406,10 @@ pub(crate) fn parse_plan_task_edit(
                 let dependency = match matches.as_slice() {
                     [dependency] if dependency.id != task_id => *dependency,
                     [..] if matches.iter().any(|dependency| dependency.id == task_id) => {
-                        return Err("A task cannot depend on itself".into());
+                        return Err(crate::i18n::translate(
+                            "workspace.shape_parse.a-task-cannot-depend-on-itself",
+                            "A task cannot depend on itself",
+                        ));
                     }
                     [] => return Err(format!("Unknown dependency task: {raw_value}")),
                     _ => return Err(format!("Ambiguous dependency task: {raw_value}")),
@@ -402,7 +430,10 @@ pub(crate) fn parse_plan_task_edit(
                 review_target = Some(match matches.as_slice() {
                     [target] if target.id != task_id => target.id,
                     [..] if matches.iter().any(|target| target.id == task_id) => {
-                        return Err("A task cannot review itself".into());
+                        return Err(crate::i18n::translate(
+                            "workspace.shape_parse.a-task-cannot-review-itself",
+                            "A task cannot review itself",
+                        ));
                     }
                     [] => return Err(format!("Unknown review target task: {raw_value}")),
                     _ => return Err(format!("Ambiguous review target task: {raw_value}")),
@@ -447,7 +478,10 @@ pub(crate) fn parse_plan_task_edit(
         _ => return Err(format!("Ambiguous proposed role: {role}")),
     };
     if criterion_ids.is_empty() {
-        return Err("At least one criterion= entry is required".into());
+        return Err(crate::i18n::translate(
+            "workspace.shape_parse.at-least-one-criterion-entry-is-required",
+            "At least one criterion= entry is required",
+        ));
     }
     task.title = title;
     task.description = description.unwrap_or_default();
@@ -486,12 +520,18 @@ pub(crate) fn remove_plan_task(
     task_id: dragent_workspace_model::PlanTaskId,
 ) -> Result<(), String> {
     if plan.tasks.len() <= 1 {
-        return Err("A plan must retain at least one task".into());
+        return Err(crate::i18n::translate(
+            "workspace.shape_parse.a-plan-must-retain-at-least-one-task",
+            "A plan must retain at least one task",
+        ));
     }
     let previous_len = plan.tasks.len();
     plan.tasks.retain(|task| task.id != task_id);
     if plan.tasks.len() == previous_len {
-        return Err("The plan task is no longer available".into());
+        return Err(crate::i18n::translate(
+            "workspace.shape_parse.the-plan-task-is-no-longer-available",
+            "The plan task is no longer available",
+        ));
     }
     for task in &mut plan.tasks {
         task.depends_on.retain(|dependency| *dependency != task_id);

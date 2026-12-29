@@ -73,7 +73,7 @@ pub(crate) fn fetch(org: &str) -> Result<(Vec<TeamAutomation>, Allowance), Strin
         .get(&base(org), 20)
         .map_err(|error| error.user_message())?;
     let listed: ListResponse = serde_json::from_value(value)
-        .map_err(|error| format!("Unexpected automations response: {error}"))?;
+        .map_err(|error| { let detail = error.to_string(); crate::i18n::translate_fmt("automations.team.unexpected-response", "Unexpected automations response: {error}", &[("error", &detail)]) })?;
     Ok((listed.automations, listed.allowance))
 }
 

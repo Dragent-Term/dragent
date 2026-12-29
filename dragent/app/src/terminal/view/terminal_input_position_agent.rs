@@ -86,7 +86,7 @@ impl TerminalView {
             || self.cli_agent_owns_input()
     }
 
-    fn cli_agent_owns_input(&self) -> bool {
+    pub(crate) fn cli_agent_owns_input(&self) -> bool {
         self.remote_ai_tool.is_some()
             || self
                 .current_running_command

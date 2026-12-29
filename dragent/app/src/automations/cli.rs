@@ -139,9 +139,9 @@ fn parse(args: &[String]) -> Result<Flags, String> {
                 Failure::new(
                     Status::InvalidInput,
                     "missing_value",
-                    format!("--{name} needs a value"),
+                    crate::i18n::translate_fmt("automations.cli.missing-value", "--{name} needs a value", &[("name", name)]),
                 )
-                .next(format!("Pass --{name} VALUE."))
+                .next(crate::i18n::translate_fmt("automations.cli.missing-value-next", "Pass --{name} VALUE.", &[("name", name)]))
                 .encode()
             })?;
             flags.values.push((name.to_string(), value.clone()));
@@ -176,8 +176,8 @@ impl Flags {
             .get(index)
             .map(String::as_str)
             .ok_or_else(|| {
-                Failure::new(Status::InvalidInput, "missing_id", "missing automation id")
-                    .next("Pass an automation id from `dragent automations list`.")
+                Failure::new(Status::InvalidInput, "missing_id", crate::i18n::translate("automations.cli.missing-automation-id", "missing automation id"))
+                    .next(crate::i18n::translate("automations.cli.missing-automation-id-next", "Pass an automation id from `dragent automations list`."))
                     .encode()
             })
     }
@@ -204,39 +204,39 @@ fn failed(code: &str, message: impl Into<String>, next: impl Into<String>) -> St
 fn definition_failure(error: &dragent_automations::DefinitionError) -> String {
     use dragent_automations::DefinitionError as E;
     let (code, next) = match error {
-        E::NameRequired => ("name_required", "Give the automation a name with --name."),
+        E::NameRequired => ("name_required", crate::i18n::translate("automations.cli.def-name-required.next", "Give the automation a name with --name.")),
         E::PromptRequired => (
             "prompt_required",
-            "Write the prompt with --prompt or --prompt-file.",
+            crate::i18n::translate("automations.cli.def-prompt-required.next", "Write the prompt with --prompt or --prompt-file."),
         ),
         E::AgentRequired => (
             "agent_required",
-            "Choose an agent with --agent (see `dragent agents list`).",
+            crate::i18n::translate("automations.cli.def-agent-required.next", "Choose an agent with --agent (see `dragent agents list`)."),
         ),
         E::ServiceRequired => (
             "service_required",
-            "Choose the service to watch with --watch.",
+            crate::i18n::translate("automations.cli.def-service-required.next", "Choose the service to watch with --watch."),
         ),
-        E::ProjectRequired => ("project_required", "Pass --project PATH or --session."),
-        E::BranchRequired => ("branch_required", "Pass --branch for --workspace branch."),
+        E::ProjectRequired => ("project_required", crate::i18n::translate("automations.cli.def-project-required.next", "Pass --project PATH or --session.")),
+        E::BranchRequired => ("branch_required", crate::i18n::translate("automations.cli.def-branch-required.next", "Pass --branch for --workspace branch.")),
         E::TimeZone(_) => (
             "invalid_timezone",
-            "Use an IANA zone like America/New_York or Africa/Lagos.",
+            crate::i18n::translate("automations.cli.def-invalid-timezone.next", "Use an IANA zone like America/New_York or Africa/Lagos."),
         ),
         E::Schedule(_) => (
             "invalid_schedule",
-            "Use five fields: minute hour day month weekday, e.g. \"0 9 * * 1-5\".",
+            crate::i18n::translate("automations.cli.five-fields-next", "Use five fields: minute hour day month weekday, e.g. \"0 9 * * 1-5\"."),
         ),
-        E::Retries(_) => ("invalid_retries", "Use --max-retries 0 to 10."),
+        E::Retries(_) => ("invalid_retries", crate::i18n::translate("automations.cli.def-invalid-retries.next", "Use --max-retries 0 to 10.")),
         E::RetryDelay(_) => (
             "invalid_retry_delay",
-            "Use --retry-delay 10 to 86400 seconds.",
+            crate::i18n::translate("automations.cli.def-invalid-retry-delay.next", "Use --retry-delay 10 to 86400 seconds."),
         ),
-        E::Retention(_) => ("invalid_retention", "Use --retention 1 to 1000."),
-        E::MissedPolicy(_) => ("invalid_missed_policy", "Use --missed skip or catch-up."),
+        E::Retention(_) => ("invalid_retention", crate::i18n::translate("automations.cli.def-invalid-retention.next", "Use --retention 1 to 1000.")),
+        E::MissedPolicy(_) => ("invalid_missed_policy", crate::i18n::translate("automations.cli.def-invalid-missed-policy.next", "Use --missed skip or catch-up.")),
         E::OverlapPolicy(_) => (
             "invalid_overlap_policy",
-            "Use --overlap skip, queue or allow.",
+            crate::i18n::translate("automations.cli.def-invalid-overlap-policy.next", "Use --overlap skip, queue or allow."),
         ),
     };
     invalid_input(code, error.to_string(), next)
@@ -247,8 +247,8 @@ fn open_store() -> Result<Store, String> {
     Store::open(&path).map_err(|error| {
         failed(
             "store_unavailable",
-            format!("couldn't open {}: {error:#}", path.display()),
-            "Check the organisation folder is writable, then try again.",
+            crate::i18n::translate_fmt("automations.cli.store-open-message", "couldn't open {path}: {error}", &[("path", &path.display().to_string()), ("error", &format!("{error:#}"))]),
+            crate::i18n::translate("automations.cli.store-open-next", "Check the organisation folder is writable, then try again."),
         )
     })
 }
@@ -284,7 +284,7 @@ fn find(store: &Store, id: &str) -> Result<Automation, String> {
     // Accept a unique id prefix, as printed by `list`.
     let matches: Vec<Automation> = store
         .list_automations()
-        .map_err(|error| failed("store_unavailable", format!("{error:#}"), "Try again."))?
+        .map_err(|error| failed("store_unavailable", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again.")))?
         .into_iter()
         .filter(|automation| automation.id.starts_with(id))
         .collect();
@@ -292,13 +292,13 @@ fn find(store: &Store, id: &str) -> Result<Automation, String> {
         1 => Ok(matches.into_iter().next().unwrap()),
         0 => Err(invalid_target(
             "no_automation",
-            format!("no automation {id}"),
-            "List automations with `dragent automations list`, then use a current id.",
+            crate::i18n::translate_fmt("automations.cli.no-automation", "no automation {id}", &[("id", &format!("{id}"))]),
+            crate::i18n::translate("automations.cli.no-automation-next", "List automations with `dragent automations list`, then use a current id."),
         )),
         _ => Err(invalid_target(
             "ambiguous_id",
-            format!("{id} matches several automations; use more of the id"),
-            "List automations with `dragent automations list`, then use a longer prefix.",
+            crate::i18n::translate_fmt("automations.cli.ambiguous-automation", "{id} matches several automations; use more of the id", &[("id", &format!("{id}"))]),
+            crate::i18n::translate("automations.cli.ambiguous-automation-next", "List automations with `dragent automations list`, then use a longer prefix."),
         )),
     }
 }
@@ -307,18 +307,18 @@ fn find_run(store: &Store, id: &str) -> Result<dragent_automations::Run, String>
     // The full id, or a unique prefix of it as printed by `runs`.
     let mut runs = store
         .runs_matching(id)
-        .map_err(|error| failed("store_unavailable", format!("{error:#}"), "Try again."))?;
+        .map_err(|error| failed("store_unavailable", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again.")))?;
     match runs.len() {
         1 => Ok(runs.remove(0)),
         0 => Err(invalid_target(
             "no_run",
-            format!("no run {id}"),
-            "List runs with `dragent automations runs <automation-id>`, then use a current run id.",
+            crate::i18n::translate_fmt("automations.cli.no-run", "no run {id}", &[("id", &format!("{id}"))]),
+            crate::i18n::translate("automations.cli.no-run-next", "List runs with `dragent automations runs <automation-id>`, then use a current run id."),
         )),
         _ => Err(invalid_target(
             "ambiguous_id",
-            format!("{id} matches several runs; use more of the id"),
-            "Use a longer prefix of the run id.",
+            crate::i18n::translate_fmt("automations.cli.ambiguous-run", "{id} matches several runs; use more of the id", &[("id", &format!("{id}"))]),
+            crate::i18n::translate("automations.cli.ambiguous-run-next", "Use a longer prefix of the run id."),
         )),
     }
 }
@@ -385,10 +385,10 @@ fn approval_note(automation: &Automation) -> Option<String> {
     let agent = super::executor::prompt_agent(&automation.agent)?;
     let settings = crate::setup::UiSettings::load();
     (!super::executor::runs_unattended(agent, &settings)).then(|| {
-        format!(
-            "Note: {} may stop to ask for approval during a run, and runs are unattended. \
-             Its command in Settings → Agents needs its skip-approval option for it to work on its own.",
-            agent.label()
+        crate::i18n::translate_fmt(
+            "automations.cli.approval-note",
+            "Note: {agent} may stop to ask for approval during a run, and runs are unattended. Its command in Settings → Agents needs its skip-approval option for it to work on its own.",
+            &[("agent", agent.label())],
         )
     })
 }
@@ -438,7 +438,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
         switches: flags.switches.clone(),
     };
     if command == "help" {
-        return Ok(HELP.trim_end().to_string());
+        return Ok(crate::i18n::translate("automations.cli.help", HELP.trim_end()).trim_end().to_string());
     }
     let as_json = rest.on("json");
     if command == "preview" && rest.value("schedule").is_some() {
@@ -451,7 +451,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             let scheduler = scheduler(&store);
             let automations: Vec<Automation> = store
                 .list_automations()
-                .map_err(|error| failed("store_unavailable", format!("{error:#}"), "Try again."))?
+                .map_err(|error| failed("store_unavailable", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again.")))?
                 .into_iter()
                 .filter(|automation| scheduler.owns(automation))
                 .collect();
@@ -465,13 +465,13 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
                 .collect();
             if let Some(output) = crate::cli::presentation::records(
                 &records,
-                "No automations yet. Create one with dragent automations create.",
+                crate::i18n::intern_label(crate::i18n::translate("automations.cli.no-automations", "No automations yet. Create one with dragent automations create.")),
             ) {
                 return Ok(output);
             }
             if automations.is_empty() {
                 return Ok(
-                    "No automations yet. Create one with `dragent automations create`.".into(),
+                    crate::i18n::translate("automations.cli.no-automations-plain", "No automations yet. Create one with `dragent automations create`.").into(),
                 );
             }
             let lines: Vec<String> = automations
@@ -502,7 +502,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             let scheduler = scheduler(&store);
             let owned = store
                 .list_automations()
-                .map_err(|error| failed("store_unavailable", format!("{error:#}"), "Try again."))?
+                .map_err(|error| failed("store_unavailable", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again.")))?
                 .into_iter()
                 .filter(|automation| scheduler.owns(automation))
                 .count();
@@ -512,8 +512,8 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             {
                 return Err(failed(
                     "plan_limit",
-                    super::LIMIT_MESSAGE,
-                    "Upgrade to Pro for unlimited automations, or delete one you no longer need.",
+                    crate::i18n::translate("automations.limit.message", super::LIMIT_MESSAGE),
+                    crate::i18n::translate("automations.cli.plan-limit-next", "Upgrade to Pro for unlimited automations, or delete one you no longer need."),
                 ));
             }
             let mut automation = Automation::new(
@@ -546,13 +546,13 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             if enable {
                 let scheduler = scheduler(&store);
                 let all = store.list_automations().map_err(|error| {
-                    failed("store_unavailable", format!("{error:#}"), "Try again.")
+                    failed("store_unavailable", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again."))
                 })?;
                 if !scheduler.runnable(all.iter()).contains(&automation.id) {
                     return Err(failed(
                         "plan_limit",
-                        super::LIMIT_MESSAGE,
-                        "Upgrade to Pro for unlimited automations, or delete one you no longer need.",
+                        crate::i18n::translate("automations.limit.message", super::LIMIT_MESSAGE),
+                        crate::i18n::translate("automations.cli.plan-limit-next", "Upgrade to Pro for unlimited automations, or delete one you no longer need."),
                     ));
                 }
             }
@@ -560,42 +560,43 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             automation.revision = automation.revision.saturating_add(1);
             let name = automation.name.clone();
             save(&store, automation, PromptSource::Agent, false)?;
-            Ok(format!(
-                "{name} {}.",
-                if enable { "resumed" } else { "paused" }
-            ))
+            Ok(if enable {
+                crate::i18n::translate_fmt("automations.cli.resumed", "{name} resumed.", &[("name", &name)])
+            } else {
+                crate::i18n::translate_fmt("automations.cli.paused", "{name} paused.", &[("name", &name)])
+            })
         }
         "delete" => {
             let automation = find(&store, rest.id(0)?)?;
             store
                 .delete_automation(&automation.id)
-                .map_err(|error| failed("store_unavailable", format!("{error:#}"), "Try again."))?;
+                .map_err(|error| failed("store_unavailable", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again.")))?;
             super::team::queue_delete(&store, &automation.id);
-            Ok(format!("Deleted {}.", automation.name))
+            Ok(crate::i18n::translate_fmt("automations.cli.deleted", "Deleted {name}.", &[("name", &automation.name)]))
         }
         "run" => {
             let automation = find(&store, rest.id(0)?)?;
             if !automation.enabled {
                 return Err(invalid_input(
                     "automation_paused",
-                    "the automation is paused; resume it first",
-                    "Resume it with `dragent automations resume ID`, then run it.",
+                    crate::i18n::translate("automations.cli.automation-paused", "the automation is paused; resume it first"),
+                    crate::i18n::translate("automations.cli.automation-paused-next", "Resume it with `dragent automations resume ID`, then run it."),
                 ));
             }
             let scheduler = scheduler(&store);
             let all = store
                 .list_automations()
-                .map_err(|error| failed("store_unavailable", format!("{error:#}"), "Try again."))?;
+                .map_err(|error| failed("store_unavailable", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again.")))?;
             if !scheduler.runnable(all.iter()).contains(&automation.id) {
                 return Err(failed(
                     "plan_limit",
-                    super::LIMIT_MESSAGE,
-                    "Upgrade to Pro for unlimited automations, or delete one you no longer need.",
+                    crate::i18n::translate("automations.limit.message", super::LIMIT_MESSAGE),
+                    crate::i18n::translate("automations.cli.plan-limit-next", "Upgrade to Pro for unlimited automations, or delete one you no longer need."),
                 ));
             }
             let run = scheduler
                 .run_now(&store, &automation)
-                .map_err(|error| failed("queue_failed", format!("{error:#}"), "Try again."))?;
+                .map_err(|error| failed("queue_failed", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again.")))?;
             if as_json {
                 return Ok(pretty(serde_json::json!({
                     "status": "accepted",
@@ -603,10 +604,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
                     "automation_id": automation.id,
                 })));
             }
-            Ok(format!(
-                "Queued a run of {} ({}). It starts within seconds while Dragent is open.",
-                automation.name, run.id
-            ))
+            Ok(crate::i18n::translate_fmt("automations.cli.queued-run", "Queued a run of {name} ({id}). It starts within seconds while Dragent is open.", &[("name", &automation.name), ("id", &run.id)]))
         }
         "run-get" | "run_get" | "show-run" => {
             let id = rest.id(0)?;
@@ -636,8 +634,8 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
                     value.parse::<usize>().map_err(|_| {
                         invalid_input(
                             "invalid_limit",
-                            format!("--limit takes a number, not “{value}”"),
-                            "Pass --limit N, e.g. --limit 10.",
+                            crate::i18n::translate_fmt("automations.cli.invalid-limit", "--limit takes a number, not “{value}”", &[("value", value)]),
+                            crate::i18n::translate("automations.cli.invalid-limit-next", "Pass --limit N, e.g. --limit 10."),
                         )
                     })
                 })
@@ -646,19 +644,19 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
                 .min(1000);
             let runs = store
                 .list_runs(&automation.id, RunFilter::All, None, limit)
-                .map_err(|error| failed("store_unavailable", format!("{error:#}"), "Try again."))?;
+                .map_err(|error| failed("store_unavailable", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again.")))?;
             if as_json {
                 return Ok(pretty(serde_json::to_value(&runs).unwrap_or_default()));
             }
             let records = serde_json::to_value(&runs).unwrap_or_default();
             if let Some(output) = crate::cli::presentation::records(
                 records.as_array().map(Vec::as_slice).unwrap_or_default(),
-                "No runs yet.",
+                crate::i18n::intern_label(crate::i18n::translate("automations.history.empty", "No runs yet.")),
             ) {
                 return Ok(output);
             }
             if runs.is_empty() {
-                return Ok("No runs yet.".into());
+                return Ok(crate::i18n::translate("automations.history.empty", "No runs yet."));
             }
             Ok(runs
                 .iter()
@@ -705,7 +703,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
                 "get" => Ok(automation.prompt),
                 "history" => {
                     let versions = store.prompt_versions(&automation.id).map_err(|error| {
-                        failed("store_unavailable", format!("{error:#}"), "Try again.")
+                        failed("store_unavailable", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again."))
                     })?;
                     if as_json {
                         let list: Vec<_> = versions
@@ -733,8 +731,8 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
                     automation.prompt = prompt_from(&rest)?.ok_or_else(|| {
                         invalid_input(
                             "missing_prompt",
-                            "give the prompt with --prompt or --file",
-                            "Pass --prompt TEXT or --file PATH.",
+                            crate::i18n::translate("automations.cli.missing-prompt", "give the prompt with --prompt or --file"),
+                            crate::i18n::translate("automations.cli.missing-prompt-next", "Pass --prompt TEXT or --file PATH."),
                         )
                     })?;
                     automation.revision = automation.revision.saturating_add(1);
@@ -742,8 +740,8 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
                 }
                 other => Err(invalid_input(
                     "unknown_prompt_command",
-                    format!("unknown prompt command {other}"),
-                    "Use prompt get, prompt set or prompt history.",
+                    crate::i18n::translate_fmt("automations.cli.unknown-prompt-command", "unknown prompt command {other}", &[("other", &format!("{other}"))]),
+                    crate::i18n::translate("automations.cli.unknown-prompt-command-next", "Use prompt get, prompt set or prompt history."),
                 )),
             }
         }
@@ -751,8 +749,8 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             let project = rest.positional.first().map(PathBuf::from).ok_or_else(|| {
                 invalid_input(
                     "missing_project",
-                    "missing project path",
-                    "Pass a project path, e.g. `dragent automations copy-files /path/to/repo`.",
+                    crate::i18n::translate("automations.cli.missing-project-path", "missing project path"),
+                    crate::i18n::translate("automations.cli.missing-project-path-next", "Pass a project path, e.g. `dragent automations copy-files /path/to/repo`."),
                 )
             })?;
             let project = project.canonicalize().unwrap_or(project);
@@ -765,18 +763,18 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
                 store
                     .set_copy_patterns(&project, &patterns)
                     .map_err(|error| {
-                        failed("store_unavailable", format!("{error:#}"), "Try again.")
+                        failed("store_unavailable", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again."))
                     })?;
             }
             Ok(store
                 .copy_patterns(&project)
-                .map_err(|error| failed("store_unavailable", format!("{error:#}"), "Try again."))?
+                .map_err(|error| failed("store_unavailable", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again.")))?
                 .join("\n"))
         }
         other => Err(invalid_input(
             "unknown_command",
-            format!("unknown command {other}. Run `dragent automations help`."),
-            "`dragent capabilities --json` lists every command this build has.",
+            crate::i18n::translate_fmt("automations.cli.unknown-command", "unknown command {other}. Run `dragent automations help`.", &[("other", &format!("{other}"))]),
+            crate::i18n::translate("automations.cli.unknown-command-next", "`dragent capabilities --json` lists every command this build has."),
         )),
     }
 }
@@ -786,8 +784,8 @@ fn prompt_from(flags: &Flags) -> Result<Option<String>, String> {
         return std::fs::read_to_string(file).map(Some).map_err(|error| {
             invalid_input(
                 "unreadable_prompt_file",
-                format!("couldn't read {file}: {error}"),
-                "Check the path, then try again.",
+                crate::i18n::translate_fmt("automations.cli.unreadable-prompt-file", "couldn't read {file}: {error}", &[("file", &format!("{file}")), ("error", &error.to_string())]),
+                crate::i18n::translate("automations.cli.check-path-next", "Check the path, then try again."),
             )
         });
     }
@@ -825,8 +823,8 @@ fn parse_from_ms(value: Option<&str>) -> Result<i64, String> {
         .map_err(|_| {
             invalid_input(
                 "invalid_from",
-                format!("--from takes an RFC3339 time or milliseconds, not “{value}”"),
-                "Pass e.g. --from 2026-03-08T00:00:00Z.",
+                crate::i18n::translate_fmt("automations.cli.invalid-from", "--from takes an RFC3339 time or milliseconds, not “{value}”", &[("value", value)]),
+                crate::i18n::translate("automations.cli.invalid-from-next", "Pass e.g. --from 2026-03-08T00:00:00Z."),
             )
         })
 }
@@ -841,8 +839,8 @@ fn preview(store: Option<&Store>, flags: &Flags, as_json: bool) -> Result<String
             value.parse::<usize>().map_err(|_| {
                 invalid_input(
                     "invalid_count",
-                    format!("--count takes a number, not “{value}”"),
-                    "Pass --count N, e.g. --count 5.",
+                    crate::i18n::translate_fmt("automations.cli.invalid-count", "--count takes a number, not “{value}”", &[("value", value)]),
+                    crate::i18n::translate("automations.cli.invalid-count-next", "Pass --count N, e.g. --count 5."),
                 )
             })
         })
@@ -851,8 +849,8 @@ fn preview(store: Option<&Store>, flags: &Flags, as_json: bool) -> Result<String
     if count == 0 || count > 100 {
         return Err(invalid_input(
             "invalid_count",
-            "--count takes 1 to 100",
-            "Pass --count N, e.g. --count 5.",
+            crate::i18n::translate("automations.cli.count-range", "--count takes 1 to 100"),
+            crate::i18n::translate("automations.cli.invalid-count-next", "Pass --count N, e.g. --count 5."),
         ));
     }
     let from_ms = parse_from_ms(flags.value("from"))?;
@@ -862,8 +860,8 @@ fn preview(store: Option<&Store>, flags: &Flags, as_json: bool) -> Result<String
         let zone: dragent_automations::Tz = zone_name.parse().map_err(|_| {
             invalid_input(
                 "invalid_timezone",
-                format!("{zone_name} isn't a time zone this app knows."),
-                "Use an IANA zone like America/New_York or Africa/Lagos.",
+                crate::i18n::translate_fmt("automations.cli.unknown-zone", "{zone} isn't a time zone this app knows.", &[("zone", &zone_name)]),
+                crate::i18n::translate("automations.cli.zone-next-iana", "Use an IANA zone like America/New_York or Africa/Lagos."),
             )
         })?;
         let runs =
@@ -872,7 +870,7 @@ fn preview(store: Option<&Store>, flags: &Flags, as_json: bool) -> Result<String
                     invalid_input(
                         "invalid_schedule",
                         message,
-                        "Use five fields: minute hour day month weekday, e.g. \"0 9 * * 1-5\".",
+                        crate::i18n::translate("automations.cli.five-fields-next", "Use five fields: minute hour day month weekday, e.g. \"0 9 * * 1-5\"."),
                     )
                 })?;
         if as_json {
@@ -892,15 +890,15 @@ fn preview(store: Option<&Store>, flags: &Flags, as_json: bool) -> Result<String
             .map(|at| format_preview_time(*at, &zone))
             .collect();
         if lines.is_empty() {
-            return Ok("The schedule never runs.".into());
+            return Ok(crate::i18n::translate("automations.cli.schedule-never-runs", "The schedule never runs."));
         }
         return Ok(lines.join("\n"));
     }
     let id = flags.positional.first().map(String::as_str).ok_or_else(|| {
         invalid_input(
             "missing_schedule",
-            "preview needs an automation id or --schedule",
-            "Pass an automation id, or preview a candidate with --schedule \"0 9 * * *\" --timezone ZONE.",
+            crate::i18n::translate("automations.cli.preview-missing", "preview needs an automation id or --schedule"),
+            crate::i18n::translate("automations.cli.preview-missing-next", "Pass an automation id, or preview a candidate with --schedule \"0 9 * * *\" --timezone ZONE."),
         )
     })?;
     let automation = match store {
@@ -911,8 +909,8 @@ fn preview(store: Option<&Store>, flags: &Flags, as_json: bool) -> Result<String
     let zone: dragent_automations::Tz = zone_name.parse().map_err(|_| {
         invalid_input(
             "invalid_timezone",
-            format!("{zone_name} isn't a time zone this app knows."),
-            "Fix the automation's timezone with `dragent automations update ID --timezone ZONE`.",
+            crate::i18n::translate_fmt("automations.cli.unknown-zone", "{zone} isn't a time zone this app knows.", &[("zone", &zone_name)]),
+            crate::i18n::translate("automations.cli.zone-next-fix", "Fix the automation's timezone with `dragent automations update ID --timezone ZONE`."),
         )
     })?;
     let runs = dragent_automations::scheduler::preview_schedule(
@@ -925,7 +923,7 @@ fn preview(store: Option<&Store>, flags: &Flags, as_json: bool) -> Result<String
         invalid_input(
             "invalid_schedule",
             message,
-            "Fix the schedule with `dragent automations update ID --schedule CRON`.",
+            crate::i18n::translate("automations.cli.fix-schedule-next", "Fix the schedule with `dragent automations update ID --schedule CRON`."),
         )
     })?;
     if as_json {
@@ -946,7 +944,7 @@ fn preview(store: Option<&Store>, flags: &Flags, as_json: bool) -> Result<String
         .map(|at| format_preview_time(*at, &zone))
         .collect();
     if lines.is_empty() {
-        return Ok("The schedule never runs.".into());
+        return Ok(crate::i18n::translate("automations.cli.schedule-never-runs", "The schedule never runs."));
     }
     Ok(lines.join("\n"))
 }
@@ -966,8 +964,8 @@ fn cancel_run(store: &Store, id: &str, as_json: bool) -> Result<String, String> 
                 _ => {
                     return Err(invalid_target(
                         "nothing_to_cancel",
-                        format!("{} has no planned run to cancel", automation.name),
-                        "List runs with `dragent automations runs ID` and cancel one by its run id.",
+                        crate::i18n::translate_fmt("automations.cli.nothing-to-cancel", "{name} has no planned run to cancel", &[("name", &automation.name)]),
+                        crate::i18n::translate("automations.cli.nothing-to-cancel-next", "List runs with `dragent automations runs ID` and cancel one by its run id."),
                     ))
                 }
             }
@@ -977,7 +975,7 @@ fn cancel_run(store: &Store, id: &str, as_json: bool) -> Result<String, String> 
     let scheduler = scheduler(store);
     match scheduler
         .cancel(store, &run.id, now_ms())
-        .map_err(|error| failed("cancel_failed", format!("{error:#}"), "Try again."))?
+        .map_err(|error| failed("cancel_failed", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again.")))?
     {
         Some(cancelled) => {
             if as_json {
@@ -987,16 +985,12 @@ fn cancel_run(store: &Store, id: &str, as_json: bool) -> Result<String, String> 
                     "run_status": cancelled.status.as_str(),
                 })));
             }
-            Ok(format!(
-                "Cancelled {} ({}).",
-                cancelled.id,
-                cancelled.status.as_str()
-            ))
+            Ok(crate::i18n::translate_fmt("automations.cli.cancelled", "Cancelled {id} ({status}).", &[("id", &cancelled.id), ("status", cancelled.status.as_str())]))
         }
         None => Err(invalid_target(
             "run_not_cancellable",
-            "The run already finished; only scheduled, queued or starting runs can be cancelled",
-            "List runs with `dragent automations runs <automation-id>` to pick a current one.",
+            crate::i18n::translate("automations.cli.run-not-cancellable", "The run already finished; only scheduled, queued or starting runs can be cancelled"),
+            crate::i18n::translate("automations.cli.run-not-cancellable-next", "List runs with `dragent automations runs <automation-id>` to pick a current one."),
         )),
     }
 }
@@ -1062,8 +1056,8 @@ fn apply(automation: &mut Automation, flags: &Flags) -> Result<(), String> {
                 .collect();
             return Err(invalid_input(
                 "unknown_agent",
-                format!("unknown agent {agent}. Use one of: {}", known.join(", ")),
-                "See `dragent agents list` for agents this computer can start.",
+                crate::i18n::translate_fmt("automations.cli.unknown-agent", "unknown agent {agent}. Use one of: {known}", &[("agent", &format!("{agent}")), ("known", &known.join(", "))]),
+                crate::i18n::translate("automations.cli.unknown-agent-next", "See `dragent agents list` for agents this computer can start."),
             ));
         }
         automation.agent = agent.to_string();
@@ -1072,8 +1066,8 @@ fn apply(automation: &mut Automation, flags: &Flags) -> Result<(), String> {
         automation.missed_policy = MissedPolicy::parse(missed).ok_or_else(|| {
             invalid_input(
                 "invalid_missed_policy",
-                format!("--missed is skip or catch-up, not “{missed}”"),
-                "Pass --missed skip or --missed catch-up.",
+                crate::i18n::translate_fmt("automations.cli.invalid-missed", "--missed is skip or catch-up, not “{missed}”", &[("missed", &format!("{missed}"))]),
+                crate::i18n::translate("automations.cli.invalid-missed-next", "Pass --missed skip or --missed catch-up."),
             )
         })?;
     }
@@ -1081,8 +1075,8 @@ fn apply(automation: &mut Automation, flags: &Flags) -> Result<(), String> {
         automation.overlap_policy = OverlapPolicy::parse(overlap).ok_or_else(|| {
             invalid_input(
                 "invalid_overlap_policy",
-                format!("--overlap is skip, queue or allow, not “{overlap}”"),
-                "Pass --overlap skip, queue or allow.",
+                crate::i18n::translate_fmt("automations.cli.invalid-overlap", "--overlap is skip, queue or allow, not “{overlap}”", &[("overlap", &format!("{overlap}"))]),
+                crate::i18n::translate("automations.cli.invalid-overlap-next", "Pass --overlap skip, queue or allow."),
             )
         })?;
     }
@@ -1090,8 +1084,8 @@ fn apply(automation: &mut Automation, flags: &Flags) -> Result<(), String> {
         automation.max_retries = retries.parse().map_err(|_| {
             invalid_input(
                 "invalid_retries",
-                format!("--max-retries takes 0 to 10, not “{retries}”"),
-                "Pass --max-retries N, e.g. --max-retries 3.",
+                crate::i18n::translate_fmt("automations.cli.invalid-retries-value", "--max-retries takes 0 to 10, not “{retries}”", &[("retries", &format!("{retries}"))]),
+                crate::i18n::translate("automations.cli.invalid-retries-value-next", "Pass --max-retries N, e.g. --max-retries 3."),
             )
         })?;
     }
@@ -1099,8 +1093,8 @@ fn apply(automation: &mut Automation, flags: &Flags) -> Result<(), String> {
         automation.retry_delay_secs = delay.parse().map_err(|_| {
             invalid_input(
                 "invalid_retry_delay",
-                format!("--retry-delay takes seconds (10-86400), not “{delay}”"),
-                "Pass --retry-delay SECS, e.g. --retry-delay 300.",
+                crate::i18n::translate_fmt("automations.cli.invalid-retry-delay-value", "--retry-delay takes seconds (10-86400), not “{delay}”", &[("delay", &format!("{delay}"))]),
+                crate::i18n::translate("automations.cli.invalid-retry-delay-value-next", "Pass --retry-delay SECS, e.g. --retry-delay 300."),
             )
         })?;
     }
@@ -1108,8 +1102,8 @@ fn apply(automation: &mut Automation, flags: &Flags) -> Result<(), String> {
         automation.run_retention = keep.parse().map_err(|_| {
             invalid_input(
                 "invalid_retention",
-                format!("--retention takes 1 to 1000, not “{keep}”"),
-                "Pass --retention N, e.g. --retention 100.",
+                crate::i18n::translate_fmt("automations.cli.invalid-retention-value", "--retention takes 1 to 1000, not “{keep}”", &[("keep", &format!("{keep}"))]),
+                crate::i18n::translate("automations.cli.invalid-retention-value-next", "Pass --retention N, e.g. --retention 100."),
             )
         })?;
     }
@@ -1120,15 +1114,15 @@ fn apply(automation: &mut Automation, flags: &Flags) -> Result<(), String> {
         if crate::remote_fs::resolve(&project).is_some() {
             return Err(invalid_input(
                 "remote_project",
-                format!("{}: {}", project.display(), super::REMOTE_PROJECT_MESSAGE),
-                "Choose a project on this computer.",
+                crate::i18n::translate_fmt("automations.cli.remote-project", "{path}: {message}", &[("path", &project.display().to_string()), ("message", &crate::i18n::translate("automations.remote-project.message", super::REMOTE_PROJECT_MESSAGE))]),
+                crate::i18n::translate("automations.cli.choose-local-project-next", "Choose a project on this computer."),
             ));
         }
         if !project.is_dir() {
             return Err(invalid_input(
                 "missing_project",
-                format!("{} isn't a folder", project.display()),
-                "Pass --project PATH to a folder on this computer, or --session.",
+                crate::i18n::translate_fmt("automations.cli.not-a-folder", "{path} isn't a folder", &[("path", &project.display().to_string())]),
+                crate::i18n::translate("automations.cli.not-a-folder-next", "Pass --project PATH to a folder on this computer, or --session."),
             ));
         }
         automation.project_root = project;
@@ -1145,8 +1139,8 @@ fn apply(automation: &mut Automation, flags: &Flags) -> Result<(), String> {
             let branch = flags.value("branch").ok_or_else(|| {
                 invalid_input(
                     "missing_branch",
-                    "--workspace branch needs --branch",
-                    "Pass --workspace branch --branch NAME.",
+                    crate::i18n::translate("automations.cli.branch-needed", "--workspace branch needs --branch"),
+                    crate::i18n::translate("automations.cli.branch-needed-next", "Pass --workspace branch --branch NAME."),
                 )
             })?;
             automation.workspace = WorkspaceMode::ExistingBranch {
@@ -1161,8 +1155,8 @@ fn apply(automation: &mut Automation, flags: &Flags) -> Result<(), String> {
         Some(other) => {
             return Err(invalid_input(
                 "unknown_workspace",
-                format!("unknown workspace kind {other} (new, branch, pinned)"),
-                "Use --workspace new, branch or pinned.",
+                crate::i18n::translate_fmt("automations.cli.unknown-workspace", "unknown workspace kind {other} (new, branch, pinned)", &[("other", &format!("{other}"))]),
+                crate::i18n::translate("automations.cli.unknown-workspace-next", "Use --workspace new, branch or pinned."),
             ))
         }
         None => {
@@ -1197,8 +1191,8 @@ fn apply(automation: &mut Automation, flags: &Flags) -> Result<(), String> {
         let provider = crate::integrations::tools::provider(service).ok_or_else(|| {
             invalid_input(
                 "unknown_service",
-                format!("unknown service “{service}” (see `dragent integrations list`)"),
-                "See `dragent integrations list` for connected services.",
+                crate::i18n::translate_fmt("automations.cli.unknown-service", "unknown service “{service}” (see `dragent integrations list`)", &[("service", &format!("{service}"))]),
+                crate::i18n::translate("automations.cli.unknown-service-next", "See `dragent integrations list` for connected services."),
             )
         })?;
         automation.watch = Some(dragent_automations::Watch {
@@ -1214,15 +1208,15 @@ fn apply(automation: &mut Automation, flags: &Flags) -> Result<(), String> {
         let minutes: u32 = every.trim_end_matches('m').parse().map_err(|_| {
             invalid_input(
                 "invalid_check_every",
-                format!("--check-every takes minutes (5, 15, 30 or 60), not “{every}”"),
-                "Pass --check-every 5, 15, 30 or 60.",
+                crate::i18n::translate_fmt("automations.cli.invalid-check-every", "--check-every takes minutes (5, 15, 30 or 60), not “{every}”", &[("every", &format!("{every}"))]),
+                crate::i18n::translate("automations.cli.invalid-check-every-next", "Pass --check-every 5, 15, 30 or 60."),
             )
         })?;
         if minutes == 0 {
             return Err(invalid_input(
                 "invalid_check_every",
-                "--check-every takes at least 1 minute",
-                "Pass --check-every 5, 15, 30 or 60.",
+                crate::i18n::translate("automations.cli.check-every-minimum", "--check-every takes at least 1 minute"),
+                crate::i18n::translate("automations.cli.invalid-check-every-next", "Pass --check-every 5, 15, 30 or 60."),
             ));
         }
         automation.schedule = super::watch::interval_schedule(minutes);
@@ -1237,8 +1231,8 @@ fn apply(automation: &mut Automation, flags: &Flags) -> Result<(), String> {
         Some(other) => {
             return Err(invalid_input(
                 "invalid_services",
-                format!("--services is read or write, not “{other}”"),
-                "Pass --services read or --services write.",
+                crate::i18n::translate_fmt("automations.cli.invalid-services", "--services is read or write, not “{other}”", &[("other", &format!("{other}"))]),
+                crate::i18n::translate("automations.cli.invalid-services-next", "Pass --services read or --services write."),
             ))
         }
     }
@@ -1264,8 +1258,8 @@ fn save(
             if !Path::new(path).is_dir() {
                 return Err(invalid_input(
                     "missing_workspace",
-                    format!("{} doesn't exist", path.display()),
-                    "Pass a folder that exists, or leave --path off for a fresh folder per run.",
+                    crate::i18n::translate_fmt("automations.cli.workspace-missing", "{path} doesn't exist", &[("path", &path.display().to_string())]),
+                    crate::i18n::translate("automations.cli.workspace-missing-next", "Pass a folder that exists, or leave --path off for a fresh folder per run."),
                 ));
             }
         }
@@ -1276,18 +1270,16 @@ fn save(
     automation.updated_at_ms = now_ms();
     store
         .save_automation(&automation)
-        .map_err(|error| failed("store_unavailable", format!("{error:#}"), "Try again."))?;
+        .map_err(|error| failed("store_unavailable", format!("{error:#}"), crate::i18n::translate("automations.cli.try-again", "Try again.")))?;
     let _ = store.add_prompt_version(&automation.id, &automation.prompt, source, now_ms());
     if as_json {
         return Ok(pretty(json(&automation, store)));
     }
-    let mut saved = format!(
-        "Saved {} ({}): {}{}.",
-        automation.name,
-        automation.id,
-        describe(&automation),
-        if automation.enabled { "" } else { ", paused" }
-    );
+    let mut saved = if automation.enabled {
+        crate::i18n::translate_fmt("automations.cli.saved", "Saved {name} ({id}): {schedule}.", &[("name", &automation.name), ("id", &automation.id), ("schedule", &describe(&automation))])
+    } else {
+        crate::i18n::translate_fmt("automations.cli.saved-paused", "Saved {name} ({id}): {schedule}, paused.", &[("name", &automation.name), ("id", &automation.id), ("schedule", &describe(&automation))])
+    };
     if let Some(note) = approval_note(&automation) {
         saved.push_str("\n");
         saved.push_str(&note);
@@ -1305,6 +1297,8 @@ mod tests {
 
     #[test]
     fn options_apply_to_an_automation() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("en");
         let project = tempfile::tempdir().unwrap();
         let mut automation = Automation::new(
             "",
@@ -1478,6 +1472,31 @@ mod tests {
             (failure.status, failure.code.as_str()),
             (Status::InvalidInput, "invalid_timezone")
         );
+    }
+
+    #[test]
+    fn failure_codes_do_not_change_with_the_language() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("de");
+        let mut automation = Automation::new(
+            "Nightly",
+            PathBuf::from("/repo"),
+            "not a schedule",
+            "claude",
+            "Review",
+            WorkspaceMode::default(),
+            0,
+        );
+        let error = definition_failure(&automation.validate().unwrap_err());
+        let failure = Failure::decode(&error).expect("result contract failure");
+        assert_eq!(failure.status, Status::InvalidInput);
+        assert_eq!(failure.code, "invalid_schedule");
+        automation.schedule = "0 9 * * *".into();
+        automation.timezone = "Mars/Olympus".into();
+        let error = definition_failure(&automation.validate().unwrap_err());
+        let failure = Failure::decode(&error).expect("result contract failure");
+        assert_eq!(failure.code, "invalid_timezone");
+        crate::i18n::set_main_ui_language("en");
     }
 
     #[test]

@@ -12,7 +12,7 @@ use warpui_core::elements::Hoverable;
 use warpui_core::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, Radius};
 
-fn pad(e: Box<dyn Element>, x: f32, y: f32) -> Box<dyn Element> {
+pub(super) fn pad(e: Box<dyn Element>, x: f32, y: f32) -> Box<dyn Element> {
     Container::new(e)
         .with_padding_left(x)
         .with_padding_right(x)
@@ -30,7 +30,7 @@ fn row() -> Flex {
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(8.0)
 }
-fn rule(t: &Theme, vertical: bool) -> Box<dyn Element> {
+pub(super) fn rule(t: &Theme, vertical: bool) -> Box<dyn Element> {
     let e = Container::new(Empty::new().finish())
         .with_background_color(t.outline())
         .finish();
@@ -64,17 +64,18 @@ fn user_avatar(v: &PullRequestsView, user: &Value, review: &Value, size: f32) ->
 fn btn(
     v: &PullRequestsView,
     key: &str,
-    title: &str,
+    title: impl Into<String>,
     kind: ButtonKind,
     action: Option<Action>,
 ) -> Box<dyn Element> {
+    let title = title.into();
     button(
         &v.theme,
         v.ui,
         v.id,
         v.mouse(key),
         None,
-        title,
+        &title,
         kind,
         if v.busy { None } else { action },
     )
@@ -82,13 +83,13 @@ fn btn(
 fn chip(
     v: &PullRequestsView,
     key: &str,
-    title: &str,
+    title: impl Into<String>,
     selected: bool,
     action: Action,
 ) -> Box<dyn Element> {
     let theme = v.theme;
     let ui = v.ui;
-    let text = title.to_string();
+    let text: String = title.into();
     let id = v.id;
     Hoverable::new(v.mouse(key), move |mouse| {
         Container::new(medium(
@@ -120,16 +121,16 @@ fn chip(
     .finish()
 }
 
-fn icon_button(
+pub(super) fn icon_button(
     v: &PullRequestsView,
     key: &str,
     icon: AppIcon,
-    tooltip: &str,
+    tooltip: impl Into<String>,
     action: Option<Action>,
 ) -> Box<dyn Element> {
     let theme = v.theme;
     let ui = v.ui;
-    let hint = tooltip.to_string();
+    let hint: String = tooltip.into();
     let enabled = action.is_some() && !v.busy;
     let id = v.id;
     Hoverable::new(v.mouse(key), move |mouse| {
@@ -206,26 +207,41 @@ fn since(value: &str) -> String {
     };
     let minutes = (chrono::Utc::now().signed_duration_since(at).num_minutes()).max(0);
     if minutes < 1 {
-        "just now".into()
+        crate::i18n::translate("reviews.time.just_now", "just now").into()
     } else if minutes < 60 {
-        format!("{minutes}m ago")
+        crate::i18n::translate_fmt("reviews.time.minutes_ago", "{minutes}m ago", &[("minutes", &format!("{minutes}"))])
     } else if minutes < 1440 {
-        format!("{}h ago", minutes / 60)
+        crate::i18n::translate_fmt("reviews.time.hours_ago", "{hours}h ago", &[("hours", &(minutes / 60).to_string())])
     } else {
-        format!("{}d ago", minutes / 1440)
+        crate::i18n::translate_fmt("reviews.time.days_ago", "{days}d ago", &[("days", &(minutes / 1440).to_string())])
     }
 }
-fn scope_title(filter: Filter) -> &'static str {
+fn scope_title(filter: Filter) -> String {
     match filter {
-        Filter::All => "All reviews",
-        Filter::Mine => "Created by me",
-        Filter::ReviewRequested => "Review requested",
-        Filter::Attention => "Needs attention",
-        Filter::Ready => "Ready to merge",
+        Filter::All => crate::i18n::translate("reviews.filter.all", "All reviews"),
+        Filter::Mine => crate::i18n::translate("reviews.filter.mine", "Created by me"),
+        Filter::ReviewRequested => crate::i18n::translate("reviews.filter.review_requested", "Review requested"),
+        Filter::Attention => crate::i18n::translate("reviews.filter.attention", "Needs attention"),
+        Filter::Ready => crate::i18n::translate("reviews.filter.ready", "Ready to merge"),
     }
 }
 
-fn scroll(
+fn inbox_width(v: &PullRequestsView) -> f32 {
+    if v.width.get() < 1100.0 {
+        280.0
+    } else {
+        340.0
+    }
+}
+/// What the open review gets: the inbox sits beside it unless it's narrow.
+pub(super) fn detail_width(v: &PullRequestsView) -> f32 {
+    if v.width.get() < 1050.0 {
+        v.width.get()
+    } else {
+        v.width.get() - inbox_width(v)
+    }
+}
+pub(super) fn scroll(
     v: &PullRequestsView,
     handle: &ClippedScrollStateHandle,
     e: Box<dyn Element>,
@@ -241,8 +257,9 @@ fn scroll(
     .with_overlayed_scrollbar()
     .finish()
 }
-fn pill(v: &PullRequestsView, title: &str, color: ColorU) -> Box<dyn Element> {
-    Container::new(medium(v.ui, title, 11.0, color))
+fn pill(v: &PullRequestsView, title: impl Into<String>, color: ColorU) -> Box<dyn Element> {
+    let title = title.into();
+    Container::new(medium(v.ui, &title, 11.0, color))
         .with_background_color(tint(color, 24))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
         .with_padding_left(9.0)
@@ -254,8 +271,8 @@ fn pill(v: &PullRequestsView, title: &str, color: ColorU) -> Box<dyn Element> {
 fn card(v: &PullRequestsView, e: Box<dyn Element>) -> Box<dyn Element> {
     Container::new(pad(e, 16.0, 14.0))
         .with_background_color(v.theme.surface_1())
-        .with_border(Border::all(1.0).with_border_color(v.theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+        .with_border(Border::all(1.0).with_border_color(v.theme.card_edge()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .finish()
 }
 fn state_color(v: &PullRequestsView, p: &Value) -> ColorU {
@@ -273,7 +290,7 @@ fn ready_color(v: &PullRequestsView, state: &str) -> ColorU {
         _ => v.theme.ui_yellow(),
     }
 }
-fn empty(v: &PullRequestsView, title: &str, body: &str) -> Box<dyn Element> {
+pub(super) fn empty(v: &PullRequestsView, title: &str, body: &str) -> Box<dyn Element> {
     Align::new(
         ConstrainedBox::new(
             col()
@@ -289,6 +306,16 @@ fn empty(v: &PullRequestsView, title: &str, body: &str) -> Box<dyn Element> {
 }
 
 pub(super) fn render(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element> {
+    let refresh_tooltip = if v.loading {
+        crate::i18n::translate("reviews.toolbar.refreshing", "Refreshing reviews…")
+    } else {
+        crate::i18n::translate("reviews.toolbar.refresh", "Refresh reviews")
+    };
+    let new_tooltip = if gitlab(v) {
+        crate::i18n::translate("reviews.toolbar.new_mr", "New merge request")
+    } else {
+        crate::i18n::translate("reviews.toolbar.new_pr", "New pull request")
+    };
     let title = row()
         .with_child(render_icon(AppIcon::PullRequest, v.theme.accent, 20.0))
         .with_child(
@@ -298,13 +325,13 @@ pub(super) fn render(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element>
                     .with_spacing(3.0)
                     .with_child(
                         row()
-                            .with_child(semibold(v.ui, "Code reviews", 20.0, v.theme.main_text()))
+                            .with_child(semibold(v.ui, crate::i18n::translate("reviews.page.title", "Code reviews"), 20.0, v.theme.main_text()))
                             .with_child(pill(v, &v.items.len().to_string(), v.theme.sub_text()))
                             .finish(),
                     )
                     .with_child(label(
                         v.ui,
-                        "Pull requests and merge requests across your projects",
+                        &crate::i18n::translate("reviews.page.subtitle", "Pull requests and merge requests across your projects"),
                         12.0,
                         v.theme.sub_text(),
                     ))
@@ -316,18 +343,14 @@ pub(super) fn render(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element>
             v,
             "connections",
             AppIcon::Plug,
-            "Repository connections",
+            &crate::i18n::translate("reviews.toolbar.connections", "Repository connections"),
             (!v.targets.is_empty()).then_some(Action::Connections),
         ))
         .with_child(icon_button(
             v,
             "refresh",
             AppIcon::RefreshCw,
-            if v.loading {
-                "Refreshing reviews…"
-            } else {
-                "Refresh reviews"
-            },
+            &refresh_tooltip,
             (!v.loading).then_some(Action::Refresh),
         ))
         .with_child(button(
@@ -336,11 +359,7 @@ pub(super) fn render(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element>
             v.id,
             v.mouse("create"),
             Some(AppIcon::Plus),
-            if gitlab(v) {
-                "New merge request"
-            } else {
-                "New pull request"
-            },
+            &new_tooltip,
             ButtonKind::Primary,
             (!v.targets.is_empty() && !v.busy).then_some(Action::New),
         ))
@@ -355,24 +374,24 @@ pub(super) fn render(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element>
             v.project
                 .and_then(|i| v.targets.get(i))
                 .map(|t| t.label.as_str())
-                .unwrap_or("All projects"),
+                .unwrap_or(&crate::i18n::translate("reviews.menus.all_projects", "All projects")),
             AppIcon::FolderGit,
         ))
         .with_child(super::menus::trigger(
             v,
             Picker::State,
             match v.state.as_str() {
-                "open" => "Open",
-                "closed" => "Closed",
-                "merged" => "Merged",
-                _ => "All states",
+                "open" => crate::i18n::translate("reviews.menus.state_open", "Open"),
+                "closed" => crate::i18n::translate("reviews.menus.state_closed", "Closed"),
+                "merged" => crate::i18n::translate("reviews.menus.state_merged", "Merged"),
+                _ => crate::i18n::translate("reviews.menus.state_all", "All states"),
             },
             AppIcon::PullRequest,
         ))
         .with_child(super::menus::trigger(
             v,
             Picker::Scope,
-            scope_title(v.filter),
+            &scope_title(v.filter),
             AppIcon::Inbox,
         ))
         .finish();
@@ -394,7 +413,7 @@ pub(super) fn render(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element>
             v,
             "search-server",
             AppIcon::ArrowRight,
-            "Search on the repository provider",
+            crate::i18n::translate("reviews.toolbar.search_server", "Search on the repository provider"),
             Some(Action::Search),
         ))
         .finish();
@@ -411,18 +430,18 @@ pub(super) fn render(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element>
             .finish()
     };
     let body = if v.targets.is_empty() {
-        empty(v,"Your review inbox starts here","Add a GitHub or GitLab project from the sidebar. Sign in with its CLI on the machine that owns the project.")
+        empty(v,&crate::i18n::translate("reviews.empty.inbox_title", "Your review inbox starts here"),&crate::i18n::translate("reviews.empty.inbox_body", "Add a GitHub or GitLab project from the sidebar. Sign in with its CLI on the machine that owns the project."))
     } else if v.loading && v.items.is_empty() {
-        empty(v,"Loading code reviews…","Fetching pull and merge requests from your project machines. Your inbox will appear here when the first refresh completes.")
+        empty(v,&crate::i18n::translate("reviews.empty.loading_title", "Loading code reviews…"),&crate::i18n::translate("reviews.empty.loading_body", "Fetching pull and merge requests from your project machines. Your inbox will appear here when the first refresh completes."))
     } else if v.items.is_empty() && !v.errors.is_empty() {
         Align::new(ConstrainedBox::new(col()
-            .with_child(semibold(v.ui,"Couldn't load code reviews",21.0,v.theme.main_text()))
-            .with_child(label(v.ui,"Check your connection and provider sign-in on the project machine. Open Details above for the exact error.",13.0,v.theme.sub_text()))
-            .with_child(row().with_child(btn(v,"connect-provider","Set up connection",ButtonKind::Secondary,Some(Action::Connections)))
-                .with_child(btn(v,"retry-inbox","Try again",ButtonKind::Primary,Some(Action::Refresh))).finish()).finish())
+            .with_child(semibold(v.ui,&crate::i18n::translate("reviews.empty.error_title", "Couldn't load code reviews"),21.0,v.theme.main_text()))
+            .with_child(label(v.ui,&crate::i18n::translate("reviews.empty.error_body", "Check your connection and provider sign-in on the project machine. Open Details above for the exact error."),13.0,v.theme.sub_text()))
+            .with_child(row().with_child(btn(v,"connect-provider",&crate::i18n::translate("reviews.empty.setup_connection", "Set up connection"),ButtonKind::Secondary,Some(Action::Connections)))
+            .with_child(btn(v,"retry-inbox",&crate::i18n::translate("reviews.empty.retry", &crate::i18n::translate("workspace.add_project.try-again", &crate::i18n::translate("reviews.empty.retry", "Try again"))),ButtonKind::Primary,Some(Action::Refresh))).finish()).finish())
             .with_max_width(520.0).finish()).finish()
     } else if v.items.is_empty() {
-        empty(v,"No reviews found","This request completed successfully. Try another project or state, or create a pull or merge request.")
+        empty(v,&crate::i18n::translate("reviews.empty.none_title", "No reviews found"),&crate::i18n::translate("reviews.empty.none_body", "This request completed successfully. Try another project or state, or create a pull or merge request."))
     } else if v.width.get() < 1050.0 {
         if v.list_only || v.detail.is_none() {
             inbox(v)
@@ -430,7 +449,7 @@ pub(super) fn render(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element>
             detail(v, app)
         }
     } else {
-        let list_width = if v.width.get() < 1100.0 { 280.0 } else { 340.0 };
+        let list_width = inbox_width(v);
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_child(
@@ -447,7 +466,7 @@ pub(super) fn render(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element>
         .with_child(header)
         .with_child(pad(toolbar, 20.0, 12.0));
     if !v.errors.is_empty() {
-        content=content.with_child(pad(row().with_child(render_icon(AppIcon::TriangleAlert,v.theme.ui_yellow(),14.0)).with_child(Expanded::new(1.0,label(v.ui,"Some review data could not be refreshed. Other results remain available.",12.0,v.theme.sub_text())).finish()).with_child(btn(v,"errors","Details",ButtonKind::Ghost,Some(Action::ShowError))).finish(),24.0,5.0));
+        content=content.with_child(pad(row().with_child(render_icon(AppIcon::TriangleAlert,v.theme.ui_yellow(),14.0)).with_child(Expanded::new(1.0,label(v.ui,&crate::i18n::translate("reviews.banner.partial_error", "Some review data could not be refreshed. Other results remain available."),12.0,v.theme.sub_text())).finish()).with_child(btn(v,"errors",&crate::i18n::translate("reviews.banner.details", "Details"),ButtonKind::Ghost,Some(Action::ShowError))).finish(),24.0,5.0));
     }
     if let Some(message) = &v.message {
         content = content.with_child(pad(label(v.ui, message, 12.0, v.theme.accent), 24.0, 5.0));
@@ -534,7 +553,7 @@ fn inbox(v: &PullRequestsView) -> Box<dyn Element> {
     let visible = v.visible_items();
     let header = pad(
         row()
-            .with_child(semibold(v.ui, "Inbox", 12.0, v.theme.main_text()))
+            .with_child(semibold(v.ui, crate::i18n::translate("reviews.inbox.title", "Inbox"), 12.0, v.theme.main_text()))
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
             .with_child(label(
                 v.ui,
@@ -548,14 +567,15 @@ fn inbox(v: &PullRequestsView) -> Box<dyn Element> {
     );
     let mut list = col().with_spacing(0.0);
     if visible.is_empty() {
+        let empty_label = if v.loading {
+            crate::i18n::translate("reviews.inbox.loading", "Loading reviews…")
+        } else {
+            crate::i18n::translate("reviews.inbox.no_matches", "No reviews match these filters.").to_string()
+        };
         list = list.with_child(pad(
             label(
                 v.ui,
-                if v.loading {
-                    "Loading reviews…"
-                } else {
-                    "No reviews match these filters."
-                },
+                &empty_label,
                 12.0,
                 v.theme.sub_text(),
             ),
@@ -631,7 +651,7 @@ fn inbox(v: &PullRequestsView) -> Box<dyn Element> {
                                 color,
                                 11.0,
                             ))
-                            .with_child(one_line(ui, &status, 11.0, color))
+                            .with_child(one_line(ui, &super::data::attention_label(&status), 11.0, color))
                             .finish(),
                     )
                     .finish(),
@@ -664,7 +684,7 @@ fn inbox(v: &PullRequestsView) -> Box<dyn Element> {
             btn(
                 v,
                 "more",
-                "Load more reviews",
+                &crate::i18n::translate("reviews.inbox.load_more", "Load more reviews"),
                 ButtonKind::Ghost,
                 (!v.loading).then_some(Action::LoadMore),
             ),
@@ -685,7 +705,16 @@ fn inbox(v: &PullRequestsView) -> Box<dyn Element> {
 }
 fn detail(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element> {
     let Some(p) = &v.detail else {
-        return empty(v,if v.detail_loading{"Loading review context…"}else{"Choose a review"},"Open a pull or merge request to see its description, code, checks, conversations and merge requirements.");
+        let title = if v.detail_loading {
+            crate::i18n::translate("reviews.detail.loading_title", "Loading review context…")
+        } else {
+            crate::i18n::translate("reviews.detail.choose_title", "Choose a review")
+        };
+        let body = crate::i18n::translate(
+            "reviews.detail.choose_body",
+            "Open a pull or merge request to see its description, code, checks, conversations and merge requirements.",
+        );
+        return empty(v, &title, &body);
     };
     let d = &p.data;
     let pr_number = p.number();
@@ -694,12 +723,12 @@ fn detail(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element> {
         .with_child(pill(
             v,
             if d["isDraft"].as_bool().unwrap_or(false) {
-                "Draft"
+                crate::i18n::translate("reviews.status.draft", "Draft")
             } else {
                 match text(d, "state") {
-                    "OPEN" => "Open",
-                    "MERGED" => "Merged",
-                    _ => "Closed",
+                    "OPEN" => crate::i18n::translate("reviews.menus.state_open", "Open"),
+                    "MERGED" => crate::i18n::translate("reviews.menus.state_merged", "Merged"),
+                    _ => crate::i18n::translate("reviews.menus.state_closed", "Closed"),
                 }
             },
             state_color(v, d),
@@ -725,14 +754,14 @@ fn detail(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element> {
             v,
             "copy-link",
             AppIcon::Copy,
-            "Copy review link",
+            &crate::i18n::translate("reviews.detail.copy_link", "Copy review link"),
             Some(Action::Copy(text(d, "url").into())),
         ))
         .with_child(icon_button(
             v,
             "open-link",
             AppIcon::Asset("icons/external-link.svg"),
-            &format!("Open on {}", if is_gitlab(d) { "GitLab" } else { "GitHub" }),
+            &if is_gitlab(d) { crate::i18n::translate("reviews.detail.open_on_gitlab", "Open on GitLab") } else { crate::i18n::translate("reviews.detail.open_on_github", "Open on GitHub") },
             Some(Action::Link(text(d, "url").into())),
         ));
     let mut header_col = col().with_spacing(10.0);
@@ -742,7 +771,7 @@ fn detail(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element> {
                 .with_child(btn(
                     v,
                     "back-inbox",
-                    "← Inbox",
+                    &crate::i18n::translate("reviews.detail.back_inbox", "← Inbox"),
                     ButtonKind::Ghost,
                     Some(Action::BackToInbox),
                 ))
@@ -765,7 +794,7 @@ fn detail(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element> {
                     .with_child(user_avatar(v, &d["author"], d, 20.0))
                     .with_child(label(
                         v.ui,
-                        &format!("by {}", login(d)),
+                        &crate::i18n::translate_fmt("reviews.detail.by_author", "by {author}", &[("author", login(d))]),
                         11.0,
                         v.theme.sub_text(),
                     ))
@@ -779,7 +808,7 @@ fn detail(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element> {
                         v.id,
                         v.mouse("agent-review"),
                         Some(AppIcon::Agent),
-                        "Review with agent",
+                        &crate::i18n::translate("reviews.detail.review_with_agent", &crate::i18n::translate("workspace.project_prompt.review-with-agent", &crate::i18n::translate("reviews.detail.review_with_agent", "Review with agent"))),
                         ButtonKind::Secondary,
                         (!v.busy).then_some(Action::Handoff(
                             "Review the code and identify actionable findings".into(),
@@ -791,7 +820,7 @@ fn detail(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element> {
                         v.id,
                         v.mouse("workspace"),
                         Some(AppIcon::Terminal),
-                        "Open workspace",
+                        &crate::i18n::translate("reviews.detail.open_workspace", "Open workspace"),
                         ButtonKind::Ghost,
                         (!v.busy).then_some(Action::OpenWorkspace),
                     ))
@@ -800,7 +829,7 @@ fn detail(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element> {
                         v,
                         "edit-pr",
                         AppIcon::Edit,
-                        "Edit review details",
+                        crate::i18n::translate("reviews.detail.edit_details", "Edit review details"),
                         open.then_some(Action::Edit),
                     ))
                     .finish(),
@@ -811,11 +840,11 @@ fn detail(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element> {
     );
     let mut tabs = row();
     for (tab, title) in [
-        (Tab::Overview, "Overview"),
-        (Tab::Files, "Files"),
-        (Tab::Commits, "Commits"),
-        (Tab::Checks, "Checks"),
-        (Tab::Activity, "Activity"),
+        (Tab::Overview, crate::i18n::translate("reviews.tabs.overview", &crate::i18n::translate("teams.tabs.overview", &crate::i18n::translate("reviews.tabs.overview", "Overview")))),
+        (Tab::Files, crate::i18n::translate("reviews.tabs.files", "Files")),
+        (Tab::Commits, crate::i18n::translate("reviews.tabs.commits", "Commits")),
+        (Tab::Checks, crate::i18n::translate("reviews.tabs.checks", &crate::i18n::translate("teams.details.checks", &crate::i18n::translate("reviews.tabs.checks", "Checks")))),
+        (Tab::Activity, crate::i18n::translate("reviews.tabs.activity", &crate::i18n::translate("teams.tabs.activity", &crate::i18n::translate("reviews.tabs.activity", "Activity")))),
     ] {
         let count = match tab {
             Tab::Files => number(d, "changedFiles") as usize,
@@ -825,7 +854,7 @@ fn detail(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element> {
             _ => 0,
         };
         let title = if count > 0 {
-            format!("{title} {count}")
+            crate::i18n::translate_fmt("reviews.tabs.count", "{title} {count}", &[("title", &format!("{title}")), ("count", &format!("{count}"))])
         } else {
             title.into()
         };
@@ -839,7 +868,7 @@ fn detail(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element> {
     }
     let body = match v.tab {
         Tab::Overview => scroll(v, &v.detail_scroll, overview(v, p, app)),
-        Tab::Files => files(v, p),
+        Tab::Files => super::file_tree::files(v, p),
         Tab::Commits => scroll(v, &v.detail_scroll, commits(v, p)),
         Tab::Checks => scroll(v, &v.detail_scroll, checks(v, p)),
         Tab::Activity => scroll(v, &v.detail_scroll, activity(v, p, app)),
@@ -885,21 +914,22 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                 1.0,
                 col()
                     .with_spacing(4.0)
-                    .with_child(semibold(v.ui, status, 14.0, v.theme.main_text()))
+                    .with_child(semibold(v.ui, &super::data::attention_label(status), 14.0, v.theme.main_text()))
                     .with_child(label(v.ui, why, 12.0, v.theme.sub_text()))
                     .finish(),
             )
             .finish(),
         );
     if status == "Checks failing" || status == "Conflicts" {
+        let blocker_label = if status == "Conflicts" {
+            crate::i18n::translate("reviews.overview.resolve_conflicts", "Resolve with agent")
+        } else {
+            crate::i18n::translate("reviews.overview.investigate", "Investigate")
+        };
         status_row = status_row.with_child(btn(
             v,
             "resolve-blocker",
-            if status == "Conflicts" {
-                "Resolve with agent"
-            } else {
-                "Investigate"
-            },
+            &blocker_label,
             ButtonKind::Secondary,
             Some(Action::Handoff(
                 if status == "Conflicts" {
@@ -922,10 +952,11 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                 ))
                 .with_child(label(
                     v.ui,
-                    &format!(
-                        "{unresolved} unresolved thread{}",
-                        if unresolved == 1 { "" } else { "s" }
-                    ),
+                    &if unresolved == 1 {
+                        crate::i18n::translate_fmt("reviews.overview.unresolved-one", "{count} unresolved thread", &[("count", &unresolved.to_string())])
+                    } else {
+                        crate::i18n::translate_fmt("reviews.overview.unresolved-other", "{count} unresolved threads", &[("count", &unresolved.to_string())])
+                    },
                     12.0,
                     v.theme.sub_text(),
                 ))
@@ -933,7 +964,7 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                 .with_child(btn(
                     v,
                     "fix-feedback",
-                    "Address feedback",
+                    crate::i18n::translate("reviews.overview.address_feedback", "Address feedback"),
                     ButtonKind::Ghost,
                     Some(Action::Handoff("Address unresolved review findings".into())),
                 ))
@@ -945,9 +976,9 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
         label(
             v.ui,
             if v.detail_loading && d.get("body").is_none() {
-                "Loading description…"
+                crate::i18n::intern_label(crate::i18n::translate("reviews.overview.loading_description", "Loading description…"))
             } else {
-                "No description provided."
+                crate::i18n::intern_label(crate::i18n::translate("reviews.overview.no_description", "No description provided."))
             },
             13.0,
             v.theme.sub_text(),
@@ -967,7 +998,7 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
     content = content.with_child(card(
         v,
         col()
-            .with_child(semibold(v.ui, "Description", 14.0, v.theme.main_text()))
+            .with_child(semibold(v.ui, crate::i18n::translate("reviews.overview.description", &crate::i18n::translate("workspace.task_detail.description", &crate::i18n::translate("reviews.overview.description", "Description"))), 14.0, v.theme.main_text()))
             .with_child(rule(&v.theme, false))
             .with_child(description)
             .finish(),
@@ -975,7 +1006,7 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
     let stats = row()
         .with_child(pill(
             v,
-            &format!("{} files", number(d, "changedFiles")),
+            &crate::i18n::translate_fmt("reviews.overview.files", "{count} files", &[("count", &number(d, "changedFiles").to_string())]),
             v.theme.sub_text(),
         ))
         .with_child(pill(
@@ -990,33 +1021,33 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
         ))
         .finish();
     let mut sidebar=col().with_spacing(16.0)
-        .with_child(row().with_child(semibold(v.ui,"Details",13.0,v.theme.main_text()))
+        .with_child(row().with_child(semibold(v.ui,&crate::i18n::translate("reviews.detail.details", "Details"),13.0,v.theme.main_text()))
             .with_child(Expanded::new(1.0,Empty::new().finish()).finish())
-            .with_child(icon_button(v,"copy-review-summary",AppIcon::Copy,"Copy review summary",Some(Action::Copy(format!("{} #{}: {}\n{}\nHead: {}\nStatus: {}\n{} files · +{} / -{}\n{} unresolved review threads",p.target.label,n,text(d,"title"),text(d,"url"),text(d,"headRefOid"),status,number(d,"changedFiles"),number(d,"additions"),number(d,"deletions"),unresolved))))).finish())
+            .with_child(icon_button(v,"copy-review-summary",AppIcon::Copy,&crate::i18n::translate("reviews.detail.copy_summary", "Copy review summary"),Some(Action::Copy(format!("{} #{}: {}\n{}\nHead: {}\nStatus: {}\n{} files · +{} / -{}\n{} unresolved review threads",p.target.label,n,text(d,"title"),text(d,"url"),text(d,"headRefOid"),status,number(d,"changedFiles"),number(d,"additions"),number(d,"deletions"),unresolved))))).finish())
         .with_child(stats)
-        .with_child(label(v.ui,&format!("Updated {}",since(text(d,"updatedAt"))),11.0,v.theme.sub_text()))
+        .with_child(label(v.ui,&crate::i18n::translate_fmt("reviews.detail.updated", "Updated {time}", &[("time", &since(text(d,"updatedAt")))]),11.0,v.theme.sub_text()))
         .with_child(rule(&v.theme,false));
     for (field, key, title) in [
-        (MetadataField::Reviewer, "reviewRequests", "Reviewers"),
-        (MetadataField::Assignee, "assignees", "Assignees"),
-        (MetadataField::Label, "labels", "Labels"),
+        (MetadataField::Reviewer, "reviewRequests", crate::i18n::translate("reviews.detail.reviewers", "Reviewers")),
+        (MetadataField::Assignee, "assignees", crate::i18n::translate("reviews.detail.assignees", "Assignees")),
+        (MetadataField::Label, "labels", crate::i18n::translate("reviews.detail.labels", "Labels")),
     ] {
         let mut c = col().with_spacing(8.0).with_child(
             row()
-                .with_child(semibold(v.ui, title, 13.0, v.theme.main_text()))
+                .with_child(semibold(v.ui, &title, 13.0, v.theme.main_text()))
                 .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                 .with_child(icon_button(
                     v,
                     &format!("add-{key}"),
                     AppIcon::Plus,
-                    &format!("Add {}", title.to_lowercase()),
+                    &crate::i18n::translate_fmt("reviews.detail.add_metadata", "Add {label}", &[("label", &title.to_lowercase())]),
                     Some(Action::Metadata(field)),
                 ))
                 .finish(),
         );
         let values = array(d, key);
         if values.is_empty() {
-            c = c.with_child(label(v.ui, "None yet", 12.0, v.theme.sub_text()));
+            c = c.with_child(label(v.ui, &crate::i18n::translate("reviews.detail.none_yet", "None yet"), 12.0, v.theme.sub_text()));
         }
         for (i, value) in values.iter().enumerate() {
             let name = if field == MetadataField::Label {
@@ -1026,7 +1057,7 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                     .as_str()
                     .or_else(|| value["name"].as_str())
                     .or_else(|| value["requestedReviewer"]["login"].as_str())
-                    .unwrap_or("Reviewer")
+                    .unwrap_or(crate::i18n::intern_label(crate::i18n::translate("reviews.detail.reviewer_fallback", "Reviewer")))
             };
             let mut person_row = row();
             if field != MetadataField::Label {
@@ -1047,7 +1078,7 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                         v,
                         &format!("remove-{key}-{i}"),
                         AppIcon::XClose,
-                        "Remove",
+                        &crate::i18n::translate("reviews.detail.remove", "Remove"),
                         Some(Action::RemoveMetadata(field, name.into())),
                     ))
                     .finish(),
@@ -1059,13 +1090,13 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
     }
     if text(d, "state") == "OPEN" {
         let method = match v.merge_method {
-            MergeMethod::Squash => "Squash and merge",
-            MergeMethod::Rebase => "Rebase and merge",
+            MergeMethod::Squash => crate::i18n::translate("reviews.menus.merge_squash", "Squash and merge"),
+            MergeMethod::Rebase => crate::i18n::translate("reviews.menus.merge_rebase", "Rebase and merge"),
             MergeMethod::Merge => {
                 if is_gitlab(d) {
-                    "Project merge method"
+                    crate::i18n::translate("reviews.menus.merge_project_method", "Project merge method")
                 } else {
-                    "Merge commit"
+                    crate::i18n::translate("reviews.detail.merge_commit", "Merge commit")
                 }
             }
         };
@@ -1074,12 +1105,12 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
             .with_child(
                 row()
                     .with_child(render_icon(AppIcon::GitCompare, v.theme.sub_text(), 15.0))
-                    .with_child(semibold(v.ui, "Merge options", 14.0, v.theme.main_text()))
+                    .with_child(semibold(v.ui, crate::i18n::translate("reviews.detail.merge_options", "Merge options"), 14.0, v.theme.main_text()))
                     .finish(),
             )
             .with_child(label(
                 v.ui,
-                "Repository rules apply. Only the commit you reviewed can be merged.",
+                &crate::i18n::translate("reviews.detail.merge_rules", "Repository rules apply. Only the commit you reviewed can be merged."),
                 12.0,
                 v.theme.sub_text(),
             ))
@@ -1088,7 +1119,7 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                     .with_child(super::menus::trigger(
                         v,
                         Picker::Merge,
-                        method,
+                        &method,
                         AppIcon::GitCompare,
                     ))
                     .finish(),
@@ -1099,7 +1130,7 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
             actions = actions.with_child(btn(
                 v,
                 "ready",
-                "Mark ready for review",
+                &crate::i18n::translate("reviews.detail.mark_ready", "Mark ready for review"),
                 ButtonKind::Primary,
                 Some(Action::Run(Operation::Draft {
                     number: n,
@@ -1107,15 +1138,16 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                 })),
             ));
         } else {
+            let merge_label = if is_gitlab(d) {
+                crate::i18n::translate("reviews.detail.merge_request", "Merge request…")
+            } else {
+                crate::i18n::translate("reviews.detail.merge_pr", "Merge pull request…")
+            };
             actions = actions
                 .with_child(btn(
                     v,
                     "merge",
-                    if is_gitlab(d) {
-                        "Merge request…"
-                    } else {
-                        "Merge pull request…"
-                    },
+                    &merge_label,
                     ButtonKind::Primary,
                     (status == "Ready to merge" && merge_allowed(&v.repository, v.merge_method))
                         .then_some(Action::Ask(Operation::Merge {
@@ -1129,9 +1161,9 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                     v,
                     "auto-merge",
                     if d["autoMergeRequest"].is_object() {
-                        "Disable auto-merge"
+                        crate::i18n::translate("reviews.detail.disable_automerge", "Disable auto-merge")
                     } else {
-                        "Enable auto-merge…"
+                        crate::i18n::translate("reviews.detail.enable_automerge", "Enable auto-merge…")
                     },
                     ButtonKind::Secondary,
                     Some(if d["autoMergeRequest"].is_object() {
@@ -1157,7 +1189,7 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                     .with_child(btn(
                         v,
                         "override-merge",
-                        "Administrator merge…",
+                        crate::i18n::translate("reviews.detail.admin_merge", "Administrator merge…"),
                         ButtonKind::Danger,
                         Some(Action::Ask(Operation::OverrideMerge {
                             number: n,
@@ -1175,10 +1207,10 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                 .with_child(btn(
                     v,
                     "update-branch",
-                    if is_gitlab(d) {
-                        "Rebase onto target…"
+                    &if is_gitlab(d) {
+                        crate::i18n::translate("reviews.detail.rebase_target", "Rebase onto target…").to_string()
                     } else {
-                        "Update from base…"
+                        crate::i18n::translate("reviews.detail.update_base", "Update from base…")
                     },
                     ButtonKind::Ghost,
                     Some(Action::Ask(Operation::UpdateBranch {
@@ -1189,7 +1221,7 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                 .with_child(btn(
                     v,
                     "draft",
-                    "Convert to draft",
+                    &crate::i18n::translate("reviews.detail.convert_draft", "Convert to draft"),
                     ButtonKind::Ghost,
                     (!draft).then_some(Action::Run(Operation::Draft {
                         number: n,
@@ -1199,10 +1231,10 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                 .with_child(btn(
                     v,
                     "close-pr",
-                    if is_gitlab(d) {
-                        "Close merge request…"
+                    &if is_gitlab(d) {
+                        crate::i18n::translate("reviews.detail.close_mr", "Close merge request…")
                     } else {
-                        "Close pull request…"
+                        crate::i18n::translate("reviews.detail.close_pr", "Close pull request…")
                     },
                     ButtonKind::Danger,
                     Some(Action::Ask(Operation::SetState {
@@ -1217,10 +1249,10 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
         content = content.with_child(btn(
             v,
             "reopen",
-            if is_gitlab(d) {
-                "Reopen merge request"
+            &if is_gitlab(d) {
+                crate::i18n::translate("reviews.detail.reopen_mr", "Reopen merge request")
             } else {
-                "Reopen pull request"
+                crate::i18n::translate("reviews.detail.reopen_pr", "Reopen pull request")
             },
             ButtonKind::Secondary,
             Some(Action::Run(Operation::SetState {
@@ -1242,141 +1274,21 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
     };
     pad(layout, 20.0, 18.0)
 }
-fn files(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
-    if v.detail_loading && v.files.is_empty() {
-        return empty(v,"Loading changed files…","The review overview is ready. File diffs will appear as soon as the provider returns them.");
-    }
-    let values = v.file_values();
-    let mut list = col().with_spacing(3.0).with_child(pad(
-        col()
-            .with_spacing(6.0)
-            .with_child(semibold(v.ui, "CHANGED FILES", 11.0, v.theme.sub_text()))
-            .with_child(
-                row()
-                    .with_child(chip(v, "tree", "Tree", v.tree, Action::Tree))
-                    .with_child(chip(
-                        v,
-                        "hide-viewed",
-                        "Hide viewed",
-                        v.hide_viewed,
-                        Action::HideViewed,
-                    ))
-                    .finish(),
-            )
-            .finish(),
-        10.0,
-        10.0,
-    ));
-    let mut ordered = values
-        .iter()
-        .filter(|f| {
-            !v.hide_viewed
-                || !v.viewed.contains(&format!(
-                    "{}:{}:{}",
-                    p.key(),
-                    v.pending_head,
-                    text(f, "filename")
-                ))
-        })
-        .collect::<Vec<_>>();
-    ordered.sort_by_key(|f| text(f, "filename"));
-    if v.tree {
-        list = list.with_child(file_tree(v, p, &ordered, "", 0));
-    } else {
-        for f in ordered {
-            list = list.with_child(file_button(v, p, f, text(f, "filename")));
-        }
-    }
-    let selected = values
-        .iter()
-        .find(|f| Some(text(f, "filename")) == v.selected_file.as_deref());
-    let code = if let Some(f) = selected {
-        diff(v, p, f)
-    } else {
-        empty(v,"No file selected","Choose a changed file to review its diff. Binary or oversized diffs can be opened on the provider.")
-    };
-    Flex::row()
-        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_child(
-            ConstrainedBox::new(scroll(v, &v.files_scroll, list.finish()))
-                .with_width(if v.width.get() < 1150.0 { 170.0 } else { 220.0 })
-                .finish(),
-        )
-        .with_child(rule(&v.theme, true))
-        .with_child(Expanded::new(1.0, code).finish())
-        .finish()
-}
-fn file_button(v: &PullRequestsView, p: &Item, f: &Value, title: &str) -> Box<dyn Element> {
+pub(super) fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
     let path = text(f, "filename");
     let viewed = v
         .viewed
         .contains(&format!("{}:{}:{}", p.key(), v.pending_head, path));
-    chip(
-        v,
-        &format!("file-{path}"),
-        &format!("{}{}", if viewed { "✓ " } else { "" }, title),
-        v.selected_file.as_deref() == Some(path),
-        Action::File(path.into()),
-    )
-}
-fn file_tree(
-    v: &PullRequestsView,
-    p: &Item,
-    files: &[&Value],
-    parent: &str,
-    depth: usize,
-) -> Box<dyn Element> {
-    let mut column = col().with_spacing(2.0);
-    let mut directories = std::collections::BTreeSet::new();
-    let prefix = if parent.is_empty() {
-        String::new()
+    let split_label = if v.split {
+        crate::i18n::translate("reviews.diff.split", "Split")
     } else {
-        format!("{parent}/")
+        crate::i18n::translate("reviews.diff.unified", "Unified")
     };
-    for f in files {
-        if let Some(rest) = text(f, "filename").strip_prefix(&prefix) {
-            if let Some((directory, _)) = rest.split_once('/') {
-                directories.insert(directory);
-            }
-        }
-    }
-    for directory in directories {
-        let path = format!("{prefix}{directory}");
-        let closed = v.collapsed_dirs.contains(&path);
-        column = column.with_child(btn(
-            v,
-            &format!("dir-{path}"),
-            &format!(
-                "{}{} {}",
-                "  ".repeat(depth),
-                if closed { "▸" } else { "▾" },
-                directory
-            ),
-            ButtonKind::Ghost,
-            Some(Action::ToggleDirectory(path.clone())),
-        ));
-        if !closed {
-            column = column.with_child(file_tree(v, p, files, &path, depth + 1));
-        }
-    }
-    for f in files {
-        let path = text(f, "filename");
-        if path.rsplit_once('/').map(|x| x.0).unwrap_or("") == parent {
-            let title = format!(
-                "{}{}",
-                "  ".repeat(depth),
-                path.rsplit('/').next().unwrap_or(path)
-            );
-            column = column.with_child(file_button(v, p, f, &title));
-        }
-    }
-    column.finish()
-}
-fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
-    let path = text(f, "filename");
-    let viewed = v
-        .viewed
-        .contains(&format!("{}:{}:{}", p.key(), v.pending_head, path));
+    let viewed_label = if viewed {
+        crate::i18n::translate("reviews.diff.viewed", "✓ Viewed")
+    } else {
+        crate::i18n::translate("reviews.diff.mark_viewed", "Mark viewed")
+    };
     let mut bar = col()
         .with_spacing(5.0)
         .with_child(one_line(v.ui, path, 12.5, v.theme.main_text()))
@@ -1397,16 +1309,27 @@ fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
                 .with_child(chip(
                     v,
                     "split",
-                    if v.split { "Split" } else { "Unified" },
+                    &split_label,
                     v.split,
                     Action::Split,
                 ))
                 .with_child(chip(
                     v,
                     "viewed",
-                    if viewed { "✓ Viewed" } else { "Mark viewed" },
+                    &viewed_label,
                     viewed,
                     Action::Viewed(path.into()),
+                ))
+                .with_child(icon_button(
+                    v,
+                    "files-toggle",
+                    AppIcon::Asset("icons/folder-tree.svg"),
+                    if v.tree {
+                        crate::i18n::translate("reviews.files.hide_tree", "Hide file tree")
+                    } else {
+                        crate::i18n::translate("reviews.files.show_tree", "Show file tree")
+                    },
+                    Some(Action::Tree),
                 ))
                 .finish(),
         );
@@ -1415,14 +1338,14 @@ fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
             row()
                 .with_child(label(
                     v.ui,
-                    &format!("Commit {} · read-only", &sha[..sha.len().min(8)]),
+                    &crate::i18n::translate_fmt("reviews.diff.commit_readonly", "Commit {sha} · read-only", &[("sha", &sha[..sha.len().min(8)])]),
                     11.0,
                     v.theme.accent,
                 ))
                 .with_child(btn(
                     v,
                     "whole-pr",
-                    "All changes",
+                    &crate::i18n::translate("reviews.diff.all_changes", "All changes"),
                     ButtonKind::Ghost,
                     Some(Action::Commit(None)),
                 ))
@@ -1432,7 +1355,7 @@ fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
     if !text(f, "previous_filename").is_empty() {
         bar = bar.with_child(label(
             v.ui,
-            &format!("Renamed from {}", text(f, "previous_filename")),
+            &crate::i18n::translate_fmt("reviews.diff.renamed_from", "Renamed from {name}", &[("name", text(f, "previous_filename"))]),
             11.0,
             v.theme.sub_text(),
         ));
@@ -1443,7 +1366,7 @@ fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
                 .with_child(btn(
                     v,
                     "open-file-github",
-                    "Open full file ↗",
+                    &crate::i18n::translate("reviews.diff.open_full", "Open full file ↗"),
                     ButtonKind::Ghost,
                     Some(Action::Link(text(f, "blob_url").into())),
                 ))
@@ -1455,7 +1378,7 @@ fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
         let mut content = col()
             .with_child(label(
                 v.ui,
-                "Image change · read-only",
+                &crate::i18n::translate("reviews.diff.image_readonly", "Image change · read-only"),
                 13.0,
                 v.theme.sub_text(),
             ))
@@ -1464,10 +1387,10 @@ fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
                     .with_child(btn(
                         v,
                         "image-preview",
-                        if v.image_preview {
-                            "Hide image"
+                        &if v.image_preview {
+                            crate::i18n::translate("reviews.diff.hide_image", "Hide image")
                         } else {
-                            "Preview image"
+                            crate::i18n::translate("reviews.diff.preview_image", "Preview image")
                         },
                         ButtonKind::Secondary,
                         Some(Action::PreviewImage),
@@ -1475,7 +1398,7 @@ fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
                     .with_child(btn(
                         v,
                         "image-github",
-                        "Open full file ↗",
+                        &crate::i18n::translate("reviews.diff.open_full", "Open full file ↗"),
                         ButtonKind::Ghost,
                         Some(Action::Link(text(f, "blob_url").into())),
                     ))
@@ -1491,13 +1414,13 @@ fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
                     .contain()
                     .before_load(label(
                         v.ui,
-                        "Loading image from the project machine…",
+                        &crate::i18n::translate("reviews.diff.loading_image", "Loading image from the project machine…"),
                         12.0,
                         v.theme.sub_text(),
                     ))
                     .on_load_failure(label(
                         v.ui,
-                        "This image could not be previewed. Open the full file on the provider.",
+                        &crate::i18n::translate("reviews.diff.image_failed", "This image could not be previewed. Open the full file on the provider."),
                         12.0,
                         v.theme.sub_text(),
                     ))
@@ -1509,7 +1432,7 @@ fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
         }
         pad(content.finish(), 18.0, 20.0)
     } else if patch.is_empty() {
-        empty(v,"No text diff available","This file is binary, unchanged in this comparison, or too large for the provider's patch response. Open the full file to inspect it.")
+        empty(v,&crate::i18n::translate("reviews.diff.no_diff_title", "No text diff available"),&crate::i18n::translate("reviews.diff.no_diff_body", "This file is binary, unchanged in this comparison, or too large for the provider's patch response. Open the full file to inspect it."))
     } else {
         let mut lines = col().with_spacing(0.0);
         let parsed = patch_lines(patch);
@@ -1517,11 +1440,11 @@ fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
             lines = lines.with_child(pad(
                 row()
                     .with_child(
-                        Expanded::new(1.0, label(v.ui, "Original", 11.0, v.theme.sub_text()))
+                        Expanded::new(1.0, label(v.ui, &crate::i18n::translate("reviews.diff.original", "Original"), 11.0, v.theme.sub_text()))
                             .finish(),
                     )
                     .with_child(
-                        Expanded::new(1.0, label(v.ui, "Proposed", 11.0, v.theme.sub_text()))
+                        Expanded::new(1.0, label(v.ui, &crate::i18n::translate("reviews.diff.proposed", "Proposed"), 11.0, v.theme.sub_text()))
                             .finish(),
                     )
                     .finish(),
@@ -1567,7 +1490,7 @@ fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
             lines = lines.with_child(btn(
                 v,
                 "more-diff",
-                "Show 500 more lines",
+                &crate::i18n::translate("reviews.diff.more_lines", "Show 500 more lines"),
                 ButtonKind::Secondary,
                 Some(Action::MoreDiff),
             ));
@@ -1578,9 +1501,9 @@ fn diff(v: &PullRequestsView, p: &Item, f: &Value) -> Box<dyn Element> {
     bar = bar.with_child(label(
         v.ui,
         if v.commit.is_some() {
-            "Commit comparison is read-only. Choose All changes to comment."
+            crate::i18n::intern_label(crate::i18n::translate("reviews.diff.commit_readonly_hint", "Commit comparison is read-only. Choose All changes to comment."))
         } else {
-            "Click + or a diff line to comment. Select a line range in the editor below."
+            crate::i18n::intern_label(crate::i18n::translate("reviews.diff.comment_hint", "Click + or a diff line to comment. Select a line range in the editor below."))
         },
         11.0,
         v.theme.sub_text(),
@@ -1634,7 +1557,7 @@ fn diff_cell(
         .text
         .char_indices()
         .nth(2000)
-        .map(|(cut, _)| format!("{} … [open full file for the rest]", &line.text[..cut]));
+        .map(|(cut, _)| crate::i18n::translate_fmt("reviews.diff.truncated", "{text} … [open full file for the rest]", &[("text", &line.text[..cut])]));
     let source_text = clipped.as_deref().unwrap_or(&line.text);
     let source: Box<dyn Element> = if line.kind == '@' {
         label(v.mono, &line.text, 11.5, v.theme.accent)
@@ -1670,7 +1593,7 @@ fn diff_cell(
                         12.0,
                     ),
                     mouse.is_hovered(),
-                    "Add line comment",
+                    &crate::i18n::translate("reviews.diff.add_comment", "Add line comment"),
                 )
             },
         )
@@ -1722,18 +1645,18 @@ fn commits(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
     if v.detail_loading && array(&p.data, "commits").is_empty() {
         return empty(
             v,
-            "Loading commit history…",
-            "Fetching commits for this review.",
+            &crate::i18n::translate("reviews.commits.loading_title", "Loading commit history…"),
+            &crate::i18n::translate("reviews.commits.loading_body", "Fetching commits for this review."),
         );
     }
     let mut c = col().with_child(
         row()
-            .with_child(semibold(v.ui, "Commit history", 16.0, v.theme.main_text()))
+            .with_child(semibold(v.ui, crate::i18n::translate("reviews.commits.title", "Commit history"), 16.0, v.theme.main_text()))
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
             .with_child(btn(
                 v,
                 "all-commits",
-                "All changes",
+                &crate::i18n::translate("reviews.diff.all_changes", "All changes"),
                 ButtonKind::Secondary,
                 Some(Action::Commit(None)),
             ))
@@ -1762,14 +1685,14 @@ fn commits(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
                         .with_child(btn(
                             v,
                             &format!("commit-{sha}"),
-                            "Review this commit",
+                            crate::i18n::translate("reviews.commits.review_commit", "Review this commit"),
                             ButtonKind::Secondary,
                             Some(Action::Commit(Some(sha.into()))),
                         ))
                         .with_child(btn(
                             v,
                             &format!("copy-{sha}"),
-                            "Copy SHA",
+                            &crate::i18n::translate("reviews.commits.copy_sha", "Copy SHA"),
                             ButtonKind::Ghost,
                             Some(Action::Copy(sha.into())),
                         ))
@@ -1784,10 +1707,10 @@ fn checks(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
     let checks = array(&p.data, "statusCheckRollup");
     let mut c = col()
         .with_spacing(14.0)
-        .with_child(semibold(v.ui, "Checks", 16.0, v.theme.main_text()))
+        .with_child(semibold(v.ui, crate::i18n::translate("reviews.checks.title", "Checks"), 16.0, v.theme.main_text()))
         .with_child(label(
             v.ui,
-            "Results for the latest commit. Skipped checks are kept separate from passing checks.",
+            &crate::i18n::translate("reviews.checks.subtitle", "Results for the latest commit. Skipped checks are kept separate from passing checks."),
             12.0,
             v.theme.sub_text(),
         ));
@@ -1797,7 +1720,7 @@ fn checks(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
                 v,
                 label(
                     v.ui,
-                    "No checks have been reported for this commit.",
+                    &crate::i18n::translate("reviews.checks.empty", "No checks have been reported for this commit."),
                     13.0,
                     v.theme.sub_text(),
                 ),
@@ -1809,17 +1732,17 @@ fn checks(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
     }
     let mut counts = row();
     for (state, title, color) in [
-        (CheckState::Pass, "passed", v.theme.ui_green()),
-        (CheckState::Fail, "failed", v.theme.ui_red()),
-        (CheckState::Running, "running", v.theme.ui_yellow()),
-        (CheckState::Skipped, "skipped", v.theme.sub_text()),
+        (CheckState::Pass, crate::i18n::translate("reviews.checks.passed", "passed"), v.theme.ui_green()),
+        (CheckState::Fail, crate::i18n::translate("reviews.checks.failed", &crate::i18n::translate("automations.run-state.failed", &crate::i18n::translate("teams.task.failed", &crate::i18n::translate("automations.run-state.failed", &crate::i18n::translate("reviews.checks.failed", "failed"))))), v.theme.ui_red()),
+        (CheckState::Running, crate::i18n::translate("reviews.checks.running", &crate::i18n::translate("teams.lead-state.running", &crate::i18n::translate("teams.task.running", &crate::i18n::translate("reviews.checks.running", &crate::i18n::translate("teams.lead-state.running", &crate::i18n::translate("reviews.checks.running", "running")))))), v.theme.ui_yellow()),
+        (CheckState::Skipped, crate::i18n::translate("reviews.checks.skipped", "skipped"), v.theme.sub_text()),
     ] {
         let count = checks
             .iter()
             .filter(|check| check_state(check) == state)
             .count();
         if count > 0 {
-            counts = counts.with_child(pill(v, &format!("{count} {title}"), color));
+            counts = counts.with_child(pill(v, &crate::i18n::translate_fmt("reviews.checks.count", "{count} {label}", &[("count", &count.to_string()), ("label", &title)]), color));
         }
     }
     c = c.with_child(counts.finish());
@@ -1833,10 +1756,10 @@ fn checks(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
     let mut rows = col().with_spacing(0.0);
     for (i, check) in checks.iter().enumerate() {
         let (state, color, icon) = match check_state(check) {
-            CheckState::Pass => ("Passed", v.theme.ui_green(), AppIcon::CircleCheck),
-            CheckState::Fail => ("Failed", v.theme.ui_red(), AppIcon::CircleX),
-            CheckState::Running => ("Running", v.theme.ui_yellow(), AppIcon::Clock),
-            CheckState::Skipped => ("Skipped", v.theme.sub_text(), AppIcon::CircleX),
+            CheckState::Pass => (crate::i18n::translate("reviews.checks.passed_title", "Passed"), v.theme.ui_green(), AppIcon::CircleCheck),
+            CheckState::Fail => (crate::i18n::translate("reviews.checks.failed_title", "Failed"), v.theme.ui_red(), AppIcon::CircleX),
+            CheckState::Running => (crate::i18n::translate("reviews.checks.running_title", "Running"), v.theme.ui_yellow(), AppIcon::Clock),
+            CheckState::Skipped => (crate::i18n::translate("reviews.checks.skipped_title", "Skipped"), v.theme.sub_text(), AppIcon::CircleX),
         };
         let name = if text(check, "name").is_empty() {
             text(check, "context")
@@ -1859,23 +1782,23 @@ fn checks(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
             .with_child(
                 Expanded::new(1.0, one_line(v.ui, name, 13.0, v.theme.main_text())).finish(),
             )
-            .with_child(pill(v, state, color));
+            .with_child(pill(v, &state, color));
         if let Some(run) = run.filter(|_| check_state(check) == CheckState::Fail) {
             line = line
                 .with_child(btn(
                     v,
                     &format!("logs-{i}"),
-                    "View log",
+                    &crate::i18n::translate("reviews.checks.view_log", "View log"),
                     ButtonKind::Ghost,
                     Some(Action::Run(Operation::Logs { run })),
                 ))
                 .with_child(btn(
                     v,
                     &format!("rerun-{i}"),
-                    if is_gitlab(&p.data) {
-                        "Retry job…"
+                    &if is_gitlab(&p.data) {
+                        crate::i18n::translate("reviews.checks.retry_job", "Retry job…")
                     } else {
-                        "Rerun…"
+                        crate::i18n::translate("reviews.checks.rerun", "Rerun…")
                     },
                     ButtonKind::Secondary,
                     Some(Action::Ask(Operation::Rerun {
@@ -1888,7 +1811,7 @@ fn checks(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
             v,
             &format!("check-{i}"),
             AppIcon::Asset("icons/external-link.svg"),
-            "Open check details",
+            &crate::i18n::translate("reviews.checks.open_details", "Open check details"),
             (!url.is_empty()).then_some(Action::Link(url.into())),
         ));
         let mut item = col().with_spacing(4.0).with_child(line.finish());
@@ -1915,13 +1838,13 @@ fn activity(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
     {
         return empty(
             v,
-            "Loading discussion…",
-            "Comments and review threads will appear as they arrive.",
+            &crate::i18n::translate("reviews.activity.loading_title", "Loading discussion…"),
+            &crate::i18n::translate("reviews.activity.loading_body", "Comments and review threads will appear as they arrive."),
         );
     }
     let mut c = col().with_child(semibold(
         v.ui,
-        "Conversation & review threads",
+        crate::i18n::translate("reviews.activity.title", "Conversation & review threads"),
         16.0,
         v.theme.main_text(),
     ));
@@ -1937,7 +1860,7 @@ fn activity(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                     row()
                         .with_child(user_avatar(v, &review["author"], &p.data, 24.0))
                         .with_child(semibold(v.ui, login(review), 12.5, v.theme.main_text()))
-                        .with_child(pill(v, text(review, "state"), v.theme.sub_text()))
+                        .with_child(pill(v, review_state_label(text(review, "state")), v.theme.sub_text()))
                         .finish(),
                 )
                 .with_child(
@@ -1958,12 +1881,16 @@ fn activity(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
     for thread in &v.threads {
         let resolved = thread["isResolved"].as_bool().unwrap_or(false);
         let outdated = thread["isOutdated"].as_bool().unwrap_or(false);
-        let title = format!(
-            "{}:{}{}",
-            text(thread, "path"),
-            number(thread, "line"),
-            if outdated { " · outdated" } else { "" }
-        );
+        let title = if outdated {
+            crate::i18n::translate_fmt("reviews.thread.title_outdated", "{path}:{line} · outdated", &[("path", text(thread, "path")), ("line", &number(thread, "line").to_string())])
+        } else {
+            format!("{}:{}", text(thread, "path"), number(thread, "line"))
+        };
+        let resolved_label = if resolved {
+            crate::i18n::translate("reviews.thread.resolved", "Resolved")
+        } else {
+            crate::i18n::translate("reviews.thread.unresolved", "Unresolved")
+        };
         let mut tc = col().with_spacing(10.0).with_child(
             row()
                 .with_child(
@@ -1971,7 +1898,7 @@ fn activity(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                 )
                 .with_child(pill(
                     v,
-                    if resolved { "Resolved" } else { "Unresolved" },
+                    &resolved_label,
                     if resolved {
                         v.theme.sub_text()
                     } else {
@@ -1995,17 +1922,17 @@ fn activity(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                 .with_child(btn(
                     v,
                     &format!("thread-file-{}", text(thread, "id")),
-                    "View file",
+                    &crate::i18n::translate("reviews.thread.view_file", "View file"),
                     ButtonKind::Ghost,
                     Some(Action::File(text(thread, "path").into())),
                 ))
                 .with_child(btn(
                     v,
                     &format!("resolve-{}", text(thread, "id")),
-                    if resolved {
-                        "Reopen thread"
+                    &if resolved {
+                        crate::i18n::translate("reviews.thread.reopen", "Reopen thread")
                     } else {
-                        "Resolve thread"
+                        crate::i18n::translate("reviews.thread.resolve", "Resolve thread")
                     },
                     ButtonKind::Secondary,
                     Some(Action::Resolve {
@@ -2024,9 +1951,9 @@ fn activity(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
         c = c.with_child(label(
             v.ui,
             if text(&p.data, "state") == "OPEN" {
-                "Start the conversation with a comment, or select a line in Files to draft a review."
+                crate::i18n::intern_label(crate::i18n::translate("reviews.activity.empty_open", "Start the conversation with a comment, or select a line in Files to draft a review."))
             } else {
-                "No comments or reviews yet. You can still add a conversation comment below."
+                crate::i18n::intern_label(crate::i18n::translate("reviews.activity.empty_closed", "No comments or reviews yet. You can still add a conversation comment below."))
             },
             13.0,
             v.theme.sub_text(),
@@ -2070,12 +1997,23 @@ fn comment_card(
         content = content.with_child(btn(
             v,
             &format!("reply-{reply}"),
-            "Reply",
+            &crate::i18n::translate("reviews.comment.reply", "Reply"),
             ButtonKind::Ghost,
             Some(Action::Reply { comment: reply }),
         ));
     }
     card(v, content.finish())
+}
+fn review_state_label(state: &str) -> String {
+    // API states stay the ids; the word drawn is translated here.
+    match state {
+        "APPROVED" => crate::i18n::translate("reviews.review.approved", "APPROVED"),
+        "CHANGES_REQUESTED" => crate::i18n::translate("reviews.review.changes_requested", "CHANGES_REQUESTED"),
+        "COMMENTED" => crate::i18n::translate("reviews.review.commented", "COMMENTED"),
+        "DISMISSED" => crate::i18n::translate("reviews.review.dismissed", "DISMISSED"),
+        "PENDING" => crate::i18n::translate("reviews.review.pending", "PENDING"),
+        other => other.to_string(),
+    }
 }
 fn composer(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
     let mut c = col().with_spacing(8.0);
@@ -2084,7 +2022,7 @@ fn composer(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
             row()
                 .with_child(one_line(
                     v.ui,
-                    &format!("Comment on {}:{} ({})", line.path, line.line, line.side),
+                    &crate::i18n::translate_fmt("reviews.composer.line_comment", "Comment on {path}:{line} ({side})", &[("path", &line.path), ("line", &line.line.to_string()), ("side", &line.side)]),
                     12.0,
                     v.theme.accent,
                 ))
@@ -2092,9 +2030,9 @@ fn composer(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
                     v,
                     "extend-line",
                     if v.extend_line {
-                        "Click the last line…"
+                        crate::i18n::translate("reviews.composer.click_last", "Click the last line…")
                     } else {
-                        "Select a line range"
+                        crate::i18n::translate("reviews.composer.select_range", "Select a line range")
                     },
                     ButtonKind::Ghost,
                     Some(Action::ExtendLine),
@@ -2102,7 +2040,7 @@ fn composer(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
                 .with_child(btn(
                     v,
                     "cancel-line",
-                    "Cancel",
+                    &crate::i18n::translate("reviews.dialog.cancel", &crate::i18n::translate("tasks.form.cancel", "Cancel")),
                     ButtonKind::Ghost,
                     Some(Action::CancelReply),
                 ))
@@ -2113,14 +2051,14 @@ fn composer(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
             row()
                 .with_child(label(
                     v.ui,
-                    "Replying to review thread",
+                    &crate::i18n::translate("reviews.composer.replying", "Replying to review thread"),
                     12.0,
                     v.theme.accent,
                 ))
                 .with_child(btn(
                     v,
                     "cancel-reply",
-                    "Cancel reply",
+                    &crate::i18n::translate("reviews.composer.cancel_reply", "Cancel reply"),
                     ButtonKind::Ghost,
                     Some(Action::CancelReply),
                 ))
@@ -2132,17 +2070,18 @@ fn composer(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
             row()
                 .with_child(label(
                     v.ui,
-                    &format!(
-                        "{} draft comment(s) on an earlier head",
-                        v.outdated_comments.len()
-                    ),
+                    &if v.outdated_comments.len() == 1 {
+                        crate::i18n::translate_fmt("reviews.composer.outdated-one", "{count} draft comment(s) on an earlier head", &[("count", &v.outdated_comments.len().to_string())])
+                    } else {
+                        crate::i18n::translate_fmt("reviews.composer.outdated-other", "{count} draft comment(s) on an earlier head", &[("count", &v.outdated_comments.len().to_string())])
+                    },
                     11.5,
                     v.theme.ui_yellow(),
                 ))
                 .with_child(btn(
                     v,
                     "copy-outdated",
-                    "Copy earlier drafts",
+                    crate::i18n::translate("reviews.composer.copy_outdated", "Copy earlier drafts"),
                     ButtonKind::Ghost,
                     Some(Action::Copy(
                         v.outdated_comments
@@ -2158,13 +2097,13 @@ fn composer(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
     if !v.pending.is_empty() {
         let mut pending = row().with_child(pill(
             v,
-            &format!("{} pending line comment(s)", v.pending.len()),
+            &if v.pending.len() == 1 { crate::i18n::translate_fmt("reviews.composer.pending-one", "{count} pending line comment(s)", &[("count", &v.pending.len().to_string())]) } else { crate::i18n::translate_fmt("reviews.composer.pending-other", "{count} pending line comment(s)", &[("count", &v.pending.len().to_string())]) },
             v.theme.accent,
         ));
         pending = pending.with_child(btn(
             v,
             "review-drafts",
-            "Review drafts…",
+            &crate::i18n::translate("reviews.composer.review_drafts", "Review drafts…"),
             ButtonKind::Ghost,
             Some(Action::ShowDrafts),
         ));
@@ -2176,7 +2115,7 @@ fn composer(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
         actions = actions.with_child(btn(
             v,
             "add-line",
-            "Add to review",
+            &crate::i18n::translate("reviews.composer.add_to_review", "Add to review"),
             ButtonKind::Primary,
             (!v.body.trim().is_empty()).then_some(Action::AddLine),
         ));
@@ -2184,19 +2123,19 @@ fn composer(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
         actions = actions.with_child(btn(
             v,
             "post-comment",
-            if v.reply.is_some() {
-                "Post reply"
+            &if v.reply.is_some() {
+                crate::i18n::translate("reviews.composer.post_reply", "Post reply")
             } else {
-                "Post comment"
+                crate::i18n::translate("reviews.composer.post_comment", "Post comment")
             },
             ButtonKind::Primary,
             (!v.body.trim().is_empty()).then_some(Action::SendComment),
         ));
     } else {
         for (kind, title) in [
-            (ReviewKind::Comment, "Comment"),
-            (ReviewKind::Approve, "Approve"),
-            (ReviewKind::RequestChanges, "Request changes"),
+            (ReviewKind::Comment, crate::i18n::translate("reviews.composer.comment", "Comment")),
+            (ReviewKind::Approve, crate::i18n::translate("reviews.composer.approve", "Approve")),
+            (ReviewKind::RequestChanges, crate::i18n::translate("reviews.composer.request_changes", "Request changes")),
         ] {
             if text(&p.data, "state") != "OPEN" && kind != ReviewKind::Comment {
                 continue;
@@ -2204,7 +2143,7 @@ fn composer(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
             actions = actions.with_child(chip(
                 v,
                 &format!("review-{kind:?}"),
-                title,
+                &title,
                 v.review == kind,
                 Action::ReviewKind(kind),
             ));
@@ -2213,7 +2152,7 @@ fn composer(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
         actions = actions.with_child(btn(
             v,
             "submit-review",
-            "Submit review",
+            &crate::i18n::translate("reviews.composer.submit", "Submit review"),
             ButtonKind::Primary,
             valid.then_some(Action::SubmitReview),
         ));
@@ -2221,10 +2160,10 @@ fn composer(v: &PullRequestsView, p: &Item) -> Box<dyn Element> {
     if v.busy {
         actions = actions.with_child(label(
             v.ui,
-            if is_gitlab(&p.data) {
-                "Updating GitLab…"
+            &if is_gitlab(&p.data) {
+                crate::i18n::translate("reviews.composer.updating_gitlab", "Updating GitLab…")
             } else {
-                "Updating GitHub…"
+                crate::i18n::translate("reviews.composer.updating_github", "Updating GitHub…")
             },
             11.0,
             v.theme.sub_text(),
@@ -2238,29 +2177,32 @@ fn connections(v: &PullRequestsView) -> Box<dyn Element> {
     let remote = target.and_then(|t| crate::remote_fs::resolve(&t.root));
     let mut body = col()
         .with_child(row()
-            .with_child(Expanded::new(1.0, semibold(v.ui,"Repository connections",21.0,v.theme.main_text())).finish())
-            .with_child(btn(v,"close-connections","Close",ButtonKind::Ghost,Some(Action::Cancel))).finish())
-        .with_child(label(v.ui,"Choose the project whose machine you want to connect. Sign-in runs there and credentials stay there.",13.0,v.theme.sub_text()));
+            .with_child(Expanded::new(1.0, semibold(v.ui,crate::i18n::translate("reviews.toolbar.connections", "Repository connections"),21.0,v.theme.main_text())).finish())
+            .with_child(btn(v,"close-connections",&crate::i18n::translate("reviews.connections.close", "Close"),ButtonKind::Ghost,Some(Action::Cancel))).finish())
+            .with_child(label(v.ui,&crate::i18n::translate("reviews.connections.body", "Choose the project whose machine you want to connect. Sign-in runs there and credentials stay there."),13.0,v.theme.sub_text()));
     body = body.with_child(super::menus::trigger(
         v,
         Picker::FormProject,
-        target.map(|t| t.label.as_str()).unwrap_or("Choose project"),
+        target.map(|t| t.label.as_str()).unwrap_or(&crate::i18n::translate("reviews.connections.choose_project", "Choose project")),
         AppIcon::FolderGit,
     ));
-    body = body.with_child(label(v.ui,
-        if remote.is_some() { "SSH machine · For GitLab browser sign-in, choose Device and open the displayed URL on this computer." }
-        else { "This computer · Follow the sign-in prompts in the embedded terminal." },12.0,v.theme.sub_text()));
+    let sign_in_hint = if remote.is_some() {
+        crate::i18n::translate("reviews.connections.ssh_hint", "SSH machine · For GitLab browser sign-in, choose Device and open the displayed URL on this computer.")
+    } else {
+        crate::i18n::translate("reviews.connections.local_hint", "This computer · Follow the sign-in prompts in the embedded terminal.")
+    };
+    body = body.with_child(label(v.ui, &sign_in_hint, 12.0, v.theme.sub_text()));
     for provider in GitProvider::ALL {
         body = body.with_child(btn(
             v,
             &format!("connect-{}", provider.cli()),
-            &format!("Sign in to {}", provider.label()),
+            &crate::i18n::translate_fmt("reviews.connections.sign_in", "Sign in to {provider}", &[("provider", provider.label())]),
             ButtonKind::Secondary,
             target.map(|_| Action::ConnectProvider(provider)),
         ));
     }
-    body = body.with_child(label(v.ui,"Need gh or glab? Install it from this machine's System tools, then return here to sign in. Refresh Code reviews after signing in.",12.0,v.theme.sub_text()))
-        .with_child(btn(v,"provider-tools","Manage machine tools",ButtonKind::Ghost,
+    body = body.with_child(label(v.ui,&crate::i18n::translate("reviews.connections.tools_hint", "Need gh or glab? Install it from this machine's System tools, then return here to sign in. Refresh Code reviews after signing in."),12.0,v.theme.sub_text()))
+    .with_child(btn(v,"provider-tools",&crate::i18n::translate("reviews.connections.manage_tools", "Manage machine tools"),ButtonKind::Ghost,
             target.map(|_|Action::InstallProviderTools)));
     card(v, scroll(v, &v.form_scroll, pad(body.finish(), 8.0, 8.0)))
 }
@@ -2271,10 +2213,10 @@ fn form(v: &PullRequestsView) -> Box<dyn Element> {
     }
     if form == Form::ReviewDrafts {
         let mut contents = col()
-            .with_child(semibold(v.ui, "Draft review", 21.0, v.theme.main_text()))
+            .with_child(semibold(v.ui, crate::i18n::translate("reviews.drafts.title", "Draft review"), 21.0, v.theme.main_text()))
             .with_child(label(
                 v.ui,
-                if gitlab(v) { "These comments are local drafts. GitLab posts each discussion separately when you submit." } else { "These comments are local drafts until you submit the review." },
+                if gitlab(v) { crate::i18n::intern_label(crate::i18n::translate("reviews.drafts.body_gitlab", "These comments are local drafts. GitLab posts each discussion separately when you submit.")) } else { crate::i18n::intern_label(crate::i18n::translate("reviews.drafts.body_github", "These comments are local drafts until you submit the review.")) },
                 12.0,
                 v.theme.sub_text(),
             ));
@@ -2299,7 +2241,7 @@ fn form(v: &PullRequestsView) -> Box<dyn Element> {
                             .with_child(btn(
                                 v,
                                 &format!("remove-draft-{i}"),
-                                "Remove",
+                                &crate::i18n::translate("reviews.detail.remove", "Remove"),
                                 ButtonKind::Ghost,
                                 Some(Action::RemoveLine(i)),
                             ))
@@ -2314,14 +2256,14 @@ fn form(v: &PullRequestsView) -> Box<dyn Element> {
                 .with_child(btn(
                     v,
                     "close-drafts",
-                    "Back to diff",
+                    &crate::i18n::translate("reviews.drafts.back", "Back to diff"),
                     ButtonKind::Secondary,
                     Some(Action::Cancel),
                 ))
                 .with_child(btn(
                     v,
                     "send-drafts",
-                    "Submit review",
+                    &crate::i18n::translate("reviews.composer.submit", "Submit review"),
                     ButtonKind::Primary,
                     v.can_submit_review().then_some(Action::SubmitReview),
                 ))
@@ -2341,9 +2283,9 @@ fn form(v: &PullRequestsView) -> Box<dyn Element> {
 fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
     let form = v.form.unwrap();
     let noun = if gitlab(v) {
-        "merge request"
+        crate::i18n::translate("reviews.noun.mr", "merge request")
     } else {
-        "pull request"
+        crate::i18n::translate("reviews.noun.pr", "pull request")
     };
     let provider = if gitlab(v) { "GitLab" } else { "GitHub" };
     let reference = v
@@ -2354,19 +2296,19 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
     let (icon, title, subtitle) = match form {
         Form::Create => (
             AppIcon::PullRequest,
-            format!("New {noun}"),
-            "Choose the branch with your changes and the branch to merge them into.".to_string(),
+            if gitlab(v) { crate::i18n::translate("reviews.dialog.new_mr", "New merge request") } else { crate::i18n::translate("reviews.dialog.new_pr", "New pull request") },
+            crate::i18n::translate("reviews.dialog.create_subtitle", "Choose the branch with your changes and the branch to merge them into.").to_string(),
         ),
-        Form::Edit => (AppIcon::Edit, format!("Edit {noun}"), reference.clone()),
+        Form::Edit => (AppIcon::Edit, if gitlab(v) { crate::i18n::translate("reviews.dialog.edit_mr", "Edit merge request") } else { crate::i18n::translate("reviews.dialog.edit_pr", "Edit pull request") }, reference.clone()),
         Form::Metadata(MetadataField::Reviewer) => (
             AppIcon::User,
-            "Request a reviewer".into(),
+            crate::i18n::translate("reviews.dialog.request_reviewer", "Request a reviewer").into(),
             reference.clone(),
         ),
         Form::Metadata(MetadataField::Assignee) => {
-            (AppIcon::User, "Assign someone".into(), reference.clone())
+            (AppIcon::User, crate::i18n::translate("reviews.dialog.assign", "Assign someone").into(), reference.clone())
         }
-        _ => (AppIcon::Layers, "Add a label".into(), reference.clone()),
+        _ => (AppIcon::Layers, crate::i18n::translate("reviews.dialog.add_label", "Add a label").into(), reference.clone()),
     };
     let mut body = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -2376,36 +2318,41 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
         .with_spacing(10.0);
     if let Form::Metadata(kind) = form {
         let hint = match (gitlab(v), kind) {
-            (true, MetadataField::Label) => "The label's exact name in this GitLab project.",
-            (true, _) => "Their exact GitLab username. GitLab checks they have access.",
-            (false, MetadataField::Label) => "The label's exact name in this repository.",
-            (false, _) => "Their exact GitHub username, or a team as org/team. GitHub checks they have access.",
+            (true, MetadataField::Label) => crate::i18n::translate("reviews.dialog.hint_label_gitlab", "The label's exact name in this GitLab project."),
+            (true, _) => crate::i18n::translate("reviews.dialog.hint_user_gitlab", "Their exact GitLab username. GitLab checks they have access."),
+            (false, MetadataField::Label) => crate::i18n::translate("reviews.dialog.hint_label_github", "The label's exact name in this repository."),
+            (false, _) => crate::i18n::translate("reviews.dialog.hint_user_github", "Their exact GitHub username, or a team as org/team. GitHub checks they have access."),
         };
         body = body
             .with_child(field_label(
                 v,
-                if kind == MetadataField::Label {
-                    "Label"
+                &if kind == MetadataField::Label {
+                    crate::i18n::translate("reviews.dialog.field_label", "Label")
                 } else {
-                    "Username"
+                    crate::i18n::translate("reviews.dialog.field_username", "Username")
                 },
                 None,
             ))
             .with_child(title_input(v))
-            .with_child(label(v.ui, hint, 12.0, v.theme.sub_text()));
+            .with_child(label(v.ui, &hint, 12.0, v.theme.sub_text()));
+        let add_label = if v.busy {
+            crate::i18n::translate("reviews.dialog.adding", "Adding…")
+        } else {
+            crate::i18n::translate("reviews.dialog.add", "Add")
+        };
         footer = footer
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
             .with_child(btn(
                 v,
                 "cancel-form",
-                "Cancel",
+                &crate::i18n::translate("reviews.dialog.cancel", "Cancel"),
                 ButtonKind::Ghost,
                 Some(Action::Cancel),
             ))
             .with_child(btn(
                 v,
                 "submit-metadata",
-                if v.busy { "Adding…" } else { "Add" },
+                &add_label,
                 ButtonKind::Primary,
                 (!v.title.trim().is_empty()).then_some(Action::SubmitMetadata),
             ));
@@ -2418,7 +2365,7 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
             if let Some(project) = project {
                 body = body.with_child(
                     row()
-                        .with_child(label(v.ui, "Project", 12.0, v.theme.sub_text()))
+                        .with_child(label(v.ui, &crate::i18n::translate("reviews.dialog.project", &crate::i18n::translate("teams.facts.project", &crate::i18n::translate("reviews.dialog.project", "Project"))), 12.0, v.theme.sub_text()))
                         .with_child(super::menus::trigger(
                             v,
                             Picker::FormProject,
@@ -2430,12 +2377,12 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
             }
         }
         body = body
-            .with_child(compare_card(v, form, noun, provider))
+            .with_child(compare_card(v, form, &noun, provider))
             .with_child(
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                     .with_spacing(6.0)
-                    .with_child(field_label(v, "Title", None))
+                    .with_child(field_label(v, &crate::i18n::translate("reviews.dialog.title", "Title"), None))
                     .with_child(title_input(v))
                     .finish(),
             )
@@ -2443,7 +2390,7 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                     .with_spacing(6.0)
-                    .with_child(field_label(v, "Description", None))
+                    .with_child(field_label(v, &crate::i18n::translate("reviews.dialog.description", "Description"), None))
                     .with_child(description_editor(v, form))
                     .finish(),
             );
@@ -2458,10 +2405,10 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
                 ))
                 .with_child(
                     Flex::column()
-                        .with_child(medium(v.ui, "Draft", 12.5, v.theme.main_text()))
+                        .with_child(medium(v.ui, crate::i18n::translate("reviews.dialog.draft", "Draft"), 12.5, v.theme.main_text()))
                         .with_child(label(
                             v.ui,
-                            "Not ready for review yet",
+                            &crate::i18n::translate("reviews.dialog.draft_hint", "Not ready for review yet"),
                             11.0,
                             v.theme.sub_text(),
                         ))
@@ -2469,22 +2416,22 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
                 );
         }
         let submit = match form {
-            Form::Create if v.busy => "Creating…".to_string(),
+            Form::Create if v.busy => crate::i18n::translate("reviews.dialog.creating", &crate::i18n::translate("tasks.form.creating", &crate::i18n::translate("workspace.overlays_sharing.creating", "Creating…"))).to_string(),
             Form::Create => {
                 let verb = if v.source_needs_push() {
-                    "Push and create"
+                    crate::i18n::translate("reviews.dialog.push_create", "Push and create")
                 } else {
-                    "Create"
+                    crate::i18n::translate("reviews.dialog.create", "Create")
                 };
                 let what = if v.draft {
-                    format!("draft {noun}")
+                    crate::i18n::translate_fmt("reviews.dialog.draft_noun", "draft {noun}", &[("noun", &format!("{noun}"))])
                 } else {
                     noun.to_string()
                 };
                 format!("{verb} {what}")
             }
-            _ if v.busy => "Saving…".into(),
-            _ => "Save changes".into(),
+            _ if v.busy => crate::i18n::translate("reviews.dialog.saving", "Saving…").into(),
+            _ => crate::i18n::translate("reviews.dialog.save", "Save changes").into(),
         };
         let ready = if form == Form::Create {
             v.can_create()
@@ -2496,7 +2443,7 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
             .with_child(btn(
                 v,
                 "cancel-form",
-                "Cancel",
+                &crate::i18n::translate("reviews.dialog.cancel", "Cancel"),
                 ButtonKind::Ghost,
                 Some(Action::Cancel),
             ))
@@ -2553,14 +2500,14 @@ fn description_editor(v: &PullRequestsView, form: Form) -> Box<dyn Element> {
         .with_child(chip(
             v,
             "description-write",
-            "Write",
+            &crate::i18n::translate("reviews.editor.write", "Write"),
             !v.description_preview,
             Action::DescriptionTab(false),
         ))
         .with_child(chip(
             v,
             "description-preview",
-            "Preview",
+            &crate::i18n::translate("reviews.editor.preview", "Preview"),
             v.description_preview,
             Action::DescriptionTab(true),
         ))
@@ -2569,31 +2516,44 @@ fn description_editor(v: &PullRequestsView, form: Form) -> Box<dyn Element> {
         let name = v
             .template
             .and_then(|i| v.templates.get(i))
-            .map_or("None", |t| t.name.as_str());
+            .map_or(crate::i18n::translate("reviews.editor.no_template", "None"), |t| t.name.clone());
         toolbar = toolbar.with_child(toolbar_menu(
             v,
             Picker::Template,
             AppIcon::File,
-            &format!("Template: {name}"),
+            &crate::i18n::translate_fmt("reviews.editor.template", "Template: {name}", &[("name", &format!("{name}"))]),
         ));
     }
     if creating {
         let ready = !v.form_head.is_empty() && v.form_head != v.base && !v.describing;
+        let project = v.project.and_then(|i| v.targets.get(i)).or_else(|| v.targets.first());
+        let writer = crate::git_status::commit_message::writer_in(project.map(|target| target.root.as_path()));
+        let icon = match writer {
+            Some(agent) => crate::workspace::prompt_agent_image(agent, &t, 13.0, if ready { 1.0 } else { 0.45 }),
+            None => render_icon(AppIcon::Agent, if ready { t.accent } else { t.disabled_text() }, 13.0),
+        };
         toolbar = toolbar.with_child(toolbar_button(
             v,
             "describe-with-ai",
-            AppIcon::Sparkle,
-            if v.describing {
-                "Writing…"
+            icon,
+            &if v.describing {
+                crate::i18n::translate("reviews.editor.writing", "Writing…")
             } else {
-                "Describe with AI"
+                match writer {
+                    Some(agent) => crate::i18n::translate_fmt(
+                        "reviews.editor.describe-by",
+                        "Describe with {agent}",
+                        &[("agent", agent.label())],
+                    ),
+                    None => crate::i18n::translate("reviews.editor.describe", "Describe with AI"),
+                }
             },
             ready.then_some(Action::Describe),
         ));
     }
     let content = if v.description_preview {
         let preview = if v.description.trim().is_empty() {
-            label(v.ui, "Nothing to preview yet.", 13.0, t.sub_text())
+            label(v.ui, &crate::i18n::translate("reviews.editor.nothing_preview", "Nothing to preview yet."), 13.0, t.sub_text())
         } else {
             crate::terminal::render::markdown::render_markdown_document_with_links(
                 &super::body::readable(&v.description),
@@ -2639,7 +2599,7 @@ fn description_editor(v: &PullRequestsView, form: Form) -> Box<dyn Element> {
             v,
             AppIcon::RefreshCw,
             t.sub_text(),
-            "Writing the description from the branch's changes…",
+            &crate::i18n::translate("reviews.editor.writing_description", "Writing the description from the branch's changes…"),
         )
     } else if let Some(error) = &v.describe_error {
         status_note(v, AppIcon::TriangleAlert, t.ui_red(), error)
@@ -2649,29 +2609,26 @@ fn description_editor(v: &PullRequestsView, form: Form) -> Box<dyn Element> {
         .filter(|_| creating)
     {
         let whose = if template.source == "organisation" {
-            "your organisation's"
+            crate::i18n::translate("reviews.editor.whose_org", "your organisation's")
         } else {
-            "the repository's"
+            crate::i18n::translate("reviews.editor.whose_repo", "the repository's")
         };
         status_note(
             v,
             AppIcon::File,
             t.sub_text(),
-            &format!(
-                "Started from {whose} “{}” template · Markdown",
-                template.name
-            ),
+            &crate::i18n::translate_fmt("reviews.editor.template_note", "Started from {whose} “{name}” template · Markdown", &[("whose", &whose), ("name", &template.name)]),
         )
     } else {
-        status_note(v, AppIcon::Code, t.sub_text(), "Markdown supported")
+        status_note(v, AppIcon::Code, t.sub_text(), &crate::i18n::translate("reviews.editor.markdown", "Markdown supported"))
     };
     let mut footer = row().with_child(Expanded::new(1.0, note).finish());
     if v.can_undo_description() {
         footer = footer.with_child(toolbar_button(
             v,
             "undo-description",
-            AppIcon::Undo2,
-            "Undo",
+            render_icon(AppIcon::Undo2, if v.busy { t.disabled_text() } else { t.accent }, 13.0),
+            &crate::i18n::translate("reviews.editor.undo", "Undo"),
             Some(Action::UndoDescription),
         ));
     }
@@ -2717,7 +2674,7 @@ fn status_note(v: &PullRequestsView, icon: AppIcon, color: ColorU, text: &str) -
 fn toolbar_button(
     v: &PullRequestsView,
     key: &str,
-    icon: AppIcon,
+    icon: Box<dyn Element>,
     title: &str,
     action: Option<Action>,
 ) -> Box<dyn Element> {
@@ -2733,11 +2690,7 @@ fn toolbar_button(
         Container::new(
             row()
                 .with_spacing(6.0)
-                .with_child(render_icon(
-                    icon,
-                    if enabled { theme.accent } else { color },
-                    13.0,
-                ))
+                .with_child(icon)
                 .with_child(medium(ui, &title, 12.0, color))
                 .finish(),
         )
@@ -2829,8 +2782,8 @@ fn compare_card(v: &PullRequestsView, form: Form, noun: &str, provider: &str) ->
         .with_cross_axis_alignment(CrossAxisAlignment::End)
         .with_spacing(10.0)
         .with_child(half(
-            "Base · merge into",
-            branch_field(v, Some(Picker::Base), &v.base, "Choose a branch"),
+            &crate::i18n::translate("reviews.compare.base", "Base · merge into"),
+            branch_field(v, Some(Picker::Base), &v.base, &crate::i18n::translate("reviews.compare.choose_branch", "Choose a branch")),
         ))
         .with_child(
             Container::new(render_icon(AppIcon::ArrowLeft, v.theme.sub_text(), 15.0))
@@ -2838,12 +2791,12 @@ fn compare_card(v: &PullRequestsView, form: Form, noun: &str, provider: &str) ->
                 .finish(),
         )
         .with_child(half(
-            "Source · your changes",
+            &crate::i18n::translate("reviews.compare.source", "Source · your changes"),
             branch_field(
                 v,
                 creating.then_some(Picker::Source),
                 &v.form_head,
-                "Choose a branch",
+                &crate::i18n::translate("reviews.compare.choose_branch", "Choose a branch"),
             ),
         ));
     let mut card = Flex::column()
@@ -2858,8 +2811,8 @@ fn compare_card(v: &PullRequestsView, form: Form, noun: &str, provider: &str) ->
     }
     Container::new(card.finish())
         .with_background_color(v.theme.surface_1())
-        .with_border(Border::all(1.0).with_border_color(v.theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+        .with_border(Border::all(1.0).with_border_color(v.theme.card_edge()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .finish()
 }
 
@@ -2950,7 +2903,7 @@ fn compare_status(v: &PullRequestsView, noun: &str, provider: &str) -> Box<dyn E
                     1.0,
                     label(
                         v.ui,
-                        "Choose the branch with your changes.",
+                        &crate::i18n::translate("reviews.compare.choose_source", "Choose the branch with your changes."),
                         12.5,
                         t.sub_text(),
                     ),
@@ -2961,7 +2914,7 @@ fn compare_status(v: &PullRequestsView, noun: &str, provider: &str) -> Box<dyn E
             line = line.with_child(btn(
                 v,
                 "use-current-branch",
-                &format!("Use {}", v.form_current),
+                &crate::i18n::translate_fmt("reviews.compare.use_current", "Use {branch}", &[("branch", &v.form_current)]),
                 ButtonKind::Secondary,
                 Some(Action::Source(v.form_current.clone())),
             ));
@@ -2973,7 +2926,7 @@ fn compare_status(v: &PullRequestsView, noun: &str, provider: &str) -> Box<dyn E
             v,
             AppIcon::TriangleAlert,
             t.ui_yellow(),
-            "Base and source are the same branch. Choose two different branches.",
+            &crate::i18n::translate("reviews.compare.same_branch", "Base and source are the same branch. Choose two different branches."),
         );
     }
     let mut lines = col().with_spacing(10.0);
@@ -2982,7 +2935,7 @@ fn compare_status(v: &PullRequestsView, noun: &str, provider: &str) -> Box<dyn E
             v,
             AppIcon::RefreshCw,
             t.sub_text(),
-            &format!("Comparing {source} with {base}…"),
+            &crate::i18n::translate_fmt("reviews.compare.comparing", "Comparing {source} with {base}…", &[("source", &format!("{source}")), ("base", &format!("{base}"))]),
         ));
     } else if let Some(c) = &v.comparison {
         let ahead = number(c, "ahead");
@@ -2991,23 +2944,31 @@ fn compare_status(v: &PullRequestsView, noun: &str, provider: &str) -> Box<dyn E
                 v,
                 AppIcon::TriangleAlert,
                 t.ui_yellow(),
-                &format!("Nothing to merge: {source} has no commits that {base} doesn't."),
+                &crate::i18n::translate_fmt("reviews.compare.nothing_to_merge", "Nothing to merge: {source} has no commits that {base} doesn't.", &[("source", &format!("{source}")), ("base", &format!("{base}"))]),
             ));
         } else {
             let files = number(c, "files");
-            let plural =
-                |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+            let commits_label = if ahead == 1 {
+                crate::i18n::translate_fmt("reviews.compare.commits-one", "{count} commit", &[("count", &ahead.to_string())])
+            } else {
+                crate::i18n::translate_fmt("reviews.compare.commits-other", "{count} commits", &[("count", &ahead.to_string())])
+            };
+            let files_label = if files == 1 {
+                crate::i18n::translate_fmt("reviews.compare.files-one", "· {count} file changed", &[("count", &files.to_string())])
+            } else {
+                crate::i18n::translate_fmt("reviews.compare.files-other", "· {count} files changed", &[("count", &files.to_string())])
+            };
             let mut summary = row()
                 .with_child(render_icon(AppIcon::CircleCheck, t.ui_green(), 14.0))
                 .with_child(medium(
                     v.ui,
-                    &plural(ahead, "commit", "commits"),
+                    &commits_label,
                     12.5,
                     t.main_text(),
                 ))
                 .with_child(label(
                     v.ui,
-                    &format!("· {} changed", plural(files, "file", "files")),
+                    &files_label,
                     12.5,
                     t.sub_text(),
                 ))
@@ -3025,12 +2986,12 @@ fn compare_status(v: &PullRequestsView, noun: &str, provider: &str) -> Box<dyn E
                 ))
                 .with_child(Expanded::new(1.0, Empty::new().finish()).finish());
             summary = match c["mergeable"].as_bool() {
-                Some(true) => summary.with_child(label(v.ui, "No conflicts", 12.0, t.sub_text())),
+                Some(true) => summary.with_child(label(v.ui, &crate::i18n::translate("reviews.compare.no_conflicts", "No conflicts"), 12.0, t.sub_text())),
                 Some(false) => summary
                     .with_child(render_icon(AppIcon::TriangleAlert, t.ui_yellow(), 13.0))
                     .with_child(label(
                         v.ui,
-                        &format!("Conflicts with {base}"),
+                        &crate::i18n::translate_fmt("reviews.compare.conflicts_with", "Conflicts with {base}", &[("base", &format!("{base}"))]),
                         12.0,
                         t.ui_yellow(),
                     )),
@@ -3043,19 +3004,27 @@ fn compare_status(v: &PullRequestsView, noun: &str, provider: &str) -> Box<dyn E
             v,
             AppIcon::Info,
             t.sub_text(),
-            &format!("This checkout doesn't have both branches, so there's no summary. {provider} checks them when you create the {noun}."),
+            &if provider == "GitLab" { crate::i18n::translate("reviews.compare.no_summary_gitlab", "This checkout doesn't have both branches, so there's no summary. GitLab checks them when you create the merge request.") } else { crate::i18n::translate("reviews.compare.no_summary_github", "This checkout doesn't have both branches, so there's no summary. GitHub checks them when you create the pull request.") },
         ));
     }
     if v.source_needs_push() {
         let unpushed = v.source_unpushed();
         let text = if !v.source_on_remote() {
-            format!("{source} isn't on {provider} yet. It's pushed when you create the {noun}.")
+            if provider == "GitLab" {
+                crate::i18n::translate_fmt("reviews.compare.not_on_remote_gitlab", "{source} isn't on GitLab yet. It's pushed when you create the merge request.", &[("source", &format!("{source}"))])
+            } else {
+                crate::i18n::translate_fmt("reviews.compare.not_on_remote_github", "{source} isn't on GitHub yet. It's pushed when you create the pull request.", &[("source", &format!("{source}"))])
+            }
         } else if unpushed == 1 {
-            format!("1 commit on {source} isn't on {provider} yet. It's pushed first.")
+            if provider == "GitLab" {
+                crate::i18n::translate_fmt("reviews.compare.unpushed_one_gitlab", "1 commit on {source} isn't on GitLab yet. It's pushed first.", &[("source", &format!("{source}"))])
+            } else {
+                crate::i18n::translate_fmt("reviews.compare.unpushed_one_github", "1 commit on {source} isn't on GitHub yet. It's pushed first.", &[("source", &format!("{source}"))])
+            }
+        } else if provider == "GitLab" {
+            crate::i18n::translate_fmt("reviews.compare.unpushed_other_gitlab", "{count} commits on {source} aren't on GitLab yet. They're pushed first.", &[("count", &unpushed.to_string()), ("source", &format!("{source}"))])
         } else {
-            format!(
-                "{unpushed} commits on {source} aren't on {provider} yet. They're pushed first."
-            )
+            crate::i18n::translate_fmt("reviews.compare.unpushed_other_github", "{count} commits on {source} aren't on GitHub yet. They're pushed first.", &[("count", &unpushed.to_string()), ("source", &format!("{source}"))])
         };
         lines = lines.with_child(status_line(v, AppIcon::ArrowUp, t.accent, &text));
     }
@@ -3096,7 +3065,7 @@ fn check_log_dialog(v: &PullRequestsView, log: &super::check_log::CheckLog) -> B
                 1.0,
                 semibold(
                     v.ui,
-                    format!("Failed check log · run {}", log.run),
+                    crate::i18n::translate_fmt("reviews.log.title", "Failed check log · run {run}", &[("run", &log.run.to_string())]),
                     13.0,
                     theme.main_text(),
                 ),
@@ -3106,7 +3075,7 @@ fn check_log_dialog(v: &PullRequestsView, log: &super::check_log::CheckLog) -> B
         .with_child(btn(
             v,
             "log-copy",
-            "Copy log",
+            &crate::i18n::translate("reviews.log.copy", "Copy log"),
             ButtonKind::Secondary,
             (!log.raw.is_empty()).then_some(Action::CopyLog),
         ))
@@ -3114,16 +3083,16 @@ fn check_log_dialog(v: &PullRequestsView, log: &super::check_log::CheckLog) -> B
             v,
             "log-close",
             AppIcon::XClose,
-            "Close",
+            &crate::i18n::translate("reviews.log.close", "Close"),
             Some(Action::CloseLog),
         ))
         .finish();
     let body: Box<dyn Element> = if log.loading {
-        Align::new(label(v.ui, "Loading the log…", 12.5, theme.sub_text())).finish()
+        Align::new(label(v.ui, &crate::i18n::translate("reviews.log.loading", "Loading the log…"), 12.5, theme.sub_text())).finish()
     } else if let Some(error) = &log.error {
         Align::new(label(v.ui, error, 12.5, theme.ui_red())).finish()
     } else if log.lines.is_empty() {
-        Align::new(label(v.ui, "The log is empty.", 12.5, theme.sub_text())).finish()
+        Align::new(label(v.ui, &crate::i18n::translate("reviews.log.empty", "The log is empty."), 12.5, theme.sub_text())).finish()
     } else {
         let lines = log.lines.clone();
         let mono = v.mono;
@@ -3164,10 +3133,7 @@ fn check_log_dialog(v: &PullRequestsView, log: &super::check_log::CheckLog) -> B
     if log.skipped > 0 {
         column = column.with_child(label(
             v.ui,
-            &format!(
-                "Showing the last {} lines; Copy log has all of it.",
-                log.lines.len()
-            ),
+            &crate::i18n::translate_fmt("reviews.log.truncated", "Showing the last {count} lines; Copy log has all of it.", &[("count", &log.lines.len().to_string())]),
             11.5,
             theme.sub_text(),
         ));
@@ -3200,28 +3166,28 @@ fn confirmation(v: &PullRequestsView) -> Box<dyn Element> {
     let op = v.confirmation.as_ref().unwrap();
     let (title, body) = if gitlab(v) {
         match op {
-            Operation::Merge { auto: true, .. } => ("Enable auto-merge?", "GitLab will merge this request when project rules permit it. The reviewed head commit must still match."),
-            Operation::Merge { .. } => ("Merge this request?", "GitLab project rules still apply. New commits require a refresh before merging."),
-            Operation::SetState { .. } => ("Close this merge request?", "The merge request will close on GitLab. The source branch and local workspace stay in place."),
-            Operation::UpdateBranch { .. } => ("Rebase onto target?", "GitLab will rebase the source branch, changing its head and restarting checks. Refresh afterward."),
-            Operation::Rerun { .. } => ("Retry this failed job?", "GitLab CI will retry the selected job."),
-            _ => ("Confirm this change?", "This updates the merge request on GitLab."),
+            Operation::Merge { auto: true, .. } => (crate::i18n::translate("reviews.confirm.automerge_gitlab_title", "Enable auto-merge?"), crate::i18n::translate("reviews.confirm.automerge_gitlab_body", "GitLab will merge this request when project rules permit it. The reviewed head commit must still match.")),
+            Operation::Merge { .. } => (crate::i18n::translate("reviews.confirm.merge_gitlab_title", "Merge this request?"), crate::i18n::translate("reviews.confirm.merge_gitlab_body", "GitLab project rules still apply. New commits require a refresh before merging.")),
+            Operation::SetState { .. } => (crate::i18n::translate("reviews.confirm.close_gitlab_title", "Close this merge request?"), crate::i18n::translate("reviews.confirm.close_gitlab_body", "The merge request will close on GitLab. The source branch and local workspace stay in place.")),
+            Operation::UpdateBranch { .. } => (crate::i18n::translate("reviews.confirm.rebase_gitlab_title", "Rebase onto target?"), crate::i18n::translate("reviews.confirm.rebase_gitlab_body", "GitLab will rebase the source branch, changing its head and restarting checks. Refresh afterward.")),
+            Operation::Rerun { .. } => (crate::i18n::translate("reviews.confirm.retry_gitlab_title", "Retry this failed job?"), crate::i18n::translate("reviews.confirm.retry_gitlab_body", "GitLab CI will retry the selected job.")),
+            _ => (crate::i18n::translate("reviews.confirm.generic_gitlab_title", "Confirm this change?"), crate::i18n::translate("reviews.confirm.generic_gitlab_body", "This updates the merge request on GitLab.")),
         }
     } else {
         match op {
-            Operation::OverrideMerge { .. } => ("Bypass branch requirements?", "Administrator merge can bypass required reviews, checks and other repository protections. The exact reviewed head commit is still required."),
-            Operation::Merge { auto: true, .. } => ("Enable auto-merge?", "GitHub will merge this pull request when its rules and checks permit it. Verify the repository, base branch, and head commit below."),
-            Operation::Merge { .. } => ("Merge this pull request?", "This changes the base branch on GitHub. Repository rules still apply. If the head changed since you reviewed it, the merge will be rejected."),
-            Operation::SetState { .. } => ("Close this pull request?", "The pull request will be closed on GitHub. Its branch and local workspaces are kept."),
-            Operation::UpdateBranch { .. } => ("Update the PR branch?", "GitHub will merge the latest base branch into this pull request's branch. This may add a commit and restart checks."),
-            Operation::Rerun { .. } => ("Rerun failed checks?", "GitHub Actions will restart failed jobs. This uses the repository's Actions resources."),
-            _ => ("Confirm this change?", "This updates the pull request on GitHub."),
+            Operation::OverrideMerge { .. } => (crate::i18n::translate("reviews.confirm.override_title", "Bypass branch requirements?"), crate::i18n::translate("reviews.confirm.override_body", "Administrator merge can bypass required reviews, checks and other repository protections. The exact reviewed head commit is still required.")),
+            Operation::Merge { auto: true, .. } => (crate::i18n::translate("reviews.confirm.automerge_github_title", "Enable auto-merge?"), crate::i18n::translate("reviews.confirm.automerge_github_body", "GitHub will merge this pull request when its rules and checks permit it. Verify the repository, base branch, and head commit below.")),
+            Operation::Merge { .. } => (crate::i18n::translate("reviews.confirm.merge_github_title", "Merge this pull request?"), crate::i18n::translate("reviews.confirm.merge_github_body", "This changes the base branch on GitHub. Repository rules still apply. If the head changed since you reviewed it, the merge will be rejected.")),
+            Operation::SetState { .. } => (crate::i18n::translate("reviews.confirm.close_github_title", "Close this pull request?"), crate::i18n::translate("reviews.confirm.close_github_body", "The pull request will be closed on GitHub. Its branch and local workspaces are kept.")),
+            Operation::UpdateBranch { .. } => (crate::i18n::translate("reviews.confirm.update_github_title", "Update the PR branch?"), crate::i18n::translate("reviews.confirm.update_github_body", "GitHub will merge the latest base branch into this pull request's branch. This may add a commit and restart checks.")),
+            Operation::Rerun { .. } => (crate::i18n::translate("reviews.confirm.rerun_github_title", "Rerun failed checks?"), crate::i18n::translate("reviews.confirm.rerun_github_body", "GitHub Actions will restart failed jobs. This uses the repository's Actions resources.")),
+            _ => (crate::i18n::translate("reviews.confirm.generic_github_title", "Confirm this change?"), crate::i18n::translate("reviews.confirm.generic_github_body", "This updates the pull request on GitHub.")),
         }
     };
     let mut c = col()
         .with_spacing(18.0)
-        .with_child(semibold(v.ui, title, 22.0, v.theme.main_text()))
-        .with_child(label(v.ui, body, 13.0, v.theme.sub_text()));
+        .with_child(semibold(v.ui, &title, 22.0, v.theme.main_text()))
+        .with_child(label(v.ui, &body, 13.0, v.theme.sub_text()));
     if let Some(p) = &v.detail {
         c = c.with_child(card(
             v,
@@ -3265,7 +3231,7 @@ fn confirmation(v: &PullRequestsView) -> Box<dyn Element> {
         c = c.with_child(chip(
             v,
             "ack-override",
-            "I understand this bypasses required checks and reviews",
+            crate::i18n::translate("reviews.confirm.ack_override", "I understand this bypasses required checks and reviews"),
             !acknowledgement.is_empty(),
             Action::AcknowledgeOverride,
         ));
@@ -3275,14 +3241,14 @@ fn confirmation(v: &PullRequestsView) -> Box<dyn Element> {
             .with_child(btn(
                 v,
                 "cancel-confirm",
-                "Cancel",
+                &crate::i18n::translate("reviews.composer.cancel", "Cancel"),
                 ButtonKind::Secondary,
                 Some(Action::Cancel),
             ))
             .with_child(btn(
                 v,
                 "confirm",
-                "Confirm",
+                &crate::i18n::translate("reviews.confirm.confirm", "Confirm"),
                 ButtonKind::Primary,
                 (!matches!(op,Operation::OverrideMerge{acknowledgement,..} if acknowledgement.is_empty())).then_some(Action::Confirm),
             ))

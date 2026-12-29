@@ -95,7 +95,8 @@ struct LiveTextSnapshot {
     revision: u64,
     scrollback_version: u64,
     rewrite: u64,
-    evicted: usize,
+    /// History rows gone from the front, see `Grid::dropped_rows`.
+    dropped: usize,
     cols: usize,
     palette: (ColorU, ColorU, [ColorU; 8], [ColorU; 8]),
     history: Vec<ColoredLine>,
@@ -130,7 +131,7 @@ impl BlockTextCache {
                 || old.cols != grid.cols
                 || old.palette != palette
                 || old.rewrite != grid.scrollback_rewrite_version()
-                || old.evicted > grid.evicted()
+                || old.dropped > grid.dropped_rows()
         });
         if reset {
             self.live.insert(
@@ -140,7 +141,7 @@ impl BlockTextCache {
                     revision: u64::MAX,
                     scrollback_version: u64::MAX,
                     rewrite: grid.scrollback_rewrite_version(),
-                    evicted: grid.evicted(),
+                    dropped: grid.dropped_rows(),
                     cols: grid.cols,
                     palette,
                     history: Vec::new(),
@@ -155,18 +156,19 @@ impl BlockTextCache {
         {
             return (old.lines.clone(), old.leading_trim);
         }
-        let discarded = grid.evicted() - old.evicted;
+        let discarded = grid.dropped_rows() - old.dropped;
         old.history.drain(..discarded.min(old.history.len()));
+        let hidden = grid.scrollback_overshoot();
         let history_len = grid.scrollback_len();
         // Non-append mutations reset above, so all surviving rows remain valid.
         old.history.extend(
-            emu.styled_lines_in(old.history.len(), history_len)
+            emu.styled_lines_in(hidden + old.history.len(), history_len)
                 .iter()
                 .map(&colored),
         );
         let mut lines = old.history.clone();
         lines.extend(
-            emu.styled_lines_in(history_len, live_primary_line_count(emu))
+            emu.styled_lines_in(history_len, hidden + live_primary_line_count(emu))
                 .iter()
                 .map(&colored),
         );
@@ -185,7 +187,7 @@ impl BlockTextCache {
         old.leading_trim = leading_trim;
         old.revision = emu.render_revision();
         old.scrollback_version = grid.scrollback_version();
-        old.evicted = grid.evicted();
+        old.dropped = grid.dropped_rows();
         (old.lines.clone(), leading_trim)
     }
     pub(crate) fn row_offsets(
@@ -359,6 +361,9 @@ impl BlockListElement {
         block_filter: Option<(usize, &BlockFilterState)>,
         clear_gap_trigger_block_id: Option<usize>,
         live_checkpoint_ids: &std::collections::HashSet<usize>,
+        turns: &crate::chat::in_terminal::Turns<'_>,
+        // What the agent did in this terminal, drawn, by row.
+        agent_did: HashMap<usize, Box<dyn Element>>,
         reversed: bool,
     ) -> Self {
         let mut headers = HashMap::new();
@@ -442,7 +447,8 @@ impl BlockListElement {
                         primary_cursor_shape = Some(shape);
                     }
                 }
-                let abs_c_row = emu.grid().scrollback_len() + c_row;
+                let grid = emu.grid();
+                let abs_c_row = grid.scrollback_len() - grid.scrollback_overshoot() + c_row;
                 let adj_row = abs_c_row
                     .saturating_sub(start)
                     .saturating_sub(leading_blank_trim);
@@ -552,28 +558,33 @@ impl BlockListElement {
         }
 
         // ── Agent block elements ───────────────────────────────────────────────
-        let mut agent_block_elements: HashMap<usize, Box<dyn Element>> = HashMap::new();
+        let mut agent_block_elements = agent_did;
         for entry in visible_entries {
             if let VisibleEntryKind::AgentBlock { agent_block_id } = entry.kind {
                 if let Some(ab) = agent_blocks.iter().find(|b| b.id == agent_block_id) {
                     // Half the gap above and below each message, so neighbours
                     // sit one gap apart; a block that draws nothing takes none.
-                    let gap = if crate::terminal::render::agent_transcript::renders_nothing(ab) {
+                    let gap = if crate::terminal::render::agent_transcript::renders_nothing(ab)
+                        || crate::chat::in_terminal::shown_with_its_turn(agent_blocks, ab)
+                    {
                         0.0
                     } else {
                         crate::terminal::render::agent_transcript::MESSAGE_GAP / 2.0
                     };
+                    let own = |block: &crate::agent::controller::block::AgentBlock| {
+                        crate::terminal::render::agent_block_element::build_agent_block_element(
+                            block,
+                            ctx,
+                            theme,
+                            mono,
+                            live_checkpoint_ids,
+                        )
+                    };
+                    let body = crate::chat::in_terminal::render(ab, turns, theme, mono, live_checkpoint_ids, &own)
+                        .unwrap_or_else(|| own(ab));
                     agent_block_elements.insert(
                         agent_block_id,
-                        Container::new(
-                            crate::terminal::render::agent_block_element::build_agent_block_element(
-                                ab,
-                                ctx,
-                                theme,
-                                mono,
-                                live_checkpoint_ids,
-                            ),
-                        )
+                        Container::new(body)
                         .with_padding_left(crate::theme::TERMINAL_PADDING_LEFT)
                         .with_padding_right(crate::theme::TERMINAL_PADDING_LEFT)
                         .with_padding_top(gap)

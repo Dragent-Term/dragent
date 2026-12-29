@@ -1,8 +1,8 @@
 //! What Settings → Machines knows about each tool and agent it shows: its
 //! name, how to read its version, its install guide, and the ways to
 //! install, update and remove it on a machine (macOS or Linux). Commands are
-//! built here for the machine's own OS and run in the install sheet, a
-//! terminal on that machine.
+//! built here for the machine's own OS and run in the background,
+//! in a terminal on that machine.
 
 use crate::workspace::PromptAgent;
 use dragent_host::development::{ToolQuery, ToolReport};
@@ -20,7 +20,11 @@ pub enum Os {
 impl Os {
     /// From the runtime's `std::env::consts::OS`.
     pub fn of(name: &str) -> Os {
-        if name == "macos" { Os::Mac } else { Os::Linux }
+        if name == "macos" {
+            Os::Mac
+        } else {
+            Os::Linux
+        }
     }
 }
 
@@ -62,11 +66,11 @@ pub fn label(tool: &str) -> String {
             "node" => "Node.js".into(),
             "python3" => "Python".into(),
             "go" => "Go".into(),
-            "cargo" => "Rust (cargo)".into(),
+            "cargo" => crate::i18n::translate("settings.tool-catalog.rust-cargo", "Rust (cargo)"),
             "docker" => "Docker".into(),
             "git" => "Git".into(),
-            "gh" => "GitHub CLI".into(),
-            "glab" => "GitLab CLI".into(),
+            "gh" => crate::i18n::translate("settings.tool-catalog.github-cli", "GitHub CLI"),
+            "glab" => crate::i18n::translate("settings.tool-catalog.gitlab-cli", "GitLab CLI"),
             other => other.to_string(),
         },
     }
@@ -99,15 +103,23 @@ pub fn self_update(tool: &str) -> Option<&'static [&'static str]> {
 /// npm package, or (for one installed by its own script that also
 /// publishes there) that package.
 pub fn registry_package(tool: &str) -> Option<String> {
-    npm_package(tool).map(str::to_string).or_else(|| match tool {
-        "claude" => Some("@anthropic-ai/claude-code".to_string()),
-        _ => None,
-    })
+    npm_package(tool)
+        .map(str::to_string)
+        .or_else(|| match tool {
+            "claude" => Some("@anthropic-ai/claude-code".to_string()),
+            _ => None,
+        })
 }
 
-/// The npm package an agent installs from, when it installs with npm.
+/// The npm package an agent installs from, when it can install with npm.
 fn npm_package(tool: &str) -> Option<&'static str> {
-    agent(tool)?.unix_install_command()?.strip_prefix("npm install -g ")
+    if tool == "codex" {
+        // Its own installer comes first; an npm copy stays with npm.
+        return Some("@openai/codex");
+    }
+    agent(tool)?
+        .unix_install_command()?
+        .strip_prefix("npm install -g ")
 }
 
 /// Where to read how to install the tool by hand.
@@ -123,7 +135,10 @@ pub fn docs(tool: &str) -> Option<String> {
         "gh" => "https://cli.github.com/",
         "glab" => "https://docs.gitlab.com/cli/",
         "claude" => "https://docs.anthropic.com/en/docs/claude-code/setup",
-        _ => return npm_package(tool).map(|package| format!("https://www.npmjs.com/package/{package}")),
+        _ => {
+            return npm_package(tool)
+                .map(|package| format!("https://www.npmjs.com/package/{package}"))
+        }
     };
     Some(fixed.to_string())
 }
@@ -136,6 +151,24 @@ fn brew_agent(tool: &str) -> Option<(&'static str, bool)> {
         "gemini" => Some(("gemini-cli", false)),
         _ => None,
     }
+}
+
+/// Where to ask for the newest version of the copy Dragent uses. Homebrew
+/// publishes agents on its own schedule, often behind npm: a Homebrew copy
+/// is only out of date when Homebrew itself has something newer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Latest {
+    Npm(String),
+    Homebrew { package: &'static str, cask: bool },
+}
+
+pub fn latest_from(tool: &str, report: &ToolReport) -> Option<Latest> {
+    if used_source(report) == Some("Homebrew") {
+        if let Some((package, cask)) = brew_agent(tool) {
+            return Some(Latest::Homebrew { package, cask });
+        }
+    }
+    registry_package(tool).map(Latest::Npm)
 }
 
 fn sh(script: &str) -> String {
@@ -156,7 +189,11 @@ pub fn methods(tool: &str, os: Os) -> Vec<Method> {
             update: run(PackageAction::Update),
             uninstall: removable.then(|| run(PackageAction::Remove)).flatten(),
             may_elevate: !mac,
-            sources: if mac { &["Homebrew"] } else { &["System", "Homebrew"] },
+            sources: if mac {
+                &["Homebrew"]
+            } else {
+                &["System", "Homebrew"]
+            },
         }];
     }
     if tool == "cargo" {
@@ -174,17 +211,26 @@ pub fn methods(tool: &str, os: Os) -> Vec<Method> {
         return Vec::new();
     };
     let mut methods = Vec::new();
-    if let Some(package) = command.strip_prefix("npm install -g ").filter(|p| !p.contains(' ')) {
-        methods.push(Method {
+    let npm = npm_package(tool).filter(|package| !package.contains(' '));
+    let with_npm = npm.map(|package| {
+        let install = host_tools::npm_global_install(package);
+        let without = agent(tool).and_then(PromptAgent::installer_without_npm);
+        Method {
             label: "npm",
-            recommended: true,
-            install: sh(&host_tools::npm_global_install(package)),
-            update: Some(sh(&host_tools::npm_global_install(&format!("{package}@latest")))),
+            recommended: command.starts_with("npm "),
+            install: sh(&match without {
+                Some(own) => format!("if command -v npm >/dev/null 2>&1; then {install}; else {own}; fi"),
+                None => install,
+            }),
+            update: Some(sh(&host_tools::npm_global_install(&format!(
+                "{package}@latest"
+            )))),
             uninstall: Some(sh(&host_tools::npm_global_uninstall(package))),
             may_elevate: true,
             sources: NPM_SOURCES,
-        });
-    } else if command.contains("install") || command.contains("curl") {
+        }
+    });
+    if !command.starts_with("npm ") && (command.contains("install") || command.contains("curl")) {
         // The vendor's own installer, which installs the latest version
         // again when re-run.
         methods.push(Method {
@@ -197,9 +243,18 @@ pub fn methods(tool: &str, os: Os) -> Vec<Method> {
             sources: &["Installer", "Manual"],
         });
     }
+    methods.extend(with_npm);
     if mac {
         if let Some((package, cask)) = brew_agent(tool) {
-            let packages = if cask { format!("--cask {package}") } else { package.to_string() };
+            let packages = if cask {
+                crate::i18n::translate_fmt(
+                    "settings.tool-catalog.cask-package",
+                    "--cask {package}",
+                    &[("package", &package.to_string())],
+                )
+            } else {
+                package.to_string()
+            };
             let brew = |action| host_tools::brew_command(action, tool, &packages);
             methods.push(Method {
                 label: "Homebrew",
@@ -250,12 +305,17 @@ fn managing_method(tool: &str, report: &ToolReport, os: Os) -> Option<Method> {
 /// How to update the copy Dragent uses: the tool's own updater when it has
 /// one, else the method that installed it. `(command, may_elevate)`.
 pub fn update_command(tool: &str, report: &ToolReport, os: Os) -> Option<(String, bool)> {
+    let managed = managing_method(tool, report, os);
+    // An agent's own updater refuses to touch a Homebrew copy.
+    if let Some(brew) = managed.as_ref().filter(|m| m.sources == ["Homebrew"]) {
+        return Some((brew.update.clone()?, brew.may_elevate));
+    }
     if let (Some(args), Some(resolved)) = (self_update(tool), report.resolved.as_deref()) {
         if report.pin.is_none() || resolved.starts_with('/') {
             return Some((format!("{} {}", quote(resolved), args.join(" ")), false));
         }
     }
-    let method = managing_method(tool, report, os)?;
+    let method = managed?;
     Some((method.update?, method.may_elevate))
 }
 
@@ -276,16 +336,24 @@ pub fn install_all(tools: &[&str], os: Os) -> Option<String> {
         .collect();
     let mut parts = Vec::new();
     if !managed.is_empty() {
-        parts.push(host_tools::package_command(PackageAction::Install, &managed, os == Os::Mac).ok()?);
+        parts.push(
+            host_tools::package_command(PackageAction::Install, &managed, os == Os::Mac).ok()?,
+        );
     }
-    for tool in tools.iter().filter(|tool| !host_tools::uses_package_manager(tool)) {
+    for tool in tools
+        .iter()
+        .filter(|tool| !host_tools::uses_package_manager(tool))
+    {
         parts.push(recommended(tool, os)?.install);
     }
     match parts.len() {
         0 => None,
         1 => parts.pop(),
         _ => {
-            let steps: Vec<String> = parts.iter().map(|part| format!("{part} || failed=1;")).collect();
+            let steps: Vec<String> = parts
+                .iter()
+                .map(|part| format!("{part} || failed=1;"))
+                .collect();
             Some(sh(&format!("failed=0; {} exit $failed", steps.join(" "))))
         }
     }
@@ -299,8 +367,8 @@ pub enum JobKind {
     Uninstall,
 }
 
-/// An install, update or uninstall run in the install sheet, in a terminal
-/// on the machine. Afterwards Dragent checks `tools` to see it worked.
+/// An install, update or uninstall run in the background, in a terminal on
+/// the machine. Afterwards Dragent checks `tools` to see it worked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolJob {
     pub kind: JobKind,
@@ -315,13 +383,27 @@ pub struct ToolJob {
 impl ToolJob {
     pub fn new(kind: JobKind, tools: Vec<String>, command: String, may_elevate: bool) -> Self {
         let verb = match kind {
-            JobKind::Install => "Install",
-            JobKind::Update => "Update",
-            JobKind::Uninstall => "Uninstall",
+            JobKind::Install => {
+                crate::i18n::translate("settings.tool-catalog.install-verb", "Install")
+            }
+            JobKind::Update => {
+                crate::i18n::translate("settings.tool-catalog.update-verb", "Update")
+            }
+            JobKind::Uninstall => {
+                crate::i18n::translate("settings.tool-catalog.uninstall-verb", "Uninstall")
+            }
         };
         let title = match tools.as_slice() {
-            [tool] => format!("{verb} {}", label(tool)),
-            many => format!("{verb} {} tools", many.len()),
+            [tool] => crate::i18n::translate_fmt(
+                "settings.tool-catalog.job-one",
+                "{verb} {tool}",
+                &[("verb", &verb), ("tool", &label(tool))],
+            ),
+            many => crate::i18n::translate_fmt(
+                "settings.tool-catalog.job-other",
+                "{verb} {count} tools",
+                &[("verb", &verb), ("count", &many.len().to_string())],
+            ),
         };
         Self {
             kind,
@@ -336,9 +418,15 @@ impl ToolJob {
 /// Failed-install output that a retry with administrator rights may fix.
 pub fn permission_denied(output: &str) -> bool {
     let lower = output.to_ascii_lowercase();
-    ["eacces", "eperm", "permission denied", "operation not permitted", "are you root"]
-        .iter()
-        .any(|sign| lower.contains(sign))
+    [
+        "eacces",
+        "eperm",
+        "permission denied",
+        "operation not permitted",
+        "are you root",
+    ]
+    .iter()
+    .any(|sign| lower.contains(sign))
 }
 
 /// `command` run with administrator rights.
@@ -400,7 +488,10 @@ mod tests {
         let linux = methods("rg", Os::Linux);
         assert_eq!(linux.len(), 1);
         assert!(linux[0].install.contains("apt-get") && linux[0].uninstall.is_some());
-        assert!(methods("git", Os::Linux)[0].uninstall.is_none(), "never remove git");
+        assert!(
+            methods("git", Os::Linux)[0].uninstall.is_none(),
+            "never remove git"
+        );
         assert!(methods("python3", Os::Mac)[0].uninstall.is_none());
         assert_eq!(methods("cargo", Os::Linux)[0].label, "rustup");
         assert!(methods("docker", Os::Linux).is_empty());
@@ -413,27 +504,67 @@ mod tests {
         assert!(claude[1].install.contains("--cask claude-code"));
         assert_eq!(methods("claude", Os::Linux).len(), 1);
         let codex = methods("codex", Os::Linux);
-        assert_eq!(codex[0].label, "npm");
-        assert!(codex[0].update.as_ref().unwrap().contains("@openai/codex@latest"));
-        assert!(docs("codex").unwrap().contains("npmjs.com/package/@openai/codex"));
+        assert_eq!((codex[0].label, codex[0].recommended), ("Official installer", true));
+        assert_eq!((codex[1].label, codex[1].recommended), ("npm", false));
+        assert!(codex[1]
+            .update
+            .as_ref()
+            .unwrap()
+            .contains("@openai/codex@latest"));
+        assert!(docs("codex")
+            .unwrap()
+            .contains("npmjs.com/package/@openai/codex"));
+        // Without npm its maker's installer takes over, where there is one.
+        assert!(methods("opencode", Os::Mac)[0].install.contains("else curl -fsSL https://opencode.ai/install"));
+        assert!(!methods("cline", Os::Mac)[0].install.contains("curl"));
         // A login command isn't an installer.
         assert!(!can_install("rovodev", Os::Linux));
     }
 
     #[test]
+    fn a_homebrew_copy_is_compared_and_updated_with_homebrew() {
+        let brew = report("claude", "/opt/homebrew/bin/claude", "Homebrew");
+        assert_eq!(
+            latest_from("claude", &brew),
+            Some(Latest::Homebrew { package: "claude-code", cask: true })
+        );
+        let (command, _) = update_command("claude", &brew, Os::Mac).unwrap();
+        assert!(command.contains("upgrade --cask claude-code"), "{command}");
+
+        let own = report("claude", "/home/me/.local/bin/claude", "Installer");
+        assert_eq!(
+            latest_from("claude", &own),
+            Some(Latest::Npm("@anthropic-ai/claude-code".into()))
+        );
+    }
+
+    #[test]
     fn updates_use_the_tools_own_updater_or_its_installer() {
         let claude = report("claude", "/home/me/.local/bin/claude", "Installer");
-        assert_eq!(update_command("claude", &claude, Os::Linux).unwrap().0, "'/home/me/.local/bin/claude' update");
-        let codex = report("codex", "/usr/lib/node_modules/@openai/codex/bin/codex.js", "npm");
+        assert_eq!(
+            update_command("claude", &claude, Os::Linux).unwrap().0,
+            "'/home/me/.local/bin/claude' update"
+        );
+        let codex = report(
+            "codex",
+            "/usr/lib/node_modules/@openai/codex/bin/codex.js",
+            "npm",
+        );
         let (update, elevate) = update_command("codex", &codex, Os::Linux).unwrap();
         assert!(update.contains("@openai/codex@latest") && elevate);
-        assert!(uninstall_command("codex", &codex, Os::Linux).unwrap().0.contains("uninstall -g @openai/codex"));
+        assert!(uninstall_command("codex", &codex, Os::Linux)
+            .unwrap()
+            .0
+            .contains("uninstall -g @openai/codex"));
         // Installed some way Dragent didn't: no guessing.
         let manual = report("rg", "/opt/tools/rg", "Manual");
         assert!(update_command("rg", &manual, Os::Linux).is_none());
         assert!(uninstall_command("rg", &manual, Os::Linux).is_none());
         let system = report("rg", "/usr/bin/rg", "System");
-        assert!(update_command("rg", &system, Os::Linux).unwrap().0.contains("--only-upgrade ripgrep"));
+        assert!(update_command("rg", &system, Os::Linux)
+            .unwrap()
+            .0
+            .contains("--only-upgrade ripgrep"));
     }
 
     #[test]
@@ -442,13 +573,18 @@ mod tests {
         assert!(command.contains("install -y git ripgrep"), "{command}");
         assert!(command.contains("rustup"), "{command}");
         assert!(command.contains("exit $failed"), "{command}");
-        assert_eq!(install_all(&["git"], Os::Mac).unwrap(), host_tools::package_command(PackageAction::Install, &["git"], true).unwrap());
+        assert_eq!(
+            install_all(&["git"], Os::Mac).unwrap(),
+            host_tools::package_command(PackageAction::Install, &["git"], true).unwrap()
+        );
     }
 
     #[test]
     fn permission_failures_are_recognised() {
         assert!(permission_denied("npm ERR! code EACCES"));
-        assert!(permission_denied("E: Could not open lock file - open (13: Permission denied)"));
+        assert!(permission_denied(
+            "E: Could not open lock file - open (13: Permission denied)"
+        ));
         assert!(!permission_denied("E: Unable to locate package nope"));
         assert_eq!(elevated("sh -c 'x'"), "sudo sh -c 'x'");
     }

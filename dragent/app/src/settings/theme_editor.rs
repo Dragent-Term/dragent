@@ -26,6 +26,22 @@ pub(crate) const ANSI_NAMES: [&str; 8] = [
     "Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White",
 ];
 
+/// Draw-time words for a terminal colour slot.
+pub(crate) fn ansi_name_label(name: &str) -> String {
+    let slug = match name {
+        "Black" => "black",
+        "Red" => "red",
+        "Green" => "green",
+        "Yellow" => "yellow",
+        "Blue" => "blue",
+        "Magenta" => "magenta",
+        "Cyan" => "cyan",
+        "White" => "white",
+        _ => return name.to_string(),
+    };
+    crate::i18n::translate(&format!("settings.theme_editor.color-{slug}"), name)
+}
+
 /// One half of a theme being edited.
 #[derive(Clone, Debug)]
 pub(crate) struct Palette {
@@ -239,7 +255,7 @@ impl SettingsView {
         ui.theme_id = id.clone();
         ui.save();
         ctx.emit(SettingsEvent::ThemeChanged(id));
-        self.retheme_all_editors(ctx);
+        self.retheme_settings_editors(ctx);
     }
 
     /// Show whichever half the scheme calls for now.
@@ -257,22 +273,6 @@ impl SettingsView {
         };
         if let Some(id) = id {
             self.apply_theme_id(id, ctx);
-        }
-    }
-
-    fn retheme_all_editors(&mut self, ctx: &mut ViewContext<Self>) {
-        let theme = self.theme();
-        self.retheme_settings_editors(ctx);
-        let editors: Vec<ViewHandle<InputEditor>> = self
-            .theme_editor
-            .iter()
-            .flat_map(|editor| {
-                std::iter::once(editor.name_editor.clone())
-                    .chain(editor.color_editors.iter().map(|(_, e)| e.clone()))
-            })
-            .collect();
-        for editor in editors {
-            ctx.update_view(&editor, |e, ectx| e.set_theme(theme, ectx));
         }
     }
 
@@ -360,7 +360,7 @@ impl SettingsView {
                 let name = std::path::Path::new(path)
                     .file_stem()
                     .and_then(|s| s.to_str())
-                    .unwrap_or("Imported theme")
+                    .unwrap_or_else(|| crate::i18n::intern_label(crate::i18n::translate("settings.theme_editor.imported-theme", "Imported theme")))
                     .replace(['_', '-'], " ");
                 let file = std::path::Path::new(path)
                     .file_name()
@@ -369,18 +369,18 @@ impl SettingsView {
                     .to_string();
                 let text = match std::fs::metadata(path) {
                     Ok(meta) if meta.len() > 512 * 1024 => {
-                        Err("That theme file is too large (512 KB max).".to_string())
+                        Err(crate::i18n::translate("settings.theme_editor.file-too-large", "That theme file is too large (512 KB max)."))
                     }
                     _ => std::fs::read_to_string(path)
-                        .map_err(|_| "Couldn’t read that file.".to_string()),
+                        .map_err(|_| crate::i18n::translate("settings.theme_editor.couldnt-read-file", "Couldn’t read that file.")),
                 };
                 let result = text.and_then(|text| library::parse_import(&text, &name));
                 self.set_theme_import(Some(file), result);
             }
             SettingsAction::ThemeImportPaste => {
                 let text = ctx.clipboard().read().plain_text;
-                let result = library::parse_import(&text, "Pasted theme");
-                self.set_theme_import(Some("From the clipboard".to_string()), result);
+                let result = library::parse_import(&text, &crate::i18n::translate("settings.theme_editor.pasted-theme", "Pasted theme"));
+                self.set_theme_import(Some(crate::i18n::translate("settings.theme_editor.from-the-clipboard", "From the clipboard")), result);
             }
             SettingsAction::ThemeImportSubmit { update } => self.submit_theme_import(*update, ctx),
             _ => return false,
@@ -429,9 +429,17 @@ impl SettingsView {
             if os_dark == dark {
                 self.apply_theme_id(id.to_string(), ctx);
             } else {
-                self.theme_status_message = Some(format!(
-                    "Used when your system is in {} mode.",
-                    if dark { "dark" } else { "light" }
+                self.theme_status_message = Some(crate::i18n::translate(
+                    if dark {
+                        "settings.theme_editor.used-when-dark"
+                    } else {
+                        "settings.theme_editor.used-when-light"
+                    },
+                    if dark {
+                        "Used when your system is in dark mode."
+                    } else {
+                        "Used when your system is in light mode."
+                    },
                 ));
             }
         } else {
@@ -696,7 +704,7 @@ impl SettingsView {
         };
         Theme::set_preview(Some(editor.draft()));
         ctx.emit(SettingsEvent::ThemeChanged(PREVIEW_THEME_ID.to_string()));
-        self.retheme_all_editors(ctx);
+        self.retheme_settings_editors(ctx);
         ctx.notify();
     }
 
@@ -704,7 +712,7 @@ impl SettingsView {
         self.theme_editor = None;
         Theme::set_preview(None);
         ctx.emit(SettingsEvent::ThemeChanged(self.theme_id.clone()));
-        self.retheme_all_editors(ctx);
+        self.retheme_settings_editors(ctx);
     }
 
     fn save_theme_editor(&mut self, ctx: &mut ViewContext<Self>) {
@@ -713,12 +721,12 @@ impl SettingsView {
         };
         let name = editor.name.trim().to_string();
         if name.is_empty() {
-            editor.error = Some("Name your theme first.".to_string());
+            editor.error = Some(crate::i18n::translate("settings.theme_editor.name-your-theme-first", "Name your theme first."));
             return;
         }
         if !editor.invalid.is_empty() {
             editor.error =
-                Some("One of the colours isn’t a hex colour yet, like #1e1e2e.".to_string());
+                Some(crate::i18n::translate("settings.theme_editor.hex-colour-error", "One of the colours isn’t a hex colour yet, like #1e1e2e."));
             return;
         }
         let pair = editor.is_pair();
@@ -804,8 +812,8 @@ impl SettingsView {
             move |path, view, ctx| {
                 if let Some(path) = path {
                     view.theme_status_message = Some(match std::fs::write(&path, &text) {
-                        Ok(()) => format!("Exported “{name}”."),
-                        Err(_) => "Couldn’t write the theme file there.".to_string(),
+                        Ok(()) => crate::i18n::translate_fmt("settings.theme_editor.exported", "Exported “{name}”.", &[("name", name.as_str())]),
+                        Err(_) => crate::i18n::translate("settings.theme_editor.couldnt-write-theme-file", "Couldn’t write the theme file there."),
                     });
                     ctx.notify();
                 }
@@ -831,7 +839,7 @@ impl SettingsView {
             ui.sync_dark_id = "dark".to_string();
         }
         ui.save();
-        self.theme_status_message = Some(format!("Removed “{}”.", removal.label));
+        self.theme_status_message = Some(crate::i18n::translate_fmt("settings.theme_editor.removed", "Removed “{label}”.", &[("label", removal.label.as_str())]));
         let showing_removed = removal.ids.iter().any(|id| *id == self.theme_id);
         if showing_removed {
             let id = if Theme::from_id(&self.theme_id).is_dark {
@@ -914,11 +922,18 @@ impl SettingsView {
         };
         let dark = parsed.theme.is_dark;
         self.use_theme_for(&id, dark, ctx);
-        self.theme_status_message = Some(format!(
-            "“{}” {} — it’s now your {} theme.",
-            parsed.name,
+        let verb = crate::i18n::translate(
+            if update { "settings.theme_editor.updated" } else { "settings.theme_editor.added" },
             if update { "updated" } else { "added" },
-            if dark { "dark" } else { "light" }
+        );
+        let mode_word = crate::i18n::translate(
+            if dark { "settings.theme_editor.dark" } else { "settings.theme_editor.light" },
+            if dark { "dark" } else { "light" },
+        );
+        self.theme_status_message = Some(crate::i18n::translate_fmt(
+            "settings.theme_editor.now-your-theme",
+            "“{name}” {verb} — it’s now your {mode} theme.",
+            &[("name", parsed.name.as_str()), ("verb", verb.as_str()), ("mode", mode_word.as_str())],
         ));
     }
 }

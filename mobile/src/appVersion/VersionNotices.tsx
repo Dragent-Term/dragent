@@ -6,11 +6,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Animated, Modal, Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useLingui } from "@lingui/react";
 import { AppText, Button, DragentMark, Icon } from "../components";
 import { useTheme } from "../theme";
 import { dismissNewVersion, openUpdate, useVersionState } from "./useVersionNotice";
 
-const WHERE = Platform.OS === "ios" ? "TestFlight" : "the download page";
+/** Store name for the sentence slot: TestFlight is a brand (never translated). */
+function useUpdateWhere(i18n: ReturnType<typeof useLingui>["i18n"]): string {
+  return Platform.OS === "ios"
+    ? "TestFlight"
+    : i18n._({ id: "updates.where.download-page", message: "the download page" });
+}
 
 export function VersionNotices() {
   const version = useVersionState();
@@ -21,6 +27,8 @@ export function VersionNotices() {
 
 function UpdateCard({ url, notes }: { url: string; notes: string | null }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const where = useUpdateWhere(i18n);
   const insets = useSafeAreaInsets();
   const rise = useRef(new Animated.Value(0)).current;
   const [failed, setFailed] = useState(false);
@@ -38,13 +46,15 @@ function UpdateCard({ url, notes }: { url: string; notes: string | null }) {
           <DragentMark size={22} />
         </View>
         <View style={styles.text}>
-          <AppText style={styles.title}>A new version is available</AppText>
+          <AppText style={styles.title}>{i18n._({ id: "updates.card.title", message: "A new version is available" })}</AppText>
           <AppText variant="caption" tone="textMuted" numberOfLines={2}>
-            {failed ? `Couldn't open ${WHERE}. Try again from Settings.` : (notes ?? `Get it from ${WHERE}.`)}
+            {failed
+              ? i18n._({ id: "updates.card.open-failed", message: "Couldn't open {where}. Try again from Settings.", values: { where } })
+              : (notes ?? i18n._({ id: "updates.card.get-it", message: "Get it from {where}.", values: { where } }))}
           </AppText>
         </View>
-        <Button label="Later" size="sm" variant="ghost" onPress={dismissNewVersion} />
-        <Button label="Update" size="sm" onPress={() => void openUpdate(url).then((ok) => setFailed(!ok))} />
+        <Button label={i18n._({ id: "updates.card.later", message: "Later" })} size="sm" variant="ghost" onPress={dismissNewVersion} />
+        <Button label={i18n._({ id: "updates.card.update", message: "Update" })} size="sm" onPress={() => void openUpdate(url).then((ok) => setFailed(!ok))} />
       </Animated.View>
     </View>
   );
@@ -52,6 +62,8 @@ function UpdateCard({ url, notes }: { url: string; notes: string | null }) {
 
 function UpdateRequired({ url, notes }: { url: string; notes: string | null }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const where = useUpdateWhere(i18n);
   const insets = useSafeAreaInsets();
   const [failed, setFailed] = useState(false);
   return (
@@ -64,14 +76,14 @@ function UpdateRequired({ url, notes }: { url: string; notes: string | null }) {
               <Icon name="refresh" size={14} tone="onAccent" />
             </View>
           </View>
-          <AppText style={styles.requiredTitle}>Update Dragent to continue</AppText>
+          <AppText style={styles.requiredTitle}>{i18n._({ id: "updates.required.title", message: "Update Dragent to continue" })}</AppText>
           <AppText tone="textMuted" style={styles.requiredText}>
-            This version can no longer talk to your desktop. The new one is ready in {WHERE}.
+            {i18n._({ id: "updates.required.text", message: "This version can no longer talk to your desktop. The new one is ready in {where}.", values: { where } })}
           </AppText>
           {notes ? <AppText variant="caption" tone="textSubtle" style={styles.requiredText}>{notes}</AppText> : null}
         </View>
-        <Button label="Update now" onPress={() => void openUpdate(url).then((ok) => setFailed(!ok))} />
-        {failed ? <AppText variant="caption" tone="danger" style={styles.requiredText}>{`Couldn't open ${WHERE}. Open it yourself and update Dragent.`}</AppText> : null}
+        <Button label={i18n._({ id: "updates.required.update-now", message: "Update now" })} onPress={() => void openUpdate(url).then((ok) => setFailed(!ok))} />
+        {failed ? <AppText variant="caption" tone="danger" style={styles.requiredText}>{i18n._({ id: "updates.required.open-failed", message: "Couldn't open {where}. Open it yourself and update Dragent.", values: { where } })}</AppText> : null}
       </View>
     </Modal>
   );

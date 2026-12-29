@@ -58,6 +58,9 @@ pub(crate) fn task_style(status: PlanTaskStatus, theme: &Theme) -> (f32, ColorU)
 }
 
 pub(crate) fn task_status_label(status: PlanTaskStatus) -> &'static str {
+    // Wire-stable English: also embedded in agent prompts and tool output
+    // (`coordination_principal`, `principal_tools`), so this never localizes.
+    // UI surfaces use `ui_task_status_label` instead.
     match status {
         PlanTaskStatus::Proposed => "Proposed",
         PlanTaskStatus::Ready => "Ready",
@@ -71,7 +74,37 @@ pub(crate) fn task_status_label(status: PlanTaskStatus) -> &'static str {
     }
 }
 
+/// Localized rendering of [`task_status_label`] for UI surfaces. The wire
+/// form stays English (see above); only what a person reads goes through
+/// the catalog.
+pub(crate) fn ui_task_status_label(status: PlanTaskStatus) -> String {
+    match task_status_label(status) {
+        "Proposed" => crate::i18n::translate("workspace.exec_view_cards.task-proposed", "Proposed"),
+        "Ready" => crate::i18n::translate("workspace.exec_view_cards.task-ready", "Ready"),
+        "In progress" => {
+            crate::i18n::translate("workspace.exec_view_cards.task-running", "In progress")
+        }
+        "Blocked" => crate::i18n::translate("workspace.exec_view_cards.task-blocked", "Blocked"),
+        "Reviewing" => {
+            crate::i18n::translate("workspace.exec_view_cards.task-reviewing", "Reviewing")
+        }
+        "Verifying" => {
+            crate::i18n::translate("workspace.exec_view_cards.task-verifying", "Verifying")
+        }
+        "Completed" => {
+            crate::i18n::translate("workspace.exec_view_cards.task-completed", "Completed")
+        }
+        "Failed" => crate::i18n::translate("workspace.exec_view_cards.task-failed", "Failed"),
+        "Cancelled" => {
+            crate::i18n::translate("workspace.exec_view_cards.task-cancelled", "Cancelled")
+        }
+        other => other.to_string(),
+    }
+}
+
 pub(crate) fn work_status_label(status: WorkStatus) -> &'static str {
+    // Wire-stable English (see `task_status_label`); UI uses
+    // `ui_work_status_label`.
     match status {
         WorkStatus::ReadyToExecute => "Ready to coordinate",
         WorkStatus::Executing => "Execution active",
@@ -85,7 +118,40 @@ pub(crate) fn work_status_label(status: WorkStatus) -> &'static str {
     }
 }
 
+/// Localized rendering of [`work_status_label`] for UI surfaces.
+pub(crate) fn ui_work_status_label(status: WorkStatus) -> String {
+    match work_status_label(status) {
+        "Ready to coordinate" => crate::i18n::translate(
+            "workspace.exec_view_cards.work-ready-to-coordinate",
+            "Ready to coordinate",
+        ),
+        "Execution active" => crate::i18n::translate(
+            "workspace.exec_view_cards.work-execution-active",
+            "Execution active",
+        ),
+        "Review required" => crate::i18n::translate(
+            "workspace.exec_view_cards.work-review-required",
+            "Review required",
+        ),
+        "Verifying" => {
+            crate::i18n::translate("workspace.exec_view_cards.work-verifying", "Verifying")
+        }
+        "Complete" => crate::i18n::translate("workspace.exec_view_cards.work-complete", "Complete"),
+        "Blocked" => crate::i18n::translate("workspace.exec_view_cards.work-blocked", "Blocked"),
+        "Paused" => crate::i18n::translate("workspace.exec_view_cards.work-paused", "Paused"),
+        "Cancelled" => {
+            crate::i18n::translate("workspace.exec_view_cards.work-cancelled", "Cancelled")
+        }
+        "Coordinate" => {
+            crate::i18n::translate("workspace.exec_view_cards.work-coordinate", "Coordinate")
+        }
+        other => other.to_string(),
+    }
+}
+
 pub(crate) fn attention_label(kind: AttentionKind) -> &'static str {
+    // Wire-stable English (see `task_status_label`); UI uses
+    // `ui_attention_label`.
     match kind {
         AttentionKind::Permission => "Permission required",
         AttentionKind::Approval => "Approval required",
@@ -97,7 +163,45 @@ pub(crate) fn attention_label(kind: AttentionKind) -> &'static str {
     }
 }
 
+/// Localized rendering of [`attention_label`] for UI surfaces.
+pub(crate) fn ui_attention_label(kind: AttentionKind) -> String {
+    match attention_label(kind) {
+        "Permission required" => crate::i18n::translate(
+            "workspace.exec_view_cards.attention-permission",
+            "Permission required",
+        ),
+        "Approval required" => crate::i18n::translate(
+            "workspace.exec_view_cards.attention-approval",
+            "Approval required",
+        ),
+        "Decision required" => crate::i18n::translate(
+            "workspace.exec_view_cards.attention-decision",
+            "Decision required",
+        ),
+        "Conflict needs resolution" => crate::i18n::translate(
+            "workspace.exec_view_cards.attention-conflict",
+            "Conflict needs resolution",
+        ),
+        "Budget needs attention" => crate::i18n::translate(
+            "workspace.exec_view_cards.attention-budget",
+            "Budget needs attention",
+        ),
+        "Execution failed" => crate::i18n::translate(
+            "workspace.exec_view_cards.attention-failure",
+            "Execution failed",
+        ),
+        "Review required" => crate::i18n::translate(
+            "workspace.exec_view_cards.attention-review",
+            "Review required",
+        ),
+        other => other.to_string(),
+    }
+}
+
 pub(crate) fn message_kind_label(kind: AgentMessageKind) -> &'static str {
+    // Wire-stable English: embedded in the coordination prompt JSON (see
+    // `coordination_principal`), so this never localizes. UI surfaces use
+    // `ui_message_kind_label` instead.
     match kind {
         AgentMessageKind::Handoff => "Handoff",
         AgentMessageKind::Blocker => "Blocker",
@@ -107,6 +211,37 @@ pub(crate) fn message_kind_label(kind: AgentMessageKind) -> &'static str {
         AgentMessageKind::Approval => "Approval",
         AgentMessageKind::StatusUpdate => "Status update",
         AgentMessageKind::Discussion => "Discussion",
+    }
+}
+
+/// Localized rendering of [`message_kind_label`] for UI surfaces.
+pub(crate) fn ui_message_kind_label(kind: AgentMessageKind) -> String {
+    match message_kind_label(kind) {
+        "Handoff" => crate::i18n::translate("workspace.exec_view_cards.message-handoff", "Handoff"),
+        "Blocker" => crate::i18n::translate("workspace.exec_view_cards.message-blocker", "Blocker"),
+        "Decision request" => crate::i18n::translate(
+            "workspace.exec_view_cards.message-decision-request",
+            "Decision request",
+        ),
+        "Review finding" => crate::i18n::translate(
+            "workspace.exec_view_cards.message-review-finding",
+            "Review finding",
+        ),
+        "Revision request" => crate::i18n::translate(
+            "workspace.exec_view_cards.message-revision-request",
+            "Revision request",
+        ),
+        "Approval" => {
+            crate::i18n::translate("workspace.exec_view_cards.message-approval", "Approval")
+        }
+        "Status update" => crate::i18n::translate(
+            "workspace.exec_view_cards.message-status-update",
+            "Status update",
+        ),
+        "Discussion" => {
+            crate::i18n::translate("workspace.exec_view_cards.message-discussion", "Discussion")
+        }
+        other => other.to_string(),
     }
 }
 
@@ -133,6 +268,8 @@ pub(crate) fn attempt_color(status: ExecutionAttemptStatus, theme: &Theme) -> Co
 }
 
 pub(crate) fn evidence_kind_label(kind: EvidenceKind) -> &'static str {
+    // Wire-stable English (see `message_kind_label`); UI surfaces use
+    // `ui_evidence_kind_label`.
     match kind {
         EvidenceKind::FileChange => "File change",
         EvidenceKind::Command => "Command",
@@ -141,6 +278,33 @@ pub(crate) fn evidence_kind_label(kind: EvidenceKind) -> &'static str {
         EvidenceKind::Artifact => "Artifact",
         EvidenceKind::UserConfirmation => "User confirmation",
         EvidenceKind::ExternalReference => "External reference",
+    }
+}
+
+/// Localized rendering of [`evidence_kind_label`] for UI surfaces.
+pub(crate) fn ui_evidence_kind_label(kind: EvidenceKind) -> String {
+    match evidence_kind_label(kind) {
+        "File change" => crate::i18n::translate(
+            "workspace.exec_view_cards.evidence-file-change",
+            "File change",
+        ),
+        "Command" => {
+            crate::i18n::translate("workspace.exec_view_cards.evidence-command", "Command")
+        }
+        "Test" => crate::i18n::translate("workspace.exec_view_cards.evidence-test", "Test"),
+        "Review" => crate::i18n::translate("workspace.exec_view_cards.evidence-review", "Review"),
+        "Artifact" => {
+            crate::i18n::translate("workspace.exec_view_cards.evidence-artifact", "Artifact")
+        }
+        "User confirmation" => crate::i18n::translate(
+            "workspace.exec_view_cards.evidence-user-confirmation",
+            "User confirmation",
+        ),
+        "External reference" => crate::i18n::translate(
+            "workspace.exec_view_cards.evidence-external-reference",
+            "External reference",
+        ),
+        other => other.to_string(),
     }
 }
 
@@ -272,16 +436,17 @@ pub(crate) fn empty_card(
 }
 
 pub(crate) fn action_button(
-    text: &'static str,
+    text: impl Into<String>,
     color: ColorU,
     action: WorkspaceAction,
     theme: Theme,
     font: FamilyId,
     view_id: EntityId,
 ) -> Box<dyn Element> {
+    let text: String = text.into();
     let mouse = stable_mouse(format!("coordinate:button:{text}:{action:?}"));
     Hoverable::new(mouse, move |state| {
-        Container::new(label(text, color, 9.8, font))
+        Container::new(label(&text, color, 9.8, font))
             .with_padding_left(9.0)
             .with_padding_right(9.0)
             .with_padding_top(5.0)
@@ -374,17 +539,18 @@ pub struct AttentionOverlayEntry {
 /// action). Stronger than the quiet outline `action_button`: the border is
 /// always colored and hover fills the accent wash.
 pub(crate) fn action_button_strong(
-    text: &'static str,
+    text: impl Into<String>,
     color: ColorU,
     action: WorkspaceAction,
     theme: Theme,
     font: FamilyId,
     view_id: EntityId,
 ) -> Box<dyn Element> {
+    let text: String = text.into();
     Hoverable::new(
         stable_mouse(format!("coordinate:button-strong:{text}:{action:?}")),
         move |state| {
-            Container::new(Align::new(label(text, color, 11.0, font)).finish())
+            Container::new(Align::new(label(&text, color, 11.0, font)).finish())
                 .with_padding_top(8.0)
                 .with_padding_bottom(8.0)
                 .with_background_color(if state.is_hovered() {
@@ -456,14 +622,21 @@ pub(crate) fn attention_popover_card(
                 .with_spacing(8.0)
                 .with_child(dot)
                 .with_child(label(
-                    attention_label(item.kind),
+                    &ui_attention_label(item.kind),
                     theme.main_text(),
                     12.5,
                     font,
                 ))
                 .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                 .with_child(label(
-                    &format!("1 of {total} · {}", format_time(item.created_at_unix_ms)),
+                    &crate::i18n::translate_fmt(
+                        "workspace.exec_view_cards.attention-count",
+                        "1 of {total} · {time}",
+                        &[
+                            ("total", total.to_string().as_str()),
+                            ("time", format_time(item.created_at_unix_ms).as_str()),
+                        ],
+                    ),
                     theme.disabled_text(),
                     10.0,
                     font,
@@ -477,7 +650,11 @@ pub(crate) fn attention_popover_card(
     if let Some(tool) = entry.tool_name.as_deref() {
         content = content.with_child(
             Container::new(label(
-                &format!("Tool `{tool}` is waiting for approval"),
+                &crate::i18n::translate_fmt(
+                    "workspace.exec_view_cards.tool-waiting-approval",
+                    "Tool `{tool}` is waiting for approval",
+                    &[("tool", tool)],
+                ),
                 theme.sub_text(),
                 10.5,
                 font,
@@ -494,7 +671,7 @@ pub(crate) fn attention_popover_card(
         // the three-way decision and no free-text path.
         content = content
             .with_child(action_button_strong(
-                "Approve once",
+                crate::i18n::translate("workspace.exec_view_cards.approve-once", "Approve once"),
                 theme.accent,
                 WorkspaceAction::ResolveWorkspaceAttention {
                     attention_item_id: item.id,
@@ -505,7 +682,10 @@ pub(crate) fn attention_popover_card(
                 view_id,
             ))
             .with_child(action_button(
-                "Always allow this tool",
+                crate::i18n::translate(
+                    "workspace.exec_view_cards.always-allow-tool",
+                    "Always allow this tool",
+                ),
                 theme.ui_green(),
                 WorkspaceAction::AlwaysAllowWorkspaceTool {
                     attention_item_id: item.id,
@@ -515,7 +695,7 @@ pub(crate) fn attention_popover_card(
                 view_id,
             ))
             .with_child(action_button(
-                "Reject",
+                crate::i18n::translate("workspace.exec_view_cards.reject", "Reject"),
                 theme.ui_red(),
                 WorkspaceAction::ResolveWorkspaceAttention {
                     attention_item_id: item.id,
@@ -527,7 +707,10 @@ pub(crate) fn attention_popover_card(
             ));
         if entry.tool_name.is_some() {
             content = content.with_child(label(
-                "Always allow remembers this tool for the work item (this session).",
+                &crate::i18n::translate(
+                    "workspace.exec_view_cards.always-allow-remembers",
+                    "Always allow remembers this tool for the work item (this session).",
+                ),
                 theme.disabled_text(),
                 9.5,
                 font,
@@ -537,7 +720,12 @@ pub(crate) fn attention_popover_card(
         let response_owned = response_text.to_string();
         let item_id = item.id;
         content = content
-            .with_child(label("Your answer", theme.disabled_text(), 10.0, font))
+            .with_child(label(
+                &crate::i18n::translate("workspace.exec_view_cards.your-answer", "Your answer"),
+                theme.disabled_text(),
+                10.0,
+                font,
+            ))
             .with_child(
                 Container::new(ChildView::new(response_editor).finish())
                     .with_uniform_padding(9.0)
@@ -547,7 +735,7 @@ pub(crate) fn attention_popover_card(
                     .finish(),
             )
             .with_child(action_button_strong(
-                "Send answer",
+                crate::i18n::translate("workspace.exec_view_cards.send-answer", "Send answer"),
                 theme.accent,
                 WorkspaceAction::ResolveWorkspaceAttentionWithResponse {
                     attention_item_id: item_id,
@@ -559,7 +747,7 @@ pub(crate) fn attention_popover_card(
                 view_id,
             ))
             .with_child(action_button(
-                "Dismiss",
+                crate::i18n::translate("workspace.exec_view_cards.dismiss", "Dismiss"),
                 theme.main_text(),
                 WorkspaceAction::ResolveWorkspaceAttentionWithResponse {
                     attention_item_id: item_id,
@@ -576,7 +764,7 @@ pub(crate) fn attention_popover_card(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(7.0)
             .with_child(action_button(
-                "Back to list",
+                crate::i18n::translate("workspace.exec_view_cards.back-to-list", "Back to list"),
                 theme.main_text(),
                 WorkspaceAction::SelectWorkspaceAttentionItem {
                     attention_item_id: None,
@@ -593,7 +781,7 @@ pub(crate) fn attention_popover_card(
             .finish(),
     )
     .with_uniform_padding(16.0)
-    .with_background_color(theme.surface_2())
+    .with_background_color(theme.popover_background())
     .with_border(Border::all(1.0).with_border_color(theme.outline()))
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
     .finish()

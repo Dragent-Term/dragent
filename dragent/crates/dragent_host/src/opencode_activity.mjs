@@ -30,6 +30,19 @@ export const DragentSession = async ({ client }) => {
       stdout: "ignore", stderr: "ignore" });
     if (await child.exited === 0) last = event;
   };
+  // What the person has open goes with their message, out of their sight. An
+  // answer that takes too long is left out: the message never waits for it.
+  const tell = async (input, output) => {
+    const message = output?.message?.id;
+    if (!message || !(await isRoot(input.sessionID))) return;
+    const child = Bun.spawn({ cmd: helper,
+      stdin: new TextEncoder().encode(JSON.stringify({ session_id: input.sessionID, hook_event_name: "OpenNow" })),
+      stdout: "pipe", stderr: "ignore" });
+    const late = new Promise((done) => setTimeout(() => { child.kill(); done(""); }, 2500));
+    const text = (await Promise.race([new Response(child.stdout).text(), late])).trim();
+    if (text) output.parts.push({ id: `prt_${Date.now().toString(16)}${crypto.randomUUID().replaceAll("-", "").slice(0, 14)}`,
+      sessionID: input.sessionID, messageID: message, type: "text", synthetic: true, text });
+  };
   return {
     event: ({ event }) => enqueue(async () => {
       const p = event.properties || {};
@@ -58,7 +71,10 @@ export const DragentSession = async ({ client }) => {
         roots.delete(id);
       }
     }),
-    "chat.message": (input) => enqueue(() => report(input.sessionID, "UserPromptSubmit", input.sessionID !== selected)),
+    "chat.message": async (input, output) => {
+      enqueue(() => report(input.sessionID, "UserPromptSubmit", input.sessionID !== selected));
+      await tell(input, output).catch(() => {});
+    },
     "command.execute.before": (input) => enqueue(() => report(input.sessionID, "SessionStart", input.sessionID !== selected)),
     "permission.ask": (input, output) => {
       // Read now: OpenCode settles the status after the hook returns.

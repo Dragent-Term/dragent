@@ -197,7 +197,11 @@ fn steps_strip(
             _ => None,
         };
         let clickable = done && dialog.outcome.is_none() && !dialog.busy;
-        let name = name.to_string();
+        let name = match index {
+            0 => crate::i18n::translate("workspace.publish_dialog.step-provider", "Provider"),
+            1 => crate::i18n::translate("workspace.publish_dialog.step-repository", "Repository"),
+            _ => crate::i18n::translate("workspace.publish_dialog.step-summary", "Summary"),
+        };
         let cell = Hoverable::new(
             mouse(states, &format!("publish_step_{index}")),
             move |state| {
@@ -305,10 +309,10 @@ fn provider_step(
 ) -> Box<dyn Element> {
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_child(field_label(theme, ui, "Provider"));
+        .with_child(field_label(theme, ui, &crate::i18n::translate("workspace.publish_dialog.step-provider", "Provider")));
     if dialog.readiness.is_none() {
         return column
-            .with_child(text("Checking providers…", ui, 12.0, theme.sub_text()))
+            .with_child(text(crate::i18n::translate("workspace.publish_dialog.checking-providers", "Checking providers…"), ui, 12.0, theme.sub_text()))
             .finish();
     }
     // Ready providers first.
@@ -327,7 +331,7 @@ fn provider_step(
                 provider.label(),
                 None,
                 ready && dialog.provider == *provider,
-                (!ready).then_some("Setup Required"),
+                (!ready).then_some(crate::i18n::intern_label(crate::i18n::translate("workspace.publish_dialog.setup-required", "Setup Required"))),
                 publish(PublishAction::Provider(*provider)),
             )
         })
@@ -419,8 +423,8 @@ fn repository_step(
             id,
             mouse(states, "publish_private"),
             AppIcon::Lock,
-            "Private",
-            Some("Only invited people"),
+            &crate::i18n::translate("workspace.publish_dialog.private", "Private"),
+            Some(&crate::i18n::translate("workspace.publish_dialog.private-detail", "Only invited people")),
             dialog.private,
             None,
             publish(PublishAction::Private(true)),
@@ -431,8 +435,8 @@ fn repository_step(
             id,
             mouse(states, "publish_public"),
             AppIcon::Globe,
-            "Public",
-            Some("Anyone on the web"),
+            &crate::i18n::translate("workspace.publish_dialog.public", "Public"),
+            Some(&crate::i18n::translate("workspace.publish_dialog.public-detail", "Anyone on the web")),
             !dialog.private,
             None,
             publish(PublishAction::Private(false)),
@@ -462,7 +466,7 @@ fn repository_step(
             ))
             .with_child(
                 Text::new(
-                    "Advanced".to_string(),
+                    crate::i18n::translate("workspace.publish_dialog.advanced", "Advanced"),
                     ui,
                     crate::theme::type_scale::small(),
                 )
@@ -480,10 +484,10 @@ fn repository_step(
 
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_child(field_label(theme, ui, "Repository"))
+        .with_child(field_label(theme, ui, &crate::i18n::translate("workspace.publish_dialog.step-repository", "Repository")))
         .with_child(input)
         .with_child(
-            Container::new(field_label(theme, ui, "Visibility"))
+            Container::new(field_label(theme, ui, &crate::i18n::translate("workspace.publish_dialog.visibility", "Visibility")))
                 .with_margin_top(18.0)
                 .finish(),
         )
@@ -497,7 +501,7 @@ fn repository_step(
     if dialog.advanced {
         let remote = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_child(field_label(theme, ui, "Remote"))
+            .with_child(field_label(theme, ui, &crate::i18n::translate("workspace.publish_dialog.remote", "Remote")))
             .with_child(
                 Container::new(
                     ConstrainedBox::new(ChildView::new(remote_editor).finish())
@@ -550,7 +554,7 @@ fn repository_step(
         };
         let protocol = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
-            .with_child(field_label(theme, ui, "Protocol"))
+            .with_child(field_label(theme, ui, &crate::i18n::translate("workspace.publish_dialog.protocol", "Protocol")))
             .with_child(
                 Container::new(
                     Flex::row()
@@ -580,7 +584,7 @@ fn repository_step(
                     .with_spacing(8.0)
                     .with_child(render_icon(AppIcon::RefreshCw, theme.sub_text(), 12.0))
                     .with_child(text(
-                        format!("Publishing repository to {}…", dialog.provider.label()),
+                        crate::i18n::translate_fmt("workspace.publish_dialog.publishing-to", "Publishing repository to {provider}…", &[("provider", dialog.provider.label())]),
                         ui,
                         11.5,
                         theme.sub_text(),
@@ -597,7 +601,7 @@ fn repository_step(
         column = column.with_child(
             Container::new(
                 Flex::column()
-                    .with_child(strong("Publish failed", ui, 11.5, theme.ui_red()))
+                    .with_child(strong(crate::i18n::translate("workspace.publish_dialog.publish-failed", "Publish failed"), ui, 11.5, theme.ui_red()))
                     .with_child(
                         Text::new(error.clone(), ui, crate::theme::type_scale::small())
                             .with_color(theme.ui_red())
@@ -635,35 +639,24 @@ fn summary_step(
     dialog: &PublishDialog,
 ) -> Box<dyn Element> {
     let Some(outcome) = &dialog.outcome else {
-        return text("Publish result unavailable.", ui, 12.0, theme.sub_text());
+        return text(crate::i18n::translate("workspace.publish_dialog.result-unavailable", "Publish result unavailable."), ui, 12.0, theme.sub_text());
     };
     let provider = dialog.provider.label();
     let (title, description) = if outcome.pushed {
+        let branch = outcome.branch.clone().unwrap_or_else(|| crate::i18n::translate("workspace.publish_dialog.the-branch", "The branch"));
         (
-            "Repository published",
-            format!(
-                "{} is now live on {provider}.",
-                outcome
-                    .branch
-                    .clone()
-                    .unwrap_or_else(|| "The branch".into())
-            ),
+            crate::i18n::translate("workspace.publish_dialog.repository-published", "Repository published"),
+            crate::i18n::translate_fmt("workspace.publish_dialog.now-live", "{what} is now live on {provider}.", &[("what", branch.as_str()), ("provider", provider)]),
         )
     } else if let Some(error) = &outcome.push_error {
         (
-            "Repository created",
-            format!(
-                "Remote \"{}\" is set up, but the push failed: {error}",
-                outcome.remote
-            ),
+            crate::i18n::translate("workspace.publish_dialog.repository-created", "Repository created"),
+            crate::i18n::translate_fmt("workspace.publish_dialog.remote-push-failed", "Remote \"{remote}\" is set up, but the push failed: {error}", &[("remote", outcome.remote.as_str()), ("error", error.as_str())]),
         )
     } else {
         (
-            "Repository created",
-            format!(
-                "Remote \"{}\" is set up. Make a commit and push it to share your code.",
-                outcome.remote
-            ),
+            crate::i18n::translate("workspace.publish_dialog.repository-created", "Repository created"),
+            crate::i18n::translate_fmt("workspace.publish_dialog.remote-set-up", "Remote \"{remote}\" is set up. Make a commit and push it to share your code.", &[("remote", outcome.remote.as_str())]),
         )
     };
     let check = Container::new(
@@ -735,7 +728,7 @@ fn summary_step(
                             id,
                             mouse(states, "publish_open_result"),
                             Some(AppIcon::ExternalLink),
-                            &format!("Open on {provider}"),
+                            &crate::i18n::translate_fmt("workspace.publish_dialog.open-on", "Open on {provider}", &[("provider", provider)]),
                             ButtonKind::Secondary,
                             Some(publish(PublishAction::OpenResult)),
                         ),
@@ -760,9 +753,9 @@ pub(crate) fn render(
     let header = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(4.0)
-        .with_child(strong("Publish repository", ui, 15.0, theme.main_text()))
+        .with_child(strong(crate::i18n::translate("workspace.publish_dialog.title", "Publish repository"), ui, 15.0, theme.main_text()))
         .with_child(text(
-            "Pick where to host it, then point us at a repo to push to.",
+            crate::i18n::translate("workspace.publish_dialog.subtitle", "Pick where to host it, then point us at a repo to push to."),
             ui,
             12.0,
             theme.sub_text(),
@@ -799,15 +792,15 @@ pub(crate) fn render(
             id,
             mouse(states, "publish_done"),
             None,
-            "Done",
+            &crate::i18n::translate("automations.agent-state.done", "Done"),
             ButtonKind::Primary,
             Some(publish(PublishAction::Close)),
         ));
     } else {
         let back = if dialog.step == 0 {
-            ("Cancel", publish(PublishAction::Close))
+            (crate::i18n::translate("tasks.form.cancel", "Cancel"), publish(PublishAction::Close))
         } else {
-            ("Back", publish(PublishAction::Step(0)))
+            (crate::i18n::translate("workspace.tour.back", "Back"), publish(PublishAction::Step(0)))
         };
         footer = footer.with_child(button(
             theme,
@@ -815,7 +808,7 @@ pub(crate) fn render(
             id,
             mouse(states, "publish_back"),
             None,
-            back.0,
+            &back.0,
             ButtonKind::Secondary,
             (!dialog.busy).then_some(back.1),
         ));
@@ -827,7 +820,7 @@ pub(crate) fn render(
                 id,
                 mouse(states, "publish_next"),
                 None,
-                "Next",
+                &crate::i18n::translate("workspace.tour.next", "Next"),
                 ButtonKind::Primary,
                 ready.then_some(publish(PublishAction::Step(1))),
             )
@@ -842,9 +835,9 @@ pub(crate) fn render(
                 mouse(states, "publish_submit"),
                 Some(AppIcon::ArrowUp),
                 if dialog.busy {
-                    "Publishing…"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.publish_dialog.publishing", "Publishing…"))
                 } else {
-                    "Publish"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.publish_dialog.publish", "Publish"))
                 },
                 ButtonKind::Primary,
                 can_submit.then_some(publish(PublishAction::Submit)),

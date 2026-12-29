@@ -4,12 +4,11 @@
 //! styling for headings, bold/italic inline spans, code blocks, lists,
 //! and blockquotes.
 
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
-use warpui::elements::{Container, CrossAxisAlignment, Element, Flex, MainAxisSize, ParentElement};
-use warpui::fonts::{FamilyId, Weight};
+use warpui::elements::Element;
+use warpui::fonts::FamilyId;
 use warpui::{Action, EntityId};
-use warpui_core::scene::Border;
 
+use crate::terminal::render::markdown_links::links_open;
 use crate::theme::Theme;
 
 // ── Public API ────────────────────────────────────────────────────────────────
@@ -73,126 +72,14 @@ where
     A: Action + Clone + 'static,
     F: Fn(String) -> A + Clone + 'static,
 {
-    let style = MarkdownStyle::document(body_font, code_font, body_size, line_height_ratio);
-    let opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES;
-    let events: Vec<Event<'_>> = Parser::new_ext(text, opts).collect();
-    let mut blocks = Vec::new();
-    let mut i = 0;
-    while i < events.len() {
-        let (element, consumed) = match events.get(i) {
-            Some(Event::Start(Tag::Paragraph)) => {
-                let (text, styles, links, consumed) =
-                    collect_inline_links(&events, i + 1, is_end_paragraph);
-                let element = if links.is_empty() {
-                    build_text_with_char_styles(
-                        text,
-                        styles,
-                        style.body_size,
-                        Weight::Normal,
-                        theme.main_text(),
-                        theme,
-                        style.body_font,
-                        style.line_height_ratio,
-                    )
-                } else {
-                    build_document_paragraph_with_links(
-                        text,
-                        styles,
-                        links,
-                        view_id,
-                        action_for_url.clone(),
-                        theme,
-                        style,
-                        style.body_size,
-                        Weight::Normal,
-                        theme.main_text(),
-                    )
-                };
-                (Some(element), 1 + consumed)
-            }
-            Some(Event::Start(Tag::Heading { level, .. })) => {
-                let level = *level;
-                let end: fn(&Event<'_>) -> bool = match level {
-                    HeadingLevel::H1 => {
-                        |e| matches!(e, Event::End(TagEnd::Heading(HeadingLevel::H1)))
-                    }
-                    HeadingLevel::H2 => {
-                        |e| matches!(e, Event::End(TagEnd::Heading(HeadingLevel::H2)))
-                    }
-                    HeadingLevel::H3 => {
-                        |e| matches!(e, Event::End(TagEnd::Heading(HeadingLevel::H3)))
-                    }
-                    HeadingLevel::H4 => {
-                        |e| matches!(e, Event::End(TagEnd::Heading(HeadingLevel::H4)))
-                    }
-                    HeadingLevel::H5 => {
-                        |e| matches!(e, Event::End(TagEnd::Heading(HeadingLevel::H5)))
-                    }
-                    HeadingLevel::H6 => {
-                        |e| matches!(e, Event::End(TagEnd::Heading(HeadingLevel::H6)))
-                    }
-                };
-                let (text, styles, links, consumed) = collect_inline_links(&events, i + 1, end);
-                if links.is_empty() {
-                    render_block_with_style(&events, i, theme, style)
-                } else {
-                    let (size, weight) = heading_style_for(level, true, style.body_size);
-                    let heading = build_document_paragraph_with_links(
-                        text,
-                        styles,
-                        links,
-                        view_id,
-                        action_for_url.clone(),
-                        theme,
-                        style,
-                        size,
-                        weight,
-                        theme.main_text(),
-                    );
-                    (
-                        Some(
-                            Container::new(heading)
-                                .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
-                                .finish(),
-                        ),
-                        1 + consumed,
-                    )
-                }
-            }
-            Some(Event::Start(Tag::List(ordered))) => {
-                let (element, consumed) = render_document_list_with_links(
-                    &events,
-                    i + 1,
-                    ordered.is_some(),
-                    view_id,
-                    action_for_url.clone(),
-                    theme,
-                    style,
-                );
-                (Some(element), 1 + consumed)
-            }
-            _ => render_block_with_style(&events, i, theme, style),
-        };
-        i += consumed.max(1);
-        if let Some(element) = element {
-            blocks.push(apply_document_block_rhythm(
-                element,
-                events.get(i - consumed),
-                style,
-            ));
-        }
-    }
-    let mut column = Flex::column()
-        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(style.block_spacing);
-    for block in blocks {
-        column = column.with_child(block);
-    }
-    column.finish()
+    let _links = links_open(None, move |url, _, _, ctx| {
+        ctx.dispatch_typed_action_for(view_id, action_for_url(url.to_string()));
+    });
+    render_markdown_prose(text, theme, body_font, code_font, body_size, line_height_ratio)
 }
 
 pub use super::markdown_agent::*;
 pub use super::markdown_blocks::*;
+pub use super::markdown_code::*;
 pub use super::markdown_inline::*;
 pub use super::markdown_tables::*;

@@ -239,7 +239,7 @@ pub fn read_other_app(service: &str, account: Option<&str>, _consent: Consent) -
     if cfg!(test) {
         return None;
     }
-    os::security_read(service, account)
+    os::security_read(service, account).ok().flatten()
 }
 
 /// An item whose owning app keeps it through `/usr/bin/security` itself
@@ -247,13 +247,18 @@ pub fn read_other_app(service: &str, account: Option<&str>, _consent: Consent) -
 /// the program macOS checks is the one the item already trusts. Callers
 /// cache the value and re-read only when it stops working. The debug log
 /// names the item (service only, never the value). Never in test builds.
+/// `Ok(None)` only when there is no such item; a read that failed (the
+/// Keychain is locked or busy) is an error, so callers can try again.
 #[track_caller]
-pub fn read_cli_owned_item(service: &str, account: Option<&str>) -> Option<String> {
+pub fn read_cli_owned_item(
+    service: &str,
+    account: Option<&str>,
+) -> Result<Option<String>, SecretError> {
     let caller = Location::caller();
     log::debug!("[keychain] reading {service} through /usr/bin/security");
     audit(Op::OtherAppRead, service, account.unwrap_or("*"), caller);
     if cfg!(test) {
-        return None;
+        return Ok(None);
     }
     os::security_read(service, account)
 }
@@ -263,17 +268,33 @@ mod os_cli {
     use std::process::Command;
     use std::time::Duration;
 
-    pub(super) fn security_read(service: &str, account: Option<&str>) -> Option<String> {
+    use super::SecretError;
+
+    /// `security`'s exit code when there is no such item.
+    const NOT_FOUND: i32 = 44;
+
+    pub(super) fn security_read(
+        service: &str,
+        account: Option<&str>,
+    ) -> Result<Option<String>, SecretError> {
         let mut command = Command::new("/usr/bin/security");
         command.args(["find-generic-password", "-s", service]);
         if let Some(account) = account {
             command.args(["-a", account]);
         }
         command.arg("-w");
-        let (ok, output) =
-            crate::agent_usage_live::run_with_timeout(command, Duration::from_secs(30))?;
-        let text = String::from_utf8(output).ok()?;
-        (ok && !text.trim().is_empty()).then(|| text.trim().to_string())
+        let failed = |why: &str| SecretError::Unavailable(why.to_string());
+        let (code, output) =
+            crate::agent_usage_live::run_for_code(command, Duration::from_secs(30))
+                .ok_or_else(|| failed("no answer from the Keychain"))?;
+        match code {
+            Some(0) => {
+                let text = String::from_utf8(output).map_err(|_| failed("bad encoding"))?;
+                Ok(Some(text.trim().to_string()).filter(|text| !text.is_empty()))
+            }
+            Some(NOT_FOUND) => Ok(None),
+            _ => Err(failed("the Keychain refused")),
+        }
     }
 }
 
@@ -320,13 +341,16 @@ mod os {
     }
 
     #[cfg(target_os = "macos")]
-    pub(super) fn security_read(service: &str, account: Option<&str>) -> Option<String> {
+    pub(super) fn security_read(
+        service: &str,
+        account: Option<&str>,
+    ) -> Result<Option<String>, SecretError> {
         super::os_cli::security_read(service, account)
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub(super) fn security_read(_: &str, _: Option<&str>) -> Option<String> {
-        None
+    pub(super) fn security_read(_: &str, _: Option<&str>) -> Result<Option<String>, SecretError> {
+        Ok(None)
     }
 }
 

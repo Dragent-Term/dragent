@@ -419,12 +419,28 @@ pub fn modifier_click_label() -> &'static str {
 }
 
 pub fn entry_click_hint_label(is_dir: bool, name: &str) -> String {
-    let action = if is_dir { "enter" } else { "open" };
-    format!("Press {} to {action} {name}", modifier_click_label())
+    let key = modifier_click_label();
+    if is_dir {
+        dragent_i18n::translate_fmt(
+            "viewer.dir-listing.hint-enter",
+            "Press {key} to enter {name}",
+            &[("key", key), ("name", name)],
+        )
+    } else {
+        dragent_i18n::translate_fmt(
+            "viewer.dir-listing.hint-open",
+            "Press {key} to open {name}",
+            &[("key", key), ("name", name)],
+        )
+    }
 }
 
 pub fn link_click_hint_label() -> String {
-    format!("Press {} to open in browser", modifier_click_label())
+    dragent_i18n::translate_fmt(
+        "viewer.dir-listing.hint-browser",
+        "Press {key} to open in browser",
+        &[("key", modifier_click_label())],
+    )
 }
 
 fn line_plain_text(line: &ColoredLine) -> String {

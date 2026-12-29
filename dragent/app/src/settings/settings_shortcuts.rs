@@ -42,8 +42,10 @@ impl SettingsView {
                     Ok(()) => {
                         self.app_settings.save();
                         self.shortcut_rebind_target = None;
-                        self.shortcut_status_message = Some(format!(
-                            "“{action}” is now {chord} (mirrored to keybindings.json)."
+                        self.shortcut_status_message = Some(crate::i18n::translate_fmt(
+                            "settings.settings_shortcuts.action-is-now-chord",
+                            "“{action}” is now {chord} (mirrored to keybindings.json).",
+                            &[("action", action.as_str()), ("chord", chord.as_str())],
                         ));
                         crate::workspace::sync_shortcut_bindings(ctx);
                         ctx.emit(SettingsEvent::AppSettingsChanged);
@@ -58,8 +60,11 @@ impl SettingsView {
             SettingsAction::ResetBinding(action_id) => {
                 if self.app_settings.shortcuts.reset_binding(action_id) {
                     self.app_settings.save();
-                    self.shortcut_status_message =
-                        Some(format!("“{action_id}” restored to its default."));
+                    self.shortcut_status_message = Some(crate::i18n::translate_fmt(
+                        "settings.shortcuts-settings.action-id-restored-to-its-default",
+                        "“{action_id}” restored to its default.",
+                        &[("action_id", &action_id.to_string())],
+                    ));
                     crate::workspace::sync_shortcut_bindings(ctx);
                     ctx.emit(SettingsEvent::AppSettingsChanged);
                 } else {
@@ -74,8 +79,10 @@ impl SettingsView {
                 self.app_settings.shortcuts.reset_all_bindings();
                 self.app_settings.save();
                 self.shortcut_rebind_target = None;
-                self.shortcut_status_message =
-                    Some("All shortcuts restored to defaults.".to_string());
+                self.shortcut_status_message = Some(crate::i18n::translate(
+                    "settings.shortcuts-settings.all-shortcuts-restored-to-defaults",
+                    "All shortcuts restored to defaults.",
+                ));
                 crate::workspace::sync_shortcut_bindings(ctx);
                 ctx.emit(SettingsEvent::AppSettingsChanged);
             }
@@ -90,8 +97,12 @@ impl SettingsView {
                 ctx.emit(SettingsEvent::AppSettingsChanged);
             }
             SettingsAction::ToggleKeepAwake => {
-                self.app_settings.dev_permissions.keep_awake_while_agents_run =
-                    !self.app_settings.dev_permissions.keep_awake_while_agents_run;
+                self.app_settings
+                    .dev_permissions
+                    .keep_awake_while_agents_run = !self
+                    .app_settings
+                    .dev_permissions
+                    .keep_awake_while_agents_run;
                 self.app_settings.save();
                 shortcut_settings::sync_wake_lock(&self.app_settings.dev_permissions);
                 ctx.emit(SettingsEvent::AppSettingsChanged);
@@ -117,12 +128,7 @@ impl SettingsView {
             SettingsAction::ToggleComputerSkill => {
                 let enabled = !crate::cli::agent_skill::computer_enabled();
                 let result = crate::cli::agent_skill::set_computer_enabled(enabled);
-                self.computer_permission_note = Some(format!(
-                    "Desktop skill: {} installed, {} removed, {} user-owned files preserved.",
-                    result.written.len(),
-                    result.removed.len(),
-                    result.kept.len()
-                ));
+                self.computer_permission_note = Some(crate::i18n::translate_fmt("settings.settings_shortcuts.desktop-skill-installed-removed-user-owned-files", "Desktop skill: {value1} installed, {value2} removed, {value3} user-owned files preserved.", &[("value1", &(result.written.len()).to_string()), ("value2", &(result.removed.len()).to_string()), ("value3", &(result.kept.len()).to_string())]));
                 ctx.notify();
             }
             #[cfg(not(target_family = "wasm"))]
@@ -151,7 +157,7 @@ impl SettingsView {
                 ctx.spawn(async move {rx.await.ok()},move |view,result,ctx| {
                     if view.computer_permission_generation!=generation {return;}
                     view.computer_permissions_loading=false;
-                    view.computer_permission_note=Some(match result {Some(Ok(()))=>"Access reset. Reopen Dragent and grant the permissions again when needed.".into(),Some(Err(error))=>error,None=>"Permission reset stopped unexpectedly.".into()});
+                    view.computer_permission_note=Some(match result {Some(Ok(()))=>crate::i18n::translate("settings.shortcuts-settings.access-reset-reopen-dragent-and-grant-the-permis","Access reset. Reopen Dragent and grant the permissions again when needed."),Some(Err(error))=>error,None=>crate::i18n::translate("settings.shortcuts-settings.permission-reset-stopped-unexpectedly","Permission reset stopped unexpectedly.")});
                     view.refresh_computer_permissions(ctx);
                     ctx.notify();
                 });
@@ -178,6 +184,19 @@ impl SettingsView {
             SettingsAction::ToggleComputerUseConfirm => {
                 self.app_settings.computer_use.require_confirmation =
                     !self.app_settings.computer_use.require_confirmation;
+                self.app_settings.save();
+                ctx.emit(SettingsEvent::AppSettingsChanged);
+            }
+            SettingsAction::ToggleWindowShortcut => {
+                let on = &mut self.app_settings.computer_use.window_shortcut;
+                *on = !*on;
+                self.app_settings.save();
+                crate::workspace::sync_shortcut_bindings(ctx);
+                ctx.emit(SettingsEvent::AppSettingsChanged);
+            }
+            SettingsAction::TogglePageWithMessage => {
+                let on = &mut self.app_settings.computer_use.page_with_message;
+                *on = !*on;
                 self.app_settings.save();
                 ctx.emit(SettingsEvent::AppSettingsChanged);
             }

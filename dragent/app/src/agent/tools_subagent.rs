@@ -136,11 +136,16 @@ pub(crate) fn exec_spawn_subagent(args: &serde_json::Value) -> (String, bool) {
             // Structured handoff: id, duration, task, then the result body.
             let (body, is_err) = match outcome {
                 Ok(text) => (text, false),
-                Err(e) => (format!("Worker failed: {e}"), true),
+                Err(e) => (
+                    {
+                        let e_s = e.to_string();
+                        format!("Worker failed: {error}", error = e_s.as_str())
+                    },
+                    true,
+                ),
             };
-            let structured = format!(
-                "[worker {worker_id_t} finished in {secs}s]\nTask: {query_t}\nResult:\n{body}"
-            );
+            let secs_s = secs.to_string();
+            let structured = format!("[worker {worker} finished in {secs}s]\nTask: {query}\nResult:\n{body}", worker = worker_id_t.as_str(), secs = secs_s.as_str(), query = query_t.as_str(), body = body.as_str());
             // Foreground waiter first; if it's gone (backgrounded), notify.
             if tx.send((structured.clone(), is_err)).is_err()
                 && !cancelled_t.load(std::sync::atomic::Ordering::Acquire)
@@ -215,20 +220,16 @@ pub(crate) fn exec_skill(args: &serde_json::Value) -> (String, bool) {
     // Skill names are spec-validated and globally unique after scope overrides.
     let skill = skills.iter().find(|s| s.name == name);
     if let Some(skill) = skill.filter(|s| s.disable_model_invocation) {
+        let slash_s = skill.slash_name();
         return (
-            format!(
-                "The '{name}' skill only runs when the user types {}. Ask them to run it if it fits.",
-                skill.slash_name()
-            ),
+            format!("The '{name}' skill only runs when the user types {slash}. Ask them to run it if it fits.", name = name, slash = slash_s.as_str()),
             true,
         );
     }
 
     match skill {
         None => (
-            format!(
-                "Skill '{name}' not found. Use skill {{\"name\":\"list\"}} to see all available skills."
-            ),
+            format!("Skill '{name}' not found. Use skill {{\"name\":\"list\"}} to see all available skills.", name = name),
             true,
         ),
         Some(s) => match crate::agent::skill_discovery::render_skill_envelope(s) {
@@ -286,9 +287,7 @@ pub(crate) fn spawn_repl_session(language: &str) -> Result<ReplSession, String> 
             }
         }
         other => {
-            return Err(format!(
-                "Unsupported REPL language: '{other}'. Supported: python, node, bash"
-            ))
+            return Err(format!("Unsupported REPL language: '{lang}'. Supported: python, node, bash", lang = other))
         }
     };
 
@@ -307,7 +306,10 @@ pub(crate) fn spawn_repl_session(language: &str) -> Result<ReplSession, String> 
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Failed to start {language} interpreter ({program}): {e}"))?;
+        .map_err(|e| {
+            let e_s = e.to_string();
+            format!("Failed to start {language} interpreter ({program}): {error}", language = language, program = program, error = e_s.as_str())
+        })?;
 
     let stdin = child.stdin.take().unwrap();
     let stdout = child.stdout.take().unwrap();
@@ -384,14 +386,14 @@ pub(crate) fn run_code_in_session(
     use std::io::Write;
 
     let wrapped = wrap_code_with_sentinel(code, language);
-    session
-        .stdin
-        .write_all(wrapped.as_bytes())
-        .map_err(|e| format!("Failed to write to {language} REPL stdin: {e}"))?;
-    session
-        .stdin
-        .flush()
-        .map_err(|e| format!("Failed to flush {language} REPL stdin: {e}"))?;
+    session.stdin.write_all(wrapped.as_bytes()).map_err(|e| {
+        let e_s = e.to_string();
+        format!("Failed to write to {language} REPL stdin: {error}", language = language, error = e_s.as_str())
+    })?;
+    session.stdin.flush().map_err(|e| {
+        let e_s = e.to_string();
+        format!("Failed to flush {language} REPL stdin: {error}", language = language, error = e_s.as_str())
+    })?;
 
     let deadline = web_time::Instant::now() + std::time::Duration::from_secs(REPL_TIMEOUT_SECS);
     let mut stdout_lines: Vec<String> = Vec::new();
@@ -399,9 +401,7 @@ pub(crate) fn run_code_in_session(
     loop {
         let remaining = deadline.saturating_duration_since(web_time::Instant::now());
         if remaining.is_zero() {
-            return Err(format!(
-                "REPL timed out after {REPL_TIMEOUT_SECS}s. The code may be in an infinite loop."
-            ));
+            return Err(format!("REPL timed out after {secs}s. The code may be in an infinite loop.", secs = &REPL_TIMEOUT_SECS.to_string()));
         }
 
         match session.stdout_rx.recv_timeout(remaining) {
@@ -420,7 +420,7 @@ pub(crate) fn run_code_in_session(
                 return Err("REPL interpreter exited unexpectedly. Session evicted.".to_string());
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                return Err(format!("REPL timed out after {REPL_TIMEOUT_SECS}s."));
+                return Err(format!("REPL timed out after {secs}s.", secs = &REPL_TIMEOUT_SECS.to_string()));
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 return Err("REPL stdout channel disconnected. Session evicted.".to_string());
@@ -488,7 +488,12 @@ pub(crate) fn exec_repl(args: &serde_json::Value) -> (String, bool) {
     // lock is already released so other languages can proceed concurrently.
     let mut session = match session_arc.lock() {
         Ok(s) => s,
-        Err(_) => return ("REPL session lock poisoned.".to_string(), true),
+        Err(_) => {
+            return (
+                "REPL session lock poisoned.".to_string(),
+                true,
+            )
+        }
     };
 
     match run_code_in_session(&mut *session, code, language) {
@@ -498,9 +503,7 @@ pub(crate) fn exec_repl(args: &serde_json::Value) -> (String, bool) {
             drop(session); // release before locking the map
             REPL_SESSIONS.lock().unwrap().remove(&key);
             (
-                format!(
-                    "{e}\nSession has been reset. The next call will start a fresh interpreter."
-                ),
+                format!("{error}\nSession has been reset. The next call will start a fresh interpreter.", error = e.as_str()),
                 true,
             )
         }

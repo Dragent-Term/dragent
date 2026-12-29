@@ -193,9 +193,14 @@ impl WorkflowStore {
         {
             dev_extra.push(WorkflowMatch {
                 workflow: Workflow {
-                    name: "Toggle perf overlay (dev)".to_string(),
-                    description: "Show/hide the frame-time + memory + input-latency overlay"
-                        .to_string(),
+                    name: crate::i18n::translate(
+                        crate::console::ids::WORKFLOW_PERF_TOGGLE,
+                        "Toggle perf overlay (dev)",
+                    ),
+                    description: crate::i18n::translate(
+                        crate::console::ids::WORKFLOW_PERF_DESC,
+                        "Show/hide the frame-time + memory + input-latency overlay",
+                    ),
                     command: "__dragent_toggle_perf_overlay__".to_string(),
                     arguments: vec![],
                 },
@@ -296,32 +301,44 @@ fn parse_yaml_file(raw: &str, out: &mut Vec<Workflow>) {
 fn builtin_workflows() -> Vec<Workflow> {
     vec![
         Workflow {
-            name: "Git status".into(),
-            description: "Show working tree status".into(),
+            name: crate::i18n::translate(crate::console::ids::WORKFLOW_GIT_STATUS, "Git status"),
+            description: crate::i18n::translate(
+                crate::console::ids::WORKFLOW_GIT_STATUS_DESC,
+                "Show working tree status",
+            ),
             command: "git status".into(),
             arguments: vec![],
         },
         Workflow {
-            name: "Cargo build release".into(),
-            description: "Build optimized binary".into(),
+            name: crate::i18n::translate(
+                crate::console::ids::WORKFLOW_CARGO_BUILD,
+                "Cargo build release",
+            ),
+            description: crate::i18n::translate(
+                crate::console::ids::WORKFLOW_CARGO_BUILD_DESC,
+                "Build optimized binary",
+            ),
             command: "cargo build --release".into(),
             arguments: vec![],
         },
         Workflow {
-            name: "Deploy".into(),
-            description: "Build and deploy to an environment".into(),
+            name: crate::i18n::translate(crate::console::ids::WORKFLOW_DEPLOY, "Deploy"),
+            description: crate::i18n::translate(
+                crate::console::ids::WORKFLOW_DEPLOY_DESC,
+                "Build and deploy to an environment",
+            ),
             command: "cargo build --release && ./scripts/deploy.sh {{environment}} {{version}}"
                 .into(),
             arguments: vec![
                 WorkflowArg {
                     name: "environment".into(),
-                    description: "Target environment".into(),
+                    description: crate::i18n::translate("console.workflows.target-environment", "Target environment"),
                     default: "staging".into(),
                     values: vec!["staging".into(), "production".into()],
                 },
                 WorkflowArg {
                     name: "version".into(),
-                    description: "Release tag".into(),
+                    description: crate::i18n::translate("console.workflows.release-tag", "Release tag"),
                     default: "latest".into(),
                     values: vec![],
                 },

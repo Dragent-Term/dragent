@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useLingui } from "@lingui/react";
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, FormField, Icon, IconButton, SegmentedControl, StatusBadge } from "../../components";
@@ -18,11 +19,12 @@ import {
   isUsableCommand,
   isUsableKeystrokeText,
   keystrokesToSend,
-  prepareAgentDraft,
+  prepareAgentDraftLocalized,
   pushCommandHistory,
-  sendBlockerReason,
+  sendBlockerReasonLocalized,
   stepCommandHistory,
-  tooLargeMessage,
+  terminalKeystrokeHintLocalized,
+  tooLargeMessageLocalized,
   type SessionWriters,
 } from "./sessionInput";
 
@@ -46,9 +48,9 @@ export interface SessionComposerProps {
   terminalEntryModes?: readonly TerminalEntryMode[];
 }
 
-const TERMINAL_ENTRY_OPTIONS = [
-  { id: "command", label: "Command", hint: "Run a full command" },
-  { id: "input", label: "Input", hint: "Send keystrokes to the running terminal" },
+const TERMINAL_ENTRY_DEFS = [
+  { id: "command", labelId: "shared.composer.entry.command", label: "Command", hintId: "shared.composer.entry.command-hint", hint: "Run a full command" },
+  { id: "input", labelId: "shared.composer.entry.input", label: "Input", hintId: "shared.composer.entry.input-hint", hint: "Send keystrokes to the running terminal" },
 ] as const;
 
 /**
@@ -61,9 +63,19 @@ const TERMINAL_ENTRY_OPTIONS = [
 export function SessionComposer({
   sessionId, mode, connected, role, aiStatus, commandRunning, writers, environment = "live", layout = "form", terminalEntryModes,
 }: SessionComposerProps) {
+  const { i18n } = useLingui();
+  const t = useCallback(
+    (id: string, fallback: string, values?: Record<string, string | number>) => i18n._({ id, message: fallback, ...(values ? { values } : {}) }),
+    [i18n],
+  );
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
-  const entryOptions = terminalEntryModes ? TERMINAL_ENTRY_OPTIONS.filter((option) => terminalEntryModes.includes(option.id)) : TERMINAL_ENTRY_OPTIONS;
+  const allEntryOptions = TERMINAL_ENTRY_DEFS.map((option) => ({
+    id: option.id,
+    label: i18n._({ id: option.labelId, message: option.label }),
+    hint: i18n._({ id: option.hintId, message: option.hint }),
+  }));
+  const entryOptions = terminalEntryModes ? allEntryOptions.filter((option) => terminalEntryModes.includes(option.id)) : allEntryOptions;
   const firstEntry = entryOptions[0]?.id ?? "input";
   const writable = writers !== null && (mode === "agent" || entryOptions.length > 0) && canSendToSession({ status: connected ? "connected" : "idle", role });
   const [drafts, dispatchDrafts] = useReducer(draftReducer, sessionId, initialDrafts);
@@ -76,7 +88,7 @@ export function SessionComposer({
   const [commandHistory, setCommandHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   const [stashedCommand, setStashedCommand] = useState("");
-  const question = useMemo(() => prepareAgentDraft(drafts.query), [drafts.query]);
+  const question = useMemo(() => prepareAgentDraftLocalized(drafts.query, t), [drafts.query, t]);
 
   useEffect(() => {
     dispatchDrafts({ type: "session", sessionId });
@@ -128,11 +140,11 @@ export function SessionComposer({
   };
 
   const runCommand = useAsyncAction(async () => {
-    if (!isUsableCommand(drafts.command)) throw new Error("Type a command to run first.");
+    if (!isUsableCommand(drafts.command)) throw new Error(t("shared.composer.command.empty", "Type a command to run first."));
     const payload = commandToSend(drafts.command);
-    if (payload === null) throw new Error(tooLargeMessage());
+    if (payload === null) throw new Error(tooLargeMessageLocalized(t));
     if (!writers?.executeCommand(payload)) {
-      throw new Error("This command was not sent. Connect with Edit access and try again.");
+      throw new Error(t("shared.composer.command.not-sent", "This command was not sent. Connect with Edit access and try again."));
     }
     // History only records text the transport accepted; browsing resets.
     setCommandHistory((previous) => pushCommandHistory(previous, payload));
@@ -142,11 +154,11 @@ export function SessionComposer({
   });
 
   const sendKeys = useAsyncAction(async () => {
-    if (!isUsableKeystrokeText(drafts.keystrokes)) throw new Error("Type something to send first.");
+    if (!isUsableKeystrokeText(drafts.keystrokes)) throw new Error(t("shared.composer.keystrokes.empty", "Type something to send first."));
     const payload = keystrokesToSend(drafts.keystrokes);
-    if (payload === null) throw new Error(tooLargeMessage());
+    if (payload === null) throw new Error(tooLargeMessageLocalized(t));
     if (!writers?.sendInput(payload)) {
-      throw new Error("These keystrokes were not sent. Connect with Edit access and try again.");
+      throw new Error(t("shared.composer.keystrokes.not-sent", "These keystrokes were not sent. Connect with Edit access and try again."));
     }
     dispatchDrafts({ type: "sent", field: "keystrokes" });
   });
@@ -154,29 +166,29 @@ export function SessionComposer({
   const askAgent = useAsyncAction(async () => {
     if (!question.ok) throw new Error(question.message);
     if (!writers?.sendAgentQuery(question.text)) {
-      throw new Error("This question was not sent. Connect with Edit access and try again.");
+      throw new Error(t("shared.composer.question.not-sent", "This question was not sent. Connect with Edit access and try again."));
     }
     dispatchDrafts({ type: "sent", field: "query" });
   });
 
   const stopAgentAction = useAsyncAction(async () => {
     if (!writers?.stopAgent()) {
-      throw new Error("The stop request was not sent. Connect with Edit access and try again.");
+      throw new Error(t("shared.composer.stop.not-sent", "The stop request was not sent. Connect with Edit access and try again."));
     }
   });
 
   const sendKey = (bytes: string, label: string) => {
     if (!writers) {
-      setKeyError("The session is not ready yet. Try again in a moment.");
+      setKeyError(t("shared.composer.key.not-ready", "The session is not ready yet. Try again in a moment."));
       return;
     }
-    const blocker = !writable ? sendBlockerReason({ status: connected ? "connected" : "idle", role }) : null;
+    const blocker = !writable ? sendBlockerReasonLocalized({ status: connected ? "connected" : "idle", role }, t) : null;
     if (blocker) {
       setKeyError(blocker);
       return;
     }
     const sent = writers.sendInput(bytes);
-    setKeyError(sent ? null : `That key (${label}) was not sent. Connect with Edit access and try again.`);
+    setKeyError(sent ? null : t("shared.composer.key.not-sent", "That key ({label}) was not sent. Connect with Edit access and try again.", { label }));
   };
 
   if (role !== "controller") return null;
@@ -184,15 +196,15 @@ export function SessionComposer({
   const olderDisabled = !canRecallOlder(commandHistory, historyIndex);
   const newerDisabled = !canRecallNewer(commandHistory, historyIndex);
   const historyPosition = commandHistory.length === 0
-    ? "No history yet"
+    ? i18n._({ id: "shared.composer.history.empty", message: "No history yet" })
     : historyIndex === null
-      ? `${commandHistory.length} ${commandHistory.length === 1 ? "command" : "commands"}`
-      : `${historyIndex + 1} of ${commandHistory.length}`;
+      ? i18n._({ id: "shared.composer.history.count", message: "{count, plural, one {# command} other {# commands}}", values: { count: commandHistory.length } })
+      : i18n._({ id: "shared.composer.history.position", message: "{current} of {total}", values: { current: historyIndex + 1, total: commandHistory.length } });
 
   const historyAccessory = (variant: "dock" | "form") => (
     <View
       accessibilityRole="toolbar"
-      accessibilityLabel="Command history"
+      accessibilityLabel={i18n._({ id: "shared.composer.history.label", message: "Command history" })}
       style={variant === "dock" ? styles.historyBarDock : styles.historyBar}
     >
       <ScrollView
@@ -204,8 +216,8 @@ export function SessionComposer({
       >
         <Button
           label="↑"
-          accessibilityLabel="Recall older command"
-          accessibilityHint="Replaces the command draft with the previous sent command"
+          accessibilityLabel={i18n._({ id: "shared.composer.history.older-label", message: "Recall older command" })}
+          accessibilityHint={i18n._({ id: "shared.composer.history.older-hint", message: "Replaces the command draft with the previous sent command" })}
           size="sm"
           variant="ghost"
           disabled={olderDisabled}
@@ -214,8 +226,8 @@ export function SessionComposer({
         />
         <Button
           label="↓"
-          accessibilityLabel="Recall newer command"
-          accessibilityHint="Moves forward through sent commands, restoring your draft at the end"
+          accessibilityLabel={i18n._({ id: "shared.composer.history.newer-label", message: "Recall newer command" })}
+          accessibilityHint={i18n._({ id: "shared.composer.history.newer-hint", message: "Moves forward through sent commands, restoring your draft at the end" })}
           size="sm"
           variant="ghost"
           disabled={newerDisabled}
@@ -223,9 +235,9 @@ export function SessionComposer({
           style={styles.historyButton}
         />
         <Button
-          label="Clear"
-          accessibilityLabel="Clear command draft"
-          accessibilityHint="Discards the command draft without sending"
+          label={i18n._({ id: "shared.composer.clear", message: "Clear" })}
+          accessibilityLabel={i18n._({ id: "shared.composer.history.clear-label", message: "Clear command draft" })}
+          accessibilityHint={i18n._({ id: "shared.composer.history.clear-hint", message: "Discards the command draft without sending" })}
           size="sm"
           variant="ghost"
           disabled={drafts.command.length === 0}
@@ -244,7 +256,7 @@ export function SessionComposer({
       horizontal
       keyboardShouldPersistTaps="handled"
       accessibilityRole="toolbar"
-      accessibilityLabel="Terminal keys"
+      accessibilityLabel={i18n._({ id: "shared.composer.keys.label", message: "Terminal keys" })}
       style={styles.keysScroll}
       contentContainerStyle={styles.keysContent}
     >
@@ -254,7 +266,7 @@ export function SessionComposer({
           label={key.label}
           size="sm"
           variant="ghost"
-          accessibilityLabel={key.hint}
+          accessibilityLabel={terminalKeystrokeHintLocalized(key.id, t)}
           disabled={!writable}
           onPress={() => sendKey(key.bytes, key.label)}
           style={styles.keyButton}
@@ -274,37 +286,37 @@ export function SessionComposer({
         {!agent && entry === "command" ? historyAccessory("dock") : null}
         {!agent && keysVisible ? (
           <View style={styles.section}>
-            {entryOptions.length > 1 ? <SegmentedControl label="Terminal input mode" layout="scroll" options={entryOptions} value={entry} onChange={(next) => { setEntry(next); setHistoryIndex(null); }} /> : null}
+            {entryOptions.length > 1 ? <SegmentedControl label={i18n._({ id: "shared.composer.entry-mode", message: "Terminal input mode" })} layout="scroll" options={entryOptions} value={entry} onChange={(next) => { setEntry(next); setHistoryIndex(null); }} /> : null}
             {keysAccessory}
           </View>
         ) : null}
         <View style={styles.dockRow}>
-          {!agent ? <IconButton name="keyboard" label={keysVisible ? "Hide terminal keys" : "Show terminal keys"}
+          {!agent ? <IconButton name="keyboard" label={keysVisible ? i18n._({ id: "shared.composer.keys.hide", message: "Hide terminal keys" }) : i18n._({ id: "shared.composer.keys.show", message: "Show terminal keys" })}
             accessibilityState={{ expanded: keysVisible }} onPress={() => setKeysVisible((visible) => !visible)} /> : null}
           <FieldInput containerStyle={styles.dockField} style={styles.dockInput}
             leading={agent ? undefined : <Icon name="terminal" size={14} />}
-            accessibilityLabel={agent ? "Ask the agent" : input ? "Send keystrokes" : "Run a command"}
-            accessibilityHint={environment === "preview" ? "Local preview. Nothing is sent to a desktop." : undefined}
+            accessibilityLabel={agent ? i18n._({ id: "shared.composer.agent.label", message: "Ask the agent" }) : input ? i18n._({ id: "shared.composer.keystrokes.label", message: "Send keystrokes" }) : i18n._({ id: "shared.composer.command.label", message: "Run a command" })}
+            accessibilityHint={environment === "preview" ? i18n._({ id: "shared.composer.preview-hint", message: "Local preview. Nothing is sent to a desktop." }) : undefined}
             value={drafts[field]}
             onChangeText={(value) => {
               if (field === "command") editCommand(value);
               else dispatchDrafts({ type: "edit", field, value });
             }}
-            placeholder={agent ? "Message the agent…" : input ? "Send terminal input…" : "Enter a command…"}
+            placeholder={agent ? i18n._({ id: "shared.composer.agent.placeholder-dock", message: "Message the agent…" }) : input ? i18n._({ id: "shared.composer.keystrokes.placeholder-dock", message: "Send terminal input…" }) : i18n._({ id: "shared.composer.command.placeholder-dock", message: "Enter a command…" })}
             multiline={agent || input}
             autoCapitalize="none"
             autoCorrect={false}
             editable={connected}
             returnKeyType={agent || input ? "default" : "send"}
             onSubmitEditing={() => { if (!agent && !input && valid) void action.run(); }} />
-          <Button label={agent ? "Ask" : input ? "Send" : "Run"} size="sm" loading={action.pending}
+          <Button label={agent ? i18n._({ id: "shared.composer.ask", message: "Ask" }) : input ? i18n._({ id: "shared.composer.send", message: "Send" }) : i18n._({ id: "shared.composer.run", message: "Run" })} size="sm" loading={action.pending}
             disabled={!writable || !valid} onPress={() => { void action.run(); }} />
-          {agent ? <IconButton name="stop" label="Stop agent" disabled={!writable || stopAgentAction.pending}
+          {agent ? <IconButton name="stop" label={i18n._({ id: "shared.composer.stop-agent", message: "Stop agent" })} disabled={!writable || stopAgentAction.pending}
             onPress={() => { void stopAgentAction.run(); }} /> : null}
           {!agent && input ? (
             <Button
-              label="Clear"
-              accessibilityLabel="Clear terminal input draft"
+              label={i18n._({ id: "shared.composer.clear", message: "Clear" })}
+              accessibilityLabel={i18n._({ id: "shared.composer.keystrokes.clear-label", message: "Clear terminal input draft" })}
               size="sm"
               variant="ghost"
               disabled={drafts.keystrokes.length === 0}
@@ -323,36 +335,36 @@ export function SessionComposer({
       <View style={styles.section}>
         {aiStatus ? <StatusBadge label={aiStatus} tone="neutral" /> : null}
         <FormField
-          label="Ask the agent"
+          label={i18n._({ id: "shared.composer.agent.label", message: "Ask the agent" })}
           value={drafts.query}
           onChangeText={(value) => dispatchDrafts({ type: "edit", field: "query", value })}
           multiline
           autoCapitalize="sentences"
           autoCorrect
           editable={connected}
-          placeholder="Ask about this session…"
-          hint={environment === "preview" ? "Try a question. Responses are local preview examples." : "The host answers in the Agent view. Nothing is sent until you ask."}
+          placeholder={i18n._({ id: "shared.composer.agent.placeholder", message: "Ask about this session…" })}
+          hint={environment === "preview" ? i18n._({ id: "shared.composer.agent.hint-preview", message: "Try a question. Responses are local preview examples." }) : i18n._({ id: "shared.composer.agent.hint", message: "The host answers in the Agent view. Nothing is sent until you ask." })}
         />
         <View style={styles.actions}>
           <Button
-            label="Ask"
+            label={i18n._({ id: "shared.composer.ask", message: "Ask" })}
             loading={askAgent.pending}
             disabled={!writable || !question.ok}
             onPress={() => { void askAgent.run(); }}
           />
           <Button
-            label="Stop agent"
+            label={i18n._({ id: "shared.composer.stop-agent", message: "Stop agent" })}
             variant="ghost"
             loading={stopAgentAction.pending}
             disabled={!writable}
-            accessibilityHint={environment === "preview" ? "Pauses the local preview agent." : "Asks the host to stop the agent. The host confirms by sharing new output."}
+            accessibilityHint={environment === "preview" ? i18n._({ id: "shared.composer.stop.hint-preview", message: "Pauses the local preview agent." }) : i18n._({ id: "shared.composer.stop.hint", message: "Asks the host to stop the agent. The host confirms by sharing new output." })}
             onPress={() => { void stopAgentAction.run(); }}
           />
           <Button
-            label="Clear"
+            label={i18n._({ id: "shared.composer.clear", message: "Clear" })}
             variant="ghost"
             disabled={drafts.query.length === 0}
-            accessibilityLabel="Clear agent draft"
+            accessibilityLabel={i18n._({ id: "shared.composer.agent.clear-label", message: "Clear agent draft" })}
             onPress={clearQuery}
           />
         </View>
@@ -364,10 +376,10 @@ export function SessionComposer({
   return (
     <View style={styles.section}>
       {commandRunning ? (
-        <AppText variant="caption" tone="textMuted">A command is running on the host.</AppText>
+        <AppText variant="caption" tone="textMuted">{i18n._({ id: "shared.composer.command-running", message: "A command is running on the host." })}</AppText>
       ) : null}
       {entryOptions.length > 1 ? <SegmentedControl
-        label="Terminal input mode"
+        label={i18n._({ id: "shared.composer.entry-mode", message: "Terminal input mode" })}
         options={entryOptions}
         value={entry}
         onChange={(next) => { setEntry(next); setHistoryIndex(null); }}
@@ -378,7 +390,7 @@ export function SessionComposer({
           <View style={styles.row}>
             <View style={styles.field}>
               <FormField
-                label="Run a command"
+                label={i18n._({ id: "shared.composer.command.label", message: "Run a command" })}
                 value={drafts.command}
                 onChangeText={editCommand}
                 autoCapitalize="none"
@@ -386,13 +398,13 @@ export function SessionComposer({
                 editable={connected}
                 returnKeyType="send"
                 placeholder="make test"
-                hint={environment === "preview" ? "Try a command. Output is simulated in this preview." : "Runs on the host exactly as written."}
+                hint={environment === "preview" ? i18n._({ id: "shared.composer.command.hint-preview", message: "Try a command. Output is simulated in this preview." }) : i18n._({ id: "shared.composer.command.hint", message: "Runs on the host exactly as written." })}
                 onSubmitEditing={() => { if (isUsableCommand(drafts.command)) void runCommand.run(); }}
               />
             </View>
             <View style={styles.sendButton}>
               <Button
-                label="Run"
+                label={i18n._({ id: "shared.composer.run", message: "Run" })}
                 loading={runCommand.pending}
                 disabled={!writable || !isUsableCommand(drafts.command)}
                 onPress={() => { void runCommand.run(); }}
@@ -406,21 +418,21 @@ export function SessionComposer({
           <View style={styles.row}>
             <View style={styles.field}>
               <FormField
-                label="Send keystrokes"
+                label={i18n._({ id: "shared.composer.keystrokes.label", message: "Send keystrokes" })}
                 value={drafts.keystrokes}
                 onChangeText={(value) => dispatchDrafts({ type: "edit", field: "keystrokes", value })}
                 multiline
                 autoCapitalize="none"
                 autoCorrect={false}
                 editable={connected}
-                placeholder="Type to the running terminal…"
-                hint="Sends text exactly, including line breaks."
+                placeholder={i18n._({ id: "shared.composer.keystrokes.placeholder", message: "Type to the running terminal…" })}
+                hint={i18n._({ id: "shared.composer.keystrokes.hint", message: "Sends text exactly, including line breaks." })}
                 style={styles.keysInput}
               />
             </View>
             <View style={styles.sendButton}>
               <Button
-                label="Send"
+                label={i18n._({ id: "shared.composer.send", message: "Send" })}
                 loading={sendKeys.pending}
                 disabled={!writable || !isUsableKeystrokeText(drafts.keystrokes)}
                 onPress={() => { void sendKeys.run(); }}
@@ -428,10 +440,10 @@ export function SessionComposer({
             </View>
             <View style={styles.sendButton}>
               <Button
-                label="Clear"
+                label={i18n._({ id: "shared.composer.clear", message: "Clear" })}
                 variant="ghost"
                 disabled={drafts.keystrokes.length === 0}
-                accessibilityLabel="Clear terminal input draft"
+                accessibilityLabel={i18n._({ id: "shared.composer.keystrokes.clear-label", message: "Clear terminal input draft" })}
                 onPress={clearKeystrokes}
               />
             </View>

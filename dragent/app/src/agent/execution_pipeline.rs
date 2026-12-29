@@ -265,13 +265,20 @@ impl WorkspacePipelineRequest {
 
         if event.kind != AgentEventKind::ToolCall {
             return WorkspaceToolDisposition::Denied {
-                reason: "Only a complete tool-call event can be executed.".into(),
+                reason: crate::i18n::translate(
+                    crate::agent::ids::PIPELINE_NOT_TOOL_CALL,
+                    "Only a complete tool-call event can be executed.",
+                ),
             };
         }
         let name = event.tool_name.as_deref().unwrap_or_default();
         if name.is_empty() || !self.launch.contract.tools.iter().any(|tool| tool == name) {
             return WorkspaceToolDisposition::Denied {
-                reason: format!("Tool `{name}` is not granted by this Work Contract."),
+                reason: crate::i18n::translate_fmt(
+                    crate::agent::ids::PIPELINE_TOOL_NOT_GRANTED,
+                    "Tool `{name}` is not granted by this Work Contract.",
+                    &[("name", name)],
+                ),
             };
         }
         if event.server_executed.unwrap_or(false) {
@@ -279,7 +286,10 @@ impl WorkspacePipelineRequest {
         }
         if name == "ask_user" {
             return WorkspaceToolDisposition::NeedsConsent {
-                reason: "The agent needs an answer from the user.".into(),
+                reason: crate::i18n::translate(
+                    crate::agent::ids::PIPELINE_NEEDS_ANSWER,
+                    "The agent needs an answer from the user.",
+                ),
             };
         }
 
@@ -293,8 +303,10 @@ impl WorkspacePipelineRequest {
         // matter how broadly Shaping pre-authorized this role's tools.
         if crate::agent::approval_policy::is_always_high_risk(name, command.as_deref()) {
             return WorkspaceToolDisposition::NeedsConsent {
-                reason: format!(
-                    "`{name}` always requires a live decision, regardless of contract pre-authorization."
+                reason: crate::i18n::translate_fmt(
+                    crate::agent::ids::PIPELINE_ALWAYS_HIGH_RISK,
+                    "`{name}` always requires a live decision, regardless of contract pre-authorization.",
+                    &[("name", name)],
                 ),
             };
         }
@@ -316,8 +328,10 @@ impl WorkspacePipelineRequest {
                 });
                 if !explicitly_authorized {
                     return WorkspaceToolDisposition::NeedsConsent {
-                        reason: format!(
-                            "`{name}` can perform effects that cannot be proven to stay inside the contract write scope."
+                        reason: crate::i18n::translate_fmt(
+                            crate::agent::ids::PIPELINE_UNBOUNDED_EFFECT,
+                            "`{name}` can perform effects that cannot be proven to stay inside the contract write scope.",
+                            &[("name", name)],
                         ),
                     };
                 }
@@ -329,7 +343,11 @@ impl WorkspacePipelineRequest {
                 );
                 if targets.is_empty() {
                     return WorkspaceToolDisposition::Denied {
-                        reason: format!("The write targets for `{name}` could not be verified."),
+                        reason: crate::i18n::translate_fmt(
+                            crate::agent::ids::PIPELINE_TARGETS_UNVERIFIED,
+                            "The write targets for `{name}` could not be verified.",
+                            &[("name", name)],
+                        ),
                     };
                 }
                 if let Some(target) = targets
@@ -337,9 +355,10 @@ impl WorkspacePipelineRequest {
                     .find(|target| !self.write_target_is_granted(target))
                 {
                     return WorkspaceToolDisposition::Denied {
-                        reason: format!(
-                            "Write target `{}` is outside the Work Contract scope.",
-                            target.display()
+                        reason: crate::i18n::translate_fmt(
+                            crate::agent::ids::PIPELINE_TARGET_OUTSIDE_SCOPE,
+                            "Write target `{target}` is outside the Work Contract scope.",
+                            &[("target", &target.display().to_string())],
                         ),
                     };
                 }
@@ -352,14 +371,20 @@ impl WorkspacePipelineRequest {
             .is_empty()
         {
             return WorkspaceToolDisposition::NeedsConsent {
-                reason: "The tool wants to read outside the project root.".into(),
+                reason: crate::i18n::translate(
+                    crate::agent::ids::PIPELINE_READ_OUTSIDE_ROOT,
+                    "The tool wants to read outside the project root.",
+                ),
             };
         }
         if !crate::agent::local_tools::external_write_paths_for_tool(name, args, runtime_id)
             .is_empty()
         {
             return WorkspaceToolDisposition::NeedsConsent {
-                reason: "The tool wants to change files outside the project root.".into(),
+                reason: crate::i18n::translate(
+                    crate::agent::ids::PIPELINE_WRITE_OUTSIDE_ROOT,
+                    "The tool wants to change files outside the project root.",
+                ),
             };
         }
 
@@ -382,7 +407,11 @@ impl WorkspacePipelineRequest {
         }
         if requires_consent {
             return WorkspaceToolDisposition::NeedsConsent {
-                reason: format!("The Work Contract requires approval before `{name}` runs."),
+                reason: crate::i18n::translate_fmt(
+                    crate::agent::ids::PIPELINE_CONTRACT_APPROVAL,
+                    "The Work Contract requires approval before `{name}` runs.",
+                    &[("name", name)],
+                ),
             };
         }
         WorkspaceToolDisposition::Execute
@@ -417,11 +446,21 @@ impl WorkspaceToolRequest {
         let reason = self.reason.trim();
         let command = crate::agent::approval_policy::command_from_args(&self.args_json);
         match (reason.is_empty(), command) {
-            (true, Some(command)) => {
-                format!("Approval required to run:\n$ {command}")
-            }
-            (true, None) => format!("Approval required before `{}` can run.", self.tool_name),
-            (false, Some(command)) => format!("{reason}\n$ {command}"),
+            (true, Some(command)) => crate::i18n::translate_fmt(
+                crate::agent::ids::PIPELINE_CONSENT_COMMAND,
+                "Approval required to run:\n$ {command}",
+                &[("command", command.as_str())],
+            ),
+            (true, None) => crate::i18n::translate_fmt(
+                crate::agent::ids::PIPELINE_CONSENT_TOOL,
+                "Approval required before `{name}` can run.",
+                &[("name", self.tool_name.as_str())],
+            ),
+            (false, Some(command)) => crate::i18n::translate_fmt(
+                crate::agent::ids::PIPELINE_CONSENT_REASON_COMMAND,
+                "{reason}\n$ {command}",
+                &[("reason", reason), ("command", command.as_str())],
+            ),
             (false, None) => reason.to_string(),
         }
     }
@@ -504,7 +543,10 @@ impl WorkspaceExecutionActivityLog {
                 {
                     return;
                 }
-                ("thinking", "Thinking…".to_string())
+                (
+                    "thinking",
+                    crate::i18n::translate(crate::agent::ids::PIPELINE_THINKING, "Thinking…"),
+                )
             }
             WorkspacePipelineAction::TextDelta { text } => {
                 if text.is_empty() {
@@ -520,9 +562,14 @@ impl WorkspaceExecutionActivityLog {
                 }
                 ("narration", text.clone())
             }
-            WorkspacePipelineAction::RuntimeIdentified { runtime_task_id } => {
-                ("runtime", format!("Runtime identified: {runtime_task_id}"))
-            }
+            WorkspacePipelineAction::RuntimeIdentified { runtime_task_id } => (
+                "runtime",
+                crate::i18n::translate_fmt(
+                    crate::agent::ids::PIPELINE_RUNTIME_IDENTIFIED,
+                    "Runtime identified: {id}",
+                    &[("id", runtime_task_id.as_str())],
+                ),
+            ),
             WorkspacePipelineAction::ExecuteTool(request)
             | WorkspacePipelineAction::ServerToolStarted(request)
             | WorkspacePipelineAction::ConsentRequired(request) => {
@@ -533,14 +580,33 @@ impl WorkspaceExecutionActivityLog {
                     self.tool_names.pop_front();
                 }
                 if matches!(action, WorkspacePipelineAction::ConsentRequired(_)) {
-                    ("consent", format!("Approval required: {name}"))
+                    (
+                        "consent",
+                        crate::i18n::translate_fmt(
+                            crate::agent::ids::PIPELINE_APPROVAL_REQUIRED,
+                            "Approval required: {name}",
+                            &[("name", name.as_str())],
+                        ),
+                    )
                 } else {
-                    ("tool", format!("Dispatched: {name}"))
+                    (
+                        "tool",
+                        crate::i18n::translate_fmt(
+                            crate::agent::ids::PIPELINE_DISPATCHED,
+                            "Dispatched: {name}",
+                            &[("name", name.as_str())],
+                        ),
+                    )
                 }
             }
-            WorkspacePipelineAction::ToolRejected { request, .. } => {
-                ("tool", format!("Rejected: {}", request.tool_name))
-            }
+            WorkspacePipelineAction::ToolRejected { request, .. } => (
+                "tool",
+                crate::i18n::translate_fmt(
+                    crate::agent::ids::PIPELINE_REJECTED,
+                    "Rejected: {name}",
+                    &[("name", request.tool_name.as_str())],
+                ),
+            ),
             WorkspacePipelineAction::ToolFinished {
                 call_id,
                 is_error,
@@ -552,11 +618,29 @@ impl WorkspaceExecutionActivityLog {
                     .position(|(id, _)| id == call_id)
                     .and_then(|index| self.tool_names.remove(index))
                     .map(|(_, name)| name)
-                    .unwrap_or_else(|| "Tool".into());
-                let outcome = if *is_error { "Failed" } else { "Completed" };
-                let mut text = format!("{outcome}: {name}");
+                    .unwrap_or_else(|| {
+                        crate::i18n::translate(crate::agent::ids::PIPELINE_TOOL_FALLBACK, "Tool")
+                    });
+                let mut text = if *is_error {
+                    crate::i18n::translate_fmt(
+                        crate::agent::ids::PIPELINE_TOOL_FAILED,
+                        "Failed: {name}",
+                        &[("name", name.as_str())],
+                    )
+                } else {
+                    crate::i18n::translate_fmt(
+                        crate::agent::ids::PIPELINE_TOOL_DONE,
+                        "Completed: {name}",
+                        &[("name", name.as_str())],
+                    )
+                };
                 if let Some(ms) = duration_ms {
-                    text.push_str(&format!(" ({ms}ms)"));
+                    let ms_s = ms.to_string();
+                    text = crate::i18n::translate_fmt(
+                        crate::agent::ids::PIPELINE_DURATION_SUFFIX,
+                        "{text} ({ms}ms)",
+                        &[("text", text.as_str()), ("ms", ms_s.as_str())],
+                    );
                 }
                 ("tool", text)
             }
@@ -564,7 +648,11 @@ impl WorkspaceExecutionActivityLog {
                 self.tool_names.clear();
                 (
                     "finished",
-                    format!("Execution finished: {:?}", completion.outcome),
+                    crate::i18n::translate_fmt(
+                        crate::agent::ids::PIPELINE_FINISHED_OUTCOME,
+                        "Execution finished: {outcome}",
+                        &[("outcome", &format!("{:?}", completion.outcome))],
+                    ),
                 )
             }
         };
@@ -637,9 +725,7 @@ impl WorkspacePipelineSession {
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.terminal = true;
                 Some(WorkspacePipelineAction::Finished(
-                    WorkspaceExecutionCompletion::failed(
-                        "The agent stream ended without a terminal result.",
-                    ),
+                    WorkspaceExecutionCompletion::failed("The agent stream ended without a terminal result.".to_string()),
                 ))
             }
         }
@@ -692,7 +778,11 @@ impl WorkspacePipelineSession {
             AgentEventKind::Done => {
                 self.terminal = true;
                 let summary = if self.response_text.trim().is_empty() {
-                    format!("Completed task: {}", self.request.launch.task.title)
+                    crate::i18n::translate_fmt(
+                        crate::agent::ids::PIPELINE_TASK_DONE,
+                        "Completed task: {title}",
+                        &[("title", self.request.launch.task.title.as_str())],
+                    )
                 } else {
                     self.response_text.trim().to_string()
                 };
@@ -711,9 +801,9 @@ impl WorkspacePipelineSession {
             AgentEventKind::Error => {
                 self.terminal = true;
                 WorkspacePipelineAction::Finished(WorkspaceExecutionCompletion::failed(
-                    event
-                        .error
-                        .unwrap_or_else(|| "The agent reported an error.".into()),
+                    event.error.unwrap_or_else(|| {
+                        "The agent reported an error.".to_string()
+                    }),
                 ))
             }
             AgentEventKind::ToolCallStarted | AgentEventKind::StepDone => {
@@ -743,13 +833,13 @@ impl WorkspacePipelineSession {
         if request.runtime_task_id.is_empty() || call_id.is_empty() {
             self.terminal = true;
             return WorkspacePipelineAction::Finished(WorkspaceExecutionCompletion::failed(
-                "The agent emitted a tool call without runtime identity.",
+                "The agent emitted a tool call without runtime identity.".to_string(),
             ));
         }
         if !self.accepted_tool_calls.insert(call_id) {
             return WorkspacePipelineAction::ToolRejected {
                 request,
-                reason: "Duplicate tool call ignored; this call ID was already processed.".into(),
+                reason: "Duplicate tool call ignored; this call ID was already processed.".to_string(),
             };
         }
         match self.request.classify_tool_call(event) {
@@ -845,6 +935,6 @@ impl WorkspacePipelineSession {
             }
             self.terminal = true;
         }
-        WorkspaceExecutionCompletion::cancelled("Execution cancelled by the workspace authority.")
+        WorkspaceExecutionCompletion::cancelled("Execution cancelled by the workspace authority.".to_string())
     }
 }

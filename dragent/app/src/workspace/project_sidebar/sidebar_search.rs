@@ -160,7 +160,7 @@ pub(crate) fn render_project_search_file_header(
                 ))
                 .with_child(
                     Text::new(
-                        "Open File".to_string(),
+                        crate::i18n::translate("workspace.sidebar_gitdiff_multi.open-file", "Open File"),
                         ui,
                         crate::theme::type_scale::caption(),
                     )
@@ -280,7 +280,7 @@ pub(crate) fn render_project_search_multi(
     if results.files.is_empty() {
         return Align::new(
             Text::new(
-                format!("No results for “{}”", results.query),
+                crate::i18n::translate_fmt("workspace.sidebar_search.no-results", "No results for “{query}”", &[("query", results.query.as_str())]),
                 ui,
                 crate::theme::type_scale::body(),
             )
@@ -309,17 +309,9 @@ pub(crate) fn render_project_search_multi(
     let render_end = scroll_top + viewport_height + overscan;
     let mut file_top = crate::theme::scaled(64.0);
     let subtitle = if results.truncated {
-        format!(
-            "{} matches in {} files · limited",
-            results.total_hits,
-            results.files.len()
-        )
+        crate::i18n::translate_fmt("workspace.sidebar_search.matches-limited", "{hits} matches in {files} files · limited", &[("hits", &results.total_hits.to_string()), ("files", &results.files.len().to_string())])
     } else {
-        format!(
-            "{} matches in {} files",
-            results.total_hits,
-            results.files.len()
-        )
+        crate::i18n::translate_fmt("workspace.sidebar_search.matches", "{hits} matches in {files} files", &[("hits", &results.total_hits.to_string()), ("files", &results.files.len().to_string())])
     };
     let mut content = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -332,7 +324,7 @@ pub(crate) fn render_project_search_multi(
                     .with_spacing(crate::theme::scaled(3.0))
                     .with_child(
                         Text::new(
-                            format!("Search results for “{}”", results.query),
+                            crate::i18n::translate_fmt("workspace.sidebar_search.results-title", "Search results for “{query}”", &[("query", results.query.as_str())]),
                             ui,
                             crate::theme::type_scale::heading(),
                         )
@@ -421,9 +413,10 @@ pub(crate) fn render_project_search_multi(
                 let open_range = project_search_hit_range(hit);
                 let is_active =
                     active_match.is_some_and(|active| active.0 == path && active.1 == hit_index);
+                let (text, range) = hit.shown();
                 let source = render_project_search_source(
-                    &hit.line_text,
-                    hit.match_range,
+                    &text,
+                    range,
                     language,
                     mono,
                     theme,
@@ -622,7 +615,7 @@ impl ProjectSidebarView {
         });
         let Some(root) = root else {
             self.global_search_in_progress = false;
-            self.global_search_error = Some("Open a project folder to search".to_string());
+            self.global_search_error = Some(crate::i18n::translate("workspace.project_sidebar.sidebar_search.open-a-project-folder-to-search", "Open a project folder to search").to_string());
             ctx.notify();
             return;
         };
@@ -654,7 +647,7 @@ impl ProjectSidebarView {
                             total_hits: 0,
                             max_line_chars: 0,
                             truncated: false,
-                            error: Some(format!("Search failed: {error}")),
+                            error: Some(crate::i18n::translate_fmt("workspace.sidebar_search.search-failed", "Search failed: {error}", &[("error", &error.to_string())])),
                         }
                     }),
                 )
@@ -866,7 +859,7 @@ impl ProjectSidebarView {
                 .map(|project| project.git_root.clone())
                 .or_else(|| model.active_cwd.clone())
         }) else {
-            self.global_search_error = Some("Open a project folder to replace text".to_string());
+            self.global_search_error = Some(crate::i18n::translate("workspace.project_sidebar.sidebar_search.open-a-project-folder-to-replace-text", "Open a project folder to replace text").to_string());
             ctx.notify();
             return;
         };
@@ -887,6 +880,7 @@ impl ProjectSidebarView {
         self.global_search_replacing = true;
         self.global_search_error = None;
         ctx.notify();
+        let read_root = root.clone();
         ctx.spawn(
             async move {
                 tokio::task::spawn_blocking(move || {
@@ -907,9 +901,9 @@ impl ProjectSidebarView {
                     Ok::<_, String>((summary, preview))
                 })
                 .await
-                .unwrap_or_else(|error| Err(format!("Replace worker failed: {error}")))
+                .unwrap_or_else(|error| Err(crate::i18n::translate_fmt("workspace.sidebar_search.replace-worker-failed", "Replace worker failed: {error}", &[("error", &error.to_string())])))
             },
-            |view, result, ctx| {
+            move |view, result, ctx| {
                 view.global_search_in_progress = false;
                 view.global_search_replacing = false;
                 match result {
@@ -917,7 +911,7 @@ impl ProjectSidebarView {
                         if let Some(preview) = preview {
                             let text = preview.text.clone();
                             let reloaded = ctx.update_model(&view.model, |model, model_ctx| {
-                                model.reload_clean_document(&preview, model_ctx)
+                                model.reload_clean_document(&read_root, &preview, model_ctx)
                             });
                             if reloaded {
                                 view.reload_saved_document_text(&text, ctx);

@@ -19,6 +19,7 @@ import { Animated, AppState, PanResponder, Platform, StyleSheet, View } from "re
 import { requireOptionalNativeModule } from "expo";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useLingui } from "@lingui/react";
 import { AppText, DragentMark } from "../components";
 import { useTheme } from "../theme";
 import { machineAnswerPath, machinePanePath, machinePath } from "../machines/routes";
@@ -191,6 +192,7 @@ export function InAppBanners() {
 
 function BannerCard({ banner, onGone }: { banner: Banner; onGone: () => void }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const insets = useSafeAreaInsets();
   const y = useRef(new Animated.Value(HIDDEN_Y)).current;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -254,7 +256,7 @@ function BannerCard({ banner, onGone }: { banner: Banner; onGone: () => void }) 
         accessible
         accessibilityRole="button"
         accessibilityLabel={`${banner.title}. ${banner.body}`}
-        accessibilityHint="Opens the desktop it is about. Swipe up to dismiss."
+        accessibilityHint={i18n._({ id: "notifications.banner.open-hint", message: "Opens the desktop it is about. Swipe up to dismiss." })}
         accessibilityLiveRegion="polite"
         onAccessibilityTap={() => {
           leave();
@@ -275,7 +277,7 @@ function BannerCard({ banner, onGone }: { banner: Banner; onGone: () => void }) 
           <View style={styles.text}>
             <View style={styles.head}>
               <AppText numberOfLines={1} style={styles.title}>{banner.title}</AppText>
-              <AppText variant="caption" tone="textSubtle">now</AppText>
+              <AppText variant="caption" tone="textSubtle">{i18n._({ id: "notifications.banner.now", message: "now" })}</AppText>
             </View>
             {banner.body ? (
               <AppText variant="caption" tone="textMuted" numberOfLines={2} style={styles.body}>

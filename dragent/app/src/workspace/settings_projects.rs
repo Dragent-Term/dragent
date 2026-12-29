@@ -43,9 +43,15 @@ impl WorkspaceView {
                     .map(|machine| machine.name())
                     .unwrap_or_else(|| {
                         if remote.is_some() {
-                            "Unknown machine".into()
+                            crate::i18n::translate(
+                                "workspace.settings_projects.unknown-machine",
+                                "Unknown machine",
+                            )
                         } else {
-                            "This computer".into()
+                            crate::i18n::translate(
+                                "workspace.project_prompt.this-computer",
+                                "This computer",
+                            )
                         }
                     });
                 ProjectSettingsEntry {

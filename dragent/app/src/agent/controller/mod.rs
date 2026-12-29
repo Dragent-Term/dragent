@@ -121,6 +121,14 @@ impl AgentController {
         self.pipeline.set_pane(pane);
     }
 
+    /// Who does the turns from here on: the person's own agent, or Dragent's.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn set_helper(&mut self, helper: Option<crate::agent::terminal_helper::Helper>) {
+        self.engine
+            .set_turn_agent(helper.as_ref().map(|helper| helper.agent.clone()));
+        self.pipeline.set_helper(helper);
+    }
+
     /// Wire in the SQLite persistence writer and pane UUID.
     /// Called by `TerminalView` right after construction (see the engine's
     /// `set_persistence` for what it rebinds).

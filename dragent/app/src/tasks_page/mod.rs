@@ -34,6 +34,29 @@ use crate::workspace::{InputEditor, InputMode};
 /// How often an open page looks again.
 const REFRESH: Duration = Duration::from_secs(30);
 
+/// A status in the user's language, for filters, menus and columns.
+pub(crate) fn status_label(status: Status) -> String {
+    match status {
+        Status::Backlog => crate::i18n::translate("tasks.status.backlog", "Backlog"),
+        Status::Todo => crate::i18n::translate("tasks.status.todo", "Todo"),
+        Status::InProgress => crate::i18n::translate("tasks.status.in-progress", "In progress"),
+        Status::InReview => crate::i18n::translate("tasks.status.in-review", "In review"),
+        Status::Done => crate::i18n::translate("tasks.status.done", "Done"),
+        Status::Canceled => crate::i18n::translate("tasks.status.canceled", "Canceled"),
+    }
+}
+
+/// A priority in the user's language, for the new-task form and menus.
+pub(crate) fn priority_label(priority: Priority) -> String {
+    match priority {
+        Priority::None => crate::i18n::translate("tasks.priority.none", "No priority"),
+        Priority::Urgent => crate::i18n::translate("tasks.priority.urgent", "Urgent"),
+        Priority::High => crate::i18n::translate("tasks.priority.high", "High"),
+        Priority::Medium => crate::i18n::translate("tasks.priority.medium", "Medium"),
+        Priority::Low => crate::i18n::translate("tasks.priority.low", "Low"),
+    }
+}
+
 /// Which tasks the status filter shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StatusFilter {
@@ -59,12 +82,12 @@ impl StatusFilter {
         StatusFilter::Only(Status::Canceled),
     ];
 
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            StatusFilter::Open => "Open",
-            StatusFilter::Active => "Active",
-            StatusFilter::All => "All",
-            StatusFilter::Only(status) => status.label(),
+            StatusFilter::Open => crate::i18n::translate("tasks.filter.open", "Open"),
+            StatusFilter::Active => crate::i18n::translate("tasks.filter.active", "Active"),
+            StatusFilter::All => crate::i18n::translate("tasks.filter.all", &crate::i18n::translate("teams.filter.all", "All")),
+            StatusFilter::Only(status) => status_label(status),
         }
     }
 
@@ -258,14 +281,15 @@ impl Entity for TasksView {
 
 fn editor(
     ctx: &mut ViewContext<TasksView>,
-    placeholder: &'static str,
+    placeholder: &str,
     ui_font: FamilyId,
     theme: Theme,
     mode: InputMode,
 ) -> ViewHandle<InputEditor> {
+    let placeholder = placeholder.to_string();
     ctx.add_typed_action_view(move |inner| {
         InputEditor::new(
-            placeholder,
+            &placeholder,
             ui_font,
             crate::theme::type_scale::body(),
             theme.main_text(),
@@ -287,7 +311,7 @@ impl TasksView {
     ) -> Self {
         let search_editor = editor(
             ctx,
-            "Search tasks",
+            &crate::i18n::translate("tasks.search.placeholder", "Search tasks"),
             ui_font,
             theme,
             InputMode::Plain {
@@ -303,7 +327,7 @@ impl TasksView {
         });
         let title_editor = editor(
             ctx,
-            "Task title",
+            &crate::i18n::translate("tasks.form.title-placeholder", "Task title"),
             ui_font,
             theme,
             InputMode::Plain {
@@ -312,7 +336,10 @@ impl TasksView {
         );
         let description_editor = editor(
             ctx,
-            "Description (optional)",
+            &crate::i18n::translate(
+                "tasks.form.description-placeholder",
+                "Description (optional)",
+            ),
             ui_font,
             theme,
             InputMode::MultiLine {
@@ -322,7 +349,7 @@ impl TasksView {
         );
         let item_place_editor = editor(
             ctx,
-            "Where (team, project, owner/repo — blank for default)",
+            &crate::i18n::translate("tasks.form.place-placeholder", "Where (team, project, owner/repo — blank for default)"),
             ui_font,
             theme,
             InputMode::Plain {
@@ -676,7 +703,11 @@ impl TasksView {
             move |view, result: Result<Vec<String>, String>, ctx| match result {
                 Ok(failures) if failures.is_empty() => {}
                 Ok(failures) => {
-                    view.error = Some(format!("Tracker update failed: {}", failures.join("; ")));
+                    view.error = Some(crate::i18n::translate_fmt(
+                        "tasks.errors.tracker-update-failed",
+                        "Tracker update failed: {details}",
+                        &[(&crate::i18n::translate("teams.details.details", "details"), &failures.join("; "))],
+                    ));
                     ctx.notify();
                 }
                 Err(error) => {

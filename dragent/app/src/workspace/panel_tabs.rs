@@ -40,15 +40,6 @@ pub(crate) use super::panel_tabs_preview::{hover_card_preview, project_menus_pre
 use super::sidebar::{tab_color_options, SidebarFocus, SidebarViewMode};
 use super::WorkspaceAction;
 
-/// Compute a tab's accent bar / highlight color, mirroring PaneTab::accent_color.
-pub(crate) fn tab_accent_color(tab: &TabData, is_active: bool, theme_accent: ColorU) -> ColorU {
-    tab.color.unwrap_or(if is_active {
-        theme_accent
-    } else {
-        ColorU::transparent_black()
-    })
-}
-
 pub struct LeftPanelProps<'a> {
     pub ui_font: FamilyId,
     pub theme: &'a Theme,
@@ -85,18 +76,10 @@ pub struct LeftPanelProps<'a> {
     pub sidebar_mouse_states: &'a RefCell<HashMap<String, MouseStateHandle>>,
     pub collapsed_project_groups: &'a HashSet<String>,
     pub collapsed_workspace_groups: &'a HashSet<(String, String)>,
-    pub coordination: &'a [super::panel_coordination::SidebarCoordination],
-    pub collapsed_coordination: &'a HashSet<String>,
-    /// Coordination groups pinned to the front of their project (pin order).
-    pub pinned_coordination: &'a [String],
-    /// Coordination groups in the order the person dragged them into.
-    pub coordination_order: &'a [String],
-    /// Per-team member order the person dragged members into.
-    pub coordination_member_order: &'a HashMap<String, Vec<usize>>,
-    /// Per-team drag state for reordering coordination headings.
-    pub coordination_drag_states: &'a RefCell<HashMap<String, DraggableState>>,
-    /// Per-project block order (coordination groups, the ungrouped
-    /// workspaces and named folders) as dragged into place.
+    pub coordination: &'a [super::coordination_row::SidebarCoordination],
+    pub without_rows: &'a HashSet<usize>,
+    /// Per-project block order (the ungrouped workspaces and
+    /// named folders) as dragged into place.
     pub project_child_order: &'a HashMap<String, Vec<String>>,
     /// Per-folder drag state for reordering folder headings.
     pub workspace_group_drag_states: &'a RefCell<HashMap<String, DraggableState>>,
@@ -106,6 +89,10 @@ pub struct LeftPanelProps<'a> {
     pub project_drag_preview: Option<&'a super::left_panel::ProjectDragPreview>,
     /// Workspace roots pinned into the Pinned section (pin order).
     pub pinned_workspace_roots: &'a [String],
+    pub(crate) chats: &'a super::chat_list::Shown,
+    pub(crate) chats_folded: bool,
+    pub(crate) chats_state: &'a super::chat_list::SectionState,
+    pub(crate) custom_agents: &'a [super::CustomAgentDefinition],
     pub projects_collapsed: bool,
     pub hidden_projects_collapsed: bool,
     pub projects_search_expanded: bool,
@@ -261,14 +248,14 @@ pub(crate) fn worktree_hover_card(
         .finish()
     };
     let (status, status_color) = match &tab.agent_status {
-        WorktreeAgentStatus::Idle => ("Idle", theme.sub_text()),
-        WorktreeAgentStatus::Working { .. } => ("Working", super::worktree_status::WORKING_AMBER),
+        WorktreeAgentStatus::Idle => (crate::i18n::translate("workspace.panel_tabs.status-idle", "Idle"), theme.sub_text()),
+        WorktreeAgentStatus::Working { .. } => (crate::i18n::translate("workspace.panel_tabs.status-working", "Working"), super::worktree_status::WORKING_AMBER),
         WorktreeAgentStatus::Permission => (
-            "Needs input",
+            crate::i18n::translate("workspace.panel_tabs.status-needs-input", "Needs input"),
             super::worktree_status::needs_input_color(theme),
         ),
-        WorktreeAgentStatus::Failed => ("Failed", theme.ui_red()),
-        WorktreeAgentStatus::Review => ("Review", theme.ui_green()),
+        WorktreeAgentStatus::Failed => (crate::i18n::translate("workspace.panel_tabs.status-failed", "Failed"), theme.ui_red()),
+        WorktreeAgentStatus::Review => (crate::i18n::translate("workspace.panel_tabs.status-review", "Review"), theme.ui_green()),
     };
     let status_pill = Container::new(
         Flex::row()
@@ -299,6 +286,17 @@ pub(crate) fn worktree_hover_card(
                 .finish(),
         );
 
+    // What it does or asks, which the row may have cut.
+    let folder = std::path::Path::new(&tab.cwd);
+    let mut says = tab
+        .agents
+        .iter()
+        .filter(|agent| agent.status == tab.agent_status)
+        .filter_map(|agent| super::agent_now::Says::of(&agent.status, &agent.now.now, folder));
+    if let Some(says) = says.next() {
+        content = content.with_child(wrap(says.words().to_string(), 11.0, theme.sub_text()));
+    }
+
     // Branch (click to rename) and its changes.
     let clean = tab.diff_files == 0 && tab.diff_added == 0 && tab.diff_deleted == 0;
     let changes: Box<dyn Element> = if clean {
@@ -310,7 +308,7 @@ pub(crate) fn worktree_hover_card(
             .with_child(line(format!("−{}", tab.diff_deleted), 10.5, theme.ui_red()))
             .finish()
     };
-    let branch_label = tab.branch.clone().unwrap_or_else(|| "No branch".into());
+    let branch_label = tab.branch.clone().unwrap_or_else(|| crate::i18n::translate("workspace.panel_tabs.no-branch", "No branch").into());
     let root = tab.git_root.clone();
     let has_branch = tab.branch.is_some();
     let branch = Hoverable::new(branch_mouse, move |state| {
@@ -365,7 +363,7 @@ pub(crate) fn worktree_hover_card(
     if let Some(root) = &tab.git_root {
         if let Some(remote) = crate::remote_fs::resolve(root) {
             let machine = crate::remote_fs::machine_name(root).unwrap_or(remote.machine_id);
-            content = content.with_child(wrap(format!("On {machine}"), 10.5, theme.sub_text()));
+            content = content.with_child(wrap(crate::i18n::translate_fmt("workspace.panel_tabs.on-machine", "On {machine}", &[("machine", machine.as_str())]), 10.5, theme.sub_text()));
         }
     }
 
@@ -419,6 +417,21 @@ pub(crate) fn worktree_hover_card(
             .with_border(Border::all(1.0).with_border_color(theme.surface_2()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(SIDE / 2.0)))
             .finish();
+            // Each opens its own tab.
+            let pane = agent.pane_id.to_string();
+            let root = std::path::PathBuf::from(&tab.cwd);
+            let avatar = EventHandler::new(avatar)
+                .on_left_mouse_down(move |ctx, _, _| {
+                    ctx.dispatch_typed_action_for(
+                        workspace_id,
+                        WorkspaceAction::OpenCoordinationPane {
+                            pane: pane.clone(),
+                            workspace: Some(root.clone()),
+                        },
+                    );
+                    DispatchEventResult::StopPropagation
+                })
+                .finish();
             pile = pile.with_positioned_child(
                 avatar,
                 OffsetPositioning::offset_from_parent(
@@ -436,10 +449,10 @@ pub(crate) fn worktree_hover_card(
             .count();
         let sessions = tab.agents.len();
         let label = match (working, sessions) {
-            (0, 1) => "1 agent".to_string(),
-            (0, n) => format!("{n} agents"),
-            (w, n) if w == n => format!("{w} working"),
-            (w, n) => format!("{w} working · {n} agents"),
+            (0, 1) => crate::i18n::translate("workspace.panel_tabs.1-agent", "1 agent").to_string(),
+            (0, n) => crate::i18n::translate_fmt("workspace.panel_tabs.agents-other", "{count} agents", &[("count", &n.to_string())]),
+            (w, n) if w == n => crate::i18n::translate_fmt("workspace.status_awake.working-other", "{count} working", &[("count", &w.to_string())]),
+            (w, n) => crate::i18n::translate_fmt("workspace.panel_tabs.working-agents", "{working} working · {total} agents", &[("working", &w.to_string()), ("total", &n.to_string())]),
         };
         content = content.with_child(
             Flex::row()
@@ -459,7 +472,7 @@ pub(crate) fn worktree_hover_card(
             SidebarPrChecks::Pending => super::worktree_status::WORKING_AMBER,
             SidebarPrChecks::None => theme.disabled_text(),
         };
-        let draft = if pr.is_draft { " · draft" } else { "" };
+        let draft = if pr.is_draft { crate::i18n::translate("workspace.panel_tabs.draft-suffix", " · draft") } else { "".to_string() };
         content = content.with_child(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
@@ -493,7 +506,7 @@ pub(crate) fn worktree_hover_card(
     .with_padding_right(12.0)
     .with_padding_top(10.0)
     .with_padding_bottom(10.0)
-    .with_background_color(theme.surface_2())
+    .with_background_color(theme.popover_background())
     .with_border(Border::all(1.0).with_border_color(theme.outline()))
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
     .finish();
@@ -512,7 +525,6 @@ pub(crate) fn render_tab_row(
     is_active: bool,
     is_renaming: bool,
     menu_open: bool,
-    accent: ColorU,
     view_mode: SidebarViewMode,
     rename_editor: &ViewHandle<crate::workspace::InputEditor>,
     mouse_state: MouseStateHandle,
@@ -562,7 +574,7 @@ pub(crate) fn render_tab_row(
         let (icon, purpose) = if tab.is_work_item {
             (AppIcon::Agent, label.clone())
         } else if is_settings_tab {
-            (AppIcon::Settings, "Settings".to_string())
+            (AppIcon::Settings, crate::i18n::translate("workspace.panel_tabs.settings", "Settings").to_string())
         } else {
             let purpose = tab.purpose_label.clone();
             let icon = match purpose.as_str() {
@@ -570,6 +582,11 @@ pub(crate) fn render_tab_row(
                 "Terminal" | "SSH" => AppIcon::Terminal,
                 "GitHub" => AppIcon::GitBranch,
                 _ => AppIcon::Code,
+            };
+            let purpose = match purpose.as_str() {
+                "Agent" => crate::i18n::translate("workspace.panel_tabs.purpose-agent", "Agent"),
+                "Terminal" => crate::i18n::translate("workspace.panel_tabs.purpose-terminal", "Terminal"),
+                _ => purpose,
             };
             (icon, purpose)
         };
@@ -591,7 +608,8 @@ pub(crate) fn render_tab_row(
         .collect();
     let card_menu_mouse = sidebar_mouse(sidebar_mouse_states, &menu_key);
     let card_close_mouse = sidebar_mouse(sidebar_mouse_states, &close_key);
-    let card_branch = tab.branch.clone().unwrap_or_default();
+    let card_answer_mice = ["allow", "open"]
+        .map(|button| sidebar_mouse(sidebar_mouse_states, &format!("{button}_{tab_id}")));
     let card_root = std::path::PathBuf::from(&tab.cwd);
 
     let row_click = Hoverable::new(mouse_state, move |state| {
@@ -607,14 +625,11 @@ pub(crate) fn render_tab_row(
                     is_active,
                     menu_open,
                     hovered,
-                    accent,
                     title: &label,
-                    lead: false,
                     status: &tab.agent_status,
-                    branch: &card_branch,
+                    stage: super::work_stage::Stage::of(tab),
                     diff: (tab.diff_added, tab.diff_deleted),
                     agents: &card_agents,
-                    tasks: &[],
                     workspace_root: &card_root,
                     depth,
                 },
@@ -622,6 +637,7 @@ pub(crate) fn render_tab_row(
                     menu: &card_menu_mouse,
                     close: &card_close_mouse,
                     agents: &card_agent_mice,
+                    answer: &card_answer_mice,
                 },
             );
             return if hovered && !menu_open {
@@ -1051,23 +1067,24 @@ pub(crate) fn render_tab_menu(
     groups: &[String],
     pinned: bool,
     sidebar_mouse_states: &RefCell<HashMap<String, MouseStateHandle>>,
+    chat: Option<(uuid::Uuid, bool)>,
 ) -> Box<dyn Element> {
     let tab_id = tab.id;
     let mut menu = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
 
     // Host of THIS pane: "View link" + "Stop session"; everyone else: "Share session".
-    let share_items: Vec<(&str, AppIcon, bool, WorkspaceAction)> = if tab.workspace_id.is_some() {
+    let share_items: Vec<(String, AppIcon, bool, WorkspaceAction)> = if tab.workspace_id.is_some() {
         vec![]
     } else if tab.is_shared {
         vec![
             (
-                "View link",
+                crate::i18n::translate("workspace.panel_tabs.view-link", "View link"),
                 AppIcon::Share,
                 false,
                 WorkspaceAction::OpenShareSheet,
             ),
             (
-                "Stop session",
+                crate::i18n::translate("workspace.panel_tabs.stop-session", "Stop session"),
                 AppIcon::XClose,
                 true,
                 WorkspaceAction::RequestStopSharing,
@@ -1075,23 +1092,23 @@ pub(crate) fn render_tab_menu(
         ]
     } else {
         vec![(
-            "Share session",
+            crate::i18n::translate("workspace.panel_tabs.share-session", "Share session"),
             AppIcon::Share,
             true,
             WorkspaceAction::ShareSession { tab_id },
         )]
     };
     let is_workspace = tab.workspace_id.is_some();
-    let mut rest: Vec<(&str, AppIcon, bool, WorkspaceAction)> = if let Some(workspace_id) =
+    let mut rest: Vec<(String, AppIcon, bool, WorkspaceAction)> = if let Some(workspace_id) =
         tab.workspace_id
     {
         let root = std::path::PathBuf::from(&tab.cwd);
-        let mut items: Vec<(&str, AppIcon, bool, WorkspaceAction)> = vec![
+        let mut items: Vec<(String, AppIcon, bool, WorkspaceAction)> = vec![
             (
                 if pinned {
-                    "Unpin workspace"
+                    crate::i18n::translate("workspace.panel_tabs.unpin-workspace", "Unpin workspace")
                 } else {
-                    "Pin workspace"
+                    crate::i18n::translate("workspace.panel_tabs.pin-workspace", "Pin workspace")
                 },
                 if pinned {
                     AppIcon::PinFilled
@@ -1102,19 +1119,25 @@ pub(crate) fn render_tab_menu(
                 WorkspaceAction::TogglePinWorkspace { root: root.clone() },
             ),
             (
-                "Rename workspace",
+                crate::i18n::translate("workspace.panel_tabs.rename-workspace", "Rename workspace"),
                 AppIcon::Edit,
                 false,
                 WorkspaceAction::StartRenameTab { tab_id },
             ),
             (
-                "Sleep workspace",
+                crate::i18n::translate("workspace.naming.again", "Regenerate title"),
+                AppIcon::RefreshCw,
+                false,
+                WorkspaceAction::NameWorkspaceAgain { root: root.clone() },
+            ),
+            (
+                crate::i18n::translate("workspace.panel_tabs.sleep-workspace", "Sleep workspace"),
                 AppIcon::Asset("icons/moon.svg"),
                 false,
                 WorkspaceAction::SleepProjectWorkspace { workspace_id },
             ),
             (
-                "Move to…",
+                crate::i18n::translate("workspace.panel_tabs.move-to", "Move to…"),
                 AppIcon::ArrowRight,
                 false,
                 WorkspaceAction::WorkspaceMove(super::workspace_move::WorkspaceMoveAction::Open {
@@ -1123,7 +1146,7 @@ pub(crate) fn render_tab_menu(
                 }),
             ),
             (
-                "Copy path",
+                crate::i18n::translate("workspace.panel_tabs.copy-path", "Copy path"),
                 AppIcon::Copy,
                 false,
                 WorkspaceAction::CopyProjectPath { root: root.clone() },
@@ -1131,14 +1154,14 @@ pub(crate) fn render_tab_menu(
         ];
         if tab.branch.is_some() {
             items.push((
-                "Copy Branch Name",
+                crate::i18n::translate("workspace.panel_tabs.copy-branch-name", "Copy Branch Name"),
                 AppIcon::GitBranch,
                 false,
                 WorkspaceAction::CopyWorkspaceBranch { root: root.clone() },
             ));
         }
         items.push((
-            super::project_context::finder_label(),
+            super::project_context::finder_label().to_string(),
             AppIcon::FileManager,
             false,
             WorkspaceAction::OpenProjectInFinder { root },
@@ -1147,43 +1170,43 @@ pub(crate) fn render_tab_menu(
     } else {
         vec![
             (
-                "Copy pane title",
+                crate::i18n::translate("workspace.panel_tabs.copy-pane-title", "Copy pane title"),
                 AppIcon::Copy,
                 false,
                 WorkspaceAction::CopyTabTitle { tab_id },
             ),
             (
-                "Copy working dir",
+                crate::i18n::translate("workspace.panel_tabs.copy-working-dir", "Copy working dir"),
                 AppIcon::Copy,
                 false,
                 WorkspaceAction::CopyTabCwd { tab_id },
             ),
             (
-                "Rename tab",
+                crate::i18n::translate("workspace.panel_tabs.rename-tab", "Rename tab"),
                 AppIcon::Edit,
                 false,
                 WorkspaceAction::StartRenameTab { tab_id },
             ),
             (
-                "Move tab up",
+                crate::i18n::translate("workspace.panel_tabs.move-tab-up", "Move tab up"),
                 AppIcon::ArrowUp,
                 false,
                 WorkspaceAction::MoveTabUp { tab_id },
             ),
             (
-                "Move tab down",
+                crate::i18n::translate("workspace.panel_tabs.move-tab-down", "Move tab down"),
                 AppIcon::ArrowDown,
                 false,
                 WorkspaceAction::MoveTabDown { tab_id },
             ),
             (
-                "Close tab",
+                crate::i18n::translate("workspace.panel_tabs.close-tab", "Close tab"),
                 AppIcon::XClose,
                 true,
                 WorkspaceAction::CloseTab { tab_id },
             ),
             (
-                "Close other tabs",
+                crate::i18n::translate("workspace.panel_tabs.close-other-tabs", "Close other tabs"),
                 AppIcon::XClose,
                 true,
                 WorkspaceAction::CloseOtherTabs { tab_id },
@@ -1192,7 +1215,7 @@ pub(crate) fn render_tab_menu(
     };
 
     let sep_after_share = share_items.len();
-    let mut items: Vec<(&str, AppIcon, bool, WorkspaceAction)> = share_items;
+    let mut items: Vec<(String, AppIcon, bool, WorkspaceAction)> = share_items;
     items.extend(rest);
 
     // Separators after share block, mid-list, and before close actions.
@@ -1229,12 +1252,59 @@ pub(crate) fn render_tab_menu(
         ));
     }
 
+    if let Some((chat_id, snoozed)) = chat {
+        menu = menu.with_child(menu_separator(theme));
+        menu = menu.with_child(
+            Container::new(
+                Text::new(
+                    crate::i18n::translate("workspace.panel_tabs.snooze", "SNOOZE").to_string(),
+                    ui_font,
+                    crate::theme::text_size(FONT_MENU_SECTION),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
+            )
+            .with_padding_left(9.0)
+            .with_padding_top(5.0)
+            .with_padding_bottom(4.0)
+            .finish(),
+        );
+        if snoozed {
+            menu = menu.with_child(menu_item(
+                ui_font,
+                theme,
+                workspace_id,
+                &crate::i18n::translate("workspace.panel_tabs.bring-back-now", "Bring back now"),
+                AppIcon::Clock,
+                false,
+                WorkspaceAction::SnoozeChat { chat: chat_id, until_ms: None },
+                sidebar_mouse(sidebar_mouse_states, format!("mi_{tab_id}_snooze_now")),
+            ));
+        } else {
+            for (n, (when, at)) in crate::chat::snooze::choices(crate::chat::snooze::now()).iter().enumerate() {
+                menu = menu.with_child(menu_item(
+                    ui_font,
+                    theme,
+                    workspace_id,
+                    &format!("{} · {}", when.label(), when.time_label(*at)),
+                    AppIcon::SleepMoon,
+                    false,
+                    WorkspaceAction::SnoozeChat {
+                        chat: chat_id,
+                        until_ms: Some(at.timestamp_millis()),
+                    },
+                    sidebar_mouse(sidebar_mouse_states, format!("mi_{tab_id}_snooze_{n}")),
+                ));
+            }
+        }
+    }
+
     if let Some(project_key) = tab.project_key.as_ref().filter(|_| !groups.is_empty()) {
         menu = menu.with_child(menu_separator(theme));
         menu = menu.with_child(
             Container::new(
                 Text::new(
-                    "MOVE TO GROUP".to_string(),
+                    crate::i18n::translate("workspace.panel_tabs.move-to-group", "MOVE TO GROUP").to_string(),
                     ui_font,
                     crate::theme::text_size(FONT_MENU_SECTION),
                 )
@@ -1250,7 +1320,7 @@ pub(crate) fn render_tab_menu(
             ui_font,
             theme,
             workspace_id,
-            "No group",
+            &crate::i18n::translate("workspace.panel_tabs.no-group", "No group"),
             AppIcon::Folder,
             false,
             WorkspaceAction::MoveWorkspaceToGroup {
@@ -1281,7 +1351,7 @@ pub(crate) fn render_tab_menu(
     menu = menu.with_child(
         Container::new(Box::new(
             Text::new(
-                "COLOR".to_string(),
+                crate::i18n::translate("workspace.panel_tabs.color-section", "COLOR").to_string(),
                 ui_font,
                 crate::theme::text_size(FONT_MENU_SECTION),
             )
@@ -1306,7 +1376,7 @@ pub(crate) fn render_tab_menu(
             ui_font,
             theme,
             workspace_id,
-            "Close workspace",
+            &crate::i18n::translate("workspace.panel_tabs.close-workspace", "Close workspace"),
             AppIcon::XClose,
             true,
             WorkspaceAction::CloseProjectWorkspace {

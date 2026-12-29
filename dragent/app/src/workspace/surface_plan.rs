@@ -104,18 +104,25 @@ pub(crate) fn shape_approval_row(
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(6.0)
                 .with_child(
-                    Text::new("Approve Shape".to_string(), font, crate::theme::text_size(WI_BODY))
-                        .with_color(if enabled {
-                            theme_owned.accent_text()
-                        } else {
-                            theme_owned.disabled_text()
-                        })
-                        .finish(),
+                    Text::new(
+                        crate::i18n::translate(
+                            "workspace.surface_plan.approve-shape",
+                            "Approve Shape",
+                        ),
+                        font,
+                        crate::theme::text_size(WI_BODY),
+                    )
+                    .with_color(if enabled {
+                        theme_owned.solid_button_text()
+                    } else {
+                        theme_owned.disabled_text()
+                    })
+                    .finish(),
                 )
                 .with_child(render_icon(
                     AppIcon::Check,
                     if enabled {
-                        theme_owned.accent_text()
+                        theme_owned.solid_button_text()
                     } else {
                         theme_owned.disabled_text()
                     },
@@ -129,19 +136,19 @@ pub(crate) fn shape_approval_row(
         .with_padding_bottom(7.0)
         .with_background_color(if enabled {
             if state.is_hovered() {
-                theme_owned.link()
+                theme_owned.solid_button_hover()
             } else {
-                theme_owned.accent
+                theme_owned.solid_button_background()
             }
         } else {
             theme_owned.surface_2()
         })
         .with_border(Border::all(1.0).with_border_color(if enabled {
-            theme_owned.accent
+            theme_owned.solid_button_background()
         } else {
             theme_owned.outline()
         }))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+        .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
         .finish()
     })
     .with_cursor(if enabled {
@@ -160,7 +167,10 @@ pub(crate) fn shape_approval_row(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(10.0)
             .with_child(body_text(
-                "Approve Shape unlocks on confirmation",
+                &crate::i18n::translate(
+                    "workspace.shape_view_composer.approve-unlocks-hint",
+                    "Approve Shape unlocks on confirmation",
+                ),
                 theme.sub_text(),
                 font,
             ))
@@ -190,9 +200,19 @@ pub(crate) fn plan_view(
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                 .with_spacing(8.0)
-                .with_child(heading("No plan yet", theme, font))
+                .with_child(heading(
+                    &crate::i18n::translate(
+                        "workspace.surface_plan.no-plan-yet",
+                        "No plan yet",
+                    ),
+                    theme,
+                    font,
+                ))
                 .with_child(body_text(
-                    "Continue the Principal conversation, then explicitly ask it to shape the work item.",
+                    &crate::i18n::translate(
+                        "workspace.surface_plan.no-plan-hint",
+                        "Continue the Principal conversation, then explicitly ask it to shape the work item.",
+                    ),
                     theme.sub_text(),
                     font,
                 ))
@@ -304,17 +324,20 @@ pub(crate) fn start_coordination_button(
     mouse: MouseStateHandle,
 ) -> Box<dyn Element> {
     let theme_owned = *theme;
-    let label = if pending {
-        "Working…"
+    let label: String = if pending {
+        crate::i18n::translate("workspace.workspace_tab_strip.working", "Working…")
     } else {
-        "Start Coordination"
+        crate::i18n::translate(
+            "workspace.shape_view_nav.start-coordination",
+            "Start Coordination",
+        )
     };
     let clickable = enabled && !pending;
     Hoverable::new(mouse, move |state| {
         Container::new(
             Text::new(label.to_string(), font, crate::theme::text_size(WI_BODY))
                 .with_color(if clickable {
-                    theme_owned.accent_text()
+                    theme_owned.solid_button_text()
                 } else {
                     theme_owned.disabled_text()
                 })
@@ -326,14 +349,14 @@ pub(crate) fn start_coordination_button(
         .with_padding_bottom(7.0)
         .with_background_color(if clickable {
             if state.is_hovered() {
-                theme_owned.link()
+                theme_owned.solid_button_hover()
             } else {
-                theme_owned.accent
+                theme_owned.solid_button_background()
             }
         } else {
             theme_owned.surface_2()
         })
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+        .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
         .finish()
     })
     .with_cursor(if clickable {
@@ -358,18 +381,21 @@ pub(crate) fn readiness_card(
     font: FamilyId,
 ) -> Box<dyn Element> {
     let all_done = props.readiness_checks.iter().all(|check| check.done);
+    let readiness_title = if all_done {
+        crate::i18n::translate(
+            "workspace.surface_plan.ready-for-coordination",
+            "Ready for coordination",
+        )
+    } else {
+        crate::i18n::translate(
+            "workspace.surface_plan.before-start-coordination",
+            "Before Start Coordination",
+        )
+    };
     let mut col = Flex::column()
-        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_spacing(6.0)
-        .with_child(heading(
-            if all_done {
-                "Ready for coordination"
-            } else {
-                "Before Start Coordination"
-            },
-            theme,
-            font,
-        ));
+        .with_child(heading(&readiness_title, theme, font));
     for check in props.readiness_checks {
         let (marker, color) = if check.done {
             ("✓", theme.ui_green())
@@ -422,10 +448,13 @@ pub(crate) fn coordination_notice_content(
     work_status: WorkStatus,
     readiness_checks: &[ReadinessCheck],
     recovery_notice: Option<&str>,
-) -> Option<(&'static str, String, CoordinationNoticeTone)> {
+) -> Option<(String, String, CoordinationNoticeTone)> {
     if let Some(error) = coordination_error {
         return Some((
-            "Coordination failed",
+            crate::i18n::translate(
+                "workspace.surface_plan.coordination-failed",
+                "Coordination failed",
+            ),
             error.to_string(),
             CoordinationNoticeTone::Error,
         ));
@@ -433,24 +462,47 @@ pub(crate) fn coordination_notice_content(
     if !coordination_ready {
         if let Some(blocker) = readiness_checks.iter().find(|check| !check.done) {
             return Some((
-                "Waiting to coordinate",
-                format!("Next: {}", blocker.label),
+                crate::i18n::translate(
+                    "workspace.surface_plan.waiting-to-coordinate",
+                    "Waiting to coordinate",
+                ),
+                crate::i18n::translate_fmt(
+                    "workspace.surface_plan.next-blocker",
+                    "Next: {blocker}",
+                    &[("blocker", blocker.label.as_str())],
+                ),
                 CoordinationNoticeTone::Waiting,
             ));
         }
         if !work_status.has_started_coordination() {
             let stage = match work_status {
-                WorkStatus::Draft => Some("still a draft"),
-                WorkStatus::Understanding => Some("still being understood"),
+                WorkStatus::Draft => Some(crate::i18n::translate(
+                    "workspace.surface_plan.stage-draft",
+                    "still a draft",
+                )),
+                WorkStatus::Understanding => Some(crate::i18n::translate(
+                    "workspace.surface_plan.stage-understanding",
+                    "still being understood",
+                )),
                 WorkStatus::WaitingForDecision | WorkStatus::ReadyToPlan => {
-                    Some("not yet in Planning")
+                    Some(crate::i18n::translate(
+                        "workspace.surface_plan.stage-planning",
+                        "not yet in Planning",
+                    ))
                 }
                 _ => None,
             };
             if let Some(stage) = stage {
                 return Some((
-                    "Waiting to coordinate",
-                    format!("Work is {stage} — finish shaping to unlock coordination"),
+                    crate::i18n::translate(
+                        "workspace.surface_plan.waiting-to-coordinate",
+                        "Waiting to coordinate",
+                    ),
+                    crate::i18n::translate_fmt(
+                        "workspace.surface_plan.work-is-stage",
+                        "Work is {stage} — finish shaping to unlock coordination",
+                        &[("stage", stage.as_str())],
+                    ),
                     CoordinationNoticeTone::Waiting,
                 ));
             }
@@ -458,14 +510,23 @@ pub(crate) fn coordination_notice_content(
     }
     if work_status.has_started_coordination() && work_status != WorkStatus::ReadyToExecute {
         return Some((
-            "Coordination is underway",
-            "Open the Coordinate view to follow progress.".to_string(),
+            crate::i18n::translate(
+                "workspace.surface_plan.coordination-underway",
+                "Coordination is underway",
+            ),
+            crate::i18n::translate(
+                "workspace.surface_plan.open-the-coordinate-view-to-follow-progress",
+                "Open the Coordinate view to follow progress.",
+            ),
             CoordinationNoticeTone::Waiting,
         ));
     }
     recovery_notice.map(|notice| {
         (
-            "Previous session recovered",
+            crate::i18n::translate(
+                "workspace.surface_plan.session-recovered",
+                "Previous session recovered",
+            ),
             notice.to_string(),
             CoordinationNoticeTone::Recovery,
         )
@@ -524,7 +585,7 @@ pub(crate) fn coordination_notice_row(
                     .finish(),
                 )
                 .with_child(action_button(
-                    "Dismiss",
+                    crate::i18n::translate("workspace.surface_plan.dismiss", "Dismiss"),
                     theme.sub_text(),
                     WorkspaceAction::DismissCoordinationError,
                     *theme,
@@ -578,9 +639,19 @@ pub(crate) fn coordinate_gate(
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(14.0)
-            .with_child(heading("Coordinate", theme, font))
+            .with_child(heading(
+                &crate::i18n::translate(
+                    "workspace.surface_plan.coordinate",
+                    "Coordinate",
+                ),
+                theme,
+                font,
+            ))
             .with_child(body_text(
-                "Coordination unlocks after the work is shaped, resolved, approved, and started. Nothing runs before then — complete the checklist below or start coordination to proceed.",
+                &crate::i18n::translate(
+                    "workspace.surface_plan.coordinate-hint",
+                    "Coordination unlocks after the work is shaped, resolved, approved, and started. Nothing runs before then — complete the checklist below or start coordination to proceed.",
+                ),
                 theme.sub_text(),
                 font,
             ))

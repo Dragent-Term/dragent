@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useLingui } from "@lingui/react";
+import { useI18nLocale } from "../../i18n";
 import { FlatList, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import {
@@ -23,11 +25,10 @@ import { machineNewTaskPath, machineTaskPath } from "../../machines/routes";
 import { useLiveTaskList } from "../../tasks/useLiveTasks";
 import { listTrackers, startTasks, taskOptions, updateTask } from "../../tasks/rpc";
 import {
-  TASK_PRIORITY_LABEL,
   TASK_STATUSES,
   TASK_STATUS_META,
-  dueLabel,
-  shortAge,
+  dueLabelLocalized,
+  shortAgeLocalized,
   type LiveTask,
   type TaskListFilter,
   type TaskStatus,
@@ -35,18 +36,10 @@ import {
 } from "../../tasks/types";
 import { AgentChips, useStartOptions } from "./StartPickers";
 import { MachineTrackerView } from "./MachineTrackerView";
-import { MoveBar, statusesFor } from "./TaskMove";
+import { MoveBar, statusesFor, taskPriorityLabel, taskStatusLabel } from "./TaskMove";
 
-const STATUS_OPTIONS = [
-  { id: "open", label: "Open", hint: "Backlog, todo, in progress and in review" },
-  { id: "closed", label: "Closed", hint: "Done and canceled" },
-  { id: "all", label: "All", hint: "Every task" },
-] as const;
-
-const LAYOUT_OPTIONS = [
-  { id: "list", label: "List", hint: "Tasks grouped by status" },
-  { id: "board", label: "Board", hint: "A column for each status" },
-] as const;
+const STATUS_IDS = ["open", "closed", "all"] as const;
+const LAYOUT_IDS = ["list", "board"] as const;
 
 const EVERYONE = "__everyone__";
 const ANY_LABEL = "__any__";
@@ -67,19 +60,23 @@ function TaskRow({
   onToggle: () => void;
 }) {
   const { theme } = useTheme();
-  const status = TASK_STATUS_META[task.status];
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
+  const locale = useI18nLocale();
+  const statusLabel = taskStatusLabel(t, task.status);
   const bits = [
     task.project,
-    task.priority !== "none" ? TASK_PRIORITY_LABEL[task.priority] : null,
-    task.dueAt ? dueLabel(task.dueAt) : null,
-    task.commentCount > 0 ? `${task.commentCount} comment${task.commentCount === 1 ? "" : "s"}` : null,
+    task.priority !== "none" ? taskPriorityLabel(t, task.priority) : null,
+    task.dueAt ? dueLabelLocalized(task.dueAt, Date.now(), locale, t) : null,
+    task.commentCount > 0 ? t("machines.tasks.comment-count", "{count, plural, one {# comment} other {# comments}}", { count: task.commentCount }) : null,
   ].filter(Boolean);
   return (
     <Control
       accessibilityRole={selecting ? "checkbox" : "button"}
       {...(selecting ? { accessibilityState: { checked: selected } } : {})}
-      accessibilityLabel={`${task.key}, ${task.title}, ${status.label}${task.assignee ? `, assigned to ${task.assignee.name}` : ""}`}
-      accessibilityHint={selecting ? undefined : "Long press to select several"}
+      accessibilityLabel={t("machines.tasks.row-accessibility", "{key}, {title}, {status}{assignee}", { key: task.key, title: task.title, status: statusLabel, assignee: task.assignee ? t("machines.tasks.assigned-to", ", assigned to {name}", { name: task.assignee.name }) : "" })}
+      accessibilityHint={selecting ? undefined : t("machines.tasks.select-several-hint", "Long press to select several")}
       onPress={selecting ? onToggle : onOpen}
       onLongPress={onToggle}
       style={({ pressed, hovered }) => [
@@ -107,9 +104,9 @@ function TaskRow({
               <AppText variant="caption" tone="textMuted" numberOfLines={1} style={styles.metaName}>{task.assignee.name}</AppText>
             </>
           ) : (
-            <AppText variant="caption" tone="textSubtle">Unassigned</AppText>
+            <AppText variant="caption" tone="textSubtle">{t("machines.tasks.unassigned", "Unassigned")}</AppText>
           )}
-          <AppText variant="caption" tone="textSubtle">{shortAge(task.updatedAt)}</AppText>
+          <AppText variant="caption" tone="textSubtle">{shortAgeLocalized(task.updatedAt, Date.now(), t)}</AppText>
         </View>
       </View>
       {selecting ? null : <Icon name="chevron-right" size={16} />}
@@ -120,11 +117,14 @@ function TaskRow({
 /** A board column's card. A long press picks it up to move. */
 function BoardCard({ task, moving, onOpen, onMove }: { task: LiveTask; moving: boolean; onOpen: () => void; onMove: () => void }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   return (
     <Control
       accessibilityRole="button"
-      accessibilityLabel={`${task.key}, ${task.title}${task.assignee ? `, assigned to ${task.assignee.name}` : ""}`}
-      accessibilityHint="Long press to move it to another status"
+      accessibilityLabel={t("machines.tasks.card-accessibility", "{key}, {title}{assignee}", { key: task.key, title: task.title, assignee: task.assignee ? t("machines.tasks.assigned-to", ", assigned to {name}", { name: task.assignee.name }) : "" })}
+      accessibilityHint={t("machines.tasks.move-hint", "Long press to move it to another status")}
       onPress={onOpen}
       onLongPress={onMove}
       style={({ pressed, hovered }) => [
@@ -138,7 +138,7 @@ function BoardCard({ task, moving, onOpen, onMove }: { task: LiveTask; moving: b
       <AppText numberOfLines={3} style={styles.name}>{task.title}</AppText>
       <View style={styles.metaRow}>
         <AppText variant="caption" tone="textMuted">{task.key}</AppText>
-        {task.priority !== "none" ? <AppText variant="caption" tone="textMuted">{TASK_PRIORITY_LABEL[task.priority]}</AppText> : null}
+        {task.priority !== "none" ? <AppText variant="caption" tone="textMuted">{taskPriorityLabel(t, task.priority)}</AppText> : null}
         <View style={styles.spacer} />
         {task.assignee ? <Avatar name={task.assignee.name} size={16} /> : null}
       </View>
@@ -160,6 +160,9 @@ function TaskBoard({
   onMove: (task: LiveTask) => void;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   return (
     <ScrollView horizontal style={styles.frame} contentContainerStyle={styles.board} showsHorizontalScrollIndicator>
       {statusesFor(filter).map((key) => {
@@ -168,12 +171,12 @@ function TaskBoard({
         return (
           <View key={key} style={[styles.column, { backgroundColor: theme.colors.background, borderColor: theme.colors.border }]}>
             <View style={styles.columnHeader}>
-              <StatusBadge label={meta.label} tone={meta.tone} />
+              <StatusBadge label={taskStatusLabel(t, key)} tone={meta.tone} />
               <AppText variant="caption" tone="textMuted">{String(inColumn.length)}</AppText>
             </View>
             <ScrollView contentContainerStyle={styles.columnBody}>
               {inColumn.length === 0 ? (
-                <AppText variant="caption" tone="textSubtle">Nothing here</AppText>
+                <AppText variant="caption" tone="textSubtle">{t("machines.tasks.nothing-here", "Nothing here")}</AppText>
               ) : (
                 inColumn.map((task) => (
                   <BoardCard key={task.id} task={task} moving={moving === task.id} onOpen={() => onOpen(task)} onMove={() => onMove(task)} />
@@ -197,6 +200,9 @@ type Row = { kind: "header"; status: TaskStatus; count: number } | { kind: "task
  */
 export function MachineTasksSection({ deviceId }: { deviceId: string }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const machine = useMachine();
   const rpc = machine.rpc;
   const { options } = useStartOptions(rpc, taskOptions);
@@ -252,15 +258,23 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
     return out;
   }, [tasks, status, collapsed]);
 
+  const statusOptions = STATUS_IDS.map((id) => id === "open"
+    ? { id, label: t("machines.tasks.filter.open", "Open"), hint: t("machines.tasks.filter.open-hint", "Backlog, todo, in progress and in review") }
+    : id === "closed"
+      ? { id, label: t("machines.tasks.filter.closed", "Closed"), hint: t("machines.tasks.filter.closed-hint", "Done and canceled") }
+      : { id, label: t("machines.tasks.filter.all", "All"), hint: t("machines.tasks.filter.all-hint", "Every task") });
+  const layoutOptions = LAYOUT_IDS.map((id) => id === "list"
+    ? { id, label: t("machines.tasks.layout.list", "List"), hint: t("machines.tasks.layout.list-hint", "Tasks grouped by status") }
+    : { id, label: t("machines.tasks.layout.board", "Board"), hint: t("machines.tasks.layout.board-hint", "A column for each status") });
   const sourceOptions = [
-    { id: DRAGENT, label: "Dragent tasks", hint: "Your organisation's tasks" },
-    ...trackers.map((tracker) => ({ id: tracker.key, label: tracker.label, hint: `Items in ${tracker.label}` })),
+    { id: DRAGENT, label: t("machines.tasks.source.dragent", "Dragent tasks"), hint: t("machines.tasks.source.dragent-hint", "Your organisation's tasks") },
+    ...trackers.map((tracker) => ({ id: tracker.key, label: tracker.label, hint: t("machines.tasks.source.items-in", "Items in {tracker}", { tracker: tracker.label }) })),
   ];
   const sourcePicker =
     trackers.length > 0 ? (
       <SelectPopover
-        label="Show"
-        caption="SHOW"
+        label={t("machines.tasks.show", "Show")}
+        caption={t("machines.tasks.show-caption", "SHOW")}
         options={sourceOptions}
         value={source}
         onChange={(next) => {
@@ -316,7 +330,7 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
     }
     setBusy(false);
     setMoving(null);
-    if (failed > 0) setError(`${failed} of ${list.length} didn't move. Try again.`);
+    if (failed > 0) setError(t("machines.tasks.move-failed", "{failed} of {total} didn't move. Try again.", { failed, total: list.length }));
     live.retry();
   };
 
@@ -330,22 +344,22 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
     const keys = chosen.map((task) => task.key);
     const failures: string[] = [];
     let done = 0;
-    setNote(`Starting ${keys.length} task${keys.length === 1 ? "" : "s"} on the desktop, one after another…`);
+    setNote(t("machines.tasks.starting-tasks", "Starting {count, plural, one {# task} other {# tasks}} on the desktop, one after another…", { count: keys.length }));
     try {
       await startTasks(
         rpc,
         { tasks: keys, agent: chosenAgent, ...(startProject ? { project: startProject } : {}) },
         (key, result) => {
           done += 1;
-          if (!result.started) failures.push(`${key}: ${result.reason ?? "didn't start"}`);
-          setNote(`Started ${done - failures.length} of ${keys.length}…`);
+          if (!result.started) failures.push(t("machines.tasks.start-failure", "{key}: {reason}", { key, reason: result.reason ?? t("machines.tasks.didnt-start", "didn't start") }));
+          setNote(t("machines.tasks.started-progress", "Started {done} of {total}…", { done: done - failures.length, total: keys.length }));
         },
       );
-      setNote(`Started ${keys.length - failures.length} of ${keys.length} on the desktop.`);
+      setNote(t("machines.tasks.started-done", "Started {done} of {total} on the desktop.", { done: keys.length - failures.length, total: keys.length }));
       if (failures.length > 0) setError(failures.join("\n"));
       endSelection();
     } catch {
-      setError("The desktop stopped answering. Check it's online; tasks already started keep going.");
+      setError(t("machines.tasks.start-stopped", "The desktop stopped answering. Check it's online; tasks already started keep going."));
     } finally {
       setBusy(false);
     }
@@ -353,62 +367,62 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
 
   const members = options?.members ?? [];
   const assigneeOptions = [
-    { id: EVERYONE, label: "Everyone" },
-    { id: "me", label: "Assigned to me" },
-    { id: "none", label: "Unassigned" },
+    { id: EVERYONE, label: t("machines.tasks.assignee.everyone", "Everyone") },
+    { id: "me", label: t("machines.tasks.assignee.me", "Assigned to me") },
+    { id: "none", label: t("machines.tasks.unassigned", "Unassigned") },
     ...members.map((member) => ({ id: member.id, label: member.name })),
   ];
-  const labelOptions = [{ id: ANY_LABEL, label: "Any label" }, ...(options?.labels ?? []).map((name) => ({ id: name, label: name }))];
+  const labelOptions = [{ id: ANY_LABEL, label: t("machines.tasks.any-label", "Any label") }, ...(options?.labels ?? []).map((name) => ({ id: name, label: name }))];
 
   const controls = (
     <View style={styles.controls}>
       <View style={styles.toolbar}>
         <SearchField
-          label="Search tasks"
-          placeholder="Search key, title or description…"
+          label={t("machines.tasks.search-label", "Search tasks")}
+          placeholder={t("machines.tasks.search-placeholder", "Search key, title or description…")}
           value={draft}
           onChangeText={setDraft}
           style={styles.search}
           autoCapitalize="none"
           autoCorrect={false}
         />
-        <Button label="New task" size="sm" onPress={() => router.push(machineNewTaskPath(deviceId))} />
+        <Button label={t("machines.new-task.title", "New task")} size="sm" onPress={() => router.push(machineNewTaskPath(deviceId))} />
       </View>
-      <TabStrip label="Task status" options={STATUS_OPTIONS} value={status} onChange={setStatus} />
-      <OptionRow accessibilityLabel="Filters">
+      <TabStrip label={t("machines.tasks.status-tab-label", "Task status")} options={statusOptions} value={status} onChange={setStatus} />
+      <OptionRow accessibilityLabel={t("machines.tasks.filters-label", "Filters")}>
         {sourcePicker}
         <SelectPopover
-          label="Assignee"
-          caption="ASSIGNEE"
+          label={t("machines.task-detail.assignee", "Assignee")}
+          caption={t("machines.tasks.assignee-caption", "ASSIGNEE")}
           options={assigneeOptions}
           value={assignee}
           onChange={setAssignee}
           open={menu === "assignee"}
           onOpenChange={(open) => setMenu(open ? "assignee" : null)}
           searchable={assigneeOptions.length > 8}
-          searchPlaceholder="Find a member"
+          searchPlaceholder={t("machines.task-detail.find-member", "Find a member")}
         />
         <SelectPopover
-          label="Label"
-          caption="LABEL"
+          label={t("machines.tasks.label", "Label")}
+          caption={t("machines.tasks.label-caption", "LABEL")}
           options={labelOptions}
           value={label}
           onChange={setLabel}
           open={menu === "label"}
           onOpenChange={(open) => setMenu(open ? "label" : null)}
           searchable={labelOptions.length > 8}
-          searchPlaceholder="Find a label"
+          searchPlaceholder={t("machines.tasks.find-label", "Find a label")}
         />
         <Button
-          label={selecting ? "Done" : "Select"}
+          label={selecting ? t("machines.common.done", "Done") : t("machines.tasks.select", "Select")}
           size="sm"
           variant="ghost"
           onPress={() => (selecting ? endSelection() : setSelecting(true))}
         />
       </OptionRow>
       <TabStrip
-        label="Layout"
-        options={LAYOUT_OPTIONS}
+        label={t("machines.tasks.layout-label", "Layout")}
+        options={layoutOptions}
         value={layout}
         onChange={(next) => {
           setLayout(next);
@@ -417,37 +431,37 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
       />
       {selecting ? (
         <View style={[styles.selectionBar, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
-          <AppText style={styles.name}>{`${chosen.length} selected`}</AppText>
+          <AppText style={styles.name}>{t("machines.tasks.selected-count", "{count} selected", { count: chosen.length })}</AppText>
           <View style={styles.spacer} />
           <SelectPopover
-            label="Move to"
-            caption="MOVE TO"
-            options={TASK_STATUSES.map((key) => ({ id: key, label: TASK_STATUS_META[key].label }))}
+            label={t("machines.tasks.move-to", "Move to")}
+            caption={t("machines.tasks.move-to-caption", "MOVE TO")}
+            options={TASK_STATUSES.map((key) => ({ id: key, label: taskStatusLabel(t, key) }))}
             value={chosen[0]?.status ?? "todo"}
             onChange={(to) => void moveTasks(chosen, to)}
             open={menu === "bulk-status"}
             onOpenChange={(open) => setMenu(open && chosen.length > 0 ? "bulk-status" : null)}
-            triggerLabel="Move to"
+            triggerLabel={t("machines.tasks.move-to", "Move to")}
           />
-          <Button label="Start" size="sm" disabled={busy || chosen.length === 0} onPress={() => setStartSheet(true)} />
-          <Button label="Clear" size="sm" variant="ghost" disabled={chosen.length === 0} onPress={() => setSelected(new Set())} />
+          <Button label={t("machines.tasks.start", "Start")} size="sm" disabled={busy || chosen.length === 0} onPress={() => setStartSheet(true)} />
+          <Button label={t("machines.tasks.clear", "Clear")} size="sm" variant="ghost" disabled={chosen.length === 0} onPress={() => setSelected(new Set())} />
         </View>
       ) : null}
       {startSheet ? (
         <View style={[styles.selectionBar, styles.sheet, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
-          <AppText style={styles.name}>{`Start ${chosen.length} task${chosen.length === 1 ? "" : "s"}`}</AppText>
+          <AppText style={styles.name}>{t("machines.tasks.start-count", "Start {count, plural, one {# task} other {# tasks}}", { count: chosen.length })}</AppText>
           <AppText variant="caption" tone="textMuted">
-            Each gets its own workspace on the desktop, one after another, in its own project unless you pick one.
+            {t("machines.tasks.start-note", "Each gets its own workspace on the desktop, one after another, in its own project unless you pick one.")}
           </AppText>
           {options === null ? (
-            <LoadingState label="Loading the desktop's agents…" />
+            <LoadingState label={t("machines.tasks.loading-agents", "Loading the desktop's agents…")} />
           ) : (
             <>
               <SelectPopover
-                label="Project"
-                caption="WORK IN"
+                label={t("machines.new-session.project", "Project")}
+                caption={t("machines.new-session.workspace-caption", "WORK IN")}
                 options={[
-                  { id: "", label: "Each task's own project" },
+                  { id: "", label: t("machines.tasks.own-project", "Each task's own project") },
                   ...options.projects.map((project) => ({ id: project.path, label: project.label, hint: project.path })),
                 ]}
                 value={startProject}
@@ -456,7 +470,7 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
                 onOpenChange={(open) => setMenu(open ? "bulk-project" : null)}
               />
               <AgentChips
-                label="Agent"
+                label={t("machines.new-session.agent", "Agent")}
                 agents={agents}
                 selected={chosenAgent ? [chosenAgent] : []}
                 onChange={(next) => setStartAgent(next[0] ?? null)}
@@ -465,14 +479,14 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
             </>
           )}
           <View style={styles.actions}>
-            <Button label="Cancel" size="sm" variant="ghost" onPress={() => setStartSheet(false)} />
-            <Button label="Start" size="sm" disabled={busy || !chosenAgent} onPress={() => void startChosen()} />
+            <Button label={t("machines.common.cancel", "Cancel")} size="sm" variant="ghost" onPress={() => setStartSheet(false)} />
+            <Button label={t("machines.tasks.start", "Start")} size="sm" disabled={busy || !chosenAgent} onPress={() => void startChosen()} />
           </View>
         </View>
       ) : null}
       {moving ? (
         <MoveBar
-          label={`Move ${moving.key} to`}
+          label={t("machines.tasks.move-key-to", "Move {key} to", { key: moving.key })}
           current={moving.status}
           statuses={TASK_STATUSES}
           busy={busy}
@@ -489,7 +503,7 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
     return (
       <View style={styles.frame}>
         {controls}
-        <LoadingState label="Loading tasks…" />
+        <LoadingState label={t("machines.tasks.loading", "Loading tasks…")} />
       </View>
     );
   }
@@ -500,7 +514,7 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
         {controls}
         <View style={styles.padded}>
           <Feedback message={live.state.reason} />
-          <Button label={ended ? "Start new session" : "Retry"} size="sm" variant="ghost" onPress={ended ? live.reconnect : live.retry} />
+          <Button label={ended ? t("machines.common.start-new-session", "Start new session") : t("machines.common.retry", "Retry")} size="sm" variant="ghost" onPress={ended ? live.reconnect : live.retry} />
         </View>
       </View>
     );
@@ -514,7 +528,7 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
       {controls}
       {truncated ? (
         <AppText variant="caption" tone="textMuted" style={styles.padX}>
-          Showing the 200 most recently changed. Search or filter to narrow it down.
+          {t("machines.tasks.truncated-note", "Showing the 200 most recently changed. Search or filter to narrow it down.")}
         </AppText>
       ) : null}
       {layout === "board" && tasks.length > 0 ? (
@@ -530,7 +544,7 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
               <Control
                 accessibilityRole="button"
                 accessibilityState={{ expanded: !collapsed.has(row.status) }}
-                accessibilityLabel={`${TASK_STATUS_META[row.status].label}, ${row.count} tasks`}
+                accessibilityLabel={t("machines.tasks.group-accessibility", "{status}, {count, plural, one {# task} other {# tasks}}", { status: taskStatusLabel(t, row.status), count: row.count })}
                 onPress={() =>
                   setCollapsed((current) => {
                     const next = new Set(current);
@@ -542,7 +556,7 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
                 style={[styles.groupHeader, { backgroundColor: theme.colors.background, borderColor: theme.colors.border }]}
               >
                 <Icon name={collapsed.has(row.status) ? "chevron-right" : "chevron-down"} size={14} />
-                <StatusBadge label={TASK_STATUS_META[row.status].label} tone={TASK_STATUS_META[row.status].tone} />
+                <StatusBadge label={taskStatusLabel(t, row.status)} tone={TASK_STATUS_META[row.status].tone} />
                 <AppText variant="caption" tone="textMuted">{String(row.count)}</AppText>
               </Control>
             ) : (
@@ -558,9 +572,9 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
           ListEmptyComponent={
             filtered ? (
               <EmptyState
-                title="No tasks match"
-                message="Try other words, another filter or another status."
-                actionLabel="Clear filters"
+                title={t("machines.tasks.no-match-title", "No tasks match")}
+                message={t("machines.tasks.no-match-message", "Try other words, another filter or another status.")}
+                actionLabel={t("machines.tasks.clear-filters", "Clear filters")}
                 onAction={() => {
                   setDraft("");
                   setAssignee(EVERYONE);
@@ -569,9 +583,9 @@ export function MachineTasksSection({ deviceId }: { deviceId: string }) {
               />
             ) : (
               <EmptyState
-                title={status === "closed" ? "No closed tasks" : "No open tasks"}
-                message="Tasks your organisation creates on the desktop or here appear in this list."
-                actionLabel="New task"
+                title={status === "closed" ? t("machines.tasks.no-closed", "No closed tasks") : t("machines.tasks.no-open", "No open tasks")}
+                message={t("machines.tasks.empty-message", "Tasks your organisation creates on the desktop or here appear in this list.")}
+                actionLabel={t("machines.new-task.title", "New task")}
                 onAction={() => router.push(machineNewTaskPath(deviceId))}
               />
             )

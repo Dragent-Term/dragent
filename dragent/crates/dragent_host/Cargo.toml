@@ -1,6 +1,6 @@
 [package]
 name = "dragent_host"
-version = "0.2.9-rc.27"
+version = "0.2.9-rc.29"
 edition = "2024"
 authors.workspace = true
 license.workspace = true
@@ -29,6 +29,7 @@ dirs = { workspace = true }
 dunce = { workspace = true }
 log = { workspace = true }
 rand = { workspace = true }
+regex = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 dragent_workspace_model = { workspace = true }
@@ -57,6 +58,9 @@ hmac = "0.12"
 chrono = { workspace = true }
 zeroize = "=1.8.2"
 sysinfo = { workspace = true }
+# Agent chats: talking to the agents, and showing what they changed.
+dragent_acp = { workspace = true }
+similar = { workspace = true }
 # Live plan limits from the provider's own usage endpoint.
 ureq = { workspace = true }
 # The MCP gateway maps agent requests onto the servers' real addresses.

@@ -16,7 +16,7 @@ impl WorkspaceView {
         }
         let ui = self.ui_font;
         let id = self.workspace_view_id;
-        let busy = dialog.busy.or(self.clone_busy.then_some("Cloning…"));
+        let busy = dialog.busy.clone().or(self.clone_busy.then_some(crate::i18n::translate("workspace.add_project.cloning", "Cloning…")));
         let error = dialog.error.clone().or_else(|| {
             (dialog.machine.is_none() && dialog.mode == AddProjectMode::Clone)
                 .then(|| self.clone_url_error.clone())
@@ -30,7 +30,7 @@ impl WorkspaceView {
             .with_child(mui::field(
                 ui,
                 theme,
-                "Location",
+                &crate::i18n::translate("workspace.add_project.location", &crate::i18n::translate("workspace.overlays_sharing.location", &crate::i18n::translate("workspace.add_project.location", "Location"))),
                 self.location_selector(theme, dialog, store),
                 None,
             ));
@@ -51,15 +51,15 @@ impl WorkspaceView {
         body = body.with_child(mui::field(
             ui,
             theme,
-            "Start from",
+            &crate::i18n::translate("workspace.add_project.start-from", "Start from"),
             mui::segmented(
                 theme,
                 ui,
                 id,
                 vec![
-                    segment(AddProjectMode::Pick, AppIcon::FolderOpen, "Existing folder"),
-                    segment(AddProjectMode::Create, AppIcon::Plus, "New repository"),
-                    segment(AddProjectMode::Clone, AppIcon::Download, "Clone"),
+                    segment(AddProjectMode::Pick, AppIcon::FolderOpen, &crate::i18n::translate("workspace.add_project.existing-folder", "Existing folder")),
+                    segment(AddProjectMode::Create, AppIcon::Plus, &crate::i18n::translate("workspace.add_project.new-repository", "New repository")),
+                    segment(AddProjectMode::Clone, AppIcon::Download, &crate::i18n::translate("workspace.add_project.clone-mode", "Clone")),
                 ],
                 true,
             ),
@@ -79,29 +79,29 @@ impl WorkspaceView {
             )
         };
         let where_hint = if remote {
-            "On the machine."
+            crate::i18n::translate("workspace.add_project.on-the-machine", "On the machine.")
         } else {
-            "On this Mac."
+            crate::i18n::translate("workspace.add_project.on-this-mac", "On this Mac.")
         };
         match dialog.mode {
             AddProjectMode::Pick => {
                 body = body.with_child(mui::field(
                     ui,
                     theme,
-                    "Folder",
+                    &crate::i18n::translate("workspace.add_project.folder", "Folder"),
                     self.directory_field(theme, dialog),
                     None,
                 ));
                 match &dialog.inspection {
                     Inspection::Checking => {
-                        body = body.with_child(mui::notice(theme, ui, Tone::Neutral, "Checking the folder…", None, None))
+                        body = body.with_child(mui::notice(theme, ui, Tone::Neutral, &crate::i18n::translate("workspace.add_project.checking-folder", "Checking the folder…"), None, None))
                     }
                     Inspection::Failed(message) => {
                         body = body.with_child(mui::notice(
                             theme,
                             ui,
                             Tone::Error,
-                            "Couldn't open this folder",
+                            &crate::i18n::translate("workspace.add_project.couldnt-open-folder", "Couldn't open this folder"),
                             Some(message.clone()),
                             None,
                         ))
@@ -112,11 +112,11 @@ impl WorkspaceView {
                             mui::settings_row(
                                 ui,
                                 theme,
-                                "Initialize a Git repository",
+                                &crate::i18n::translate("workspace.add_project.init-git", "Initialize a Git repository"),
                                 Vec::new(),
                                 Some(mui::text(
                                     ui,
-                                    "This folder isn't a Git repository yet. Worktrees and Changes need one.",
+                                    crate::i18n::translate("workspace.add_project.init-git-hint", "This folder isn't a Git repository yet. Worktrees and Changes need one."),
                                     12.0,
                                     theme.sub_text(),
                                 )),
@@ -138,16 +138,16 @@ impl WorkspaceView {
                     .with_child(mui::field(
                         ui,
                         theme,
-                        "Repository name",
+                        &crate::i18n::translate("workspace.add_project.repository-name", "Repository name"),
                         input(&dialog.editors.folder),
                         None,
                     ))
                     .with_child(mui::field(
                         ui,
                         theme,
-                        "Create in",
+                        &crate::i18n::translate("workspace.add_project.create-in", "Create in"),
                         self.directory_field(theme, dialog),
-                        Some(where_hint),
+                        Some(&where_hint),
                     ));
             }
             AddProjectMode::Clone => {
@@ -155,16 +155,16 @@ impl WorkspaceView {
                     .with_child(mui::field(
                         ui,
                         theme,
-                        "Repository URL",
+                        &crate::i18n::translate("workspace.add_project.repository-url", &crate::i18n::translate("workspace.overlays_sharing.repository-url", &crate::i18n::translate("workspace.add_project.repository-url", "Repository URL"))),
                         input(&dialog.editors.url),
-                        Some("HTTPS or SSH, such as git@github.com:org/repo.git"),
+                        Some(&crate::i18n::translate("workspace.add_project.url-hint", "HTTPS or SSH, such as git@github.com:org/repo.git")),
                     ))
                     .with_child(mui::field(
                         ui,
                         theme,
-                        "Clone into",
+                        &crate::i18n::translate("workspace.add_project.clone-into", "Clone into"),
                         self.directory_field(theme, dialog),
-                        Some(where_hint),
+                        Some(&where_hint),
                     ));
             }
         }
@@ -172,9 +172,9 @@ impl WorkspaceView {
             body = body.with_child(mui::field(
                 ui,
                 theme,
-                "Project name",
+                &crate::i18n::translate("workspace.add_project.project-name", "Project name"),
                 input(&dialog.editors.name),
-                Some("Optional."),
+                Some(&crate::i18n::translate("workspace.add_project.optional", "Optional.")),
             ));
         }
         if let Some(error) = error {
@@ -182,16 +182,16 @@ impl WorkspaceView {
                 theme,
                 ui,
                 Tone::Error,
-                "Couldn't add the project",
+                &crate::i18n::translate("workspace.add_project.couldnt-add-project", "Couldn't add the project"),
                 Some(error),
                 None,
             ));
         }
 
-        let primary = busy.unwrap_or(match dialog.mode {
-            AddProjectMode::Pick => "Add project",
-            AddProjectMode::Create => "Create repository",
-            AddProjectMode::Clone => "Clone repository",
+        let primary = busy.clone().unwrap_or(match dialog.mode {
+            AddProjectMode::Pick => crate::i18n::translate("workspace.add_project.add-project", &crate::i18n::translate("workspace.add_project.add-project-title", &crate::i18n::translate("workspace.project_prompt.add-project", "Add project"))).to_string(),
+            AddProjectMode::Create => crate::i18n::translate("workspace.add_project.create-repository", "Create repository").to_string(),
+            AddProjectMode::Clone => crate::i18n::translate("workspace.add_project.clone-repository", &crate::i18n::translate("workspace.overlays_sharing.clone-repository", &crate::i18n::translate("workspace.render_picker.clone-repository", "Clone repository"))).to_string(),
         });
         let footer = mui::dialog_footer(
             None,
@@ -202,7 +202,7 @@ impl WorkspaceView {
                     id,
                     self.mouse("add_project:cancel"),
                     None,
-                    "Cancel",
+                    &crate::i18n::translate("tasks.form.cancel", "Cancel"),
                     Variant::Secondary,
                     Size::Md,
                     busy.is_none(),
@@ -214,7 +214,7 @@ impl WorkspaceView {
                     id,
                     self.mouse("add_project:submit"),
                     None,
-                    primary,
+                    &primary,
                     Variant::Primary,
                     Size::Md,
                     busy.is_none()
@@ -253,8 +253,8 @@ impl WorkspaceView {
                 theme,
                 ui,
                 AppIcon::FolderPlus,
-                "Add project",
-                Some("Open a folder, start a repository, or clone one."),
+                &crate::i18n::translate("workspace.add_project.add-project-title", "Add project"),
+                Some(&crate::i18n::translate("workspace.add_project.add-project-subtitle", "Open a folder, start a repository, or clone one.")),
             ),
             body,
             Some(footer),
@@ -278,7 +278,7 @@ impl WorkspaceView {
             Some(machine) => (machine.name(), endpoint_label(machine)),
             None => (
                 crate::workspace::project_prompt::this_computer_label().to_string(),
-                "Projects on this computer".to_string(),
+                crate::i18n::translate("workspace.add_project.projects-on-this-computer", "Projects on this computer").to_string(),
             ),
         };
         let status = dialog.machine.as_ref().map(|m| store.status(m));
@@ -353,18 +353,18 @@ impl WorkspaceView {
                 self.mouse("add_project:local"),
                 Some(render_icon(AppIcon::Monitor, theme.sub_text(), 15.0)),
                 crate::workspace::project_prompt::this_computer_label(),
-                Some("Projects on this computer"),
+                Some(crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.projects-on-this-computer", "Projects on this computer"))),
                 dialog.machine.is_none(),
                 false,
                 act(AddProjectAction::SelectLocal),
             )];
             rows.push(mui::menu_separator(theme));
-            rows.push(mui::menu_heading(ui, theme, "Remote machines"));
+            rows.push(mui::menu_heading(ui, theme, &crate::i18n::translate("workspace.add_project.remote-machines", &crate::i18n::translate("workspace.project_start.remote-machines", &crate::i18n::translate("workspace.add_project.remote-machines", "Remote machines")))));
             let mut machines: Vec<_> = store.registry.machines.iter().collect();
             machines.sort_by_key(|m| m.name().to_lowercase());
             if machines.is_empty() {
                 rows.push(
-                    Container::new(mui::text(ui, "No machines yet.", 12.0, theme.sub_text()))
+                    Container::new(mui::text(ui, crate::i18n::translate("workspace.add_project.no-machines-yet", "No machines yet."), 12.0, theme.sub_text()))
                         .with_padding_left(10.0)
                         .with_padding_top(4.0)
                         .with_padding_bottom(6.0)
@@ -394,7 +394,7 @@ impl WorkspaceView {
                 id,
                 self.mouse("add_project:manage"),
                 Some(render_icon(AppIcon::Settings, theme.sub_text(), 15.0)),
-                "Add or manage machines…",
+                &crate::i18n::translate("workspace.add_project.add-or-manage-machines", "Add or manage machines…"),
                 None,
                 false,
                 false,
@@ -430,7 +430,7 @@ impl WorkspaceView {
                     self.workspace_view_id,
                     self.mouse("add_project:trust_key"),
                     None,
-                    "Trust and connect",
+                    &crate::i18n::translate("workspace.add_project.trust-and-connect", "Trust and connect"),
                     Variant::Primary,
                     Size::Xs,
                     true,
@@ -458,9 +458,9 @@ impl WorkspaceView {
                 theme,
                 ui,
                 Tone::Info,
-                &format!("Connecting to {name}…"),
+                &crate::i18n::translate_fmt("workspace.add_project.connecting-to", "Connecting to {name}…", &[("name", &format!("{name}"))]),
                 Some(
-                    "The first connection installs Dragent's runtime and can take a minute.".into(),
+                    crate::i18n::translate("workspace.add_project.the-first-connection-installs-dragent-s-runtime", "The first connection installs Dragent's runtime and can take a minute.").into(),
                 ),
                 None,
             ),
@@ -468,25 +468,25 @@ impl WorkspaceView {
                 theme,
                 ui,
                 Tone::Info,
-                &format!("Reconnecting to {name}…"),
-                Some("This machine dropped its connection; Dragent is retrying on its own.".into()),
+                &crate::i18n::translate_fmt("workspace.add_project.reconnecting-to", "Reconnecting to {name}…", &[("name", &format!("{name}"))]),
+                Some(crate::i18n::translate("workspace.add_project.machine-dropped", "This machine dropped its connection; Dragent is retrying on its own.")),
                 None,
             ),
             MachineStatus::Error => mui::notice(
                 theme,
                 ui,
                 Tone::Error,
-                &format!("Couldn't reach {name}"),
+                &crate::i18n::translate_fmt("workspace.add_project.couldnt-reach", "Couldn't reach {name}", &[("name", &format!("{name}"))]),
                 error,
-                Some(connect("Try again")),
+                Some(connect(&crate::i18n::translate("reviews.empty.retry", &crate::i18n::translate("workspace.add_project.try-again", "Try again")))),
             ),
             _ => mui::notice(
                 theme,
                 ui,
                 Tone::Neutral,
-                &format!("{name} isn't connected"),
-                Some("Connect to browse its folders.".into()),
-                Some(connect("Connect")),
+                &crate::i18n::translate_fmt("workspace.add_project.not-connected", "{name} isn't connected", &[("name", &format!("{name}"))]),
+                Some(crate::i18n::translate("workspace.add_project.connect-to-browse-its-folders", "Connect to browse its folders.").into()),
+                Some(connect(&crate::i18n::translate("workspace.add_project.connect", "Connect"))),
             ),
         })
     }
@@ -515,9 +515,9 @@ impl WorkspaceView {
                             ui,
                             if empty {
                                 if remote {
-                                    "Choose a folder on the machine"
+                                    crate::i18n::translate("workspace.add_project.choose-folder-machine", "Choose a folder on the machine")
                                 } else {
-                                    "Choose a folder"
+                                    crate::i18n::translate("workspace.add_project.choose-a-folder", "Choose a folder")
                                 }
                                 .to_string()
                             } else {
@@ -534,7 +534,7 @@ impl WorkspaceView {
                     .finish(),
                 )
                 .with_child(
-                    Container::new(mui::medium(ui, "Browse", 12.0, theme.main_text()))
+                    Container::new(mui::medium(ui, crate::i18n::translate("workspace.overlays_sharing.browse", "Browse"), 12.0, theme.main_text()))
                         .with_background_color(if state.is_hovered() {
                             theme.surface_3()
                         } else {
@@ -611,7 +611,7 @@ impl WorkspaceView {
                 id,
                 self.mouse("browser:go"),
                 None,
-                "Go",
+                &crate::i18n::translate("workspace.add_project.go", "Go"),
                 Variant::Ghost,
                 Size::Xs,
                 true,
@@ -721,7 +721,7 @@ impl WorkspaceView {
                                 id,
                                 self.mouse("browser:create"),
                                 None,
-                                "Create",
+                                crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.create", "Create")),
                                 Variant::Primary,
                                 Size::Xs,
                                 true,
@@ -763,7 +763,7 @@ impl WorkspaceView {
         let mut folders = 0;
         match &browser.listing {
             Listing::Loading => {
-                list = list.with_child(state_row(theme, ui, AppIcon::RefreshCw, "Loading…", false))
+                list = list.with_child(state_row(theme, ui, AppIcon::RefreshCw, &crate::i18n::translate("workspace.add_project.loading", "Loading…"), false))
             }
             Listing::Failed(message) => {
                 list = list.with_child(state_row(theme, ui, AppIcon::CircleX, message, true))
@@ -782,12 +782,12 @@ impl WorkspaceView {
                         theme,
                         ui,
                         AppIcon::Folder,
-                        "This folder is empty",
+                        &crate::i18n::translate("workspace.add_project.folder-empty", "This folder is empty"),
                         false,
                     ));
                 } else if visible.is_empty() && !browser.creating_folder {
                     list =
-                        list.with_child(state_row(theme, ui, AppIcon::Search, "No matches", false));
+                        list.with_child(state_row(theme, ui, AppIcon::Search, &crate::i18n::translate("reviews.menus.no_matches", &crate::i18n::translate("workspace.add_project.no-matches", "No matches")), false));
                 }
                 for entry in visible {
                     list = list.with_child(self.browser_row(theme, browser, entry));
@@ -849,9 +849,9 @@ impl WorkspaceView {
             .with_child(panel)
             .finish();
         let confirm_label = match (&browser.selected, dialog.mode) {
-            (Some(selected), _) => format!("Choose “{}”", basename(selected)),
-            (None, AddProjectMode::Pick) => "Use this folder".to_string(),
-            (None, _) => "Choose folder".to_string(),
+            (Some(selected), _) => crate::i18n::translate_fmt("workspace.add_project.choose-name", "Choose “{name}”", &[("name", basename(selected).as_str())]),
+            (None, AddProjectMode::Pick) => crate::i18n::translate("workspace.add_project.use-this-folder", "Use this folder").to_string(),
+            (None, _) => crate::i18n::translate("workspace.add_project.choose-folder", "Choose folder").to_string(),
         };
         let footer = mui::dialog_footer(
             Some(mui::button(
@@ -860,7 +860,7 @@ impl WorkspaceView {
                 id,
                 self.mouse("browser:new-folder"),
                 Some(AppIcon::FolderPlus),
-                "New folder",
+                &crate::i18n::translate("workspace.add_project.new-folder", "New folder"),
                 Variant::Secondary,
                 Size::Md,
                 !browser.creating_folder,
@@ -873,7 +873,7 @@ impl WorkspaceView {
                     id,
                     self.mouse("browser:cancel"),
                     None,
-                    "Back",
+                    &crate::i18n::translate("workspace.add_project.back", "Back"),
                     Variant::Secondary,
                     Size::Md,
                     true,
@@ -897,7 +897,7 @@ impl WorkspaceView {
             .machine
             .as_ref()
             .and_then(|m| store.machine(m))
-            .map(|m| format!("On {}  ·  {}", m.name(), endpoint_label(m)))
+            .map(|m| crate::i18n::translate_fmt("workspace.add_project.on-machine", "On {machine} · {endpoint}", &[("machine", m.name().as_str()), ("endpoint", endpoint_label(m).as_str())]))
             .unwrap_or_default();
         mui::dialog(
             theme,
@@ -909,7 +909,7 @@ impl WorkspaceView {
                 theme,
                 ui,
                 AppIcon::FolderOpen,
-                "Choose a folder",
+                &crate::i18n::translate("workspace.add_project.choose-a-folder", "Choose a folder"),
                 Some(&machine),
             ),
             body,
@@ -1091,11 +1091,11 @@ impl WorkspaceView {
 /// "Connected", "Not connected"… for menu detail lines.
 pub(super) fn status_word(status: MachineStatus) -> &'static str {
     match status {
-        MachineStatus::Connected => "Connected",
-        MachineStatus::Connecting => "Connecting",
-        MachineStatus::Reconnecting => "Reconnecting",
-        MachineStatus::Error => "Unreachable",
-        MachineStatus::Idle => "Not connected",
+        MachineStatus::Connected => crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.status-connected", "Connected")),
+        MachineStatus::Connecting => crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.status-connecting", "Connecting")),
+        MachineStatus::Reconnecting => crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.status-reconnecting", "Reconnecting")),
+        MachineStatus::Error => crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.status-unreachable", "Unreachable")),
+        MachineStatus::Idle => crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.status-not-connected", "Not connected")),
     }
 }
 

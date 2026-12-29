@@ -22,9 +22,9 @@ pub use dragent_viewer::agent::effort::AgentEffort;
 impl AgentBackend {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Mock => "Mock (local dev)",
-            Self::Cloud => "Cloud",
-            Self::Ollama => "Ollama (local)",
+            Self::Mock => crate::i18n::intern_label(crate::i18n::translate("settings.app_settings.mock-local-dev", "Mock (local dev)")),
+            Self::Cloud => crate::i18n::intern_label(crate::i18n::translate("settings.app_settings.cloud", "Cloud")),
+            Self::Ollama => crate::i18n::intern_label(crate::i18n::translate("settings.app_settings.ollama-local", "Ollama (local)")),
         }
     }
 }
@@ -34,7 +34,9 @@ pub use dragent_host::mcp_config::{McpServerEntry, McpTransport};
 // ── Agent autonomy ────────────────────────────────────────────────────────────
 // Single definitions in `dragent_agent::autonomy`, shared by the engine core,
 // the Host, and the UI.
-pub use dragent_agent::autonomy::{AgentAutonomySettings, ApprovalMode, ContextScope};
+pub use dragent_agent::autonomy::{
+    AgentAutonomySettings, AgentUpdates, ApprovalMode, ContextScope,
+};
 
 // ── Codebase index ────────────────────────────────────────────────────────────
 
@@ -51,8 +53,8 @@ pub enum EmbeddingsBackend {
 impl EmbeddingsBackend {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Local => "Local (on-device)",
-            Self::Cloud => "Cloud",
+            Self::Local => crate::i18n::intern_label(crate::i18n::translate("settings.app_settings.local-on-device", "Local (on-device)")),
+            Self::Cloud => crate::i18n::intern_label(crate::i18n::translate("settings.app_settings.cloud", "Cloud")),
         }
     }
 }
@@ -243,6 +245,18 @@ pub struct AgentModelFavorite {
     pub label: String,
 }
 
+/// The limits a usage ring shows. An agent without the one asked for shows
+/// what it does report.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RailUsageWindow {
+    /// Two rings: weekly outside, 5-hour inside.
+    #[default]
+    Both,
+    FiveHour,
+    Weekly,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     #[serde(default)]
@@ -350,10 +364,22 @@ pub struct AppSettings {
     /// The rail's usage card shows its token Details section open.
     #[serde(default)]
     pub usage_card_details: bool,
+    /// The agent accounts with a usage ring in the rail ("claude:system"),
+    /// in order. None until the person picks: Codex and Claude.
+    #[serde(default)]
+    pub rail_usage_accounts: Option<Vec<String>>,
+    /// Which limits those rings show.
+    #[serde(default)]
+    pub rail_usage_window: RailUsageWindow,
     /// Quick commands (Settings → Quick commands): named terminal snippets,
     /// global or scoped to a project root.
     #[serde(default)]
     pub quick_commands: Vec<crate::settings::quick_commands::TerminalQuickCommand>,
+    /// How much of an agent's work a chat lists.
+    #[serde(default)]
+    pub chat_work_shown: crate::chat::work_shown::WorkShown,
+    #[serde(default)]
+    pub chat_box: super::chat_box::ChatBoxSettings,
 }
 
 fn default_model() -> String {
@@ -398,7 +424,11 @@ impl Default for AppSettings {
             tasks: Default::default(),
             hosts: Default::default(),
             usage_card_details: false,
+            rail_usage_accounts: None,
+            rail_usage_window: Default::default(),
             quick_commands: Vec::new(),
+            chat_work_shown: Default::default(),
+            chat_box: Default::default(),
         }
     }
 }
@@ -784,7 +814,47 @@ impl AppSettings {
         // ~/.dragent/keybindings.json merges over stored
         // shortcuts (hand-editable mirror of the in-settings rebinding).
         settings.shortcuts.load_mirror_merge();
+        // i18n (t5): migrate stored locale short tags to canonical BCP-47
+        // (`pt`→`pt-BR`, `zh`→`zh-CN`, `zh-Hant`→`zh-TW`). Unknown/empty UI
+        // values fall back to `"system"` (follow OS); voice keeps `en`.
+        settings.general.ui_language =
+            match crate::i18n::normalize_stored_locale(settings.general.ui_language.trim()) {
+                Some(v) => v.to_string(),
+                None => crate::i18n::SYSTEM_LOCALE_VALUE.to_string(),
+            };
+        // Empty UI value from pre-t5 installs also means "follow OS".
+        if settings.general.ui_language.trim().is_empty() {
+            settings.general.ui_language = crate::i18n::SYSTEM_LOCALE_VALUE.to_string();
+        }
+        let migrated_voice = crate::i18n::normalize_locale(settings.voice.language.trim())
+            .unwrap_or(crate::i18n::DEFAULT_LOCALE)
+            .to_string();
+        // Only canonicalize known tags; explicit regional tags (en-GB) and
+        // recognizer-only legacy codes (it/nl) pass through untouched.
+        if crate::i18n::normalize_locale(settings.voice.language.trim()).is_some() {
+            settings.voice.language = migrated_voice;
+        } else if settings.voice.language.trim().is_empty() {
+            settings.voice.language = crate::i18n::DEFAULT_LOCALE.to_string();
+        }
         settings
+    }
+
+    /// Effective UI locale for this snapshot (persisted choice > OS > `en`).
+    pub fn effective_ui_locale(&self) -> &'static str {
+        crate::i18n::effective_locale(&self.general.ui_language)
+    }
+
+    /// Persist `ui_language` and broadcast to all windows + native menu/tray.
+    /// Canonicalizes aliases, updates the process-wide i18n main instance
+    /// (main language setter), then saves (which refreshes the global
+    /// snapshot every window reads on its next render).
+    pub fn set_ui_language(&mut self, tag: &str) {
+        let canonical = crate::i18n::normalize_stored_locale(tag)
+            .unwrap_or(crate::i18n::SYSTEM_LOCALE_VALUE)
+            .to_string();
+        self.general.ui_language = canonical.clone();
+        crate::i18n::apply_ui_language_choice(&canonical);
+        self.save();
     }
 
     /// Clone with all credential material removed. Native builds persist
@@ -888,6 +958,7 @@ mod tests {
             selected_effort: super::AgentEffort::default(),
             provider_keys: keys,
             custom_models: Vec::new(),
+            chat_box: crate::settings::chat_box::ChatBoxSettings { steer_on_enter: true, ..Default::default() },
             agent_model_favorites: Vec::new(),
             telemetry_enabled: true,
             crash_reporting_enabled: false,
@@ -923,10 +994,13 @@ mod tests {
             tasks: Default::default(),
             hosts: Default::default(),
             usage_card_details: false,
+            rail_usage_accounts: None,
+            rail_usage_window: Default::default(),
             quick_commands: vec![crate::settings::quick_commands::TerminalQuickCommand::new(
-                "Git status",
+                crate::i18n::translate("settings.app_settings.git-status", "Git status"),
                 "git status",
             )],
+            chat_work_shown: crate::chat::work_shown::WorkShown::Hide,
         };
         let json = serde_json::to_string(&settings).unwrap();
         let restored: AppSettings = serde_json::from_str(&json).unwrap();
@@ -1000,7 +1074,7 @@ mod tests {
         assert!(!current.plugin.has_consent("Expo"));
         // A plugin installed it, not the person: never approved for them.
         let mut legacy: AppSettings = serde_json::from_str("{}").unwrap();
-        legacy.approve_servers_from_before_consents("{}", &servers, &|| vec!["Github".to_string()]);
+        legacy.approve_servers_from_before_consents("{}", &servers, &|| vec![crate::i18n::translate("settings.app_settings.github", "Github").to_string()]);
         assert!(legacy.plugin.has_consent("Expo") && !legacy.plugin.has_consent("Github"));
     }
 
@@ -1064,7 +1138,7 @@ mod tests {
         s.provider_keys.set("anthropic", "sk-ant-user".to_string());
         s.selected_model = "claude-sonnet-4-6".to_string();
         s.custom_models.push(CustomModel {
-            name: "Corp".into(),
+            name: crate::i18n::translate("settings.app_settings.corp", "Corp").into(),
             model_id: "corp-model".into(),
             base_url: "https://llm.corp.example/v1".into(),
             api_key: Some("corp-key".into()),
@@ -1380,13 +1454,13 @@ mod tests {
             QuickCommandAction, QuickCommandScope, TerminalQuickCommand,
         };
         let mut s = AppSettings::default();
-        let mut scoped = TerminalQuickCommand::new("Tests", "cargo test");
+        let mut scoped = TerminalQuickCommand::new(crate::i18n::translate("settings.app_settings.tests", "Tests"), "cargo test");
         scoped.scope = QuickCommandScope::Project {
             root: std::path::PathBuf::from("/work/demo"),
         };
         scoped.action = QuickCommandAction::AgentPrompt;
         s.quick_commands = vec![
-            TerminalQuickCommand::new("Git status", "git status"),
+            TerminalQuickCommand::new(crate::i18n::translate("settings.app_settings.git-status", "Git status"), "git status"),
             scoped,
         ];
         let json = serde_json::to_string(&s).unwrap();

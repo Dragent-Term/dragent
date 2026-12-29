@@ -18,7 +18,6 @@ const POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// The server forgets a started sign-in after 10 minutes; a little longer, so
 /// an approval at the last moment is still collected.
 const SIGN_IN_LIMIT: Duration = Duration::from_secs(11 * 60);
-const SIGN_IN_EXPIRED: &str = "This sign-in expired before it was approved.";
 /// Fire the silent restore shortly after startup so the UI has time to render first.
 const RESTORE_DELAY: Duration = Duration::from_millis(200);
 /// Return a cached access token only if it has at least this long left before expiry.
@@ -429,14 +428,23 @@ impl AuthManager {
 
                 let Some(expected_state) = self.pending_state.take() else {
                     warn!("auth callback received with no pending browser sign-in");
-                    self.emit_failure("No sign-in in progress".to_string(), ctx);
+                    self.emit_failure(
+                        crate::i18n::translate(super::ids::NO_PROGRESS, "No sign-in in progress"),
+                        ctx,
+                    );
                     return;
                 };
 
                 if callback.state != expected_state {
                     warn!("auth callback CSRF state mismatch");
                     self.pending_state = None;
-                    self.fail_sign_in("Sign-in link expired. Try again.".to_string(), ctx);
+                    self.fail_sign_in(
+                        crate::i18n::translate(
+                            super::ids::LINK_EXPIRED,
+                            "Sign-in link expired. Try again.",
+                        ),
+                        ctx,
+                    );
                     self.status = AuthStatus::LoggedOut;
                     return;
                 }
@@ -445,7 +453,13 @@ impl AuthManager {
                 // finish with the refresh token it yields.
                 if let Some(code) = callback.code.clone() {
                     let Some(verifier) = self.pending_verifier.clone() else {
-                        self.emit_failure("Sign-in link expired. Try again.".to_string(), ctx);
+                        self.emit_failure(
+                            crate::i18n::translate(
+                                super::ids::LINK_EXPIRED,
+                                "Sign-in link expired. Try again.",
+                            ),
+                            ctx,
+                        );
                         return;
                     };
                     // Keep the sign-in pending until the redemption answers.
@@ -466,7 +480,10 @@ impl AuthManager {
                     && !matches!(self.status, AuthStatus::SigningIn)
                 {
                     self.emit_failure(
-                        "Start sign-in before pasting a refresh token.".to_string(),
+                        crate::i18n::translate(
+                            super::ids::PASTE_BEFORE_START,
+                            "Start sign-in before pasting a refresh token.",
+                        ),
                         ctx,
                     );
                     return;
@@ -668,7 +685,10 @@ impl AuthManager {
         if let Err(err) = save_refresh_token(&refresh_token) {
             warn!("failed to persist refresh token: {err:#}");
             crate::api::API_CLIENT.clear();
-            self.fail_sign_in("Could not save session securely.".to_string(), ctx);
+            self.fail_sign_in(
+                crate::i18n::translate(super::ids::SAVE_FAILED, "Could not save session securely."),
+                ctx,
+            );
             self.status = AuthStatus::LoggedOut;
             return;
         }
@@ -710,7 +730,13 @@ impl AuthManager {
                 return;
             }
             if auth.expire_sign_in(Instant::now()) {
-                auth.fail_sign_in(SIGN_IN_EXPIRED.to_string(), ctx);
+                auth.fail_sign_in(
+                    crate::i18n::translate(
+                        super::ids::SIGN_IN_EXPIRED,
+                        "This sign-in expired before it was approved.",
+                    ),
+                    ctx,
+                );
                 return;
             }
             let (Some(state), Some(verifier)) =
@@ -821,7 +847,15 @@ pub fn handle_pasted_auth(ctx: &mut warpui::AppContext, raw: &str) {
         Err(err) => {
             let handle = AuthManager::handle(ctx);
             ctx.update_model(&handle, |auth, ctx| {
-                auth.emit_failure(format!("Could not read sign-in data: {err}"), ctx);
+                let err_s = err.to_string();
+                auth.emit_failure(
+                    crate::i18n::translate_fmt(
+                        super::ids::PASTE_PARSE,
+                        "Could not read sign-in data: {err}",
+                        &[("err", err_s.as_str())],
+                    ),
+                    ctx,
+                );
             });
             return;
         }
@@ -900,6 +934,7 @@ mod restore_order_tests {
 #[cfg(test)]
 mod sign_in_tests {
     use super::*;
+    use crate::auth::ids;
     use warpui::App;
 
     fn waiting(app: &mut App) -> warpui::ModelHandle<AuthManager> {
@@ -946,8 +981,8 @@ mod sign_in_tests {
         App::test((), |mut app| async move {
             let auth = waiting(&mut app);
             auth.update(&mut app, |auth, ctx| {
-                auth.fail_sign_in(SIGN_IN_EXPIRED.to_string(), ctx);
-                assert_eq!(auth.sign_in_problem(), Some(SIGN_IN_EXPIRED));
+                auth.fail_sign_in(ids::SIGN_IN_EXPIRED.to_string(), ctx);
+                assert_eq!(auth.sign_in_problem(), Some(ids::SIGN_IN_EXPIRED));
                 auth.cancel_browser_sign_in();
                 assert_eq!(auth.sign_in_problem(), None);
                 assert!(matches!(auth.status, AuthStatus::LoggedOut));

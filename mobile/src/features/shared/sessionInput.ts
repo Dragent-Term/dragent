@@ -71,6 +71,37 @@ export function tooLargeMessage(): string {
   return `That text is too large to send (limit ${MAX_WRITE_BYTES} bytes). Shorten it and try again.`;
 }
 
+export type SessionTranslateFn = (
+  id: string,
+  fallback: string,
+  values?: Record<string, string | number>,
+) => string;
+
+/** Localized byte-limit feedback for UI layers (`shared.composer.*` IDs). */
+export function tooLargeMessageLocalized(t: SessionTranslateFn): string {
+  return t(
+    "shared.composer.too-large",
+    "That text is too large to send (limit {limit} bytes). Shorten it and try again.",
+    { limit: MAX_WRITE_BYTES },
+  );
+}
+
+/** Localized screen-reader hint for a terminal key button. */
+export function terminalKeystrokeHintLocalized(id: TerminalKeyId, t: SessionTranslateFn): string {
+  switch (id) {
+    case "escape": return t("shared.composer.key.escape", "Send the Escape key");
+    case "tab": return t("shared.composer.key.tab", "Send the Tab key");
+    case "enter": return t("shared.composer.key.enter", "Send Enter to the running program");
+    case "up": return t("shared.composer.key.up", "Send the Up arrow key");
+    case "down": return t("shared.composer.key.down", "Send the Down arrow key");
+    case "left": return t("shared.composer.key.left", "Send the Left arrow key");
+    case "right": return t("shared.composer.key.right", "Send the Right arrow key");
+    case "backspace": return t("shared.composer.key.backspace", "Send the Backspace key");
+    case "ctrlC": return t("shared.composer.key.ctrl-c", "Send interrupt (Ctrl-C)");
+    case "ctrlD": return t("shared.composer.key.ctrl-d", "Send end of input (Ctrl-D)");
+  }
+}
+
 /**
  * Full commands go to execute_command verbatim. Never append Enter here —
  * submission is the explicit Run action, not a hidden newline. Validation
@@ -110,6 +141,18 @@ export function prepareAgentDraft(draft: unknown) {
     message: prepared.error === "too-large" ? tooLargeMessage()
       : prepared.error === "empty" ? "Type a question to ask first."
       : "Enter a valid question to ask the agent.",
+  };
+}
+
+/** Localized `prepareAgentDraft` for UI layers; logic/trimming unchanged. */
+export function prepareAgentDraftLocalized(draft: unknown, t: SessionTranslateFn) {
+  const prepared = prepareSessionText("agentQuery", draft);
+  if (prepared.ok) return prepared;
+  return {
+    ...prepared,
+    message: prepared.error === "too-large" ? tooLargeMessageLocalized(t)
+      : prepared.error === "empty" ? t("shared.composer.question.empty", "Type a question to ask first.")
+      : t("shared.composer.question.invalid", "Enter a valid question to ask the agent."),
   };
 }
 
@@ -248,6 +291,13 @@ export function canSendToSession(gate: SendGate): boolean {
 export function sendBlockerReason(gate: SendGate): string | null {
   if (gate.status !== "connected") return "Connect the session before sending anything.";
   if (gate.role !== "controller") return "View-only access. Request Edit to send input.";
+  return null;
+}
+
+/** Localized `sendBlockerReason` for UI layers. */
+export function sendBlockerReasonLocalized(gate: SendGate, t: SessionTranslateFn): string | null {
+  if (gate.status !== "connected") return t("shared.composer.blocker.connect", "Connect the session before sending anything.");
+  if (gate.role !== "controller") return t("shared.composer.blocker.view-only", "View-only access. Request Edit to send input.");
   return null;
 }
 

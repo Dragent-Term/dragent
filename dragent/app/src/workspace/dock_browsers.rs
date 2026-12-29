@@ -141,12 +141,20 @@ impl WorkspaceView {
         if self.dock_browsers.is_empty()
             && self.environment_page == super::environment_panel::EnvironmentPage::Browser
         {
-            self.handle_action(
-                &WorkspaceAction::SetProjectSidebarTab {
-                    tab: SidebarTab::Files,
-                },
-                ctx,
-            );
+            if self.right_panel_visible {
+                self.handle_action(
+                    &WorkspaceAction::SetProjectSidebarTab {
+                        tab: SidebarTab::Files,
+                    },
+                    ctx,
+                );
+            } else {
+                // Agents close their pages when they finish: a closed
+                // sidebar is ready on Files, and stays closed.
+                self.sidebar_open_tabs.open_tab(SidebarTab::Files);
+                self.sync_sidebar_open_tabs(ctx);
+                self.environment_page = super::environment_panel::EnvironmentPage::Files;
+            }
         }
         self.sync_dock_browsers(ctx);
         self.schedule_session_save(ctx);
@@ -262,6 +270,14 @@ impl WorkspaceView {
         for mut tab in moved {
             tab.hidden_from_sidebar = true;
             tab.pane.set_workspace_active(false, ctx);
+            // This runs before the restored panes are subscribed, and that
+            // pass only sees the main panes these just left.
+            super::tabs_panes::subscribe_workspace_pane(
+                tab.id,
+                &tab.pane,
+                self.persistence_writer.sender(),
+                ctx,
+            );
             self.dock_browsers.push(tab);
         }
         if self.dock_browser_active.is_none() {
@@ -303,6 +319,14 @@ impl WorkspaceView {
             .dock_browsers
             .iter()
             .filter_map(|tab| match &tab.pane {
+                // A project's own page has no address after a restart.
+                WorkspacePane::Browser(browser)
+                    if browser.read(app, |browser, _| {
+                        crate::browser::file_server::is_ours(browser.session().url.as_str())
+                    }) =>
+                {
+                    None
+                }
                 WorkspacePane::Browser(browser) => {
                     let (uuid, url) = browser.read(app, |browser, _| {
                         (

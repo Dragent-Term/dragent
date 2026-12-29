@@ -95,10 +95,13 @@ impl AgentResources {
     fn shows(&self, pane: Uuid) -> Option<String> {
         let id = pane.to_string();
         if self.waiting.iter().any(|agent| agent.id == id) {
-            return Some("Waiting for memory".into());
+            return Some(crate::i18n::translate(
+                "workspace.agent_resources.waiting-for-memory",
+                "Waiting for memory",
+            ));
         }
         if let Some(agent) = self.paused.iter().find(|agent| agent.id == id) {
-            return Some(format!("Paused ({})", agent.holds));
+            return Some(crate::i18n::translate_fmt("workspace.agent_resources.paused-holds", "Paused ({holds})", &[("holds", agent.holds.as_str())]));
         }
         self.memory.get(&pane).cloned()
     }
@@ -152,9 +155,9 @@ fn read() -> AgentResources {
 /// What a row says, and what its buttons do.
 fn row_text(agent: &HeldAgent, paused: bool) -> String {
     if paused {
-        format!("{} is paused: it holds {}.", agent.label, agent.holds)
+        crate::i18n::translate_fmt("workspace.agent_resources.agent-is-paused", "{agent} is paused: it holds {holds}.", &[("agent", agent.label.as_str()), ("holds", agent.holds.as_str())])
     } else {
-        format!("{} waits for memory and starts on its own.", agent.label)
+        crate::i18n::translate_fmt("workspace.agent_resources.agent-waits-for-memory", "{agent} waits for memory and starts on its own.", &[("agent", agent.label.as_str())])
     }
 }
 
@@ -249,7 +252,11 @@ impl WorkspaceView {
         if rows.len() > MAX_ROWS {
             list = list.with_child(
                 Text::new(
-                    format!("and {} more", rows.len() - MAX_ROWS),
+                    crate::i18n::translate_fmt(
+                        "workspace.agent_resources.and-more",
+                        "and {count} more",
+                        &[("count", &(rows.len() - MAX_ROWS).to_string())],
+                    ),
                     self.ui_font,
                     crate::theme::type_scale::body(),
                 )
@@ -262,7 +269,7 @@ impl WorkspaceView {
             .with_padding_right(14.0)
             .with_padding_top(10.0)
             .with_padding_bottom(10.0)
-            .with_background_color(theme.surface_2())
+            .with_background_color(theme.popover_background())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
             .finish();
@@ -301,17 +308,17 @@ impl WorkspaceView {
                 .finish(),
             );
         let (label, action) = if paused {
-            ("Resume", WorkspaceAction::ResumeAgent { id: id.clone() })
+            (crate::i18n::intern_label(crate::i18n::translate("workspace.status_load.resume", "Resume")), WorkspaceAction::ResumeAgent { id: id.clone() })
         } else {
             (
-                "Start anyway",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.agent_resources.start-anyway", "Start anyway")),
                 WorkspaceAction::StartAgentAnyway { id: id.clone() },
             )
         };
         row = row
             .with_child(self.agent_resources_button(label, theme.accent, action, &agent.id))
             .with_child(self.agent_resources_button(
-                "Stop",
+                &crate::i18n::translate("workspace.common.stop", "Stop"),
                 theme.ui_red(),
                 WorkspaceAction::StopHeldAgent { id },
                 &agent.id,
@@ -321,11 +328,12 @@ impl WorkspaceView {
 
     fn agent_resources_button(
         &self,
-        label: &'static str,
+        label: impl Into<String>,
         color: warpui::color::ColorU,
         action: WorkspaceAction,
         key: &str,
     ) -> Box<dyn Element> {
+        let label: String = label.into();
         let (ui, view_id) = (self.ui_font, self.workspace_view_id);
         let hover = self
             .new_tab_picker_mouse_states
@@ -375,7 +383,7 @@ fn tell_host(
 fn close_terminal(client: &dragent_host::HostClient, id: &str) -> Result<(), String> {
     let all = client.list_terminals("")?;
     let found = all.iter().find(|terminal| terminal.id == id);
-    let found = found.ok_or("its terminal is already closed")?;
+    let found = found.ok_or_else(|| crate::i18n::translate("workspace.agent_resources.terminal-already-closed", "its terminal is already closed"))?;
     client.close_terminal(&found.workspace_id, id).map(|_| ())
 }
 

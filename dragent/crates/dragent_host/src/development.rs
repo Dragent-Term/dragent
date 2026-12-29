@@ -128,6 +128,14 @@ pub enum AccountsRequest {
         provider: String,
         selection: crate::agent_accounts::Selection,
     },
+    /// Like `Status`, for whether a chat may use the account: an agent whose
+    /// status can't tell is asked by opening it. `again`: don't go by an
+    /// earlier answer. Answered with `Status`.
+    LetsIn {
+        provider: String,
+        target: Option<uuid::Uuid>,
+        again: bool,
+    },
     /// Add an API-key account together with its key.
     AddWithKey {
         provider: String,
@@ -946,6 +954,14 @@ mod runtime {
         }
     }
 
+    fn account_status(provider: &str, target: Option<uuid::Uuid>) -> Result<AccountIdentityView, String> {
+        let registry = crate::agent_accounts::Registry::load()?;
+        Ok(match account_job(&registry, provider, target) {
+            Ok(job) => probe_account(job),
+            Err(view) => view,
+        })
+    }
+
     /// Every account to probe (profiles plus installed system logins),
     /// and the profiles whose binding no longer resolves (their views
     /// ride along with the probed identities).
@@ -1056,12 +1072,13 @@ mod runtime {
                     identities,
                 )))
             }
+            AccountsRequest::LetsIn { provider, target, again } => {
+                let status = || account_status(&provider, target);
+                let known = crate::chat_service::lets_in::ask(&provider, target, again, status)?;
+                Ok(DevelopmentResponse::Accounts(AccountsResponse::Status(known)))
+            }
             AccountsRequest::Status { provider, target } => {
-                let registry = Registry::load()?;
-                let view = match account_job(&registry, &provider, target) {
-                    Ok(job) => probe_account(job),
-                    Err(view) => view,
-                };
+                let view = account_status(&provider, target)?;
                 Ok(DevelopmentResponse::Accounts(AccountsResponse::Status(
                     view,
                 )))

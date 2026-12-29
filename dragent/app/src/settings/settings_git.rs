@@ -56,7 +56,7 @@ impl SettingsView {
             let initial = self.app_settings.git.branch_prefix_custom.clone();
             let editor = self.make_text_editor(
                 ctx,
-                "team-prefix",
+                &crate::i18n::translate("settings.git-ui.team-prefix-placeholder", "team-prefix"),
                 "git_branch_prefix_custom",
                 &initial,
                 false,
@@ -72,40 +72,24 @@ impl SettingsView {
                 .unwrap_or_default();
             let editor = self.make_text_editor(
                 ctx,
-                "~/.dragent/worktrees",
+                &crate::i18n::translate("settings.git-ui.base-path-placeholder", "~/.dragent/worktrees"),
                 "general_workspace_dir",
                 &initial,
                 false,
             );
             self.workspace_dir_editor = Some(editor);
         }
-        if self.commit_ai_agent_editor.is_none() {
-            let initial = self
-                .app_settings
-                .git
-                .commit_ai_agent
-                .clone()
-                .unwrap_or_default();
-            let editor = self.make_text_editor(
-                ctx,
-                "Same as the agent",
-                "git_commit_ai_agent",
-                &initial,
-                false,
-            );
-            self.commit_ai_agent_editor = Some(editor);
-        }
         if self.pr_bot_draft_editor.is_none() {
             let initial = self.pr_bot_draft.clone();
             let editor =
-                self.make_text_editor(ctx, "renovate[bot]", "git_pr_bot_draft", &initial, false);
+                self.make_text_editor(ctx, &crate::i18n::translate("settings.git-ui.renovate-bot", "renovate[bot]"), "git_pr_bot_draft", &initial, false);
             self.pr_bot_draft_editor = Some(editor);
         }
         if self.open_in_draft_editor.is_none() {
             let initial = self.open_in_draft.clone();
             let editor = self.make_text_editor(
                 ctx,
-                "Cursor, VS Code, …",
+                &crate::i18n::translate("settings.git-ui.open-in-placeholder", "Cursor, VS Code, …"),
                 "git_open_in_draft",
                 &initial,
                 false,
@@ -138,7 +122,10 @@ impl SettingsView {
         let folder = root
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Folder name".into());
+            .unwrap_or_else(|| crate::i18n::translate("settings.settings_git.folder-name", "Folder name").into());
+        let base_ref_example = crate::i18n::translate("settings.git-ui.base-ref-placeholder", "main");
+        let base_path_example = crate::i18n::translate("settings.git-ui.workspace-dir-placeholder", "~/.dragent/worktrees");
+        let identity_example = crate::i18n::translate("settings.git-ui.identity-placeholder", "Name <email@example.com>");
         let defs: [(&str, &str, String); 6] = [
             (
                 "display_name",
@@ -157,17 +144,17 @@ impl SettingsView {
             ),
             (
                 "base_ref",
-                "main",
+                base_ref_example.as_str(),
                 stored.base_ref.clone().unwrap_or_default(),
             ),
             (
                 "base_path",
-                "~/.dragent/worktrees",
+                base_path_example.as_str(),
                 stored.base_path.clone().unwrap_or_default(),
             ),
             (
                 "identity",
-                "Name <email@example.com>",
+                identity_example.as_str(),
                 stored.identity.clone().unwrap_or_default(),
             ),
         ];
@@ -203,17 +190,6 @@ impl SettingsView {
             "general_workspace_dir" => {
                 let trimmed = value.trim();
                 self.app_settings.general.workspace_dir = if trimmed.is_empty() {
-                    None
-                } else {
-                    Some(trimmed.to_string())
-                };
-                self.app_settings.save();
-                ctx.emit(SettingsEvent::AppSettingsChanged);
-                return true;
-            }
-            "git_commit_ai_agent" => {
-                let trimmed = value.trim();
-                self.app_settings.git.commit_ai_agent = if trimmed.is_empty() {
                     None
                 } else {
                     Some(trimmed.to_string())
@@ -267,9 +243,9 @@ impl SettingsView {
                 self.project_page.field_errors.insert(
                     "member",
                     if is_remote {
-                        "Remote names have no spaces.".into()
+                        crate::i18n::translate("settings.settings_git.remote-names-have-no-spaces", "Remote names have no spaces.").into()
                     } else {
-                        "Branch names have no spaces and don't start with -.".into()
+                        crate::i18n::translate("settings.settings_git.branch-names-have-no-spaces-and-don-t-start-with", "Branch names have no spaces and don't start with -.").into()
                     },
                 );
             } else {
@@ -537,16 +513,10 @@ impl SettingsView {
                 self.app_settings.git.commit_ai_enabled = !self.app_settings.git.commit_ai_enabled;
                 self.save_git(ctx);
             }
-            SettingsAction::SelectCommitAiAgent(agent) => {
-                self.app_settings.git.commit_ai_agent = agent.clone();
-                self.open_picker = None;
-                self.save_git(ctx);
-            }
-            SettingsAction::ClearCommitAiAgent => {
-                self.app_settings.git.commit_ai_agent = None;
-                if let Some(editor) = &self.commit_ai_agent_editor {
-                    ctx.update_view(editor, |e, ectx| e.set_text("", ectx));
-                }
+            #[cfg(not(target_family = "wasm"))]
+            SettingsAction::CommitAgent(act) => self.handle_commit_agent(act, ctx),
+            SettingsAction::ClearCommitAgent => {
+                self.app_settings.git.writer = None;
                 self.save_git(ctx);
             }
             SettingsAction::AddPrBotOverride => {
@@ -690,6 +660,24 @@ impl SettingsView {
             SettingsAction::UndismissSetupGuideItem(id) => {
                 self.app_settings.general.undismiss_setup_item(id);
                 self.save_git(ctx);
+            }
+            SettingsAction::SelectUiLanguage(tag) => {
+                // Persist the canonical key (`pt`→`pt-BR`, `zh`→`zh-CN`);
+                // `"system"`/empty follows the OS locale. Then broadcast so
+                // every window re-renders in the new language on the next
+                // frame; the native menu/tray rebuild reads the same active
+                // locale.
+                let canonical = crate::i18n::normalize_stored_locale(tag)
+                    .unwrap_or(crate::i18n::SYSTEM_LOCALE_VALUE)
+                    .to_string();
+                self.app_settings.general.ui_language = canonical.clone();
+                self.open_picker = None;
+                // Update the process-wide main instance before persisting so
+                // a save failure still leaves the UI in the chosen language.
+                crate::i18n::apply_ui_language_choice(&canonical);
+                self.save_git(ctx);
+                // Every open screen, in every window, draws its words again.
+                ctx.invalidate_all_views();
             }
             SettingsAction::SelectRepoProject(project) => {
                 self.selected_repo_project = Some(project.clone());

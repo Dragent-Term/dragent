@@ -20,6 +20,11 @@ use uuid::Uuid;
 
 use crate::agent_recovery::{self, HookKind, SessionIdStrategy, SessionRecovery};
 use crate::agent_user_hooks;
+use crate::chat::Tool;
+
+pub mod step;
+mod variables;
+use variables::variables_set;
 
 pub const RUN_ARG: &str = "--dragent-agent-run";
 /// Holds a terminal's next command until memory allows its agent to start.
@@ -91,6 +96,8 @@ pub struct HookEvent {
     pub subagent: bool,
     /// What the agent said last, when the provider reports it on Stop.
     pub last_message: Option<String>,
+    /// The tool it is about.
+    pub step: Option<Tool>,
 }
 
 impl HookEvent {
@@ -103,6 +110,7 @@ impl HookEvent {
             source: text("source"),
             subagent: text("agent_id").or_else(|| text("agentId")).is_some(),
             last_message: text("last_assistant_message").filter(|text| !text.trim().is_empty()),
+            step: step::in_report(&value),
         })
     }
 }
@@ -909,7 +917,8 @@ fn wrap_command_in_context(
     helper: &Path,
     organisation: Option<&str>,
 ) -> String {
-    let trimmed = command.trim_start();
+    let set = variables_set(command);
+    let (set, trimmed) = command.split_at(set);
     let start = if trimmed.starts_with("& ") {
         &trimmed[2..]
     } else {
@@ -932,7 +941,7 @@ fn wrap_command_in_context(
         ""
     };
     format!(
-        "{invoke}{} {RUN_ARG} {pane}{} -- {start}",
+        "{set}{invoke}{} {RUN_ARG} {pane}{} -- {start}",
         quote(&helper.to_string_lossy(), shell),
         organisation
             .map(|org| format!(" {}", quote(org, shell)))
@@ -1353,7 +1362,7 @@ pub(crate) fn note_hook_failure(pane: &Uuid, error: &str) {
 }
 
 pub(crate) fn hook(pane: Uuid, generation: Uuid) -> Result<(), String> {
-    apply_hook(pane, generation, &read_hook_event()?, false)
+    crate::agent_told::report(pane, generation, &read_hook_event()?, false)
 }
 
 /// A user-level hook: the pane is the nearest registered launch monitor
@@ -1367,7 +1376,7 @@ pub(crate) fn ancestry_hook() -> Result<(), String> {
     };
     // Hook environments may be cleared: the monitor names its organisation.
     dragent_paths::select_organisation(&monitor.organisation_id);
-    apply_hook(monitor.pane, monitor.generation, &event, true)
+    crate::agent_told::report(monitor.pane, monitor.generation, &event, true)
 }
 
 fn activity_event(event: &HookEvent) -> Option<&'static str> {
@@ -1383,7 +1392,7 @@ fn activity_event(event: &HookEvent) -> Option<&'static str> {
     }
 }
 
-fn apply_hook(
+pub(crate) fn apply_hook(
     pane: Uuid,
     generation: Uuid,
     event: &HookEvent,
@@ -1450,6 +1459,7 @@ fn apply_hook(
         _ => {}
     }
     if let Some(event_name) = activity {
+        step::keep(&directory(pane), generation, event);
         if load_activity(pane).is_some_and(|last| last.event == event_name) {
             return Ok(());
         }

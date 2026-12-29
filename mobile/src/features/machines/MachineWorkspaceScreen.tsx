@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { SectionList, StyleSheet, View } from "react-native";
+import { useLingui } from "@lingui/react";
 import { router, useLocalSearchParams } from "expo-router";
 import { AppText, Button, EmptyState, LoadingState } from "../../components";
 import { ResourceRow } from "../../components/ResourceRow";
@@ -38,6 +39,9 @@ export function MachineWorkspaceScreen({
   workspaceId: string;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const machine = useMachine();
   const { catalog } = machine;
   const { newTab: newTabParam } = useLocalSearchParams<{ newTab?: string | string[] }>();
@@ -50,18 +54,18 @@ export function MachineWorkspaceScreen({
   if (catalog.status === "loading") {
     return (
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
-        <MachineHeader title="Workspace" onBack={() => router.back()} backLabel="Back" online={null} />
-        <LoadingState label="Loading this workspace's tabs…" />
+        <MachineHeader title={t("machines.workspace.title", "Workspace")} onBack={() => router.back()} backLabel={t("machines.common.back", "Back")} online={null} />
+        <LoadingState label={t("machines.workspace.loading-tabs", "Loading this workspace's tabs…")} />
       </View>
     );
   }
   if (catalog.status === "unavailable") {
     return (
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
-        <MachineHeader title="Workspace" onBack={() => router.back()} backLabel="Back" online={null} />
+        <MachineHeader title={t("machines.workspace.title", "Workspace")} onBack={() => router.back()} backLabel={t("machines.common.back", "Back")} online={null} />
         <View style={styles.padded}>
           <Feedback message={catalog.reason} />
-          <Button label="Retry" size="sm" variant="ghost" onPress={machine.reconnect} />
+          <Button label={t("machines.common.retry", "Retry")} size="sm" variant="ghost" onPress={machine.reconnect} />
         </View>
       </View>
     );
@@ -69,11 +73,11 @@ export function MachineWorkspaceScreen({
   if (!catalog.machine.online) {
     return (
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
-        <MachineHeader title="Workspace" onBack={() => router.back()} backLabel="Back" online={false} />
+        <MachineHeader title={t("machines.workspace.title", "Workspace")} onBack={() => router.back()} backLabel={t("machines.common.back", "Back")} online={false} />
         <EmptyState
-          title="This machine is offline"
-          message="Tabs resume when the desktop reconnects."
-          actionLabel="Retry"
+          title={t("machines.common.offline-title", "This machine is offline")}
+          message={t("machines.workspace.offline-message", "Tabs resume when the desktop reconnects.")}
+          actionLabel={t("machines.common.retry", "Retry")}
           onAction={machine.reconnect}
         />
       </View>
@@ -84,11 +88,11 @@ export function MachineWorkspaceScreen({
   if (!workspace) {
     return (
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
-        <MachineHeader title="Workspace unavailable" onBack={() => router.back()} backLabel="Back" online />
+        <MachineHeader title={t("machines.workspace.unavailable-title", "Workspace unavailable")} onBack={() => router.back()} backLabel={t("machines.common.back", "Back")} online />
         <EmptyState
-          title="Workspace not found"
-          message="This live workspace is not part of that machine's catalog."
-          actionLabel="Back to machine"
+          title={t("machines.workspace.not-found-title", "Workspace not found")}
+          message={t("machines.workspace.not-found-message", "This live workspace is not part of that machine's catalog.")}
+          actionLabel={t("machines.project.back-to-machine", "Back to machine")}
           onAction={() => router.replace({ pathname: "/machine/[deviceId]", params: { deviceId } })}
         />
       </View>
@@ -103,15 +107,15 @@ export function MachineWorkspaceScreen({
   const tabs = tabsForWorkspace(catalog.catalog, workspace);
   const legacy = isLegacyCatalog(catalog.catalog);
   const unplaced = unplacedTabs(catalog.catalog, knownWorkspaceKeys(catalog.catalog));
-  const context = `${projectName ?? "Machine"} · ${workspace.name}`;
+  const context = t("machines.workspace.context", "{project} · {workspace}", { project: projectName ?? t("machines.workspace.machine", "Machine"), workspace: workspace.name });
 
   return (
     <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
       <MachineHeader
         title={workspace.name}
-        subtitle={`${projectName ?? catalog.machine.name} · ${workspaceBranchLabel(workspace)}`}
+        subtitle={t("machines.workspace.subtitle", "{project} · {branch}", { project: projectName ?? catalog.machine.name, branch: workspaceBranchLabel(workspace) })}
         onBack={() => router.back()}
-        backLabel={projectName ? `Back to ${projectName}` : "Back"}
+        backLabel={projectName ? t("machines.project.back-to", "Back to {name}", { name: projectName }) : t("machines.common.back", "Back")}
         online
       />
       <Screen maxWidth={1040} contentStyle={styles.content}>
@@ -146,10 +150,10 @@ export function MachineWorkspaceScreen({
               <View style={styles.headerRow}>
                 <AppText variant="caption" tone="textMuted" style={styles.headerLabel}>
                   {legacy
-                    ? "This machine shares a legacy catalog without tab links, so tabs are not placed here."
-                    : `${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"} in this workspace`}
+                    ? t("machines.workspace.legacy-note", "This machine shares a legacy catalog without tab links, so tabs are not placed here.")
+                    : t("machines.workspace.tab-count", "{count, plural, one {# tab} other {# tabs}} in this workspace", { count: tabs.length })}
                   {unplaced.length > 0 && !legacy
-                    ? ` · ${unplaced.length} unlinked tab${unplaced.length === 1 ? "" : "s"} not shown`
+                    ? t("machines.workspace.unlinked-count", " · {count, plural, one {# unlinked tab} other {# unlinked tabs}} not shown", { count: unplaced.length })
                     : ""}
                 </AppText>
                 <WorkspaceMenu
@@ -166,8 +170,8 @@ export function MachineWorkspaceScreen({
                 <ResourceRow
                   icon="workflow"
                   title={workspace.team.title}
-                  detail={`Coordination · ${workspace.team.lead ? "the lead works here" : workspace.team.task || "a worker's checkout"}`}
-                  accessibilityLabel={`Part of the coordination ${workspace.team.title}. Opens the coordination.`}
+                  detail={t("machines.workspace.team-detail", "Coordination · {detail}", { detail: workspace.team.lead ? t("machines.workspace.team-lead", "the lead works here") : workspace.team.task || t("machines.workspace.team-worker", "a worker's checkout") })}
+                  accessibilityLabel={t("machines.workspace.team-accessibility", "Part of the coordination {title}. Opens the coordination.", { title: workspace.team.title })}
                   onPress={() => router.push(machineCoordinationDetailPath(deviceId, workspace.team!.id))}
                 />
               ) : null}
@@ -175,8 +179,8 @@ export function MachineWorkspaceScreen({
           }
           ListEmptyComponent={
             <EmptyState
-              title="No tabs yet"
-              message="Open tabs in this workspace appear here with their real kind and agent status."
+              title={t("machines.workspace.empty-title", "No tabs yet")}
+              message={t("machines.workspace.empty-message", "Open tabs in this workspace appear here with their real kind and agent status.")}
             />
           }
         />

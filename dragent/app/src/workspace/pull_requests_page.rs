@@ -1,3 +1,4 @@
+use crate::workspace::ErrorNotice;
 use super::{view::WorkspaceView, WorkspaceAction};
 use warpui::{TypedActionView, UpdateView, ViewContext};
 
@@ -102,7 +103,11 @@ impl WorkspaceView {
     ) {
         use crate::pull_requests::Event;
         match event {
-            Event::Error(e) => self.show_error_notice("Pull requests", e.clone(), ctx),
+            Event::Error(e) => self.show_error_notice(
+                ErrorNotice::PullRequests,
+                e.clone(),
+                ctx,
+            ),
             Event::OpenUrl(url) => {
                 self.handle_action(&WorkspaceAction::OpenExternalUrl { url: url.clone() }, ctx)
             }
@@ -114,7 +119,11 @@ impl WorkspaceView {
             }
             Event::Close => self.close_pull_requests(ctx),
             Event::ConnectProvider { root, provider } => {
-                let label = format!("Sign in to {}", provider.label());
+                let label = crate::i18n::translate_fmt(
+                    "reviews.connections.sign_in",
+                    "Sign in to {provider}",
+                    &[("provider", provider.label())],
+                );
                 let command = provider.login_command().to_string();
                 let root = root.clone();
                 crate::remote_fs::ensure_stand_in(&root);
@@ -129,7 +138,7 @@ impl WorkspaceView {
             Event::ReviewSetup(review) => {
                 if self.project_start_busy {
                     self.show_error_notice(
-                        "Review setup",
+                        ErrorNotice::ReviewSetup,
                         "Wait for the current workspace to finish starting.",
                         ctx,
                     );
@@ -330,8 +339,6 @@ impl WorkspaceView {
         self.document_terminal_visible = false;
         self.project_start_visible = false;
         self.project_start_error = None;
-        self.right_panel_visible = true;
-        self.right_panel_user_closed = false;
         self.switch_workspace_work_for_tab(id, ctx);
         self.set_active_terminal_sticky_headers(true, ctx);
         self.update_active_pane(ctx);

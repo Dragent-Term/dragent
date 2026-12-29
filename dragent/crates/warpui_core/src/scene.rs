@@ -761,6 +761,18 @@ impl Scene {
     }
 
     pub fn draw_icon(&mut self, rect: RectF, asset: Arc<StaticImage>, opacity: f32, color: ColorU) {
+        self.draw_icon_without_hit_recording(rect, asset, opacity, color);
+        self.active_layer().record_hit_rect(rect);
+    }
+
+    /// For decoration drawn by the hundred, which nothing asks about.
+    pub fn draw_icon_without_hit_recording(
+        &mut self,
+        rect: RectF,
+        asset: Arc<StaticImage>,
+        opacity: f32,
+        color: ColorU,
+    ) {
         #[cfg(debug_assertions)]
         let location = self.panic_location.take();
         #[cfg(not(debug_assertions))]
@@ -774,7 +786,6 @@ impl Scene {
             opacity,
             color,
         });
-        layer.record_hit_rect(rect);
     }
 
     /// Adds a glyph that should be drawn in the scene.

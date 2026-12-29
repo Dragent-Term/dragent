@@ -263,6 +263,13 @@ impl TerminalModel {
         f(&self.core.lock())
     }
 
+    /// The shell is still starting, as a hosted terminal is told: a command
+    /// given to it now outlives its first prompt.
+    #[cfg(test)]
+    pub(crate) fn starting_for_test(&self) {
+        self.core.lock().host_shell_starting = Some("shell".into());
+    }
+
     /// Feed raw program output, as the PTY would (tests only).
     #[cfg(test)]
     pub(crate) fn feed_for_test(&self, bytes: &[u8]) {

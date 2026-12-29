@@ -302,7 +302,7 @@ impl TerminalView {
         }
         let command_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
-                "Run a command",
+                &crate::i18n::translate(crate::terminal::ids::INPUT_RUN_COMMAND, "Run a command"),
                 mono_family,
                 crate::theme::text_size(INPUT_FONT_SIZE),
                 theme.main_text(),
@@ -321,7 +321,7 @@ impl TerminalView {
             // It uses the ACTIVE theme's colors so the text follows light/dark:
             // dark text on a light (image) background, light text on a dark one.
             let mut editor = InputEditor::new(
-                "Enter your prompt, or ! to run a shell command...",
+                crate::i18n::translate_static("terminal.input.prompt-or-shell", "Enter your prompt, or ! to run a shell command..."),
                 mono_family,
                 crate::theme::text_size(INPUT_FONT_SIZE),
                 theme.main_text(),
@@ -343,7 +343,7 @@ impl TerminalView {
         });
         let feedback_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
-                "Provide feedback to agent...",
+                crate::i18n::translate_static("terminal.input.feedback", "Provide feedback to agent..."),
                 mono_family,
                 crate::theme::text_size(INPUT_FONT_SIZE),
                 theme.main_text(),
@@ -359,7 +359,7 @@ impl TerminalView {
         });
         let question_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
-                "Type your own answer…",
+                crate::i18n::translate_static("terminal.input.type-answer", "Type your own answer…"),
                 mono_family,
                 crate::theme::text_size(INPUT_FONT_SIZE),
                 theme.main_text(),
@@ -373,9 +373,10 @@ impl TerminalView {
             )
             .into_prompt()
         });
+        let agent_box = super::agent_box::new_box(theme, mono_family, ctx);
         let block_filter_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
-                "Filter output…",
+                crate::i18n::translate_static("terminal.input.filter-output", "Filter output…"),
                 mono_family,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -393,7 +394,7 @@ impl TerminalView {
         });
         let branch_diff_commit_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
-                "Commit message…",
+                crate::i18n::translate_static("terminal.input.commit-message", "Commit message…"),
                 mono_family,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -411,7 +412,7 @@ impl TerminalView {
         // how "type a name, press Enter" creates the branch.
         let new_branch_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
-                "New branch name…",
+                crate::i18n::translate_static("terminal.input.new-branch", "New branch name…"),
                 mono_family,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -426,7 +427,7 @@ impl TerminalView {
         });
         let model_search_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
-                "Search models…",
+                crate::i18n::translate_static("terminal.input.search-models", "Search models…"),
                 mono_family,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -727,7 +728,7 @@ impl TerminalView {
                             },
                         ),
                         "open_worktree_diff" => ctx.dispatch_typed_action_deferred(
-                            crate::workspace::WorkspaceAction::OpenGitWorktreeDiff,
+                            crate::workspace::WorkspaceAction::OpenGitWorktreeDiff { repo: None },
                         ),
                         "toggle_document_terminal" => ctx.dispatch_typed_action_deferred(
                             crate::workspace::WorkspaceAction::ToggleDocumentTerminal,
@@ -748,9 +749,36 @@ impl TerminalView {
                             ),
                         ),
                         other => {
-                            if let Some(relative_path) = other.strip_prefix("open_working_diff:") {
+                            if let Some(command) = other.strip_prefix("run:") {
+                                view.submit_shell_command(command, ctx);
+                            } else if let Some((id, option)) = other
+                                .strip_prefix("pick:")
+                                .and_then(|picked| picked.split_once(':'))
+                            {
+                                if let (Ok(action_id), Ok(option)) = (id.parse(), option.parse()) {
+                                    view.handle_action(
+                                        &TerminalAction::PickAgentQuestionOption { action_id, option },
+                                        ctx,
+                                    );
+                                }
+                            } else if let Some(words) = other.strip_prefix("reply:") {
+                                view.ask_words(words.to_string(), ctx);
+                            } else if let Some(at) = other.strip_prefix("click:") {
+                                // Points from the window's top left.
+                                let at = at.split_once(',').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)));
+                                if let Some((x, y)) = at {
+                                    let window = ctx.window_id();
+                                    ctx.click_soon(window, warpui::geometry::vector::vec2f(x, y));
+                                }
+                            } else if let Some(events) = super::driven::events(other) {
+                                let window = ctx.window_id();
+                                ctx.events_soon(window, events);
+                            } else if let Some(act) = other.strip_prefix("card:") {
+                                view.drive_suggestion(act, ctx);
+                            } else if let Some(relative_path) = other.strip_prefix("open_working_diff:") {
                                 ctx.dispatch_typed_action_deferred(
                                     crate::workspace::WorkspaceAction::OpenGitDiff {
+                                        repo: None,
                                         rel_path: relative_path.to_string(),
                                         staged: false,
                                     },
@@ -874,7 +902,7 @@ impl TerminalView {
         });
         ctx.subscribe_to_view(&model_search_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.model_search = text.clone();
+                view.model_search = text.to_string();
                 ctx.notify();
             }
         });
@@ -946,7 +974,9 @@ impl TerminalView {
         ctx.spawn(
             Timer::after(Duration::from_millis(0)),
             move |view, _, mut ctx| {
-                view.focus_command_editor(&mut ctx);
+                if !view.leaves_focus {
+                    view.focus_command_editor(&mut ctx);
+                }
             },
         );
 
@@ -966,6 +996,7 @@ impl TerminalView {
             remote_read_only: is_remote,
             links_open_in_system_browser: false,
             pending_shell_setup: None,
+            leaves_focus: false,
             remote_ai_tool: None,
             remote_is_host_account: false,
             remote_rich_input_closed: false,
@@ -1003,12 +1034,24 @@ impl TerminalView {
             rich_input_editor,
             feedback_editor,
             question_editor,
+            agent_box,
+            agent_box_more: Default::default(),
+            quote_bar: None,
+            highlight_end: Default::default(),
+            suggestion: None,
+            needs_account: false,
+            agent_did: Default::default(),
+            suggestion_scroll: Default::default(),
+            suggestion_turns: 0,
+            suggestion_asked_at: None,
+            suggestion_told: None,
             block_filter_editor,
             command_history: Vec::new(),
             rich_input_history_idx: None,
             command_history_idx: None,
             history_recall_prefix: None,
             previous_command: None,
+            ended_command: None,
             shell_aliases: ShellAliases::load(),
             suggest_engine: SuggestEngine::new(),
             git_repo_status,
@@ -1065,7 +1108,7 @@ impl TerminalView {
             host_recovery_actions: Vec::new(),
             host_wait: None,
             host_restart_command: None,
-            image_viewer: None,
+            agent_show: Default::default(),
             diagram_viewer: None,
             diagram_viewer_zoom: 1.0,
             diagram_horizontal_scroll: ClippedScrollStateHandle::new(),
@@ -1199,6 +1242,7 @@ impl TerminalView {
             view.pane_uuid,
             std::sync::Arc::downgrade(&view.session_core),
         );
+        view.listen_to_blocks(ctx);
         view.rebuild_height_index(ctx);
         view
     }

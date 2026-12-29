@@ -67,7 +67,11 @@ pub fn run(args: &[String]) -> Result<String, String> {
         other => {
             return Err(invalid(
                 "unknown_command",
-                format!("unknown plugins command “{other}”. Run `dragent plugins help`."),
+                crate::i18n::translate_fmt(
+                    "cli.plugins.unknown-plugins-command-other-run-dragent",
+                    "unknown plugins command “{other}”. Run `dragent plugins help`.",
+                    &[("other", other)],
+                ),
             ))
         }
     };
@@ -80,7 +84,10 @@ pub fn run(args: &[String]) -> Result<String, String> {
 
 fn invalid(code: &str, message: impl Into<String>) -> String {
     Failure::new(Status::InvalidInput, code, message)
-        .next("`dragent plugins help` shows the commands.")
+        .next(crate::i18n::translate(
+            "cli.plugins.dragent-plugins-help-shows-the-commands",
+            "`dragent plugins help` shows the commands.",
+        ))
         .encode()
 }
 
@@ -122,9 +129,16 @@ fn installed<'a>(record: &'a Record, id: &str) -> Result<&'a InstalledPlugin, St
         Failure::new(
             Status::InvalidTarget,
             "not_installed",
-            format!("No plugin “{id}” is installed."),
+            crate::i18n::translate_fmt(
+                "cli.plugins.no-plugin-id-is-installed",
+                "No plugin “{id}” is installed.",
+                &[("id", id)],
+            ),
         )
-        .next("`dragent plugins list` shows what's installed.")
+        .next(crate::i18n::translate(
+            "cli.plugins.dragent-plugins-list-shows-what-s-installed",
+            "`dragent plugins list` shows what's installed.",
+        ))
         .encode()
     })
 }
@@ -133,7 +147,10 @@ fn id_argument(flags: &Flags) -> Result<String, String> {
     flags
         .argument(0)
         .map(str::to_string)
-        .ok_or_else(|| invalid("missing_argument", "name the plugin by its id"))
+        .ok_or_else(|| invalid("missing_argument", crate::i18n::translate(
+                "cli.plugins.name-the-plugin-by-its-id",
+                "name the plugin by its id",
+            )))
 }
 
 /// Names a plugin may not place skills under: Dragent's own, and those
@@ -178,7 +195,13 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
-        .map_err(|error| format!("couldn't run git: {error}"))?;
+        .map_err(|error| {
+            crate::i18n::translate_fmt(
+                "cli.plugins.couldn-t-run-git-error",
+                "couldn't run git: {error}",
+                &[("error", &error.to_string())],
+            )
+        })?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
     } else {
@@ -209,9 +232,16 @@ fn fetch(source: &str, reference: Option<&str>) -> Result<Fetched, String> {
             Failure::new(
                 Status::Unavailable,
                 "fetch_failed",
-                format!("Couldn't get {source}: {error}"),
+                crate::i18n::translate_fmt(
+                    "cli.plugins.couldn-t-get-source-error",
+                    "Couldn't get {source}: {error}",
+                    &[("source", source), ("error", &error)],
+                ),
             )
-            .next("Check the address (and --ref), and that git can reach it.")
+            .next(crate::i18n::translate(
+                "cli.plugins.check-the-address-and-ref-and-that-git-can-",
+                "Check the address (and --ref), and that git can reach it.",
+            ))
             .encode()
         })?;
         fetched.source.commit = git(&fetched.dir, &["rev-parse", "HEAD"]).ok();
@@ -221,9 +251,10 @@ fn fetch(source: &str, reference: Option<&str>) -> Result<Fetched, String> {
     if !dir.is_dir() {
         return Err(invalid(
             "no_such_source",
-            format!(
-                "{} isn't a folder or a git repository address.",
-                dir.display()
+            crate::i18n::translate_fmt(
+                "cli.plugins.display-isn-t-a-folder-or-a-git-repositor",
+                "{display} isn't a folder or a git repository address.",
+                &[("display", &dir.display().to_string())],
             ),
         ));
     }
@@ -243,7 +274,10 @@ fn read_package(fetched: &Fetched) -> Result<(Manifest, Inspection), String> {
     let refuse = |error: String| {
         Failure::new(Status::InvalidInput, "invalid_package", error)
             .next(
+                crate::i18n::translate(
+                "cli.plugins.fix-the-package-s-dragent-plugin-json-or-ask",
                 "Fix the package's dragent-plugin.json (or ask its author); nothing was installed.",
+            ),
             )
             .encode()
     };
@@ -324,9 +358,10 @@ fn revoke_offline(names: &[String]) -> Result<(), String> {
         return Ok(());
     };
     let mut value: Value = serde_json::from_str(&text).map_err(|_| {
-        format!(
-            "{} isn't readable, so approvals weren't withdrawn",
-            path.display()
+        crate::i18n::translate_fmt(
+            "cli.plugins.display-isn-t-readable-so-approvals-weren-t",
+            "{display} isn't readable, so approvals weren't withdrawn",
+            &[("display", &path.display().to_string())],
         )
     })?;
     if let Some(consents) = value
@@ -397,12 +432,16 @@ fn refuse_taken(taken: &[String]) -> Result<(), String> {
     Err(Failure::new(
         Status::InvalidInput,
         "server_name_taken",
-        format!(
-            "Settings → MCP already has a server named {}: adding this would take it over.",
-            taken.join(", ")
+        crate::i18n::translate_fmt(
+            "cli.plugins.settings-mcp-already-has-a-server-named-name",
+            "Settings → MCP already has a server named {names}: adding this would take it over.",
+            &[("names", &taken.join(", "))],
         ),
     )
-    .next("Ask the person whether to rename or remove that server first; nothing was installed.")
+    .next(crate::i18n::translate(
+        "cli.plugins.ask-the-person-whether-to-rename-or-remove-tha",
+        "Ask the person whether to rename or remove that server first; nothing was installed.",
+    ))
     .encode())
 }
 
@@ -411,7 +450,10 @@ fn refuse_taken(taken: &[String]) -> Result<(), String> {
 fn inspect(flags: &Flags) -> Result<Value, String> {
     let source = flags
         .argument(0)
-        .ok_or_else(|| invalid("missing_argument", "name a folder or repository to inspect"))?;
+        .ok_or_else(|| invalid("missing_argument", crate::i18n::translate(
+                "cli.plugins.name-a-folder-or-repository-to-inspect",
+                "name a folder or repository to inspect",
+            )))?;
     let fetched = fetch(source, flags.value("ref"))?;
     let (manifest, inspection) = read_package(&fetched)?;
     let record = load()?;
@@ -440,14 +482,20 @@ fn inspect(flags: &Flags) -> Result<Value, String> {
         "installed_version": record.get(&manifest.id).map(|plugin| plugin.version.clone()),
         "skill_names_taken": collisions,
         "server_names_taken": servers_taken,
-        "note": "Nothing from the package ran. Installing adds its servers switched off: the person decides whether they run.",
+        "note": crate::i18n::translate(
+        "cli.plugins.nothing-from-the-package-ran-installing-adds-i",
+        "Nothing from the package ran. Installing adds its servers switched off: the person decides whether they run.",
+    ),
     }))
 }
 
 fn install(flags: &Flags) -> Result<Value, String> {
     let source = flags
         .argument(0)
-        .ok_or_else(|| invalid("missing_argument", "name a folder or repository to install"))?;
+        .ok_or_else(|| invalid("missing_argument", crate::i18n::translate(
+                "cli.plugins.name-a-folder-or-repository-to-install",
+                "name a folder or repository to install",
+            )))?;
     let fetched = fetch(source, flags.value("ref"))?;
     let (manifest, inspection) = read_package(&fetched)?;
     let mut record = load()?;
@@ -455,11 +503,16 @@ fn install(flags: &Flags) -> Result<Value, String> {
         return Err(Failure::new(
             Status::InvalidInput,
             "already_installed",
-            format!("{} is already installed.", manifest.id),
+            crate::i18n::translate_fmt(
+                "cli.plugins.id-is-already-installed",
+                "{id} is already installed.",
+                &[("id", &manifest.id)],
+            ),
         )
-        .next(format!(
-            "`dragent plugins update {}` brings a new version.",
-            manifest.id
+        .next(crate::i18n::translate_fmt(
+            "cli.plugins.dragent-plugins-update-id-brings-a-new-version",
+            "`dragent plugins update {id}` brings a new version.",
+            &[("id", &manifest.id)],
         ))
         .encode());
     }
@@ -493,9 +546,11 @@ fn install(flags: &Flags) -> Result<Value, String> {
     };
     let applied = apply(entries, Vec::new(), Vec::new());
     if let Err(error) = &applied {
-        plugin
-            .unfinished
-            .push(format!("servers not added: {error}"));
+        plugin.unfinished.push(crate::i18n::translate_fmt(
+            "cli.plugins.servers-not-added-error",
+            "servers not added: {error}",
+            &[("error", &error.to_string())],
+        ));
     }
     record.put(plugin);
     record.save(&store())?;
@@ -503,9 +558,17 @@ fn install(flags: &Flags) -> Result<Value, String> {
         return Err(Failure::new(
             Status::Partial,
             "servers_not_added",
-            format!("{} is installed and its skills are in place, but its servers weren't added: {error}", manifest.id),
+            crate::i18n::translate_fmt(
+                "cli.plugins.id-is-installed-and-its-skills-are-in-place",
+                "{id} is installed and its skills are in place, but its servers weren't added: {error}",
+                &[("id", &manifest.id), ("error", &error.to_string())],
+            ),
         )
-        .next(format!("`dragent plugins sync` tries again; `dragent plugins status {}`.", manifest.id))
+        .next(crate::i18n::translate_fmt(
+            "cli.plugins.dragent-plugins-sync-tries-again-dragent-plu",
+            "`dragent plugins sync` tries again; `dragent plugins status {id}`.",
+            &[("id", &manifest.id)],
+        ))
         .encode());
     }
     Ok(json!({
@@ -526,7 +589,10 @@ fn install(flags: &Flags) -> Result<Value, String> {
             "secrets": server.secrets,
             "on": false,
         })).collect::<Vec<_>>(),
-        "next": "The person fills in its secrets, turns its servers on in Settings → MCP and approves their tools there; then `dragent plugins status` shows each step.",
+        "next": crate::i18n::translate(
+        "cli.plugins.the-person-fills-in-its-secrets-turns-its-serve",
+        "The person fills in its secrets, turns its servers on in Settings → MCP and approves their tools there; then `dragent plugins status` shows each step.",
+    ),
     }))
 }
 
@@ -585,7 +651,10 @@ fn server_states(names: &[String]) -> Vec<Value> {
                 "missing_settings": entry
                     .map(|entry| entry.env.iter().filter(|(_, value)| value.is_empty()).map(|(key, _)| key.clone()).collect::<Vec<_>>())
                     .unwrap_or_default(),
-                "note": "Dragent isn't open: whether it connects isn't known.",
+                "note": crate::i18n::translate(
+                "cli.plugins.dragent-isn-t-open-whether-it-connects-isn",
+                "Dragent isn't open: whether it connects isn't known.",
+            ),
             })
         })
         .collect()
@@ -665,7 +734,10 @@ fn plugin_status(plugin: &InstalledPlugin) -> Value {
         "skills": skills,
         "accounts": accounts,
         "unfinished": plugin.unfinished,
-        "call_checked": "Run `dragent plugins check ID --tool NAME` with a read-only tool to prove a call works.",
+        "call_checked": crate::i18n::translate(
+            "cli.plugins.run-dragent-plugins-check-id-tool-name-with-a",
+            "Run `dragent plugins check ID --tool NAME` with a read-only tool to prove a call works.",
+        ),
     })
 }
 
@@ -689,7 +761,10 @@ fn check(flags: &Flags) -> Result<Value, String> {
     let tool = flags.value("tool").ok_or_else(|| {
         invalid(
             "missing_argument",
-            "name the tool to call with --tool (pick one that only reads)",
+            crate::i18n::translate(
+                "cli.plugins.name-the-tool-to-call-with-tool-pick-one-t",
+                "name the tool to call with --tool (pick one that only reads)",
+            ),
         )
     })?;
     let server = match flags.value("server") {
@@ -700,14 +775,21 @@ fn check(flags: &Flags) -> Result<Value, String> {
         None => {
             return Err(invalid(
                 "missing_argument",
-                format!(
-                    "{id} has several servers: name one with --server ({})",
-                    manifest
-                        .servers
-                        .keys()
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                crate::i18n::translate_fmt(
+                    "cli.plugins.id-has-several-servers-name-one-with-serve",
+                    "{id} has several servers: name one with --server ({servers})",
+                    &[
+                        ("id", &id),
+                        (
+                            "servers",
+                            &manifest
+                                .servers
+                                .keys()
+                                .cloned()
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                        ),
+                    ],
                 ),
             ))
         }
@@ -716,21 +798,34 @@ fn check(flags: &Flags) -> Result<Value, String> {
     if !plugin.accounts.iter().any(|known| known == account) {
         return Err(invalid(
             "unknown_account",
-            format!("{id} has no account “{account}”."),
+            crate::i18n::translate_fmt(
+                "cli.plugins.id-has-no-account-account",
+                "{id} has no account “{account}”.",
+                &[("id", &id), ("account", account)],
+            ),
         ));
     }
     let arguments: Value = match flags.value("args") {
         Some(text) => serde_json::from_str(text)
-            .map_err(|_| invalid("invalid_args", "--args takes a JSON object"))?,
+            .map_err(|_| invalid("invalid_args", crate::i18n::translate(
+                    "cli.plugins.args-takes-a-json-object",
+                    "--args takes a JSON object",
+                )))?,
         None => json!({}),
     };
     if !instance::app_running() {
         return Err(Failure::new(
             Status::Unavailable,
             "app_not_open",
-            "Calling a tool needs Dragent open: it runs the servers.",
+            crate::i18n::translate(
+                "cli.plugins.calling-a-tool-needs-dragent-open-it-runs-t",
+                "Calling a tool needs Dragent open: it runs the servers.",
+            ),
         )
-        .next("Ask the person to open Dragent.")
+        .next(crate::i18n::translate(
+            "cli.plugins.ask-the-person-to-open-dragent",
+            "Ask the person to open Dragent.",
+        ))
         .encode());
     }
     let entry = servers::entry_name(&id, &server, account);
@@ -746,7 +841,10 @@ fn check(flags: &Flags) -> Result<Value, String> {
         Failure::new(
             Status::Timeout,
             "no_answer",
-            "The tool didn't answer within a minute.",
+            crate::i18n::translate(
+                "cli.plugins.the-tool-didn-t-answer-within-a-minute",
+                "The tool didn't answer within a minute.",
+            ),
         )
         .encode()
     })?;
@@ -775,7 +873,11 @@ fn update(flags: &Flags) -> Result<Value, String> {
     if manifest.id != id {
         return Err(invalid(
             "wrong_package",
-            format!("That package is “{}”, not {id}.", manifest.id),
+            crate::i18n::translate_fmt(
+                "cli.plugins.that-package-is-manifest-id-not-id",
+                "That package is “{manifest}”, not {id}.",
+                &[("manifest", &manifest.id), ("id", &id)],
+            ),
         ));
     }
     let path = package::copy_into(&store(), &fetched.dir, &manifest)?;
@@ -816,7 +918,11 @@ fn update(flags: &Flags) -> Result<Value, String> {
     if let Err(error) = &applied {
         plugin
             .unfinished
-            .push(format!("servers not updated: {error}"));
+            .push(crate::i18n::translate_fmt(
+            "cli.plugins.servers-not-updated-error",
+            "servers not updated: {error}",
+            &[("error", &error.to_string())],
+        ));
     }
     record.put(plugin);
     record.save(&store())?;
@@ -824,9 +930,16 @@ fn update(flags: &Flags) -> Result<Value, String> {
         Failure::new(
             Status::Partial,
             "servers_not_updated",
-            format!("{id} is updated but its servers weren't: {error}"),
+            crate::i18n::translate_fmt(
+                "cli.plugins.id-is-updated-but-its-servers-weren-t-erro",
+                "{id} is updated but its servers weren't: {error}",
+                &[("id", &id), ("error", &error.to_string())],
+            ),
         )
-        .next("`dragent plugins sync` tries again.")
+        .next(crate::i18n::translate(
+            "cli.plugins.dragent-plugins-sync-tries-again",
+            "`dragent plugins sync` tries again.",
+        ))
         .encode()
     })?;
     Ok(json!({
@@ -836,7 +949,13 @@ fn update(flags: &Flags) -> Result<Value, String> {
         "skills": skill_report,
         "switched_off_and_unapproved": revoke,
         "removed_servers": gone,
-        "note": if revoke.is_empty() { "No server's program changed." } else { "These servers now run something different: the person turns them on and approves them again." },
+        "note": if revoke.is_empty() { crate::i18n::translate(
+            "cli.plugins.no-server-s-program-changed",
+            "No server's program changed.",
+        ) } else { crate::i18n::translate(
+            "cli.plugins.these-servers-now-run-something-different-the",
+            "These servers now run something different: the person turns them on and approves them again.",
+        ) },
     }))
 }
 
@@ -879,9 +998,15 @@ fn switch(flags: &Flags, on: bool) -> Result<Value, String> {
         "enabled": on,
         "skills": report,
         "note": if on {
-            "Its skills are back. Its servers stay as they are: the person turns them on in Settings → MCP."
+            crate::i18n::translate(
+            "cli.plugins.its-skills-are-back-its-servers-stay-as-they",
+            "Its skills are back. Its servers stay as they are: the person turns them on in Settings → MCP.",
+        )
         } else {
-            "Its skills are out and its servers off; its credentials and settings stay."
+            crate::i18n::translate(
+            "cli.plugins.its-skills-are-out-and-its-servers-off-its-cr",
+            "Its skills are out and its servers off; its credentials and settings stay.",
+        )
         },
     }))
 }
@@ -893,7 +1018,10 @@ fn accounts(flags: &Flags) -> Result<Value, String> {
         .ok_or_else(|| {
             invalid(
                 "missing_argument",
-                "usage: dragent plugins accounts add|remove ID NAME",
+                crate::i18n::translate(
+                    "cli.plugins.usage-dragent-plugins-accounts-add-remove-i",
+                    "usage: dragent plugins accounts add|remove ID NAME",
+                ),
             )
         })?
         .to_string();
@@ -909,7 +1037,10 @@ fn accounts(flags: &Flags) -> Result<Value, String> {
     if !servers::valid_account(&account) {
         return Err(invalid(
             "invalid_account",
-            "an account name is 1–20 lowercase letters, digits and hyphens",
+            crate::i18n::translate(
+                "cli.plugins.an-account-name-is-1-20-lowercase-letters-di",
+                "an account name is 1–20 lowercase letters, digits and hyphens",
+            ),
         ));
     }
     let mut record = load()?;
@@ -921,7 +1052,11 @@ fn accounts(flags: &Flags) -> Result<Value, String> {
             if plugin.accounts.contains(&account) {
                 return Err(invalid(
                     "account_exists",
-                    format!("{id} already has the account {account}"),
+                    crate::i18n::translate_fmt(
+                        "cli.plugins.id-already-has-the-account-account",
+                        "{id} already has the account {account}",
+                        &[("id", &id), ("account", &account)],
+                    ),
                 ));
             }
             refuse_taken(&names_taken(&planned))?;
@@ -933,13 +1068,20 @@ fn accounts(flags: &Flags) -> Result<Value, String> {
             if account == "default" {
                 return Err(invalid(
                     "default_account",
-                    "the default account goes with the plugin (`dragent plugins remove`)",
+                    crate::i18n::translate(
+                        "cli.plugins.the-default-account-goes-with-the-plugin-d",
+                        "the default account goes with the plugin (`dragent plugins remove`)",
+                    ),
                 ));
             }
             if !plugin.accounts.contains(&account) {
                 return Err(invalid(
                     "unknown_account",
-                    format!("{id} has no account {account}"),
+                    crate::i18n::translate_fmt(
+                        "cli.plugins.id-has-no-account-account-2",
+                        "{id} has no account {account}",
+                        &[("id", &id), ("account", &account)],
+                    ),
                 ));
             }
             apply(
@@ -964,9 +1106,15 @@ fn accounts(flags: &Flags) -> Result<Value, String> {
         "action": action,
         "server_entries": planned.iter().map(|plan| plan.entry.clone()).collect::<Vec<_>>(),
         "note": if action == "add" {
-            "Its servers are added switched off: the person fills in this account's secrets, turns them on and approves them."
+            crate::i18n::translate(
+            "cli.plugins.its-servers-are-added-switched-off-the-person",
+            "Its servers are added switched off: the person fills in this account's secrets, turns them on and approves them.",
+        )
         } else {
-            "Its servers' entries, tokens and approvals are gone."
+            crate::i18n::translate(
+            "cli.plugins.its-servers-entries-tokens-and-approvals-are",
+            "Its servers' entries, tokens and approvals are gone.",
+        )
         },
     }))
 }
@@ -979,14 +1127,19 @@ fn remove(flags: &Flags) -> Result<Value, String> {
     let entries = plugin.server_entries();
     let mut unfinished = Vec::new();
     if let Err(error) = apply(Vec::new(), entries.clone(), Vec::new()) {
-        unfinished.push(format!(
-            "server entries not removed ({}): {error}",
-            entries.join(", ")
+        unfinished.push(crate::i18n::translate_fmt(
+            "cli.plugins.server-entries-not-removed-names-error",
+            "server entries not removed ({names}): {error}",
+            &[("names", &entries.join(", ")), ("error", &error.to_string())],
         ));
     }
     if let Err(error) = std::fs::remove_dir_all(store().join("packages").join(&id)) {
         if error.kind() != std::io::ErrorKind::NotFound {
-            unfinished.push(format!("package folder not removed: {error}"));
+            unfinished.push(crate::i18n::translate_fmt(
+                "cli.plugins.package-folder-not-removed-error",
+                "package folder not removed: {error}",
+                &[("error", &error.to_string())],
+            ));
         }
     }
     if unfinished.is_empty() {
@@ -1003,16 +1156,27 @@ fn remove(flags: &Flags) -> Result<Value, String> {
         return Err(Failure::new(
             Status::Partial,
             "remove_incomplete",
-            format!("{id} is partly removed: {}", unfinished.join("; ")),
+            crate::i18n::translate_fmt(
+                "cli.plugins.id-is-partly-removed-reasons",
+                "{id} is partly removed: {reasons}",
+                &[("id", &id), ("reasons", &unfinished.join("; "))],
+            ),
         )
-        .next(format!("`dragent plugins remove {id}` again once that's fixed; `dragent plugins status {id}` shows what's left."))
+        .next(crate::i18n::translate_fmt(
+            "cli.plugins.dragent-plugins-remove-id-again-once-that-s-fi",
+            "`dragent plugins remove {id}` again once that's fixed; `dragent plugins status {id}` shows what's left.",
+            &[("id", &id)],
+        ))
         .encode());
     }
     Ok(json!({
         "removed": id,
         "skills": report,
         "server_entries_removed": entries,
-        "note": "Files you changed in its skills were kept (skills.kept).",
+        "note": crate::i18n::translate(
+        "cli.plugins.files-you-changed-in-its-skills-were-kept-ski",
+        "Files you changed in its skills were kept (skills.kept).",
+    ),
     }))
 }
 
@@ -1022,7 +1186,10 @@ fn sync() -> Result<Value, String> {
     let mut done = Vec::new();
     for mut plugin in record.plugins.clone() {
         let Ok(manifest) = Manifest::read(&plugin.path) else {
-            done.push(json!({ "plugin": plugin.id, "problem": "its package is missing: install it again" }));
+            done.push(json!({ "plugin": plugin.id, "problem": crate::i18n::translate(
+                "cli.plugins.its-package-is-missing-install-it-again",
+                "its package is missing: install it again",
+            ) }));
             continue;
         };
         let report = if plugin.enabled {

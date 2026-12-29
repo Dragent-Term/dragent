@@ -183,6 +183,13 @@ impl Scrollback {
         self.tree.summary().row_count
     }
 
+    /// Oldest rows held past the cap until the next batch is evicted (see
+    /// [`Self::push`]). Something that shows the history leaves them out, or
+    /// its length would swing back and forth while output pours in.
+    pub fn overshoot(&self) -> usize {
+        self.len().saturating_sub(self.capacity())
+    }
+
     pub fn is_empty(&self) -> bool {
         self.tree.is_empty()
     }

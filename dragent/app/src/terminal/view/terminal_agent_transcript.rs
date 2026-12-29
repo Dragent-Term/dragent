@@ -66,10 +66,11 @@ impl TerminalView {
                 crate::chat::dragent::waiting_on_you(&blocks),
             );
             let ui = crate::fonts::ui_role(self.mono_family);
+            let several_people = crate::chat::in_terminal::several_people(&blocks);
             let extras = |id: &str| -> Option<Box<dyn Element>> {
                 let id: usize = id.parse().ok()?;
                 let block = blocks.iter().find(|b| b.id == id)?;
-                you_extras(block, checkpoints.contains(&id), &context, theme, ui)
+                you_extras(block, checkpoints.contains(&id), several_people, &context, theme, ui)
             };
             let empty_open = std::collections::HashSet::new();
             let view = crate::chat::view::ChatView {
@@ -134,24 +135,34 @@ impl TerminalView {
 
 /// Under one of your messages: the restore button when its checkpoint can
 /// still be restored, and the names of what you attached.
-fn you_extras(
+pub(crate) fn you_extras(
     block: &crate::agent::controller::block::AgentBlock,
     restorable: bool,
+    several_people: bool,
     ctx: &crate::terminal::render::BlockRenderContext<'_>,
     theme: crate::theme::Theme,
     ui: warpui::fonts::FamilyId,
 ) -> Option<Box<dyn Element>> {
     use crate::terminal::view::actions::TerminalAction;
     use warpui::elements::{Hoverable, SavePosition};
-    let AgentBlockKind::UserQuery { attachments, .. } = &block.kind else {
+    let AgentBlockKind::UserQuery { attachments, author, .. } = &block.kind else {
         return None;
     };
-    if !restorable && attachments.is_empty() {
+    let author = author.as_ref().filter(|_| several_people);
+    if !restorable && attachments.is_empty() && author.is_none() {
         return None;
     }
     let mut row = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(6.0);
+    // Someone else in a shared terminal.
+    if let Some(author) = author {
+        row = row.with_child(
+            Text::new(author.display_name.clone(), ui, crate::theme::type_scale::small())
+                .with_color(theme.sub_text())
+                .finish(),
+        );
+    }
     for attachment in attachments {
         row = row.with_child(
             Container::new(

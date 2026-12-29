@@ -32,7 +32,7 @@ impl LeftPanelView {
         //   InputEditor → LeftPanelView → WorkspaceView
         let sidebar_search_editor = ctx.add_typed_action_view(|ctx| {
             crate::workspace::InputEditor::new(
-                "Search tabs...",
+                &crate::i18n::translate("workspace.left_panel.search-tabs", "Search tabs..."),
                 ui_font,
                 crate::theme::type_scale::small(),
                 theme.main_text(),
@@ -45,9 +45,10 @@ impl LeftPanelView {
         });
         let sidebar_rename_editor = ctx.add_typed_action_view(|ctx| {
             crate::workspace::InputEditor::new(
-                "Rename Tab…",
+                &crate::i18n::translate("workspace.left_panel.rename-tab", "Rename Tab…"),
                 ui_font,
-                crate::theme::type_scale::large(),
+                // The size of the titles it stands in for.
+                crate::theme::text_size(13.0),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -94,11 +95,7 @@ impl LeftPanelView {
             collapsed_project_groups: HashSet::new(),
             collapsed_workspace_groups: HashSet::new(),
             coordination: Vec::new(),
-            collapsed_coordination: HashSet::new(),
-            pinned_coordination: Vec::new(),
-            coordination_order: Vec::new(),
-            coordination_member_order: HashMap::new(),
-            coordination_drag_states: RefCell::new(HashMap::new()),
+            without_rows: Default::default(),
             workspace_group_drag_states: RefCell::new(HashMap::new()),
             project_child_order: HashMap::new(),
             sidebar_drag_preview: None,
@@ -108,6 +105,10 @@ impl LeftPanelView {
             project_order: Vec::new(),
             pinned_project_roots: Vec::new(),
             pinned_workspace_roots: Vec::new(),
+            chats: Default::default(),
+            chats_folded: false,
+            chats_state: Default::default(),
+            custom_agents: Vec::new(),
             projects_collapsed: false,
             hidden_projects_collapsed: true,
             projects_search_expanded: false,
@@ -206,7 +207,11 @@ impl LeftPanelView {
                                 (Some(_), true) if in_review => activity_seen(pane),
                                 _ => None,
                             };
-                            (pane, (event, seen, known, reply))
+                            let now = event
+                                .as_ref()
+                                .map(|event| dragent_host::agent_sessions::step::now(pane, event))
+                                .unwrap_or_default();
+                            (pane, (event, seen, known, reply, now))
                         })
                         .collect();
                     let _ = tx.send(events);
@@ -230,13 +235,18 @@ impl LeftPanelView {
                                 if !agent.cli {
                                     continue;
                                 }
-                                let (event, seen, known_before, reply) =
+                                let (event, seen, known_before, reply, now) =
                                     events.get(&agent.pane_id).map_or(
-                                        (None, None, false, None),
-                                        |(event, seen, known, reply)| {
-                                            (event.as_ref(), *seen, *known, reply.as_deref())
+                                        (None, None, false, None, Default::default()),
+                                        |(event, seen, known, reply, now)| {
+                                            let reply = reply.as_deref();
+                                            (event.as_ref(), *seen, *known, reply, now.clone())
                                         },
                                     );
+                                if agent.now.now != now {
+                                    agent.now.now = now;
+                                    changed = true;
+                                }
                                 let mut new_event = false;
                                 if let Some(event) = event {
                                     let stamp =
@@ -266,7 +276,7 @@ impl LeftPanelView {
                                             _ => crate::notifications::Kind::AgentFinished,
                                         };
                                         let agent_name =
-                                            agent.tool.map(|tool| tool.label()).unwrap_or("Agent");
+                                            agent.tool.map(|tool| tool.label()).unwrap_or_else(|| crate::i18n::translate_static("workspace.action_menus.agent", "Agent"));
                                         let (title, body) = crate::notifications::agent_alert(
                                             agent_name, &tab.label, kind, reply,
                                         );
@@ -341,10 +351,17 @@ impl LeftPanelView {
                             !runtime.read(ctx, |runtime, _| runtime.is_run_pane(&pane.to_string()))
                         });
                         // A team's workers report to its lead; only what needs
-                        // the person (an approval) or went wrong reaches them.
+                        // the person (an approval) or went wrong reaches them. A lead
+                        // at rest while they work hasn't finished either.
                         notifications.retain(|(pane, kind, ..)| {
                             *kind != crate::notifications::Kind::AgentFinished
-                                || !crate::teams::is_worker(&pane.to_string())
+                                || !crate::teams::ends_quietly(&pane.to_string())
+                        });
+                        // An approval its lead gives reaches the person only
+                        // when the lead leaves it.
+                        notifications.retain(|(pane, kind, ..)| {
+                            *kind != crate::notifications::Kind::AgentNeedsYou
+                                || !crate::teams::prompts::lead_has(&pane.to_string())
                         });
                     }
                     // A finish the person watched happen (Dragent in front,
@@ -405,7 +422,7 @@ impl View for LeftPanelView {
             // Should not normally happen — LeftPanelView is a container, not a
             // leaf.  As a safe fallback redirect focus to the appropriate editor.
             match self.sidebar_focus {
-                SidebarFocus::Rename(_) => {
+                SidebarFocus::Rename(_) | SidebarFocus::RenameChat(_) => {
                     ctx.focus(&self.sidebar_rename_editor);
                 }
                 _ => {
@@ -456,11 +473,7 @@ impl View for LeftPanelView {
                 collapsed_project_groups: &self.collapsed_project_groups,
                 collapsed_workspace_groups: &self.collapsed_workspace_groups,
                 coordination: &self.coordination,
-                collapsed_coordination: &self.collapsed_coordination,
-                pinned_coordination: &self.pinned_coordination,
-                coordination_order: &self.coordination_order,
-                coordination_member_order: &self.coordination_member_order,
-                coordination_drag_states: &self.coordination_drag_states,
+                without_rows: &self.without_rows,
                 project_child_order: &self.project_child_order,
                 workspace_group_drag_states: &self.workspace_group_drag_states,
                 drag_preview: self.sidebar_drag_preview.as_ref(),
@@ -468,6 +481,10 @@ impl View for LeftPanelView {
                 project_drag_states: &self.project_drag_states,
                 project_drag_preview: self.project_drag_preview.as_ref(),
                 pinned_workspace_roots: &self.pinned_workspace_roots,
+                chats: &self.chats,
+                chats_folded: self.chats_folded,
+                chats_state: &self.chats_state,
+                custom_agents: &self.custom_agents,
                 projects_collapsed: self.projects_collapsed,
                 hidden_projects_collapsed: self.hidden_projects_collapsed,
                 projects_search_expanded: self.projects_search_expanded,
@@ -517,16 +534,6 @@ impl TypedActionView for LeftPanelView {
                 }
                 ctx.notify();
             }
-            LeftPanelAction::ToggleCoordinationGroup { team_id } => {
-                if !self.collapsed_coordination.remove(team_id) {
-                    self.collapsed_coordination.insert(team_id.clone());
-                }
-                ctx.notify();
-            }
-            LeftPanelAction::TogglePinCoordinationGroup { team_id } => {
-                Self::toggle_pin(&mut self.pinned_coordination, team_id);
-                ctx.notify();
-            }
             LeftPanelAction::CommitSubgroupDrop {
                 project_key,
                 source,
@@ -534,14 +541,8 @@ impl TypedActionView for LeftPanelView {
             } => {
                 if source != target {
                     // The project's blocks in their current order:
-                    // coordination groups, then ungrouped, then folders.
-                    let mut order: Vec<String> = self
-                        .coordination
-                        .iter()
-                        .filter(|group| group.project_key.as_deref() == Some(project_key.as_str()))
-                        .map(|group| format!("coord:{}", group.team_id))
-                        .collect();
-                    order.push("ungrouped".to_string());
+                    // ungrouped, then folders.
+                    let mut order = vec!["ungrouped".to_string()];
                     if let Some(project) = self
                         .projects
                         .iter()
@@ -579,31 +580,6 @@ impl TypedActionView for LeftPanelView {
                             );
                         }
                     }
-                }
-                ctx.notify();
-            }
-            LeftPanelAction::CommitCoordinationMemberDrop {
-                team_id,
-                source_tab_id,
-                target_tab_id,
-            } => {
-                let mut order: Vec<usize> = self
-                    .coordination_member_order
-                    .get(team_id)
-                    .cloned()
-                    .unwrap_or_default();
-                if order.is_empty() {
-                    if let Some(group) = self
-                        .coordination
-                        .iter()
-                        .find(|group| &group.team_id == team_id)
-                    {
-                        order = group.members.iter().map(|member| member.tab_id).collect();
-                    }
-                }
-                if move_onto(&mut order, source_tab_id, target_tab_id) {
-                    self.coordination_member_order
-                        .insert(team_id.clone(), order);
                 }
                 ctx.notify();
             }
@@ -738,6 +714,7 @@ impl TypedActionView for LeftPanelView {
                 ctx.notify();
                 ctx.emit(LeftPanelEvent::PreferencesChanged);
             }
+            LeftPanelAction::Chats(action) => self.handle_chats_action(action, ctx),
             LeftPanelAction::SetMachineFilter(filter) => {
                 if self.machine_filter != *filter {
                     self.machine_filter = filter.clone();

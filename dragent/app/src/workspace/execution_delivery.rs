@@ -32,22 +32,29 @@ pub(crate) fn validate_runtime_submission_scope(
 ) -> Result<WorkItemId, String> {
     if pending {
         return Err(
-            "Workspace state is being committed; this command was not submitted. Retry shortly."
-                .into(),
+            crate::i18n::translate("workspace.execution_delivery.state-being-committed", "Workspace state is being committed; this command was not submitted. Retry shortly."),
         );
     }
-    let submitted_work_item_id = command_work_item_ids
-        .first()
-        .copied()
-        .ok_or_else(|| "No workspace command was provided.".to_string())?;
+    let submitted_work_item_id = command_work_item_ids.first().copied().ok_or_else(|| {
+        crate::i18n::translate(
+            "workspace.execution_delivery.no-workspace-command-was-provided",
+            "No workspace command was provided.",
+        )
+    })?;
     if command_work_item_ids
         .iter()
         .any(|work_item_id| *work_item_id != submitted_work_item_id)
     {
-        return Err("A runtime command batch cannot cross work items.".into());
+        return Err(crate::i18n::translate(
+            "workspace.execution_delivery.a-runtime-command-batch-cannot-cross-work-items",
+            "A runtime command batch cannot cross work items.",
+        ));
     }
     if submitted_work_item_id != active_work_item_id {
-        return Err("The target work item is no longer active; switch back and retry.".into());
+        return Err(crate::i18n::translate(
+            "workspace.execution_delivery.the-target-work-item-is-no-longer-active-switch",
+            "The target work item is no longer active; switch back and retry.",
+        ));
     }
     Ok(submitted_work_item_id)
 }
@@ -112,6 +119,8 @@ mod runtime_submission_tests {
 
     #[test]
     fn in_flight_submission_is_explicitly_retryable() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_active_locale_for_test("en");
         let work_item_id = WorkItemId::new();
         let error = validate_runtime_submission_scope(true, work_item_id, &[work_item_id])
             .expect_err("an in-flight mutation must reject another submission");
@@ -121,6 +130,8 @@ mod runtime_submission_tests {
 
     #[test]
     fn submission_scope_rejects_cross_work_and_stale_tabs() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_active_locale_for_test("en");
         let active = WorkItemId::new();
         let other = WorkItemId::new();
         assert!(

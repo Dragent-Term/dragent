@@ -1056,6 +1056,43 @@ pub(crate) fn run_here(
     })
 }
 
+/// A picture of the window in front, Dragent's own left out, as a PNG at
+/// `path`; the name of its app. For the person's own shortcut: it needs no
+/// more than leave to record the screen.
+pub fn picture_in_front(path: PathBuf) -> Result<String, String> {
+    call(move |state| {
+        let platform = state.platform.as_mut().map_err(|e| e.clone())?;
+        let (app, window) = in_front(platform)?;
+        if tree::is_blocked(&app) {
+            return Err(format!("{} holds passwords and other secrets, so no picture is taken of it.", app.name));
+        }
+        platform.screenshot(&app, &window, &path)?;
+        Ok(app.name)
+    })
+}
+
+const NOTHING_IN_FRONT: &str = "No other app has a window open.";
+
+#[cfg(all(target_os = "macos", not(test)))]
+fn in_front(_: &mut platform::Platform) -> Result<(AppInfo, WindowInfo), String> {
+    macos::in_front().ok_or_else(|| NOTHING_IN_FRONT.into())
+}
+
+/// The active app's window, else (Dragent is in front) the first there is.
+#[cfg(not(all(target_os = "macos", not(test))))]
+fn in_front(platform: &mut platform::Platform) -> Result<(AppInfo, WindowInfo), String> {
+    let mut apps = platform.apps()?;
+    apps.sort_by_key(|app| !app.active);
+    for app in apps {
+        let windows = platform.windows(&app).unwrap_or_default();
+        let at = windows.iter().position(|window| window.focused).unwrap_or(0);
+        if let Some(window) = windows.into_iter().nth(at) {
+            return Ok((app, window));
+        }
+    }
+    Err(NOTHING_IN_FRONT.into())
+}
+
 /// What this platform allows now.
 pub fn permissions() -> Permissions {
     if helper::active() {

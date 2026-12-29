@@ -123,8 +123,10 @@ impl PullRequestsView {
             move |v, result, ctx| {
                 if v.scope == scope && v.valid() {
                     if let Err(e) = result {
-                        ctx.emit(Event::Error(format!(
-                            "Couldn't save the local review draft: {e}"
+                        ctx.emit(Event::Error(crate::i18n::translate_fmt(
+                            "reviews.errors.save_draft",
+                            "Couldn't save the local review draft: {error}",
+                            &[("error", &e)],
                         )))
                     }
                 }
@@ -154,12 +156,15 @@ fn write_saved(path: PathBuf, state: Saved) -> Result<(), String> {
     }
     let bytes = serde_json::to_vec(&state).map_err(|e| e.to_string())?;
     if bytes.len() > 8 * 1024 * 1024 {
-        return Err(
-            "Local review drafts exceed 8 MB. Submit or remove older drafts before saving more."
-                .into(),
-        );
+        return Err(crate::i18n::translate(
+            "reviews.errors.drafts_too_large",
+            "Local review drafts exceed 8 MB. Submit or remove older drafts before saving more.",
+        ));
     }
-    let parent = path.parent().ok_or("Missing review state directory")?;
+    let parent = path.parent().ok_or(crate::i18n::translate(
+        "reviews.errors.missing_state_dir",
+        "Missing review state directory",
+    ))?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let temp = parent.join(format!(".pr-reviews-{}.tmp", uuid::Uuid::new_v4()));
     let result = std::fs::write(&temp, bytes).and_then(|_| std::fs::rename(&temp, &path));

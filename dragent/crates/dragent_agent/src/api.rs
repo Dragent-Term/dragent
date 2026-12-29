@@ -26,6 +26,8 @@ pub enum AgentError {
     RateLimited,
     /// Unexpected internal error.
     Internal(String),
+    /// A plain sentence, shown to the person as it is.
+    Said(String),
 }
 
 impl std::fmt::Display for AgentError {
@@ -36,6 +38,7 @@ impl std::fmt::Display for AgentError {
             Self::BackendUnavailable(s) => write!(f, "backend unavailable: {s}"),
             Self::RateLimited => write!(f, "rate limited"),
             Self::Internal(s) => write!(f, "internal error: {s}"),
+            Self::Said(s) => write!(f, "{s}"),
         }
     }
 }

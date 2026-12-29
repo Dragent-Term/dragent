@@ -214,14 +214,30 @@ const FIELDS: &[(&str, &str)] = &[
     ("tool_command", "e.g. npx -y @openai/codex"),
 ];
 
+/// Placeholder words for a machine field, translated when the editor is made.
+fn field_placeholder(key: &str, english: &str) -> String {
+    let (id, english) = match key {
+        "search" => ("settings.machines.search-machines", "Search machines…"),
+        "name" => ("settings.machines.staging-server", "Staging server"),
+        "alias" => ("settings.machines.choose-a-host-or-type-a-hostname", "Choose a host or type a hostname"),
+        "passphrase" => ("settings.machines.key-passphrase", "Key passphrase"),
+        "password" => ("settings.machines.password", "Password"),
+        "rename" => ("settings.machines.machine-name", "Machine name"),
+        "agent_name" => ("settings.machines.agent-name", "Agent name"),
+        _ => return english.to_string(),
+    };
+    crate::i18n::translate(id, english)
+}
+
 impl MachinesState {
     pub fn new(ctx: &mut ViewContext<SettingsView>, ui: FamilyId, theme: Theme) -> Self {
         let mut fields = HashMap::new();
         for (key, placeholder) in FIELDS {
             let large = *key == "rename";
+            let placeholder = field_placeholder(key, placeholder);
             let handle = ctx.add_typed_action_view(|inner| {
                 let mut editor = InputEditor::new(
-                    placeholder,
+                    &placeholder,
                     ui,
                     crate::theme::text_size(if large { 16.0 } else { 13.0 }),
                     theme.main_text(),
@@ -241,7 +257,7 @@ impl MachinesState {
             match *key {
                 "search" => ctx.subscribe_to_view(&handle, |view, _, event, ctx| {
                     if let InputEditorEvent::Changed { text, .. } = event {
-                        view.machines.query = text.clone();
+                        view.machines.query = text.to_string();
                         ctx.notify();
                     }
                 }),
@@ -310,11 +326,11 @@ impl MachinesState {
 
     /// The SSH destination described by the open form.
     fn draft_host(&self, ctx: &ViewContext<SettingsView>) -> Result<SshHost, String> {
-        let form = self.form.as_ref().ok_or("Open the machine form first")?;
+        let form = self.form.as_ref().ok_or(crate::i18n::translate("machines.page.open-form-first", "Open the machine form first"))?;
         let (host, user, port) = if form.config_mode {
             let alias = self.value("alias", ctx);
             if alias.is_empty() {
-                return Err("Choose a host from your SSH config, or enter a hostname.".into());
+                return Err(crate::i18n::translate("machines.page.choose-a-host-from-your-ssh-config-or-enter-a-ho", "Choose a host from your SSH config, or enter a hostname.").into());
             }
             // An optional username overrides whatever OpenSSH resolved.
             let user = self.value("user", ctx);
@@ -322,7 +338,7 @@ impl MachinesState {
         } else {
             let host = self.value("host", ctx);
             if host.is_empty() {
-                return Err("Enter the machine's host.".into());
+                return Err(crate::i18n::translate("machines.page.enter-the-machine-s-host", "Enter the machine's host.").into());
             }
             let user = self.value("user", ctx);
             let port = self.value("port", ctx);
@@ -332,7 +348,7 @@ impl MachinesState {
                 port.parse::<u16>()
                     .ok()
                     .filter(|p| *p > 0)
-                    .ok_or("Port must be between 1 and 65535.")?
+                    .ok_or(crate::i18n::translate("machines.page.port-range", "Port must be between 1 and 65535."))?
             };
             (host, (!user.is_empty()).then_some(user), Some(port))
         };
@@ -892,7 +908,7 @@ impl SettingsView {
             return;
         };
         if alias.is_empty() {
-            form.resolution = Resolution::Failed("Choose a host first.".into());
+            form.resolution = Resolution::Failed(crate::i18n::translate("machines.page.choose-a-host-first", "Choose a host first.").into());
             return;
         }
         form.resolution = Resolution::Resolving;
@@ -1027,7 +1043,7 @@ impl SettingsView {
                     Err(e) => {
                         if let Some(form) = view.machines.form.as_mut() {
                             form.test = TestState::Failed {
-                                message: format!("Couldn't save the machine's host key: {e}"),
+                                message: crate::i18n::translate_fmt("machines.page.couldn-t-save-the-machine-s-host-key-e", "Couldn't save the machine's host key: {e}", &[("e", e.to_string().as_str())]),
                                 logs: vec![],
                             };
                         }
@@ -1138,7 +1154,7 @@ impl SettingsView {
                 ctx.update_model(&store, |store, ctx| store.reload(ctx));
                 ctx.emit(SettingsEvent::MachinesChanged);
             }
-            Err(e) => self.machines.notice = Some(format!("Failed to rename machine: {e}")),
+            Err(e) => self.machines.notice = Some(crate::i18n::translate_fmt("machines.page.failed-to-rename-machine-e", "Failed to rename machine: {e}", &[("e", e.to_string().as_str())])),
         }
     }
 
@@ -1172,7 +1188,7 @@ impl SettingsView {
                         ctx.emit(SettingsEvent::MachinesChanged);
                     }
                     Err(e) => {
-                        view.machines.notice = Some(format!("Failed to delete SSH connection: {e}"))
+                        view.machines.notice = Some(crate::i18n::translate_fmt("machines.page.failed-to-delete-ssh-connection-e", "Failed to delete SSH connection: {e}", &[("e", e.to_string().as_str())]))
                     }
                 }
                 ctx.notify();
@@ -1217,10 +1233,8 @@ impl SettingsView {
             async move { host.decommission() },
             move |view, result, ctx| {
                 view.machines.notice = Some(match result {
-                    Ok(()) => format!(
-                        "Dragent was removed from {name}. Your projects and files there were kept."
-                    ),
-                    Err(e) => format!("Couldn't remove Dragent from {name}: {e}"),
+                    Ok(()) => crate::i18n::translate_fmt("settings.machines.dragent-was-removed-from-name-your-projects-and", "Dragent was removed from {name}. Your projects and files there were kept.", &[("name", name.to_string().as_str())]),
+                    Err(e) => crate::i18n::translate_fmt("settings.machines.couldn-t-remove-dragent-from-name-e", "Couldn't remove Dragent from {name}: {e}", &[("name", name.to_string().as_str()), ("e", e.to_string().as_str())]),
                 });
                 ctx.emit(SettingsEvent::MachinesChanged);
                 ctx.notify();
@@ -1265,7 +1279,7 @@ impl SettingsView {
         let name = self.machines.value("agent_name", ctx);
         let command = self.machines.value("agent_command", ctx);
         if name.is_empty() || command.is_empty() {
-            self.machines.notice = Some("Enter an agent name and its executable.".into());
+            self.machines.notice = Some(crate::i18n::translate("machines.page.enter-an-agent-name-and-its-executable", "Enter an agent name and its executable.").into());
             return;
         }
         let store = self.machines_store(ctx);

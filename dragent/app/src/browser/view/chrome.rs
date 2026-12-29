@@ -75,7 +75,7 @@ impl BrowserView {
         let list = ConstrainedBox::new(
             Container::new(list.finish())
                 .with_uniform_padding(4.0)
-                .with_background_color(self.theme.surface_2())
+                .with_background_color(self.theme.popover_background())
                 .with_border(Border::all(1.0).with_border_color(self.theme.outline()))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
                 .finish(),
@@ -314,9 +314,9 @@ impl BrowserView {
     fn render_design_controls(&self) -> Box<dyn Element> {
         let count = self.design.notes.len();
         let label = if count == 0 {
-            "⌖ Design".to_string()
+            crate::i18n::translate("CHROME_DESIGN", "⌖ Design").to_string()
         } else {
-            format!("⌖ Design {count}")
+            crate::i18n::translate_fmt("CHROME_DESIGN_COUNT", "⌖ Design {count}", &[("count", count.to_string().as_str())])
         };
         let mut row = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -333,7 +333,7 @@ impl BrowserView {
         }
         row = row.with_child(self.pill_button(
             "design-draw",
-            "✎ Draw",
+            &crate::i18n::translate("CHROME_DRAW", "✎ Draw"),
             false,
             !self.design.capturing,
             BrowserAction::DesignDraw,
@@ -406,9 +406,9 @@ impl BrowserView {
         );
         let sending = !self.design.sending.is_empty();
         let label = if sending {
-            "Sending…".to_string()
+            crate::i18n::translate("CHROME_SENDING", "Sending…").to_string()
         } else {
-            format!("Send {count}")
+            crate::i18n::translate_fmt("CHROME_SEND_COUNT", "Send {count}", &[("count", count.to_string().as_str())])
         };
         let shortcut = if cfg!(target_os = "macos") {
             "⌘↵"
@@ -416,7 +416,7 @@ impl BrowserView {
             "Ctrl↵"
         };
         let send = Hoverable::new(self.mouse("design-send"), move |state| {
-            let foreground = theme.accent_text();
+            let foreground = theme.solid_button_text();
             Container::new(
                 Flex::row()
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -440,11 +440,11 @@ impl BrowserView {
             .with_horizontal_padding(9.0)
             .with_vertical_padding(4.0)
             .with_background_color(if state.is_hovered() && !sending {
-                ColorU::new(theme.accent.r, theme.accent.g, theme.accent.b, 215)
+                ColorU::new(theme.solid_button_background().r, theme.solid_button_background().g, theme.solid_button_background().b, 215)
             } else {
-                theme.accent
+                theme.solid_button_background()
             })
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .finish()
         })
         .with_cursor(Cursor::PointingHand)
@@ -548,7 +548,7 @@ impl BrowserView {
             ChildView::new(&self.address).finish()
         } else if url.is_blank() {
             Text::new(
-                "Search or enter an address".to_string(),
+                crate::i18n::translate("ADDRESS_PLACEHOLDER", "Search or enter an address").to_string(),
                 font,
                 crate::theme::type_scale::body(),
             )
@@ -674,7 +674,7 @@ impl BrowserView {
         let menu = ConstrainedBox::new(
             Container::new(menu)
                 .with_uniform_padding(5.0)
-                .with_background_color(theme.surface_2())
+                .with_background_color(theme.popover_background())
                 .with_border(Border::all(1.0).with_border_color(theme.outline()))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
                 .finish(),
@@ -714,7 +714,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "find",
                 AppIcon::Search,
-                "Find in page…",
+                &crate::i18n::translate("CHROME_FIND_IN_PAGE", "Find in page…"),
                 keys("⌘F", "Ctrl+F"),
                 page,
                 BrowserAction::Find,
@@ -722,7 +722,7 @@ impl BrowserView {
             .with_child(self.zoom_row(page))
             .with_child(self.check_row(
                 "mobile",
-                "Mobile view",
+                &crate::i18n::translate("CHROME_MOBILE_VIEW", "Mobile view"),
                 keys("⇧⌘M", "Ctrl+Shift+M"),
                 page,
                 self.mobile,
@@ -732,7 +732,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "copy",
                 AppIcon::Copy,
-                "Copy address",
+                &crate::i18n::translate("CHROME_COPY_ADDRESS", "Copy address"),
                 None,
                 has_address,
                 BrowserAction::CopyAddress,
@@ -740,7 +740,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "external",
                 AppIcon::Asset("icons/external-link.svg"),
-                "Open in your browser",
+                &crate::i18n::translate("CHROME_OPEN_EXTERNAL", "Open in your browser"),
                 None,
                 has_address,
                 BrowserAction::OpenExternally,
@@ -748,7 +748,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "screenshot",
                 AppIcon::Asset("icons/image.svg"),
-                "Take a screenshot",
+                &crate::i18n::translate("CHROME_SCREENSHOT", "Take a screenshot"),
                 None,
                 page,
                 BrowserAction::Screenshot,
@@ -756,7 +756,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "print",
                 AppIcon::Asset("icons/printer.svg"),
-                "Print…",
+                &crate::i18n::translate("CHROME_PRINT", "Print…"),
                 None,
                 page,
                 BrowserAction::Print,
@@ -765,7 +765,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "reload",
                 AppIcon::RefreshCw,
-                "Reload",
+                &crate::i18n::translate("CHROME_RELOAD", "Reload"),
                 keys("⌘R", "Ctrl+R"),
                 page,
                 BrowserAction::Reload,
@@ -773,7 +773,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "hard",
                 AppIcon::RotateCcw,
-                "Reload without cache",
+                &crate::i18n::translate("CHROME_RELOAD_NOCACHE", "Reload without cache"),
                 keys("⇧⌘R", "Ctrl+Shift+R"),
                 page,
                 BrowserAction::HardReload,
@@ -782,7 +782,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "history",
                 AppIcon::Asset("icons/history.svg"),
-                "History",
+                &crate::i18n::translate("CHROME_HISTORY", "History"),
                 Some("›"),
                 true,
                 BrowserAction::MenuPage(MenuPage::History),
@@ -790,7 +790,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "downloads",
                 AppIcon::Asset("icons/download.svg"),
-                "Downloads",
+                &crate::i18n::translate("CHROME_DOWNLOADS", "Downloads"),
                 None,
                 true,
                 BrowserAction::ShowDownloads,
@@ -798,7 +798,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "import",
                 AppIcon::Asset("icons/key.svg"),
-                "Import sign-ins…",
+                &crate::i18n::translate("CHROME_IMPORT_SIGNINS", "Import sign-ins…"),
                 Some("›"),
                 cfg!(not(target_family = "wasm")),
                 BrowserAction::MenuPage(MenuPage::Import),
@@ -806,7 +806,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "clear-data",
                 AppIcon::Asset("icons/trash-2.svg"),
-                "Clear browsing data…",
+                &crate::i18n::translate("CHROME_CLEAR_DATA", "Clear browsing data…"),
                 None,
                 page,
                 BrowserAction::MenuPage(MenuPage::ConfirmClear),
@@ -815,7 +815,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "inspect",
                 AppIcon::Code,
-                "Inspect element",
+                &crate::i18n::translate("CHROME_INSPECT", "Inspect element"),
                 None,
                 page,
                 BrowserAction::DevTools,
@@ -832,7 +832,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "history-back",
                 AppIcon::Asset("icons/chevron-left.svg"),
-                "History",
+                &crate::i18n::translate("CHROME_HISTORY", "History"),
                 None,
                 true,
                 BrowserAction::MenuPage(MenuPage::Actions),
@@ -842,7 +842,7 @@ impl BrowserView {
             column = column.with_child(
                 Container::new(
                     Text::new(
-                        "Pages you visit show up here.".to_string(),
+                        crate::i18n::translate("CHROME_HISTORY_EMPTY", "Pages you visit show up here.").to_string(),
                         self.font,
                         crate::theme::type_scale::body(),
                     )
@@ -864,7 +864,7 @@ impl BrowserView {
             column = column.with_child(separator()).with_child(self.menu_row(
                 "history-clear",
                 AppIcon::Asset("icons/trash-2.svg"),
-                "Clear history",
+                &crate::i18n::translate("CHROME_CLEAR_HISTORY", "Clear history"),
                 None,
                 true,
                 BrowserAction::ClearHistory,
@@ -931,7 +931,7 @@ impl BrowserView {
             .with_child(self.menu_row(
                 "import-back",
                 AppIcon::Asset("icons/chevron-left.svg"),
-                "Import sign-ins",
+                &crate::i18n::translate("CHROME_IMPORT_TITLE", "Import sign-ins"),
                 None,
                 true,
                 BrowserAction::MenuPage(MenuPage::Actions),
@@ -941,7 +941,7 @@ impl BrowserView {
         {
             if self.import_sources.is_empty() {
                 column = column
-                    .with_child(self.menu_note("No other browsers with sign-ins were found."));
+                    .with_child(self.menu_note(&crate::i18n::translate("CHROME_IMPORT_EMPTY", "No other browsers with sign-ins were found.")));
             }
             for (index, source) in self.import_sources.iter().enumerate() {
                 column = column.with_child(self.menu_row(
@@ -954,7 +954,7 @@ impl BrowserView {
                 ));
             }
             column = column.with_child(separator()).with_child(self.menu_note(
-                "Copies that browser's cookies into this organisation's browser, so you stay signed in. Nothing leaves this computer.",
+                &crate::i18n::translate("CHROME_IMPORT_NOTE", "Copies that browser's cookies into this organisation's browser, so you stay signed in. Nothing leaves this computer."),
             ));
         }
         column.finish()
@@ -986,13 +986,13 @@ impl BrowserView {
                 .with_main_axis_size(MainAxisSize::Min)
                 .with_spacing(6.0)
                 .with_child(
-                    Text::new("Clear browsing data?".to_string(), font, crate::theme::type_scale::body())
+                    Text::new(crate::i18n::translate("CHROME_CLEAR_TITLE", "Clear browsing data?").to_string(), font, crate::theme::type_scale::body())
                         .with_color(theme.main_text())
                         .finish(),
                 )
                 .with_child(
                     Text::new(
-                        "Removes cookies, cached files, site data and history from this organisation's browser. You'll be signed out of sites.".to_string(),
+                        crate::i18n::translate("CHROME_CLEAR_DETAIL", "Removes cookies, cached files, site data and history from this organisation's browser. You'll be signed out of sites.").to_string(),
                         font,
                         crate::theme::type_scale::body(),
                     )
@@ -1007,13 +1007,13 @@ impl BrowserView {
                             .with_spacing(6.0)
                             .with_child(self.text_button(
                                 "clear-cancel",
-                                "Cancel",
+                                &crate::i18n::translate("CHROME_CANCEL", "Cancel"),
                                 false,
                                 BrowserAction::MenuPage(MenuPage::Actions),
                             ))
                             .with_child(self.text_button(
                                 "clear-confirm",
-                                "Clear",
+                                &crate::i18n::translate("CHROME_CLEAR", "Clear"),
                                 true,
                                 BrowserAction::ClearBrowsingData,
                             ))
@@ -1242,7 +1242,7 @@ impl BrowserView {
                     Expanded::new(
                         1.0,
                         Container::new(
-                            Text::new("Zoom".to_string(), font, crate::theme::type_scale::body())
+                            Text::new(crate::i18n::translate("CHROME_ZOOM", "Zoom").to_string(), font, crate::theme::type_scale::body())
                                 .with_color(color)
                                 .finish(),
                         )

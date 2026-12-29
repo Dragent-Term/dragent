@@ -31,6 +31,8 @@ pub struct ToolPresentation {
     /// The MCP server behind the tool, when there is one, for a quiet
     /// secondary label beside the tool name.
     pub server: Option<String>,
+    /// A run/command step, whatever language the verb is drawn in.
+    pub is_run: bool,
 }
 
 /// Normalize a tool name for matching. ToolStep blocks store the HUMANIZED
@@ -80,49 +82,50 @@ pub fn tool_presentation(name: &str, args_summary: &str) -> ToolPresentation {
     // For grep/skill the arg string carries "pattern=… path=…" / "name=…"; take
     // the most useful token as the object.
     let (glyph, verb, object): (&str, &str, String) = match n {
-        "read_file" | "read_multiple_files" => ("◇", "Read", basename(arg)),
+        "read_file" | "read_multiple_files" => ("◇", crate::i18n::translate_static("terminal.presentation.read", "Read"), basename(arg)),
         "list_directory"
         | "list_directory_with_sizes"
         | "directory_tree"
-        | "list_allowed_directories" => ("◇", "Listed", basename(arg)),
-        "get_file_info" => ("◇", "Inspected", basename(arg)),
-        "write_file" => ("◆", "Wrote", basename(arg)),
-        "edit_file" | "apply_patch" => ("◆", "Edited", basename(arg)),
-        "batch_edit" => ("◆", "Edited", arg.to_string()), // "N edits"
-        "create_directory" => ("◆", "Created", basename(arg)),
-        "move_file" => ("◆", "Moved", arg.to_string()),
-        "grep" | "search_files" => ("◈", "Searched", extract_after(arg, "pattern=")),
-        "search_codebase" => ("◈", "Searched", arg.to_string()),
-        "run_command" => ("▷", "Ran", arg.to_string()),
-        "web_search" | "fetch_url" => ("◈", "Searched web", arg.to_string()),
-        "skill" => ("\u{2022}", "Skill", extract_after(arg, "name=")),
-        "spawn_subagent" => ("\u{2022}", "Delegated", arg.to_string()),
-        "repl" => ("▷", "Ran", extract_after(arg, "lang=")),
-        "sleep" => ("◷", "Waited", arg.to_string()),
-        "mcp_auth" => ("\u{2022}", "Authenticated", arg.to_string()),
+        | "list_allowed_directories" => ("◇", crate::i18n::translate_static("terminal.presentation.listed", "Listed"), basename(arg)),
+        "get_file_info" => ("◇", crate::i18n::translate_static("terminal.presentation.inspected", "Inspected"), basename(arg)),
+        "write_file" => ("◆", crate::i18n::translate_static("terminal.presentation.wrote", "Wrote"), basename(arg)),
+        "edit_file" | "apply_patch" => ("◆", crate::i18n::translate_static("terminal.presentation.edited", "Edited"), basename(arg)),
+        "batch_edit" => ("◆", crate::i18n::translate_static("terminal.presentation.edited", "Edited"), arg.to_string()), // "N edits"
+        "create_directory" => ("◆", crate::i18n::translate_static("terminal.presentation.created", "Created"), basename(arg)),
+        "move_file" => ("◆", crate::i18n::translate_static("terminal.presentation.moved", "Moved"), arg.to_string()),
+        "grep" | "search_files" => ("◈", crate::i18n::translate_static("terminal.presentation.searched", "Searched"), extract_after(arg, "pattern=")),
+        "search_codebase" => ("◈", crate::i18n::translate_static("terminal.presentation.searched", "Searched"), arg.to_string()),
+        "run_command" => ("▷", crate::i18n::translate_static("terminal.presentation.ran", "Ran"), arg.to_string()),
+        "web_search" | "fetch_url" => ("◈", crate::i18n::translate_static("terminal.presentation.searched-web", "Searched web"), arg.to_string()),
+        "skill" => ("\u{2022}", crate::i18n::translate_static("terminal.presentation.skill", "Skill"), extract_after(arg, "name=")),
+        "spawn_subagent" => ("\u{2022}", crate::i18n::translate_static("terminal.presentation.delegated", "Delegated"), arg.to_string()),
+        "repl" => ("▷", crate::i18n::translate_static("terminal.presentation.ran", "Ran"), extract_after(arg, "lang=")),
+        "sleep" => ("◷", crate::i18n::translate_static("terminal.presentation.waited", "Waited"), arg.to_string()),
+        "mcp_auth" => ("\u{2022}", crate::i18n::translate_static("terminal.presentation.authenticated", "Authenticated"), arg.to_string()),
         // A lead coordinating other agents.
-        "coord_task_add" => ("◆", "Planned", arg.to_string()),
-        "coord_task_edit" => ("◆", "Changed", arg.to_string()),
-        "coord_task_start" if arg.is_empty() => ("▷", "Started", "the ready tasks".into()),
-        "coord_task_start" => ("▷", "Started", arg.to_string()),
-        "coord_task_show" => ("◇", "Looked at", arg.to_string()),
-        "coord_task_read" => ("◇", "Read the screen of", arg.to_string()),
-        "coord_task_keys" => ("▷", "Pressed keys in", arg.to_string()),
-        "coord_task_cancel" => ("◆", "Cancelled", arg.to_string()),
-        "coord_task_reassign" => ("◆", "Moved", arg.to_string()),
-        "coord_team_agents" => ("◆", "Added agents", arg.to_string()),
-        "coord_task_reopen" => ("◆", "Sent back", arg.to_string()),
-        "coord_task_diff" => ("◇", "Read the changes of", arg.to_string()),
-        "coord_task_integrate" => ("◆", "Integrated", arg.to_string()),
-        "coord_team_status" => ("◇", "Checked", "the plan".into()),
-        "coord_team_stop" => ("◆", "Stopped", "the work".into()),
-        "coord_msg_send" => ("\u{2022}", "Wrote to", arg.to_string()),
-        "coord_msg_inbox" => ("◇", "Read", "the lead's messages".into()),
+        "coord_task_add" => ("◆", crate::i18n::translate_static("terminal.presentation.planned", "Planned"), arg.to_string()),
+        "coord_task_edit" => ("◆", crate::i18n::translate_static("terminal.presentation.changed", "Changed"), arg.to_string()),
+        "coord_task_start" if arg.is_empty() => ("▷", &crate::i18n::translate("terminal.presentation.coord-started", "Started"), crate::i18n::translate("terminal.presentation.coord-ready-tasks", "the ready tasks").into()),
+        "coord_task_start" => ("▷", crate::i18n::translate_static("terminal.presentation.started", "Started"), arg.to_string()),
+        "coord_task_show" => ("◇", crate::i18n::translate_static("terminal.presentation.looked-at", "Looked at"), arg.to_string()),
+        "coord_task_read" => ("◇", crate::i18n::translate_static("terminal.presentation.read-screen-of", "Read the screen of"), arg.to_string()),
+        "coord_task_keys" => ("▷", crate::i18n::translate_static("terminal.presentation.pressed-keys-in", "Pressed keys in"), arg.to_string()),
+        "coord_task_cancel" => ("◆", crate::i18n::translate_static("terminal.presentation.cancelled", "Cancelled"), arg.to_string()),
+        "coord_task_reassign" => ("◆", crate::i18n::translate_static("terminal.presentation.moved", "Moved"), arg.to_string()),
+        "coord_team_agents" => ("◆", crate::i18n::translate_static("terminal.presentation.added-agents", "Added agents"), arg.to_string()),
+        "coord_task_reopen" => ("◆", crate::i18n::translate_static("terminal.presentation.sent-back", "Sent back"), arg.to_string()),
+        "coord_task_diff" => ("◇", crate::i18n::translate_static("terminal.presentation.read-changes-of", "Read the changes of"), arg.to_string()),
+        "coord_task_integrate" => ("◆", crate::i18n::translate_static("terminal.presentation.integrated", "Integrated"), arg.to_string()),
+        "coord_team_status" => ("◇", &crate::i18n::translate("terminal.presentation.coord-checked", "Checked"), crate::i18n::translate("terminal.presentation.coord-plan", "the plan").into()),
+        "coord_team_stop" => ("◆", crate::i18n::translate_static("terminal.presentation.stopped", "Stopped"), crate::i18n::translate("terminal.presentation.the-work", "the work")),
+        "coord_msg_send" => ("\u{2022}", crate::i18n::translate_static("terminal.presentation.wrote-to", "Wrote to"), arg.to_string()),
+        "coord_msg_inbox" => ("◇", crate::i18n::translate_static("terminal.presentation.read", "Read"), crate::i18n::translate("terminal.presentation.lead-messages", "the lead's messages")),
         _ => ("◇", &title_case(n), arg.to_string()),
     };
     ToolPresentation {
         glyph,
         verb: verb.to_string(),
+        is_run: matches!(n, "run_command" | "repl"),
         object,
         server: dragent_agent::controller::tools::tool_server(name),
     }
@@ -388,7 +391,10 @@ pub fn diff_card(
         if file.truncated && shown == file.lines.len() {
             body = body.with_child(
                 Text::new(
-                    "  … diff truncated".to_string(),
+                    crate::i18n::translate(
+                        crate::terminal::ids::DIFF_TRUNCATED,
+                        "  … diff truncated",
+                    ).to_string(),
                     crate::fonts::ui_role(mono),
                     crate::theme::type_scale::small(),
                 )
@@ -449,23 +455,63 @@ pub fn turn_receipt(
 ) -> String {
     let mut parts: Vec<String> = Vec::new();
     if files_edited > 0 {
-        let mut s = format!("Edited {files_edited} file{}", plural(files_edited));
+        let mut s = crate::i18n::translate_fmt(
+            if files_edited == 1 {
+                "terminal.presentation.edited-file-one"
+            } else {
+                "terminal.presentation.edited-file-other"
+            },
+            if files_edited == 1 {
+                "Edited {n} file"
+            } else {
+                "Edited {n} files"
+            },
+            &[("n", &files_edited.to_string())],
+        );
         if added + removed > 0 {
             s.push_str(&format!(" · +{added} −{removed}"));
         }
         parts.push(s);
     }
     if commands > 0 {
-        parts.push(format!("ran {commands} command{}", plural(commands)));
+        parts.push(crate::i18n::translate_fmt(
+            if commands == 1 {
+                "terminal.presentation.ran-command-one"
+            } else {
+                "terminal.presentation.ran-command-other"
+            },
+            if commands == 1 {
+                "ran {n} command"
+            } else {
+                "ran {n} commands"
+            },
+            &[("n", &commands.to_string())],
+        ));
     }
     if files_edited == 0 && commands == 0 && reads > 0 {
-        parts.push(format!("Explored {reads} file{}", plural(reads)));
+        parts.push(crate::i18n::translate_fmt(
+            if reads == 1 {
+                "terminal.presentation.explored-file-one"
+            } else {
+                "terminal.presentation.explored-file-other"
+            },
+            if reads == 1 {
+                "Explored {n} file"
+            } else {
+                "Explored {n} files"
+            },
+            &[("n", &reads.to_string())],
+        ));
     }
     // With no countable work, still say something human, not a bare number.
     if parts.is_empty() {
         return match duration_ms {
-            Some(ms) => format!("Worked for {}", fmt_duration(ms)),
-            None => "Done".to_string(),
+            Some(ms) => crate::i18n::translate_fmt(
+                "terminal.presentation.worked-for",
+                "Worked for {span}",
+                &[("span", &fmt_duration(ms))],
+            ),
+            None => crate::i18n::translate("terminal.presentation.done", "Done"),
         };
     }
     if let Some(ms) = duration_ms {

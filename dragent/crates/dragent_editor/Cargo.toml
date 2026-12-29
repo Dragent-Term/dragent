@@ -3,6 +3,7 @@ name = "dragent_editor"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
+publish.workspace = true
 description = "Reusable language, highlighting, and breakpoint domains for Dragent editors"
 
 [dependencies]
@@ -11,6 +12,7 @@ arborium.workspace = true
 # capture -> theme-tag vocabulary used for whole-document highlighting.
 arborium-highlight = { version = "2.18.1", default-features = false, features = ["tree-sitter"] }
 arborium-theme = { version = "2.18.1", default-features = false }
+dragent_document.workspace = true
 log.workspace = true
 pulldown-cmark.workspace = true
 regex.workspace = true

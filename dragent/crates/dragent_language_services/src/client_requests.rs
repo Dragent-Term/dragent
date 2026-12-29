@@ -565,7 +565,7 @@ impl Worker {
             .documents
             .entry(document.relative_path.clone())
             .or_insert(DocumentState {
-                text: String::new(),
+                text: Default::default(),
                 version: 0,
                 opened: false,
             });

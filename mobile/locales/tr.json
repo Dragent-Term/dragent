@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Dragent",
+    "NSCameraUsageDescription": "Dragent'ın masaüstünüzdeki eşleştirme QR kodunu taramasına izin verin.",
+    "NSMicrophoneUsageDescription": "Dragent, yazmak yerine mesajınızı ajanınıza dikte edebilmeniz için mikrofona dokunduğunuzda mikrofonu kullanır.",
+    "NSPhotoLibraryUsageDescription": "Dragent, ajanınıza göndermek için bir görsel seçtiğinizde fotoğraf kitaplığınızı yalnızca o zaman açar.",
+    "NSSpeechRecognitionUsageDescription": "Dragent, söylediklerinizi mesaj kutusunda metne dönüştürür. Tanıma mümkün olduğunda bu iPhone'da çalışır."
+  },
+  "android": {
+    "app_name": "Dragent"
+  }
+}

@@ -62,6 +62,7 @@ use super::sidebar_githistory::{
     GIT_FILE_ROW_HEIGHT, GIT_GROUP_HEADER_HEIGHT, GIT_SECONDARY_ACTION_WIDTH,
     GIT_STATUS_BADGE_SIZE, GIT_STATUS_COLUMN_WIDTH, GIT_TRAILING_GROUP_WIDTH,
 };
+use super::sidebar_repositories::in_repository;
 use super::view::{GitCommitAvatar, GitHistoryState, ProjectSidebarView, SidebarAction, META_SIZE};
 
 /// The group whose header owns the top of the Source Control viewport.
@@ -101,12 +102,12 @@ mod project_search_navigation_tests {
         let line = "const token = await refreshToken();";
         let start = line.find("refreshToken").unwrap();
         let end = start + "refreshToken".len();
-        let range = project_search_hit_range(&crate::workspace::search_panel::SearchHit {
-            line: 82,
-            col: start + 1,
-            line_text: line.to_string(),
-            match_range: Some((start, end)),
-        });
+        let range = project_search_hit_range(&crate::workspace::search_panel::SearchHit::new(
+            82,
+            line,
+            (start, end),
+            line[..start].encode_utf16().count(),
+        ));
 
         assert_eq!(range.start.line, 81);
         assert_eq!(range.end.line, 81);
@@ -119,12 +120,12 @@ mod project_search_navigation_tests {
         let line = "😀 const café = refreshToken();";
         let start = line.find("refreshToken").unwrap();
         let end = start + "refreshToken".len();
-        let range = project_search_hit_range(&crate::workspace::search_panel::SearchHit {
-            line: 500,
-            col: start + 1,
-            line_text: line.to_string(),
-            match_range: Some((start, end)),
-        });
+        let range = project_search_hit_range(&crate::workspace::search_panel::SearchHit::new(
+            500,
+            line,
+            (start, end),
+            line[..start].encode_utf16().count(),
+        ));
 
         assert_eq!(range.start.line, 499);
         assert_eq!(
@@ -298,6 +299,7 @@ pub(crate) fn render_git_file_row(
     let display_path_c = display_path.clone();
     let rel_path_open = rel_path.clone();
     let git_root_open = git_root.map(Path::to_path_buf);
+    let git_root_actions = git_root.map(Path::to_path_buf);
     let rel_path_stage = rel_path.clone();
     let rel_path_discard = rel_path.clone();
 
@@ -459,13 +461,19 @@ pub(crate) fn render_git_file_row(
             )
             .finish();
         let stage_tooltip = if staged {
-            "Unstage Changes"
+            crate::i18n::translate("workspace.project_sidebar.unstage-changes", "Unstage Changes")
         } else {
-            "Stage Changes"
+            crate::i18n::translate("workspace.project_sidebar.stage-changes", "Stage Changes")
         };
         let stage_action = crate::terminal::view::actions::TerminalAction::StageBranchFile {
             rel_path: rel_path_stage.clone(),
         };
+        let stage_fallback = in_repository(
+            git_root_actions.as_deref(),
+            WorkspaceAction::StageGitFile {
+                rel_path: rel_path_stage.clone(),
+            },
+        );
         let stage_btn = Hoverable::new(stage_mouse.clone(), move |state| {
             let tint = if state.is_hovered() {
                 theme.ansi_green()
@@ -494,25 +502,26 @@ pub(crate) fn render_git_file_row(
                     crate::theme::scaled(5.0),
                 )))
                 .finish();
-            buffer_search_tooltip(button, state.is_hovered(), stage_tooltip, theme, ui)
+            buffer_search_tooltip(button, state.is_hovered(), &stage_tooltip, theme, ui)
         })
         .with_cursor(Cursor::PointingHand)
         .on_click(move |ctx, _app, _pos| {
             if let Some(terminal_id) = terminal_id {
                 ctx.dispatch_typed_action_for(terminal_id, stage_action.clone());
             } else {
-                ctx.dispatch_typed_action_for(
-                    workspace_view_id,
-                    WorkspaceAction::StageGitFile {
-                        rel_path: rel_path_stage.clone(),
-                    },
-                );
+                ctx.dispatch_typed_action_for(workspace_view_id, stage_fallback.clone());
             }
         })
         .finish();
         let discard_action = crate::terminal::view::actions::TerminalAction::DiscardBranchFile {
             rel_path: rel_path_discard.clone(),
         };
+        let discard_fallback = in_repository(
+            git_root_actions.as_deref(),
+            WorkspaceAction::DiscardGitFile {
+                rel_path: rel_path_discard.clone(),
+            },
+        );
         let discard_slot = ConstrainedBox::new(
             Align::new(
                 Hoverable::new(discard_mouse.clone(), move |state| {
@@ -542,9 +551,9 @@ pub(crate) fn render_git_file_row(
                         button,
                         state.is_hovered(),
                         if discard_armed {
-                            "Click again to confirm discard"
+                            crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.confirm-discard", "Click again to confirm discard"))
                         } else {
-                            "Discard Changes"
+                            crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.discard-changes", "Discard Changes"))
                         },
                         theme,
                         ui,
@@ -555,12 +564,7 @@ pub(crate) fn render_git_file_row(
                     if let Some(terminal_id) = terminal_id {
                         ctx.dispatch_typed_action_for(terminal_id, discard_action.clone());
                     } else {
-                        ctx.dispatch_typed_action_for(
-                            workspace_view_id,
-                            WorkspaceAction::DiscardGitFile {
-                                rel_path: rel_path_discard.clone(),
-                            },
-                        );
+                        ctx.dispatch_typed_action_for(workspace_view_id, discard_fallback.clone());
                     }
                 })
                 .finish(),
@@ -630,12 +634,18 @@ pub(crate) fn render_git_file_row(
         if rel_path_open.ends_with('/') {
             return;
         }
-        if git_root_open.is_some() {
+        if let Some(repo) = &git_root_open {
+            let open = WorkspaceAction::OpenGitDiff {
+                repo: Some(repo.clone()),
+                rel_path: rel_path_open.clone(),
+                staged,
+            };
             ctx.dispatch_typed_action_for(
                 workspace_view_id,
-                WorkspaceAction::OpenGitDiff {
-                    rel_path: rel_path_open.clone(),
-                    staged,
+                if terminal_id.is_none() {
+                    in_repository(Some(repo), open)
+                } else {
+                    open
                 },
             );
         }
@@ -647,6 +657,7 @@ pub(crate) fn render_git_file_row(
 
 pub(crate) fn render_git_history(
     history: &GitHistoryState,
+    repo: Option<&Path>,
     scroll: ClippedScrollStateHandle,
     workspace_view_id: EntityId,
     mouse_states: &RefCell<HashMap<String, MouseStateHandle>>,
@@ -667,10 +678,10 @@ pub(crate) fn render_git_history(
     };
 
     let content: Box<dyn Element> = match history {
-        GitHistoryState::Loading => placeholder("Loading history…".to_string(), theme.sub_text()),
+        GitHistoryState::Loading => placeholder(crate::i18n::translate("workspace.project_sidebar.loading-history", "Loading history…"), theme.sub_text()),
         GitHistoryState::Error(error) => placeholder(error.clone(), theme.ansi_red()),
         GitHistoryState::Loaded(entries) if entries.is_empty() => {
-            placeholder("No commits yet".to_string(), theme.sub_text())
+            placeholder(crate::i18n::translate("workspace.project_sidebar.no-commits-yet", "No commits yet").to_string(), theme.sub_text())
         }
         GitHistoryState::Loaded(entries) => {
             let mut list = Flex::column()
@@ -684,6 +695,7 @@ pub(crate) fn render_git_history(
                     .clone();
                 let entry = entry.clone();
                 let click_entry = entry.clone();
+                let click_repo = repo.map(Path::to_path_buf);
                 let avatar_size = crate::theme::scaled(14.0);
                 let border_width = crate::theme::scaled(1.0);
                 let avatar = match &entry.avatar {
@@ -820,6 +832,7 @@ pub(crate) fn render_git_history(
                         ctx.dispatch_typed_action_for(
                             workspace_view_id,
                             WorkspaceAction::OpenGitCommitDiff {
+                                repo: click_repo.clone(),
                                 sha: click_entry.sha.clone(),
                                 short_sha: click_entry.short_sha.clone(),
                             },
@@ -860,6 +873,9 @@ pub(crate) fn render_git_group_header(
     staged: bool,
     collapsed: bool,
     discard_all_armed: bool,
+    git_root: Option<&Path>,
+    // One of several repositories' groups: folding is this repository's own.
+    stacked: bool,
 ) -> Box<dyn Element> {
     let group_accent = if staged {
         theme.ansi_green()
@@ -896,37 +912,40 @@ pub(crate) fn render_git_group_header(
         second_fallback,
     ): (
         bool,
-        &'static str,
+        String,
         crate::terminal::view::actions::TerminalAction,
         WorkspaceAction,
-        &'static str,
+        String,
         crate::terminal::view::actions::TerminalAction,
         WorkspaceAction,
     ) = if staged {
         (
             true,
-            "Unstage all",
+            crate::i18n::translate("workspace.project_sidebar.unstage-all", "Unstage all"),
             crate::terminal::view::actions::TerminalAction::UnstageAllBranchFiles,
             WorkspaceAction::UnstageAllGitFiles,
-            "Discard all",
+            crate::i18n::translate("workspace.project_sidebar.discard-all", "Discard all"),
             crate::terminal::view::actions::TerminalAction::DiscardAllStagedChanges,
             WorkspaceAction::DiscardAllGitFiles { staged_only: true },
         )
     } else {
         (
             false,
-            "Stage all",
+            crate::i18n::translate("workspace.project_sidebar.stage-all", "Stage all"),
             crate::terminal::view::actions::TerminalAction::StageAllBranchFiles,
             WorkspaceAction::StageAllGitFiles,
-            "Discard all",
+            crate::i18n::translate("workspace.project_sidebar.discard-all", "Discard all"),
             crate::terminal::view::actions::TerminalAction::DiscardAllBranchChanges,
             WorkspaceAction::DiscardAllGitFiles { staged_only: false },
         )
     };
+    let first_fallback = in_repository(git_root, first_fallback);
+    let second_fallback = in_repository(git_root, second_fallback);
+    let folded_repo = git_root.filter(|_| stacked).map(Path::to_path_buf);
     let build_icon_button = |mouse: MouseStateHandle,
                              minus_glyph: bool,
                              use_plus: bool,
-                             tooltip: &'static str,
+                             tooltip: String,
                              color: ColorU,
                              terminal_action: crate::terminal::view::actions::TerminalAction,
                              fallback: WorkspaceAction,
@@ -983,7 +1002,7 @@ pub(crate) fn render_git_group_header(
             buffer_search_tooltip(
                 button,
                 state.is_hovered(),
-                if armed { armed_tooltip } else { tooltip },
+                if armed { armed_tooltip } else { tooltip.as_str() },
                 theme,
                 ui,
             )
@@ -1045,7 +1064,7 @@ pub(crate) fn render_git_group_header(
                 first_mouse.clone(),
                 first_is_minus,
                 !first_is_minus,
-                first_tooltip,
+                first_tooltip.to_string(),
                 theme.accent,
                 first_action.clone(),
                 first_fallback.clone(),
@@ -1056,12 +1075,12 @@ pub(crate) fn render_git_group_header(
                 second_mouse.clone(),
                 false,
                 false,
-                second_tooltip,
+                second_tooltip.to_string(),
                 theme.ui_red(),
                 second_action.clone(),
                 second_fallback.clone(),
                 discard_all_armed,
-                "Click again to confirm discard",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.confirm-discard", "Click again to confirm discard")),
             ))
             .finish();
 
@@ -1089,7 +1108,13 @@ pub(crate) fn render_git_group_header(
     .with_cursor(Cursor::PointingHand)
     .with_defer_events_to_children()
     .on_click(move |ctx, _app, _pos| {
-        ctx.dispatch_typed_action_for(view_id, SidebarAction::ToggleGitGroup { staged });
+        ctx.dispatch_typed_action_for(
+            view_id,
+            SidebarAction::ToggleGitGroup {
+                repo: folded_repo.clone(),
+                staged,
+            },
+        );
     })
     .finish()
 }
@@ -1173,7 +1198,7 @@ pub(crate) fn render_git_sticky_group_header(
         let sticky_action = |key: String,
                              minus_glyph: bool,
                              use_plus: bool,
-                             tooltip: &'static str,
+                             tooltip: String,
                              color: ColorU,
                              terminal_action: crate::terminal::view::actions::TerminalAction,
                              fallback: WorkspaceAction,
@@ -1229,17 +1254,15 @@ pub(crate) fn render_git_sticky_group_header(
                         crate::theme::scaled(4.0),
                     )))
                     .finish();
-                buffer_search_tooltip(
-                    button,
-                    state.is_hovered(),
-                    if armed {
-                        "Click again to confirm discard"
-                    } else {
-                        tooltip
-                    },
-                    theme,
-                    ui,
-                )
+                let tip = if armed {
+                    crate::i18n::translate(
+                        "workspace.project_sidebar.click-again-discard",
+                        "Click again to confirm discard",
+                    )
+                } else {
+                    tooltip.clone()
+                };
+                buffer_search_tooltip(button, state.is_hovered(), &tip, theme, ui)
             })
             .with_cursor(Cursor::PointingHand)
             .on_click(move |ctx, _app, _pos| {
@@ -1257,7 +1280,7 @@ pub(crate) fn render_git_sticky_group_header(
                     format!("{key_prefix}_unstage"),
                     true,
                     false,
-                    "Unstage all",
+                    crate::i18n::translate("workspace.project_sidebar.unstage-all", "Unstage all"),
                     theme.accent,
                     crate::terminal::view::actions::TerminalAction::UnstageAllBranchFiles,
                     WorkspaceAction::UnstageAllGitFiles,
@@ -1267,7 +1290,7 @@ pub(crate) fn render_git_sticky_group_header(
                     format!("{key_prefix}_discard"),
                     false,
                     false,
-                    "Discard all",
+                    crate::i18n::translate("workspace.project_sidebar.discard-all", "Discard all"),
                     theme.ui_red(),
                     crate::terminal::view::actions::TerminalAction::DiscardAllStagedChanges,
                     WorkspaceAction::DiscardAllGitFiles { staged_only: true },
@@ -1279,7 +1302,7 @@ pub(crate) fn render_git_sticky_group_header(
                     format!("{key_prefix}_stage"),
                     false,
                     true,
-                    "Stage all",
+                    crate::i18n::translate("workspace.project_sidebar.stage-all", "Stage all"),
                     theme.accent,
                     crate::terminal::view::actions::TerminalAction::StageAllBranchFiles,
                     WorkspaceAction::StageAllGitFiles,
@@ -1289,7 +1312,7 @@ pub(crate) fn render_git_sticky_group_header(
                     format!("{key_prefix}_discard"),
                     false,
                     false,
-                    "Discard all",
+                    crate::i18n::translate("workspace.project_sidebar.discard-all", "Discard all"),
                     theme.ui_red(),
                     crate::terminal::view::actions::TerminalAction::DiscardAllBranchChanges,
                     WorkspaceAction::DiscardAllGitFiles { staged_only: false },
@@ -1327,7 +1350,10 @@ pub(crate) fn render_git_sticky_group_header(
 
     EventHandler::new(content)
         .on_left_mouse_down(move |ctx, _app, _pos| {
-            ctx.dispatch_typed_action_for(view_id, SidebarAction::ToggleGitGroup { staged });
+            ctx.dispatch_typed_action_for(
+                view_id,
+                SidebarAction::ToggleGitGroup { repo: None, staged },
+            );
             DispatchEventResult::StopPropagation
         })
         .finish()

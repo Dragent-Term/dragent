@@ -264,6 +264,9 @@ pub struct SerializedDocumentSession {
     pub sidebar_ui: String,
     #[serde(default)]
     pub editor_ui: String,
+    /// Terminals that went on from a chat, by pane, and that chat.
+    #[serde(default)]
+    pub chat_copies: std::collections::BTreeMap<Uuid, Uuid>,
 }
 
 impl Default for SerializedDocumentSession {
@@ -297,6 +300,7 @@ impl Default for SerializedDocumentSession {
             dock_terminals: Default::default(),
             dock_browsers: Default::default(),
             dock_browser_active: Default::default(),
+            chat_copies: Default::default(),
             host_terminal_bindings: Default::default(),
             parked_workspace_tabs: Default::default(),
             workspace_tab_order: Default::default(),

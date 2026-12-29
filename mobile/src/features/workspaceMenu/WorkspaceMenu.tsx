@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useFocusEffect } from "expo-router";
+import { useLingui } from "@lingui/react";
+import type { I18n } from "@lingui/core";
 import { AppText, Control, DragentMark, EmptyState, Icon, IconButton } from "../../components";
 import { useMachine } from "../../machines/MachineContext";
 import { NEW_TAB_MENU_ITEMS } from "../../machines/newTab";
@@ -26,6 +28,23 @@ import { useNewTab } from "./useNewTab";
 type Sheet = "menu" | "newTab";
 type Panel = "files" | "changes";
 
+/** NEW_TAB_MENU_ITEMS' words by kind, translated (same English as ../../machines/newTab). */
+function newTabItemTitle(i18n: I18n, kind: RelayNewTabKind): string {
+  switch (kind) {
+    case "terminal": return i18n._({ id: "workspace.new-tab.terminal", message: "Terminal" });
+    case "browser": return i18n._({ id: "workspace.new-tab.browser", message: "Browser" });
+    case "dragent_cli": return i18n._({ id: "workspace.new-tab.dragent-cli", message: "Dragent CLI" });
+  }
+}
+
+function newTabItemDetail(i18n: I18n, kind: RelayNewTabKind): string {
+  switch (kind) {
+    case "terminal": return i18n._({ id: "workspace.new-tab.terminal-detail", message: "A shell in this workspace" });
+    case "browser": return i18n._({ id: "workspace.new-tab.browser-detail", message: "Preview your app or open any site" });
+    case "dragent_cli": return i18n._({ id: "workspace.new-tab.dragent-cli-detail", message: "Script workspaces, agents and automations" });
+  }
+}
+
 function KindMark({ kind }: { kind: RelayNewTabKind }) {
   if (kind === "dragent_cli") return <DragentMark size={18} />;
   return <Icon name={kind === "browser" ? "browser" : "terminal"} size={18} tone="accent" />;
@@ -39,10 +58,11 @@ function SheetRow({ label, detail, leading, onPress, disabled = false }: {
   disabled?: boolean;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   return (
     <Control
       accessibilityRole="button"
-      accessibilityLabel={detail ? `${label}, ${detail}` : label}
+      accessibilityLabel={detail ? i18n._({ id: "workspace.menu.row-label", message: "{label}, {detail}", values: { label, detail } }) : label}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed, hovered }) => [
@@ -90,6 +110,7 @@ export function WorkspaceMenu({ deviceId, workspace, trigger, backTitle, replace
   onError?: (message: string | null) => void;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const insets = useSafeAreaInsets();
   const { rpc } = useMachine();
   const newTab = useNewTab(deviceId, workspace, replaceOnNewTab);
@@ -136,10 +157,10 @@ export function WorkspaceMenu({ deviceId, workspace, trigger, backTitle, replace
     if (onError) {
       onError(newTabError);
     } else if (newTabError) {
-      Alert.alert("Couldn't open the tab", newTabError);
+      Alert.alert(i18n._({ id: "workspace.menu.couldnt-open-tab", message: "Couldn't open the tab" }), newTabError);
       clearError();
     }
-  }, [newTabError, onError, clearError]);
+  }, [newTabError, onError, clearError, i18n]);
 
   const openPanel = (next: Panel) => {
     setSheet(null);
@@ -165,11 +186,11 @@ export function WorkspaceMenu({ deviceId, workspace, trigger, backTitle, replace
 
   const root = workspace.path;
   const detail = file !== null ? file : change !== null ? `${root}/${change.change.path}` : null;
-  const panelTitle = detail !== null ? baseName(detail) : panel === "files" ? "Files" : "Source control";
+  const panelTitle = detail !== null ? baseName(detail) : panel === "files" ? i18n._({ id: "workspace.menu.files", message: "Files" }) : i18n._({ id: "workspace.menu.source-control", message: "Source control" });
   const panelSubtitle = detail !== null
     ? (relativeTo(root, detail) ?? detail)
     : workspace.name;
-  const panelBack = detail !== null ? (panel === "files" ? "Back to files" : "Back to changes") : `Back to ${backTitle}`;
+  const panelBack = detail !== null ? (panel === "files" ? i18n._({ id: "workspace.menu.back-to-files", message: "Back to files" }) : i18n._({ id: "workspace.menu.back-to-changes", message: "Back to changes" })) : i18n._({ id: "workspace.menu.back-to", message: "Back to {title}", values: { title: backTitle } });
 
   return (
     <>
@@ -178,19 +199,19 @@ export function WorkspaceMenu({ deviceId, workspace, trigger, backTitle, replace
         <View style={styles.toolbar}>
           <IconButton
             name="folder"
-            label="Files"
+            label={i18n._({ id: "workspace.menu.files", message: "Files" })}
             selected={panel === "files"}
             onPress={() => openPanel("files")}
           />
           <IconButton
             name="branch"
-            label="Source control"
+            label={i18n._({ id: "workspace.menu.source-control", message: "Source control" })}
             selected={panel === "changes"}
             onPress={() => openPanel("changes")}
           />
           <IconButton
             name="more"
-            label="Open workspace menu"
+            label={i18n._({ id: "workspace.menu.open-menu", message: "Open workspace menu" })}
             selected={sheet !== null}
             onPress={() => setSheet("menu")}
           />
@@ -198,7 +219,7 @@ export function WorkspaceMenu({ deviceId, workspace, trigger, backTitle, replace
       ) : (
         <Control
           accessibilityRole="button"
-          accessibilityLabel="Workspace menu"
+          accessibilityLabel={i18n._({ id: "workspace.menu.workspace-menu", message: "Workspace menu" })}
           accessibilityState={{ expanded: sheet !== null, busy: newTab.creating }}
           disabled={newTab.creating}
           onPress={() => {
@@ -218,14 +239,14 @@ export function WorkspaceMenu({ deviceId, workspace, trigger, backTitle, replace
           ) : (
             <Icon name="more" size={15} tone="text" />
           )}
-          <AppText variant="caption" style={styles.triggerLabel}>{newTab.creating ? "Opening…" : "Menu"}</AppText>
+          <AppText variant="caption" style={styles.triggerLabel}>{newTab.creating ? i18n._({ id: "workspace.menu.opening", message: "Opening…" }) : i18n._({ id: "workspace.menu.menu", message: "Menu" })}</AppText>
         </Control>
       )}
 
       <Modal visible={sheet !== null} animationType="fade" transparent onRequestClose={() => setSheet(null)}>
         <ThemedStatusBar />
         <View style={styles.scrim}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close menu" style={StyleSheet.absoluteFill} onPress={() => setSheet(null)} />
+          <Pressable accessibilityRole="button" accessibilityLabel={i18n._({ id: "workspace.menu.close-menu", message: "Close menu" })} style={StyleSheet.absoluteFill} onPress={() => setSheet(null)} />
           <View
             style={[
               styles.sheet,
@@ -235,27 +256,27 @@ export function WorkspaceMenu({ deviceId, workspace, trigger, backTitle, replace
             <View style={[styles.grabber, { backgroundColor: theme.colors.border }]} />
             {sheet === "newTab" ? (
               <>
-                <AppText variant="caption" tone="textMuted" style={styles.sheetTitle}>New tab in {workspace.name}</AppText>
+                <AppText variant="caption" tone="textMuted" style={styles.sheetTitle}>{i18n._({ id: "workspace.menu.new-tab-in", message: "New tab in {name}", values: { name: workspace.name } })}</AppText>
                 {NEW_TAB_MENU_ITEMS.map((item) => (
                   <SheetRow
                     key={item.kind}
-                    label={item.title}
-                    detail={item.detail}
+                    label={newTabItemTitle(i18n, item.kind)}
+                    detail={newTabItemDetail(i18n, item.kind)}
                     leading={<KindMark kind={item.kind} />}
                     disabled={!rpc}
                     onPress={() => pick(item.kind)}
                   />
                 ))}
-                <SheetRow label="Back" leading={<Icon name="arrow-left" size={18} />} onPress={() => setSheet("menu")} />
+                <SheetRow label={i18n._({ id: "workspace.menu.back", message: "Back" })} leading={<Icon name="arrow-left" size={18} />} onPress={() => setSheet("menu")} />
               </>
             ) : (
               <>
                 <AppText variant="caption" tone="textMuted" style={styles.sheetTitle}>{workspace.name}</AppText>
-                <SheetRow label="Files" detail="Browse and read this workspace's files" leading={<Icon name="folder" size={18} />} onPress={() => openPanel("files")} />
-                <SheetRow label="Source control" detail="Changes, commit, push, pull request, history" leading={<Icon name="branch" size={18} />} onPress={() => openPanel("changes")} />
+                <SheetRow label={i18n._({ id: "workspace.menu.files", message: "Files" })} detail={i18n._({ id: "workspace.menu.files-detail", message: "Browse and read this workspace's files" })} leading={<Icon name="folder" size={18} />} onPress={() => openPanel("files")} />
+                <SheetRow label={i18n._({ id: "workspace.menu.source-control", message: "Source control" })} detail={i18n._({ id: "workspace.menu.source-control-detail", message: "Changes, commit, push, pull request, history" })} leading={<Icon name="branch" size={18} />} onPress={() => openPanel("changes")} />
                 <SheetRow
-                  label="New agent session"
-                  detail="An installed agent on a task, in this workspace"
+                  label={i18n._({ id: "workspace.menu.new-agent-session", message: "New agent session" })}
+                  detail={i18n._({ id: "workspace.menu.new-agent-session-detail", message: "An installed agent on a task, in this workspace" })}
                   leading={<Icon name="agent" size={18} />}
                   disabled={!sessionProject}
                   onPress={() => {
@@ -264,8 +285,8 @@ export function WorkspaceMenu({ deviceId, workspace, trigger, backTitle, replace
                   }}
                 />
                 <SheetRow
-                  label="Past sessions"
-                  detail="Earlier agent conversations here: continue or delete"
+                  label={i18n._({ id: "workspace.menu.past-sessions", message: "Past sessions" })}
+                  detail={i18n._({ id: "workspace.menu.past-sessions-detail", message: "Earlier agent conversations here: continue or delete" })}
                   leading={<Icon name="history" size={18} />}
                   onPress={() => {
                     setSheet(null);
@@ -273,13 +294,13 @@ export function WorkspaceMenu({ deviceId, workspace, trigger, backTitle, replace
                   }}
                 />
                 <SheetRow
-                  label="New tab"
-                  detail={newTab.available ? "Terminal, browser or Dragent CLI" : "Not available for this workspace"}
+                  label={i18n._({ id: "workspace.menu.new-tab", message: "New tab" })}
+                  detail={newTab.available ? i18n._({ id: "workspace.menu.new-tab-detail", message: "Terminal, browser or Dragent CLI" }) : i18n._({ id: "workspace.menu.new-tab-unavailable", message: "Not available for this workspace" })}
                   leading={<Icon name="plus" size={18} />}
                   disabled={!newTab.available}
                   onPress={() => setSheet("newTab")}
                 />
-                <SheetRow label="Close" leading={<Icon name="close" size={18} />} onPress={() => setSheet(null)} />
+                <SheetRow label={i18n._({ id: "workspace.common.close", message: "Close" })} leading={<Icon name="close" size={18} />} onPress={() => setSheet(null)} />
               </>
             )}
           </View>
@@ -305,9 +326,9 @@ export function WorkspaceMenu({ deviceId, workspace, trigger, backTitle, replace
         >
           <MachineHeader title={panelTitle} subtitle={panelSubtitle} onBack={back} backLabel={panelBack} online />
           {!rpc ? (
-            <EmptyState title="Not connected" message="Files and changes come from your desktop. They show again when it reconnects." />
+            <EmptyState title={i18n._({ id: "workspace.menu.not-connected-title", message: "Not connected" })} message={i18n._({ id: "workspace.menu.not-connected-message", message: "Files and changes come from your desktop. They show again when it reconnects." })} />
           ) : !root.startsWith("/") ? (
-            <EmptyState title="Not available here" message="This workspace's folder isn't one the phone can read." />
+            <EmptyState title={i18n._({ id: "workspace.menu.not-available-title", message: "Not available here" })} message={i18n._({ id: "workspace.menu.not-available-message", message: "This workspace's folder isn't one the phone can read." })} />
           ) : panel === "files" ? (
             <>
               {/* The browser stays mounted under the open file, so Back returns to the same folder. */}

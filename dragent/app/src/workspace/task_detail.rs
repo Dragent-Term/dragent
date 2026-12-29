@@ -152,7 +152,7 @@ pub(crate) fn primary_action(task: &Task) -> PrimaryAction {
 pub(crate) fn relative_time(now_ms: i64, at_ms: i64) -> String {
     let secs = (now_ms - at_ms).max(0) / 1000;
     if secs < 60 {
-        "just now".to_string()
+        crate::i18n::translate("reviews.time.just_now", "just now").to_string()
     } else if secs < 3600 {
         format!("{}m ago", secs / 60)
     } else if secs < 86_400 {
@@ -169,7 +169,7 @@ pub(crate) fn format_day(ms: i64) -> String {
     Local
         .timestamp_millis_opt(ms)
         .single()
-        .map(|time| time.format("%b %-d, %Y").to_string())
+        .map(|time| time.format(&crate::i18n::translate("workspace.common.date-day", "%b %-d, %Y")).to_string())
         .unwrap_or_default()
 }
 
@@ -180,11 +180,11 @@ pub(crate) fn actor_name(activity: &Activity) -> String {
         .actor
         .as_ref()
         .map(|person| person.display().to_string())
-        .unwrap_or_else(|| "Someone".to_string());
+        .unwrap_or_else(|| crate::i18n::translate("workspace.task_detail.someone", "Someone").to_string());
     match activity.actor_kind {
         ActorKind::Person => base,
-        ActorKind::Agent => format!("{base}'s agent"),
-        ActorKind::System => "Dragent".to_string(),
+        ActorKind::Agent => crate::i18n::translate_fmt("workspace.task_detail.actors-agent", "{base}'s agent", &[("base", &format!("{base}"))]),
+        ActorKind::System => crate::i18n::translate("workspace.task_detail.actor-system", "Dragent"),
     }
 }
 
@@ -237,14 +237,14 @@ fn link_what(value: Option<&serde_json::Value>, added: bool) -> String {
         .and_then(|value| value.get("kind"))
         .and_then(|kind| kind.as_str());
     match kind {
-        Some("workspace") if added => "linked a workspace".to_string(),
-        Some("pull_request") if added => "linked a pull request".to_string(),
-        Some("item") if added => "linked an item".to_string(),
-        Some("workspace") => "removed a workspace link".to_string(),
-        Some("pull_request") => "removed a pull request link".to_string(),
-        Some("item") => "removed an item link".to_string(),
-        _ if added => "added a link".to_string(),
-        _ => "removed a link".to_string(),
+        Some("workspace") if added => crate::i18n::translate("workspace.task_detail.linked-workspace", "linked a workspace").to_string(),
+        Some("pull_request") if added => crate::i18n::translate("workspace.task_detail.linked-pull-request", "linked a pull request").to_string(),
+        Some("item") if added => crate::i18n::translate("workspace.task_detail.linked-item", "linked an item").to_string(),
+        Some("workspace") => crate::i18n::translate("workspace.task_detail.removed-workspace-link", "removed a workspace link").to_string(),
+        Some("pull_request") => crate::i18n::translate("workspace.task_detail.removed-pull-request-link", "removed a pull request link").to_string(),
+        Some("item") => crate::i18n::translate("workspace.task_detail.removed-item-link", "removed an item link").to_string(),
+        _ if added => crate::i18n::translate("workspace.task_detail.added-link", "added a link").to_string(),
+        _ => crate::i18n::translate("workspace.task_detail.removed-link", "removed a link").to_string(),
     }
 }
 
@@ -254,40 +254,40 @@ fn link_what(value: Option<&serde_json::Value>, added: bool) -> String {
 pub(crate) fn history_sentence(activity: &Activity) -> String {
     let who = actor_name(activity);
     let verb = match activity.kind {
-        ActivityKind::Created => "created this".to_string(),
+        ActivityKind::Created => crate::i18n::translate("workspace.task_detail.created-this", "created this").to_string(),
         ActivityKind::Title => match value_text(activity.to.as_ref()) {
-            Some(title) if !title.trim().is_empty() => format!("changed the title to “{title}”"),
-            _ => "changed the title".to_string(),
+            Some(title) if !title.trim().is_empty() => crate::i18n::translate_fmt("workspace.task_detail.changed-title-to", "changed the title to “{title}”", &[("title", &format!("{title}"))]),
+            _ => crate::i18n::translate("workspace.task_detail.changed-title", "changed the title").to_string(),
         },
-        ActivityKind::Description => "edited the description".to_string(),
+        ActivityKind::Description => crate::i18n::translate("workspace.task_detail.edited-description", "edited the description").to_string(),
         ActivityKind::Status => {
             let from = value_text(activity.from.as_ref()).map(|key| status_label(&key));
             let to = value_text(activity.to.as_ref()).map(|key| status_label(&key));
             match (from, to) {
-                (Some(from), Some(to)) => format!("moved this from {from} to {to}"),
-                (None, Some(to)) => format!("set the status to {to}"),
-                (Some(from), None) => format!("cleared the status (was {from})"),
-                (None, None) => "changed the status".to_string(),
+                (Some(from), Some(to)) => crate::i18n::translate_fmt("workspace.task_detail.moved-status", "moved this from {from} to {to}", &[("from", &format!("{from}")), ("to", &format!("{to}"))]),
+                (None, Some(to)) => crate::i18n::translate_fmt("workspace.task_detail.set-status", "set the status to {to}", &[("to", &format!("{to}"))]),
+                (Some(from), None) => crate::i18n::translate_fmt("workspace.task_detail.cleared-status", "cleared the status (was {from})", &[("from", &format!("{from}"))]),
+                (None, None) => crate::i18n::translate("workspace.task_detail.changed-status", "changed the status").to_string(),
             }
         }
         ActivityKind::Priority => match value_text(activity.to.as_ref()) {
-            Some(key) => format!("set the priority to {}", priority_label(&key)),
+            Some(key) => crate::i18n::translate_fmt("workspace.task_detail.set-priority", "set the priority to {priority}", &[("priority", priority_label(&key).as_str())]),
             None if activity.to.as_ref().is_some_and(|value| value.is_null()) => {
-                "cleared the priority".to_string()
+                crate::i18n::translate("workspace.task_detail.cleared-priority", "cleared the priority").to_string()
             }
-            None => "changed the priority".to_string(),
+            None => crate::i18n::translate("workspace.task_detail.changed-priority", "changed the priority").to_string(),
         },
         ActivityKind::Assignee => {
             let from = person_name(activity.from.as_ref());
             let to = person_name(activity.to.as_ref());
             match (from, to) {
-                (None, Some(to)) => format!("assigned this to {to}"),
-                (Some(_), None) => "unassigned this".to_string(),
+                (None, Some(to)) => crate::i18n::translate_fmt("workspace.task_detail.assigned-to", "assigned this to {to}", &[("to", &format!("{to}"))]),
+                (Some(_), None) => crate::i18n::translate("workspace.task_detail.unassigned", "unassigned this").to_string(),
                 (Some(from), Some(to)) if from != to => {
-                    format!("reassigned this from {from} to {to}")
+                    crate::i18n::translate_fmt("workspace.task_detail.reassigned", "reassigned this from {from} to {to}", &[("from", &format!("{from}")), ("to", &format!("{to}"))])
                 }
-                (Some(_), Some(to)) => format!("assigned this to {to}"),
-                (None, None) => "changed the assignee".to_string(),
+                (Some(_), Some(to)) => crate::i18n::translate_fmt("workspace.task_detail.assigned-to", "assigned this to {to}", &[("to", &format!("{to}"))]),
+                (None, None) => crate::i18n::translate("workspace.task_detail.changed-assignee", "changed the assignee").to_string(),
             }
         }
         ActivityKind::Labels => {
@@ -296,35 +296,35 @@ pub(crate) fn history_sentence(activity: &Activity) -> String {
             let added: Vec<&String> = to.iter().filter(|label| !from.contains(label)).collect();
             let removed: Vec<&String> = from.iter().filter(|label| !to.contains(label)).collect();
             match (added.as_slice(), removed.as_slice()) {
-                ([one], []) => format!("added the “{one}” label"),
-                ([], [one]) => format!("removed the “{one}” label"),
-                _ if from == to => "changed the labels".to_string(),
-                _ if to.is_empty() => "removed all labels".to_string(),
-                _ => format!("set the labels to {}", to.join(", ")),
+                ([one], []) => crate::i18n::translate_fmt("workspace.task_detail.added-label", "added the “{label}” label", &[("label", one.as_str())]),
+                ([], [one]) => crate::i18n::translate_fmt("workspace.task_detail.removed-label", "removed the “{label}” label", &[("label", one.as_str())]),
+                _ if from == to => crate::i18n::translate("workspace.task_detail.changed-labels", "changed the labels").to_string(),
+                _ if to.is_empty() => crate::i18n::translate("workspace.task_detail.removed-all-labels", "removed all labels").to_string(),
+                _ => crate::i18n::translate_fmt("workspace.task_detail.set-labels", "set the labels to {labels}", &[("labels", to.join(", ").as_str())]),
             }
         }
         ActivityKind::Project => match activity.to.as_ref() {
-            Some(value) if value.is_null() => "removed the project".to_string(),
+            Some(value) if value.is_null() => crate::i18n::translate("workspace.task_detail.removed-project", "removed the project").to_string(),
             Some(value) => match serde_json::from_value::<ProjectRef>(value.clone()) {
-                Ok(project) => format!("set the project to {}", project.label),
-                Err(_) => "changed the project".to_string(),
+                Ok(project) => crate::i18n::translate_fmt("workspace.task_detail.set-project", "set the project to {project}", &[("project", project.label.as_str())]),
+                Err(_) => crate::i18n::translate("workspace.task_detail.changed-project", "changed the project").to_string(),
             },
-            None => "changed the project".to_string(),
+            None => crate::i18n::translate("workspace.task_detail.changed-project", "changed the project").to_string(),
         },
         ActivityKind::Due => match activity.to.as_ref() {
-            Some(value) if value.is_null() => "removed the due date".to_string(),
+            Some(value) if value.is_null() => crate::i18n::translate("workspace.task_detail.removed-due", "removed the due date").to_string(),
             Some(value) => match value.as_i64() {
-                Some(ms) => format!("set the due date to {}", format_day(ms)),
-                None => "changed the due date".to_string(),
+                Some(ms) => crate::i18n::translate_fmt("workspace.task_detail.set-due", "set the due date to {date}", &[("date", format_day(ms).as_str())]),
+                None => crate::i18n::translate("workspace.task_detail.changed-due", "changed the due date").to_string(),
             },
-            None => "changed the due date".to_string(),
+            None => crate::i18n::translate("workspace.task_detail.changed-due", "changed the due date").to_string(),
         },
         ActivityKind::LinkAdded => link_what(activity.to.as_ref(), true),
         ActivityKind::LinkRemoved => link_what(activity.from.as_ref(), false),
-        ActivityKind::Deleted => "deleted this".to_string(),
-        ActivityKind::Restored => "restored this".to_string(),
+        ActivityKind::Deleted => crate::i18n::translate("workspace.task_detail.deleted-this", "deleted this").to_string(),
+        ActivityKind::Restored => crate::i18n::translate("workspace.task_detail.restored-this", "restored this").to_string(),
     };
-    format!("{who} {verb}")
+    crate::i18n::translate_fmt("workspace.task_detail.history-sentence", "{who} {verb}", &[("who", &format!("{who}")), ("verb", &format!("{verb}"))])
 }
 
 /// History and comments merged oldest first; a history entry sorts before a
@@ -509,7 +509,7 @@ impl TaskDetailView {
     ) -> Self {
         let title_editor = ctx.add_typed_action_view(|inner| {
             InputEditor::new(
-                "Task title",
+                &crate::i18n::translate("workspace.task_detail.task-title", "Task title"),
                 ui_font,
                 crate::theme::type_scale::title(),
                 theme.main_text(),
@@ -524,7 +524,7 @@ impl TaskDetailView {
         });
         let description_editor = multiline_editor(
             ctx,
-            "Describe the work…",
+            &crate::i18n::translate("workspace.task_detail.describe-work", "Describe the work…"),
             ui_font,
             theme,
             "task_detail_description",
@@ -532,7 +532,7 @@ impl TaskDetailView {
         );
         let comment_editor = multiline_editor(
             ctx,
-            "Write a comment…",
+            &crate::i18n::translate("workspace.task_detail.write-comment", "Write a comment…"),
             ui_font,
             theme,
             "task_detail_comment",
@@ -540,13 +540,13 @@ impl TaskDetailView {
         );
         let composer_editor = multiline_editor(
             ctx,
-            "Write a comment…",
+            &crate::i18n::translate("workspace.task_detail.write-comment", "Write a comment…"),
             ui_font,
             theme,
             "task_detail_composer",
             160,
         );
-        let label_editor = plain_editor(ctx, "New label…", ui_font, theme, "task_detail_label");
+        let label_editor = plain_editor(ctx, &crate::i18n::translate("workspace.task_detail.new-label", "New label…"), ui_font, theme, "task_detail_label");
         ctx.subscribe_to_view(&composer_editor, |view, editor, _event, ctx| {
             let draft = ctx.update_view(&editor, |editor, _| editor.get_text().to_string());
             if draft != view.composer_draft {
@@ -726,7 +726,7 @@ impl View for TaskDetailView {
         let theme = self.theme;
         let Some(props) = self.props.as_ref() else {
             return Container::new(
-                Align::new(text(self.ui_font, "Select a task.", 13.0, theme.sub_text())).finish(),
+                Align::new(text(self.ui_font, crate::i18n::translate("workspace.task_detail.select-task", "Select a task."), 13.0, theme.sub_text())).finish(),
             )
             .with_background_color(theme.content_background())
             .finish();
@@ -1037,17 +1037,17 @@ fn button(
         let hovered = state.is_hovered() && enabled;
         let (background, foreground, border) = match kind {
             ButtonKind::Primary if !enabled => (
-                ColorU::new(theme.accent.r, theme.accent.g, theme.accent.b, 90),
-                theme.accent_text(),
+                theme.solid_button_disabled(),
+                theme.solid_button_text(),
                 None,
             ),
             ButtonKind::Primary => (
                 if hovered {
-                    theme.accent_hover()
+                    theme.solid_button_hover()
                 } else {
-                    theme.accent
+                    theme.solid_button_background()
                 },
-                theme.accent_text(),
+                theme.solid_button_text(),
                 None,
             ),
             ButtonKind::Secondary => (
@@ -1111,7 +1111,7 @@ fn button(
             .finish();
         let mut container = Container::new(centered)
             .with_background_color(background)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .with_padding_left(if label_text.is_empty() { 7.0 } else { 12.0 })
             .with_padding_right(if label_text.is_empty() { 7.0 } else { 12.0 })
             .with_padding_top(6.0)
@@ -1287,7 +1287,7 @@ impl TaskDetailView {
             .finish()
         };
         let title = chrono::NaiveDate::from_ymd_opt(year, month, 1)
-            .map(|date| date.format("%B %Y").to_string())
+            .map(|date| date.format(&crate::i18n::translate("workspace.common.date-month", "%B %Y")).to_string())
             .unwrap_or_default();
         let header = Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
@@ -1391,7 +1391,7 @@ fn menu_box(theme: &Theme, rows: Vec<Box<dyn Element>>) -> Box<dyn Element> {
         column = column.with_child(row);
     }
     Container::new(column.finish())
-        .with_background_color(theme.surface_2())
+        .with_background_color(theme.popover_background())
         .with_border(Border::all(1.0).with_border_color(theme.outline()))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
         .with_uniform_padding(4.0)
@@ -1497,7 +1497,7 @@ impl TaskDetailView {
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(8.0)
             .with_child({
-                let label_text = "Tasks".to_string();
+                let label_text = crate::i18n::translate("workspace.task_detail.tasks", &crate::i18n::translate("tasks.page.title", "Tasks")).to_string();
                 let hoverable = Hoverable::new(self.mouse("detail_crumb"), move |state| {
                     medium(
                         ui,
@@ -1531,7 +1531,7 @@ impl TaskDetailView {
                 id,
                 self.mouse("detail_primary"),
                 Some(AppIcon::Play),
-                "Start",
+                &crate::i18n::translate("workspace.task_detail.start", "Start"),
                 ButtonKind::Primary,
                 can.then_some(TaskDetailAction::Primary),
             ),
@@ -1541,7 +1541,7 @@ impl TaskDetailView {
                 id,
                 self.mouse("detail_primary"),
                 Some(AppIcon::FolderGit),
-                "Open workspace",
+                &crate::i18n::translate("workspace.task_detail.open-workspace", "Open workspace"),
                 ButtonKind::Primary,
                 can.then_some(TaskDetailAction::Primary),
             ),
@@ -1591,7 +1591,7 @@ impl TaskDetailView {
             &theme,
             vec![{
                 let mouse = self.mouse("detail_delete");
-                let label_text = "Delete".to_string();
+                let label_text = crate::i18n::translate("workspace.common.delete", "Delete").to_string();
                 let hoverable = Hoverable::new(mouse, move |state| {
                     Container::new(
                         Flex::row()
@@ -1712,7 +1712,7 @@ impl TaskDetailView {
                 )
                 .with_child(text(
                     ui,
-                    "Enter to save · Esc to cancel",
+                    crate::i18n::translate("workspace.task_detail.enter-to-save", "Enter to save · Esc to cancel"),
                     11.5,
                     theme.disabled_text(),
                 ))
@@ -1742,12 +1742,16 @@ impl TaskDetailView {
             .creator
             .as_ref()
             .map(|person| person.display().to_string())
-            .unwrap_or_else(|| "Someone".to_string());
+            .unwrap_or_else(|| crate::i18n::translate("workspace.task_detail.someone", "Someone").to_string());
         text(
             ui,
-            format!(
-                "Created by {creator} · {}",
-                relative_time(now_ms, task.created_at_ms)
+            crate::i18n::translate_fmt(
+                "workspace.task_detail.created-by",
+                "Created by {creator} · {when}",
+                &[
+                    ("creator", creator.as_str()),
+                    ("when", relative_time(now_ms, task.created_at_ms).as_str()),
+                ],
             ),
             12.5,
             theme.sub_text(),
@@ -1766,7 +1770,7 @@ impl TaskDetailView {
                     .with_main_axis_size(MainAxisSize::Max)
                     .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_child(section_title(ui, &theme, "Description"))
+                    .with_child(section_title(ui, &theme, &crate::i18n::translate("reviews.overview.description", &crate::i18n::translate("workspace.task_detail.description", "Description"))))
                     .with_child(if self.editing_description {
                         Empty::new().finish()
                     } else {
@@ -1776,7 +1780,7 @@ impl TaskDetailView {
                             id,
                             self.mouse("detail_edit_description"),
                             Some(AppIcon::Edit),
-                            "Edit",
+                            &crate::i18n::translate("settings.widgets.edit", &crate::i18n::translate("automations.row-menu.edit", &crate::i18n::translate("workspace.view_render.kind-edit", "Edit"))),
                             ButtonKind::Ghost,
                             can.then_some(TaskDetailAction::EditDescription),
                         )
@@ -1816,7 +1820,7 @@ impl TaskDetailView {
                             id,
                             self.mouse("detail_cancel_description"),
                             None,
-                            "Cancel",
+                            &crate::i18n::translate("workspace.common.cancel", &crate::i18n::translate("tasks.form.cancel", "Cancel")),
                             ButtonKind::Ghost,
                             Some(TaskDetailAction::CancelDescription),
                         ))
@@ -1826,7 +1830,7 @@ impl TaskDetailView {
                             id,
                             self.mouse("detail_save_description"),
                             None,
-                            "Save",
+                            &crate::i18n::translate("workspace.common.save", "Save"),
                             ButtonKind::Primary,
                             can.then_some(TaskDetailAction::SaveDescription),
                         ))
@@ -1834,7 +1838,7 @@ impl TaskDetailView {
                 );
         } else if props.detail.task.description.trim().is_empty() {
             column =
-                column.with_child(text(ui, "No description yet.", 13.0, theme.disabled_text()));
+                column.with_child(text(ui, crate::i18n::translate("workspace.task_detail.no-description", "No description yet."), 13.0, theme.disabled_text()));
         } else {
             column = column.with_child(render_markdown_document(
                 &props.detail.task.description,
@@ -1913,11 +1917,11 @@ impl TaskDetailView {
         let mut column = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(10.0)
-            .with_child(section_title(ui, &theme, &format!("Comments ({total})")));
+            .with_child(section_title(ui, &theme, &crate::i18n::translate_fmt("workspace.task_detail.comments-count", "Comments ({count})", &[("count", &total.to_string())])));
         if total == 0 {
             column = column.with_child(text(
                 ui,
-                "No comments yet. Start the discussion below.",
+                crate::i18n::translate("workspace.task_detail.no-comments", "No comments yet. Start the discussion below."),
                 12.5,
                 theme.disabled_text(),
             ));
@@ -1926,13 +1930,13 @@ impl TaskDetailView {
             let hidden = total.saturating_sub(shown.len());
             if hidden > 0 || self.comments_expanded {
                 let label = if self.comments_expanded {
-                    "Show fewer".to_string()
+                    crate::i18n::translate("workspace.task_detail.show-fewer", "Show fewer").to_string()
                 } else {
-                    format!(
-                        "Show {} earlier comment{}",
-                        hidden,
-                        if hidden == 1 { "" } else { "s" }
-                    )
+                    if hidden == 1 {
+                        crate::i18n::translate_fmt("workspace.task_detail.show-earlier-one", "Show {count} earlier comment", &[("count", &hidden.to_string())])
+                    } else {
+                        crate::i18n::translate_fmt("workspace.task_detail.show-earlier-other", "Show {count} earlier comments", &[("count", &hidden.to_string())])
+                    }
                 };
                 column = column.with_child(
                     Flex::row()
@@ -1978,9 +1982,9 @@ impl TaskDetailView {
         let mut column = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(10.0)
-            .with_child(section_title(ui, &theme, &format!("Activity ({total})")));
+            .with_child(section_title(ui, &theme, &crate::i18n::translate_fmt("workspace.task_detail.activity-count", "Activity ({count})", &[("count", &total.to_string())])));
         if total == 0 {
-            column = column.with_child(text(ui, "No activity yet.", 12.5, theme.disabled_text()));
+            column = column.with_child(text(ui, crate::i18n::translate("workspace.task_detail.no-activity", "No activity yet."), 12.5, theme.disabled_text()));
         } else {
             for activity in ordered {
                 column = column.with_child(self.activity_row(activity, now_ms));
@@ -2041,10 +2045,11 @@ impl TaskDetailView {
             .author
             .as_ref()
             .map(|person| person.display().to_string())
-            .unwrap_or_else(|| "Someone".to_string());
+            .unwrap_or_else(|| crate::i18n::translate("workspace.task_detail.someone", "Someone").to_string());
         let mut when = relative_time(now_ms, comment.created_at_ms);
         if comment.edited_at_ms.is_some() {
-            when.push_str(" · edited");
+            let edited = crate::i18n::translate("workspace.task_detail.edited", "edited");
+            when = crate::i18n::translate_fmt("workspace.task_detail.edited-when", "{when} · {edited}", &[("when", when.as_str()), ("edited", edited.as_str())]);
         }
         let is_mine = props.me.as_deref().is_some_and(|me| {
             comment
@@ -2145,7 +2150,7 @@ impl TaskDetailView {
                             id,
                             self.mouse(format!("detail_comment_cancel_{comment_id}")),
                             None,
-                            "Cancel",
+                            &crate::i18n::translate("workspace.common.cancel", "Cancel"),
                             ButtonKind::Ghost,
                             Some(TaskDetailAction::CancelCommentEdit),
                         ))
@@ -2155,7 +2160,7 @@ impl TaskDetailView {
                             id,
                             self.mouse(format!("detail_comment_save_{save_id}")),
                             None,
-                            "Save",
+                            &crate::i18n::translate("workspace.common.save", "Save"),
                             ButtonKind::Primary,
                             can.then_some(TaskDetailAction::SaveComment),
                         ))
@@ -2173,8 +2178,8 @@ impl TaskDetailView {
         }
         Container::new(column.finish())
             .with_background_color(theme.surface_1())
-            .with_border(Border::all(1.0).with_border_color(theme.outline()))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+            .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
             .with_padding_left(12.0)
             .with_padding_right(12.0)
             .with_padding_top(10.0)
@@ -2204,7 +2209,7 @@ impl TaskDetailView {
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(8.0)
-            .with_child(section_title(ui, &theme, "Comment"))
+            .with_child(section_title(ui, &theme, &crate::i18n::translate("workspace.task_detail.comment", "Comment")))
             .with_child(editor)
             .with_child(
                 Flex::row()
@@ -2213,7 +2218,7 @@ impl TaskDetailView {
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_child(text(
                         ui,
-                        "Enter for a new line · ⌘↵ to send",
+                        crate::i18n::translate("workspace.task_detail.enter-for-new-line", "Enter for a new line · ⌘↵ to send"),
                         11.5,
                         theme.disabled_text(),
                     ))
@@ -2223,7 +2228,7 @@ impl TaskDetailView {
                         id,
                         self.mouse("detail_send_comment"),
                         None,
-                        "Comment",
+                        &crate::i18n::translate("workspace.task_detail.comment", "Comment"),
                         ButtonKind::Primary,
                         ready.then_some(TaskDetailAction::SendComment),
                     ))
@@ -2337,7 +2342,7 @@ impl TaskDetailView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(2.0);
         body = body.with_child(self.property_row(
-            "Status",
+            &crate::i18n::translate("workspace.task_detail.status", "Status"),
             task.status.label(),
             status_color(&theme, task.status),
             Menu::Status,
@@ -2361,7 +2366,7 @@ impl TaskDetailView {
             body = body.with_child(menu_box(&theme, rows));
         }
         body = body.with_child(self.property_row(
-            "Priority",
+            &crate::i18n::translate("workspace.task_detail.priority", "Priority"),
             task.priority.label(),
             priority_color(&theme, task.priority),
             Menu::Priority,
@@ -2388,9 +2393,9 @@ impl TaskDetailView {
             .assignee
             .as_ref()
             .map(|person| person.display().to_string())
-            .unwrap_or_else(|| "Unassigned".to_string());
+            .unwrap_or_else(|| crate::i18n::translate("workspace.principal_tools.unassigned", "Unassigned").to_string());
         body = body.with_child(self.property_row(
-            "Assignee",
+            &crate::i18n::translate("workspace.task_detail.assignee", "Assignee"),
             &assignee,
             theme.main_text(),
             Menu::Assignee,
@@ -2402,7 +2407,7 @@ impl TaskDetailView {
                 ui,
                 id,
                 self.mouse("detail_assignee_none"),
-                "Unassigned",
+                &crate::i18n::translate("workspace.task_detail.unassigned-choice", "Unassigned"),
                 task.assignee.is_none(),
                 can.then_some(TaskDetailAction::PickAssignee(None)),
             )];
@@ -2433,9 +2438,9 @@ impl TaskDetailView {
             .project
             .as_ref()
             .map(|project| project.label.clone())
-            .unwrap_or_else(|| "No project".to_string());
+            .unwrap_or_else(|| crate::i18n::translate("workspace.task_detail.no-project", "No project").to_string());
         body = body.with_child(self.property_row(
-            "Project",
+            &crate::i18n::translate("workspace.task_detail.project", &crate::i18n::translate("reviews.dialog.project", &crate::i18n::translate("workspace.task_detail.project", "Project"))),
             &project,
             theme.main_text(),
             Menu::Project,
@@ -2447,7 +2452,7 @@ impl TaskDetailView {
                 ui,
                 id,
                 self.mouse("detail_project_none"),
-                "No project",
+                &crate::i18n::translate("workspace.task_detail.no-project", "No project"),
                 task.project.is_none(),
                 can.then_some(TaskDetailAction::PickProject(None)),
             )];
@@ -2488,32 +2493,33 @@ impl TaskDetailView {
                 let mut label_text = format_day(ms);
                 let mut color = theme.main_text();
                 if ms < now_ms {
-                    label_text.push_str(" · overdue");
+                    let overdue = crate::i18n::translate("workspace.task_detail.overdue", "overdue");
+                    label_text = crate::i18n::translate_fmt("workspace.task_detail.overdue-date", "{date} · {overdue}", &[("date", label_text.as_str()), ("overdue", overdue.as_str())]);
                     color = theme.ui_red();
                 }
                 (label_text, color)
             }
-            None => ("No due date".to_string(), theme.main_text()),
+            None => (crate::i18n::translate("workspace.task_detail.no-due-date", "No due date").to_string(), theme.main_text()),
         };
-        body = body.with_child(self.property_row("Due", &due_value, due_color, Menu::Due, can));
+        body = body.with_child(self.property_row(&crate::i18n::translate("workspace.task_detail.due", "Due"), &due_value, due_color, Menu::Due, can));
         if self.open_menu == Some(Menu::Due) {
             let mut rows = vec![choice_row(
                 &theme,
                 ui,
                 id,
                 self.mouse("detail_due_none"),
-                "No due date",
+                &crate::i18n::translate("workspace.task_detail.no-due-date", "No due date"),
                 task.due_at_ms.is_none(),
                 can.then_some(TaskDetailAction::PickDue(None)),
             )];
-            for (days, name) in [(1, "Tomorrow"), (7, "Next week"), (30, "Next month")] {
+            for (days, name) in [(1, crate::i18n::translate("workspace.task_detail.due-tomorrow", "Tomorrow")), (7, crate::i18n::translate("workspace.task_detail.due-next-week", "Next week")), (30, crate::i18n::translate("workspace.task_detail.due-next-month", "Next month"))] {
                 let ms = due_preset_ms(days, now_ms);
                 rows.push(choice_row(
                     &theme,
                     ui,
                     id,
                     self.mouse(format!("detail_due_{days}")),
-                    &format!("{name} · {}", format_day(ms)),
+                    &crate::i18n::translate_fmt("workspace.task_detail.due-preset", "{preset} · {date}", &[("preset", name.as_str()), ("date", format_day(ms).as_str())]),
                     task.due_at_ms == Some(ms),
                     can.then_some(TaskDetailAction::PickDue(Some(ms))),
                 ));
@@ -2526,13 +2532,13 @@ impl TaskDetailView {
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(8.0)
-                .with_child(semibold(ui, "Properties", 12.5, theme.main_text()))
+                .with_child(semibold(ui, crate::i18n::translate("workspace.task_detail.properties", "Properties"), 12.5, theme.main_text()))
                 .with_child(body.finish())
                 .finish(),
         )
         .with_background_color(theme.surface_1())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+        .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .with_padding_left(12.0)
         .with_padding_right(12.0)
         .with_padding_top(10.0)
@@ -2641,7 +2647,7 @@ impl TaskDetailView {
             if rows.is_empty() {
                 rows.push(text(
                     ui,
-                    "No other labels yet.",
+                    crate::i18n::translate("workspace.task_detail.no-other-labels", "No other labels yet."),
                     12.0,
                     theme.disabled_text(),
                 ));
@@ -2659,7 +2665,7 @@ impl TaskDetailView {
                         id,
                         self.mouse("detail_submit_label"),
                         None,
-                        "Add",
+                        &crate::i18n::translate("reviews.dialog.add", "Add"),
                         ButtonKind::Secondary,
                         (can && !self.label_draft.trim().is_empty())
                             .then_some(TaskDetailAction::SubmitLabel),
@@ -2672,13 +2678,13 @@ impl TaskDetailView {
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(8.0)
-                .with_child(semibold(ui, "Labels", 12.5, theme.main_text()))
+                .with_child(semibold(ui, crate::i18n::translate("reviews.detail.labels", "Labels"), 12.5, theme.main_text()))
                 .with_child(body.finish())
                 .finish(),
         )
         .with_background_color(theme.surface_1())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+        .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .with_padding_left(12.0)
         .with_padding_right(12.0)
         .with_padding_top(10.0)
@@ -2718,13 +2724,13 @@ impl TaskDetailView {
                         id,
                         self.mouse(format!("detail_open_ws_{}", link.id)),
                         Some(AppIcon::FolderGit),
-                        "Open",
+                        &crate::i18n::translate("workspace.common.open", "Open"),
                         ButtonKind::Secondary,
                         can.then_some(TaskDetailAction::OpenLink((*link).clone())),
                     ))
                     .finish()
             } else {
-                text(ui, "On another computer", 11.5, theme.disabled_text())
+                text(ui, crate::i18n::translate("workspace.task_detail.on-another-computer", "On another computer"), 11.5, theme.disabled_text())
             });
             body = body.with_child(row.finish());
         }
@@ -2732,13 +2738,13 @@ impl TaskDetailView {
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(8.0)
-                .with_child(semibold(ui, "Workspaces", 12.5, theme.main_text()))
+                .with_child(semibold(ui, crate::i18n::translate("settings.projects-page.card-workspaces", "Workspaces"), 12.5, theme.main_text()))
                 .with_child(body.finish())
                 .finish(),
         )
         .with_background_color(theme.surface_1())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+        .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .with_padding_left(12.0)
         .with_padding_right(12.0)
         .with_padding_top(10.0)
@@ -2818,13 +2824,13 @@ impl TaskDetailView {
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(8.0)
-                .with_child(semibold(ui, "Pull requests", 12.5, theme.main_text()))
+                .with_child(semibold(ui, crate::i18n::translate("workspace.error_notices.pull-requests", "Pull requests"), 12.5, theme.main_text()))
                 .with_child(body.finish())
                 .finish(),
         )
         .with_background_color(theme.surface_1())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+        .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .with_padding_left(12.0)
         .with_padding_right(12.0)
         .with_padding_top(10.0)
@@ -2892,13 +2898,13 @@ impl TaskDetailView {
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(8.0)
-                .with_child(semibold(ui, "Linked item", 12.5, theme.main_text()))
+                .with_child(semibold(ui, crate::i18n::translate("workspace.task_detail.linked-item-title", "Linked item"), 12.5, theme.main_text()))
                 .with_child(body.finish())
                 .finish(),
         )
         .with_background_color(theme.surface_1())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+        .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .with_padding_left(12.0)
         .with_padding_right(12.0)
         .with_padding_top(10.0)

@@ -59,6 +59,7 @@ fn preview_tab(id: usize, label: &str, cwd: &str, project: &str, branch: &str) -
         diff_files: 0,
         diff_added: 12,
         diff_deleted: 3,
+        committed: false,
         pr: None,
         git_root: Some(cwd.into()),
         branch: Some(branch.into()),
@@ -93,6 +94,7 @@ pub(crate) fn project_menus_preview(
                 &["Backend".to_string()],
                 true,
                 &states,
+                None,
             ))
             .with_width(264.0)
             .finish()
@@ -118,7 +120,6 @@ pub(crate) fn project_menus_preview(
                     agents.iter().map(|_| MouseStateHandle::default()).collect();
                 let menu_mouse = MouseStateHandle::default();
                 let close_mouse = MouseStateHandle::default();
-                let branch = tab.branch.clone().unwrap_or_default();
                 let root = std::path::PathBuf::from(&tab.cwd);
                 super::panel_coordination::workspace_card(
                     &super::panel_coordination::CardFace {
@@ -130,14 +131,11 @@ pub(crate) fn project_menus_preview(
                         is_active: tab.id == 1,
                         menu_open: false,
                         hovered: false,
-                        accent: theme.accent,
                         title: &tab.label,
-                        lead: false,
                         status: &tab.agent_status,
-                        branch: &branch,
+                        stage: super::work_stage::Stage::of(tab),
                         diff: (tab.diff_added, tab.diff_deleted),
                         agents: &agents,
-                        tasks: &[],
                         workspace_root: &root,
                         depth: 0,
                     },
@@ -145,6 +143,7 @@ pub(crate) fn project_menus_preview(
                         menu: &menu_mouse,
                         close: &close_mouse,
                         agents: &agent_mice,
+                        answer: &Default::default(),
                     },
                 )
             };
@@ -236,6 +235,7 @@ pub(crate) fn hover_card_preview(
         base_status: status,
         cli: true,
         activity_known: true,
+        now: Default::default(),
     };
     let working = WorktreeAgentStatus::Working {
         label: String::new(),
@@ -244,7 +244,7 @@ pub(crate) fn hover_card_preview(
         id: 1,
         workspace_id: Some(1),
         label:
-            "Sign-in screen and session restore, with the GitHub OAuth callback and token refresh"
+            crate::i18n::translate("workspace.panel_tabs.sign-in-screen-and-session-restore-with-the-gith", "Sign-in screen and session restore, with the GitHub OAuth callback and token refresh")
                 .into(),
         branch_subtitle: None,
         group: None,
@@ -266,10 +266,11 @@ pub(crate) fn hover_card_preview(
         diff_files: 7,
         diff_added: 189,
         diff_deleted: 687,
+        committed: false,
         pr: Some(SidebarPrBadge {
             number: 214,
-            title: "Sign in with GitHub".into(),
-            state: "open".into(),
+            title: crate::i18n::translate("workspace.panel_tabs.sign-in-with-github", "Sign in with GitHub").into(),
+            state: crate::i18n::translate("tasks.link.state-open", "open").into(),
             is_draft: false,
             checks: SidebarPrChecks::Passing,
         }),

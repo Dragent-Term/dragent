@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { SectionList, StyleSheet, View, useWindowDimensions } from "react-native";
+import { useLingui } from "@lingui/react";
 import {
   AppText,
   Avatar,
@@ -24,11 +25,11 @@ import {
   TASK_STATUS,
   TASK_STATUS_FILTERS,
   filterPreviewTasks,
-  groupTasksByProject,
+  groupTasksByProjectLocalized,
   parseTaskStatusFilter,
-  taskProjectName,
+  taskProjectNameLocalized,
   taskReference,
-  timeAgo,
+  timeAgoLocalized,
   type PreviewTask,
   type TaskSection,
   type TaskStatusFilter,
@@ -49,11 +50,22 @@ function TaskListRow({
   onOpen: () => void;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const status = TASK_STATUS[task.status];
+  const statusLabel =
+    task.status === "open"
+      ? i18n._({ id: "tasks.status.open", message: "Open" })
+      : i18n._({ id: "tasks.status.closed", message: "Closed" });
   return (
     <Control
       accessibilityRole="button"
-      accessibilityLabel={`${task.title}, ${project} ${taskReference(task)}, ${status.label}`}
+      accessibilityLabel={i18n._({
+        id: "tasks.row.accessibility",
+        message: "{title}, {project} {ref}, {status}",
+        values: { title: task.title, project, ref: taskReference(task), status: statusLabel },
+      })}
       accessibilityState={{ selected }}
       onPress={onOpen}
       style={({ pressed, hovered }) => [
@@ -75,7 +87,11 @@ function TaskListRow({
           {task.title}
         </AppText>
         <AppText variant="caption" tone="textMuted" numberOfLines={1}>
-          {`${project} · ${taskReference(task)}`}
+          {i18n._({
+            id: "tasks.project-ref",
+            message: "{project} · {ref}",
+            values: { project, ref: taskReference(task) },
+          })}
         </AppText>
         <View style={styles.metaRow}>
           <Avatar name={task.author} size={16} />
@@ -83,12 +99,12 @@ function TaskListRow({
             {task.author}
           </AppText>
           <AppText variant="caption" tone="textSubtle" numberOfLines={1}>
-            {timeAgo(task.updatedAt)}
+            {timeAgoLocalized(task.updatedAt, Date.now(), t)}
           </AppText>
         </View>
       </View>
       <View style={styles.trailing}>
-        <StatusBadge label={status.label} tone={status.tone} />
+        <StatusBadge label={statusLabel} tone={status.tone} />
         {showChevron ? <Icon name="chevron-right" size={16} /> : null}
       </View>
     </Control>
@@ -106,6 +122,9 @@ function TaskListRow({
  */
 export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string } = {}) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const preview = usePreview();
   const { width } = useWindowDimensions();
   const { desktopId: routeDesktopId } = usePreviewRouteParams();
@@ -154,8 +173,14 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
     [preview, desktopId, projectId, status, query],
   );
   const sections = useMemo(
-    () => groupTasksByProject(preview, allVisible),
-    [preview, allVisible],
+    () =>
+      groupTasksByProjectLocalized(
+        preview,
+        allVisible,
+        (id, message, values) =>
+          values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values }),
+      ),
+    [preview, allVisible, i18n],
   );
   const selected = allVisible.find((task) => task.id === selectedId) ?? allVisible[0] ?? null;
   const showingDetail = !wide && selectedId !== null && selected !== null;
@@ -166,7 +191,12 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
     // Local preview has no provider fetch; re-run selectors on next frame.
     requestAnimationFrame(() => {
       setRefreshing(false);
-      setRefreshNote("Preview refreshed locally. No provider was contacted.");
+      setRefreshNote(
+        i18n._({
+          id: "tasks.list.refreshed",
+          message: "Preview refreshed locally. No provider was contacted.",
+        }),
+      );
     });
   };
 
@@ -174,8 +204,11 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
     return (
       <Screen maxWidth={1040}>
         <EmptyState
-          title="Machine not found"
-          message="This sample machine is no longer available."
+          title={i18n._({ id: "tasks.machine-missing.title", message: "Machine not found" })}
+          message={i18n._({
+            id: "tasks.machine-missing.message",
+            message: "This sample machine is no longer available.",
+          })}
         />
       </Screen>
     );
@@ -193,16 +226,36 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
   };
 
   const projectOptions = [
-    { id: "", label: "All projects" },
+    { id: "", label: i18n._({ id: "tasks.project-all", message: "All projects" }) },
     ...projects.map((project) => ({ id: project.id, label: project.name })),
   ];
 
   const statusOptions = TASK_STATUS_FILTERS.map((option) => {
     const count = option.id === "open" ? openCount : option.id === "closed" ? closedCount : total;
+    const label =
+      option.id === "open"
+        ? i18n._({ id: "tasks.status.open", message: "Open" })
+        : option.id === "closed"
+          ? i18n._({ id: "tasks.status.closed", message: "Closed" })
+          : i18n._({ id: "tasks.filter.all", message: "All" });
+    const hint =
+      option.id === "open"
+        ? i18n._({ id: "tasks.filter.hint.open", message: "Open tasks" })
+        : option.id === "closed"
+          ? i18n._({ id: "tasks.filter.hint.closed", message: "Closed tasks" })
+          : i18n._({ id: "tasks.filter.hint.all", message: "Open and closed tasks" });
     return {
       id: option.id,
-      label: `${option.label} ${count}`,
-      hint: `${option.hint}, ${count} sample${count === 1 ? "" : "s"}`,
+      label: i18n._({
+        id: "tasks.filter.option-label",
+        message: "{label} {count}",
+        values: { label, count },
+      }),
+      hint: i18n._({
+        id: "tasks.filter.option-hint",
+        message: "{hint}, {count, plural, one {# sample} other {# samples}}",
+        values: { hint, count },
+      }),
     };
   });
 
@@ -225,7 +278,7 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
                 accessibilityRole="header"
                 style={compact ? styles.titleCompact : undefined}
               >
-                Tasks
+                {i18n._({ id: "tasks.title", message: "Tasks" })}
               </AppText>
               <View
                 style={[
@@ -238,7 +291,7 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
               </View>
             </View>
             <AppText variant="caption" tone="textMuted" numberOfLines={compact ? 1 : undefined}>
-              Sample tasks across your projects
+              {i18n._({ id: "tasks.subtitle", message: "Sample tasks across your projects" })}
             </AppText>
             {refreshNote ? (
               <AppText variant="caption" tone="textSubtle" numberOfLines={2}>
@@ -250,7 +303,11 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
             <IconButton
               name="refresh"
               size="sm"
-              label={refreshing ? "Refreshing tasks" : "Refresh tasks"}
+              label={
+                refreshing
+                  ? i18n._({ id: "tasks.list.refreshing", message: "Refreshing tasks" })
+                  : i18n._({ id: "tasks.list.refresh", message: "Refresh tasks" })
+              }
               onPress={refresh}
               disabled={refreshing}
             />
@@ -258,26 +315,32 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
         </View>
       </View>
       <SearchField
-        label="Search tasks"
-        placeholder="Search title, description, author, ref…"
+        label={i18n._({ id: "tasks.list.search-label", message: "Search tasks" })}
+        placeholder={i18n._({
+          id: "tasks.list.search-placeholder",
+          message: "Search title, description, author, ref…",
+        })}
         value={query}
         onChangeText={setQuery}
       />
       <View style={styles.pickerRow}>
         <SelectPopover
-          label="Project"
-          caption="PROJECTS"
+          label={i18n._({ id: "tasks.list.project-label", message: "Project" })}
+          caption={i18n._({ id: "tasks.list.project-caption", message: "PROJECTS" })}
           options={projectOptions}
           value={projectId}
           onChange={setProjectId}
           open={projectOpen}
           onOpenChange={setProjectOpen}
           searchable
-          searchPlaceholder="Search projects"
+          searchPlaceholder={i18n._({
+            id: "tasks.list.project-search",
+            message: "Search projects",
+          })}
         />
       </View>
       <SegmentedControl
-        label="Task status"
+        label={i18n._({ id: "tasks.list.status-label", message: "Task status" })}
         options={statusOptions}
         value={status}
         onChange={(next) => setStatus(parseTaskStatusFilter(next))}
@@ -289,7 +352,12 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
     return (
       <Screen maxWidth={1040} contentStyle={styles.content}>
         <View style={styles.backRow}>
-          <Button label="Back to tasks" size="sm" variant="ghost" onPress={() => setSelectedId(null)} />
+          <Button
+            label={i18n._({ id: "tasks.list.back", message: "Back to tasks" })}
+            size="sm"
+            variant="ghost"
+            onPress={() => setSelectedId(null)}
+          />
         </View>
         <TaskDetail snapshot={preview} desktopId={desktopId} taskId={selected.id} />
       </Screen>
@@ -297,7 +365,7 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
   }
 
   const list = refreshing ? (
-    <LoadingState label="Loading tasks…" />
+    <LoadingState label={i18n._({ id: "tasks.list.loading", message: "Loading tasks…" })} />
   ) : (
     <SectionList<PreviewTask, TaskSection>
       sections={sections}
@@ -314,9 +382,15 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
         <View style={styles.controls}>
           {wide ? null : controls}
           <View style={styles.inboxHeader}>
-            <AppText style={styles.inboxTitle}>Inbox</AppText>
+            <AppText style={styles.inboxTitle}>
+              {i18n._({ id: "tasks.inbox.title", message: "Inbox" })}
+            </AppText>
             <AppText variant="caption" tone="textMuted">
-              {`${allVisible.length} task${allVisible.length === 1 ? "" : "s"}`}
+              {i18n._({
+                id: "tasks.inbox.count",
+                message: "{count, plural, one {# task} other {# tasks}}",
+                values: { count: allVisible.length },
+              })}
             </AppText>
           </View>
         </View>
@@ -324,7 +398,7 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
       renderItem={({ item }) => (
         <TaskListRow
           task={item}
-          project={taskProjectName(preview, item.projectId)}
+          project={taskProjectNameLocalized(preview, item.projectId, t)}
           selected={selected?.id === item.id}
           showChevron={!wide}
           onOpen={() => openTask(item.id)}
@@ -333,14 +407,23 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
       ListEmptyComponent={
         total === 0 ? (
           <EmptyState
-            title="No tasks yet"
-            message="Sample tasks for this machine will appear here."
+            title={i18n._({ id: "tasks.list.empty-title", message: "No tasks yet" })}
+            message={i18n._({
+              id: "tasks.list.empty-message",
+              message: "Sample tasks for this machine will appear here.",
+            })}
           />
         ) : (
           <EmptyState
-            title="No tasks match these filters"
-            message="Try another project, status, or search."
-            actionLabel="Show all"
+            title={i18n._({
+              id: "tasks.list.empty-filtered-title",
+              message: "No tasks match these filters",
+            })}
+            message={i18n._({
+              id: "tasks.list.empty-filtered-message",
+              message: "Try another project, status, or search.",
+            })}
+            actionLabel={i18n._({ id: "tasks.list.show-all", message: "Show all" })}
             onAction={resetFilters}
           />
         )
@@ -351,7 +434,11 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
   return (
     <Screen maxWidth={1200} contentStyle={[styles.content, compact ? styles.contentCompact : null]}>
       <AppText variant="caption" tone="textMuted">
-        {`Sample tasks on ${desktop.name}. Nothing syncs in this preview.`}
+        {i18n._({
+          id: "tasks.list.preview-note",
+          message: "Sample tasks on {desktopName}. Nothing syncs in this preview.",
+          values: { desktopName: desktop.name },
+        })}
       </AppText>
       {wide ? controls : null}
       {wide ? (
@@ -373,8 +460,12 @@ export function TasksArea({ desktopId: explicitDesktopId }: { desktopId?: string
             ) : (
               <View style={styles.chooseWrap}>
                 <EmptyState
-                  title="Choose a task"
-                  message="Open a task to see its status, description, discussion and workspace action."
+                  title={i18n._({ id: "tasks.choose.title", message: "Choose a task" })}
+                  message={i18n._({
+                    id: "tasks.choose.message",
+                    message:
+                      "Open a task to see its status, description, discussion and workspace action.",
+                  })}
                 />
               </View>
             )}

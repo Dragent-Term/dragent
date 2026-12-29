@@ -3,6 +3,7 @@
 //! Responsible for: voice input, attachments, model pickers,
 //! shape approval and role description flows.
 //! Blocks here are impl WorkspaceView: same type, same behavior.
+use crate::workspace::ErrorNotice;
 
 use super::share_sheet;
 use super::viewer_bar;
@@ -127,16 +128,22 @@ impl WorkspaceView {
         const MAX_ATTACHMENTS: usize = 5;
         for path in paths {
             if self.shape_composer_attachments.len() >= MAX_ATTACHMENTS {
-                self.show_error_notice("Input failed", format!(
-                    "Maximum {MAX_ATTACHMENTS} attachments per message."
-                ), ctx);
+                self.show_error_notice(
+                    ErrorNotice::InputFailed,
+                    crate::i18n::translate_fmt("workspace.shaping_voice.maximum-attachments", "Maximum {max} attachments per message.", &[("max", &MAX_ATTACHMENTS.to_string())]),
+                    ctx,
+                );
                 break;
             }
             match crate::agent::attachments::load(&path) {
                 Ok(attachment) => self.shape_composer_attachments.push(attachment),
                 Err(message) => {
                     log::warn!("[workspace-shape-attach] {message}");
-                    self.show_error_notice("Input failed", message, ctx);
+                    self.show_error_notice(
+                        ErrorNotice::InputFailed,
+                        message,
+                        ctx,
+                    );
                 }
             }
         }
@@ -175,10 +182,15 @@ impl WorkspaceView {
         let text = if is_final {
             Some(self.shape_voice_fold.apply(&current, snapshot, force))
         } else {
-            self.shape_voice_fold.apply_partial(&current, snapshot, force)
+            self.shape_voice_fold
+                .apply_partial(&current, snapshot, force)
         };
         let Some(text) = text else {
-            self.shape_composer_notice = Some(format!("Dictating: {snapshot}"));
+            self.shape_composer_notice = Some(crate::i18n::translate_fmt(
+                "voice.mic.dictating",
+                "Dictating: {snapshot}",
+                &[("snapshot", snapshot)],
+            ));
             return;
         };
         self.shape_composer_text = text.clone();
@@ -201,6 +213,10 @@ impl WorkspaceView {
                 if self.shape_voice_session.is_some() {
                     self.shape_voice_ui = crate::voice::VoiceUiState::Recording;
                 }
+            }
+            crate::voice::VoiceEvent::Finishing => {
+                self.shape_voice_ui = crate::voice::VoiceUiState::Finishing;
+                self.tick_shape_voice_spinner(generation, ctx);
             }
             crate::voice::VoiceEvent::Partial(text) => {
                 self.apply_shape_voice_snapshot(&text, false, ctx);
@@ -226,7 +242,11 @@ impl WorkspaceView {
             }
             crate::voice::VoiceEvent::Error(message) => {
                 log::warn!("[workspace-shape-voice] {message}");
-                self.show_error_notice("Input failed", message, ctx);
+                self.show_error_notice(
+                    ErrorNotice::InputFailed,
+                    message,
+                    ctx,
+                );
                 self.clear_shape_voice_state();
             }
         }
@@ -242,7 +262,7 @@ impl WorkspaceView {
             Timer::after(Duration::from_millis(80)),
             move |view, _, ctx| {
                 if view.shape_voice_gen != generation
-                    || view.shape_voice_ui != crate::voice::VoiceUiState::Connecting
+                    || !view.shape_voice_ui.waits()
                 {
                     return;
                 }
@@ -266,18 +286,27 @@ impl WorkspaceView {
                 return;
             }
         }
+        if self.shape_voice_ui == VoiceUiState::Finishing {
+            return;
+        }
         if let Some(session) = self.shape_voice_session.take() {
-            session.stop();
+            // Before anything could be said, it is thrown away instead.
+            if self.shape_voice_ui != VoiceUiState::Connecting {
+                session.stop();
+            }
             if self.shape_voice_ui == VoiceUiState::Connecting {
                 self.clear_shape_voice_state();
                 ctx.notify();
                 return;
             }
             let generation = self.shape_voice_gen;
-            ctx.spawn(Timer::after(Duration::from_secs(6)), move |view, _, ctx| {
+            ctx.spawn(Timer::after(crate::voice::finish_wait()), move |view, _, ctx| {
                 if view.shape_voice_gen == generation && view.shape_voice_ui != VoiceUiState::Idle {
                     view.clear_shape_voice_state();
-                    view.shape_composer_notice = Some("Voice input stopped.".into());
+                    view.shape_composer_notice = Some(crate::i18n::translate(
+                        "workspace.shaping_voice.voice-input-stopped",
+                        "Voice input stopped.",
+                    ));
                     ctx.notify();
                 }
             });
@@ -289,7 +318,7 @@ impl WorkspaceView {
         self.shape_voice_gen = self.shape_voice_gen.wrapping_add(1);
         let generation = self.shape_voice_gen;
         let (tx, rx) = async_channel::unbounded();
-        match crate::voice::start(tx) {
+        match crate::voice::start(tx, ctx.view_id()) {
             Ok(session) => {
                 self.shape_voice_session = Some(session);
                 self.shape_voice_ui = VoiceUiState::Connecting;
@@ -298,9 +327,7 @@ impl WorkspaceView {
                 let existing = self
                     .shape_composer_editor
                     .read(ctx, |editor, _| editor.get_text().to_string());
-                self.shape_voice_fold = crate::voice::fold::VoiceFold::start_with_confirmation(
-                    existing, crate::settings::AppSettings::global().voice.confirm_before_insert,
-                );
+                self.shape_voice_fold = crate::voice::new_fold(existing);
                 self.shape_voice_pending_confirm = None;
                 self.shape_voice_rebase_pending = false;
                 self.tick_shape_voice_spinner(generation, ctx);
@@ -310,7 +337,7 @@ impl WorkspaceView {
                     |_, _| {},
                 );
                 ctx.spawn(
-                    Timer::after(Duration::from_secs(20)),
+                    Timer::after(crate::voice::CONNECT_WAIT),
                     move |view, _, ctx| {
                         if view.shape_voice_gen == generation
                             && view.shape_voice_ui == VoiceUiState::Connecting
@@ -318,12 +345,13 @@ impl WorkspaceView {
                             log::warn!(
                                 "[workspace-shape-voice] no Live event within 20s — engine never started"
                             );
-                            if let Some(session) = view.shape_voice_session.take() {
-                                session.stop();
-                            }
+                            view.shape_voice_session = None;
                             view.clear_shape_voice_state();
-                            view.show_error_notice("Input failed", "The dictation engine never connected. Check your network and Dragent's microphone and speech-recognition permissions."
-                                    .to_string(), ctx);
+                            view.show_error_notice(
+                                ErrorNotice::InputFailed,
+                                crate::voice::never_connected_notice(),
+                                ctx,
+                            );
                             ctx.notify();
                         }
                     },
@@ -334,7 +362,11 @@ impl WorkspaceView {
             }
             Err(message) => {
                 log::warn!("[workspace-shape-voice] {message}");
-                self.show_error_notice("Input failed", message, ctx);
+                self.show_error_notice(
+                    ErrorNotice::InputFailed,
+                    message,
+                    ctx,
+                );
             }
         }
         ctx.notify();
@@ -408,7 +440,10 @@ impl WorkspaceView {
             self.workspace_principal_coordination_epoch =
                 self.workspace_principal_coordination_epoch.wrapping_add(1);
             self.clear_principal_coordination_pending();
-            self.shape_composer_notice = Some("Stopped.".into());
+            self.shape_composer_notice = Some(crate::i18n::translate(
+                "workspace.shaping_voice.stopped",
+                "Stopped.",
+            ));
             ctx.notify();
             return;
         }
@@ -430,7 +465,10 @@ impl WorkspaceView {
                 controller.cancel_stream(mctx)
             });
         }
-        self.shape_composer_notice = Some("Stopped.".into());
+        self.shape_composer_notice = Some(crate::i18n::translate(
+            "workspace.shaping_voice.stopped",
+            "Stopped.",
+        ));
         ctx.notify();
     }
 
@@ -467,7 +505,7 @@ impl WorkspaceView {
         // phrases, so the resubmission below can never re-trigger approval
         // routing (which lives only in the SubmitShapeMessage handler).
         self.shape_composer_text =
-            "The requirements are confirmed and approved. Build the work item shape now from our agreed requirements and scope."
+            crate::i18n::translate("workspace.shaping_voice.confirmed-requirements", "The requirements are confirmed and approved. Build the work item shape now from our agreed requirements and scope.")
                 .into();
         let text = self.shape_composer_text.clone();
         let editor = self.shape_composer_editor.clone();
@@ -482,7 +520,10 @@ impl WorkspaceView {
             return;
         }
         if self.shape_composer_text.trim().is_empty() {
-            self.shape_composer_text = "Add a role that ".into();
+            self.shape_composer_text = crate::i18n::translate(
+                "workspace.shaping_voice.add-a-role-that",
+                "Add a role that ",
+            );
         }
         let text = self.shape_composer_text.clone();
         let editor = self.shape_composer_editor.clone();
@@ -557,9 +598,10 @@ impl WorkspaceView {
                 .as_ref()
                 .is_some_and(|route| !available_routes.iter().any(|model| model.route == *route))
         {
-            self.shape_role_action_error = Some(
-                "That model is not available for the current account and provider settings".into(),
-            );
+            self.shape_role_action_error = Some(crate::i18n::translate(
+                "workspace.shaping_voice.that-model-is-not-available-for-the-current-acco",
+                "That model is not available for the current account and provider settings",
+            ));
             self.shape_model_picker_contract = None;
             ctx.notify();
             return;
@@ -577,7 +619,8 @@ impl WorkspaceView {
         {
             return;
         }
-        let value = model_route.unwrap_or_else(|| "Auto".into());
+        let value = model_route
+            .unwrap_or_else(|| crate::i18n::translate("workspace.shape_build.auto", "Auto"));
         self.shape_record_edit_text = value.clone();
         let editor = self.shape_record_editor.clone();
         ctx.update_view(&editor, |editor, editor_ctx| {
@@ -670,7 +713,7 @@ impl WorkspaceView {
         crate::bg::detach(move || {
             let result = writer
                 .accept_workspace_command(command)
-                .map_err(|error| format!("Could not approve this role: {error:#}"));
+                .map_err(|error| crate::i18n::translate_fmt("workspace.shaping_voice.could-not-approve-role", "Could not approve this role: {error}", &[("error", &format!("{error:#}"))]));
             let _ = tx.send_blocking(result);
         });
         ctx.spawn_stream_local(
@@ -701,14 +744,11 @@ impl WorkspaceView {
                             view.shape_coordination_error = None;
                         } else {
                             view.shape_role_action_error =
-                                Some("Authority returned an unexpected role event".into());
+                                Some(crate::i18n::translate("workspace.shaping_voice.authority-returned-an-unexpected-role-event", "Authority returned an unexpected role event"));
                         }
                     }
                     Ok(events) => {
-                        view.shape_role_action_error = Some(format!(
-                            "Authority returned {} role events; expected one",
-                            events.len()
-                        ));
+                        view.shape_role_action_error = Some(crate::i18n::translate_fmt("workspace.shaping_voice.authority-returned-role-events", "Authority returned {count} role events; expected one", &[("count", &events.len().to_string())]));
                     }
                     Err(error) => view.shape_role_action_error = Some(error),
                 }

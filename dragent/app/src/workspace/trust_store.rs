@@ -81,6 +81,10 @@ impl WorkspaceTrustStore {
         if crate::remote_fs::is_remote(root) {
             return true;
         }
+        // Dragent's own folder.
+        if super::home::is_home(root) {
+            return true;
+        }
         let root = normalized(root);
         let trusted = |path: &Path| {
             self.trusted_roots
@@ -103,6 +107,9 @@ impl WorkspaceTrustStore {
     }
 
     pub fn touch_recent(&mut self, root: &Path) {
+        if super::home::is_home(root) {
+            return;
+        }
         let root = normalized(root);
         // Worktrees are checkouts of a project, not projects themselves.
         // The recent-projects surface must only list actual (main) checkouts,

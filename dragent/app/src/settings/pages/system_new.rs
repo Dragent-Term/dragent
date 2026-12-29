@@ -11,11 +11,14 @@ use super::super::settings_view::SettingsView;
 use super::stub::render_planned;
 
 pub fn render_remote_access(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
-    render_planned(
-        view,
-        theme,
-        "Remote Access",
+    let title = crate::i18n::translate("settings.system.remote-access-title", "Remote Access");
+    let caption = crate::i18n::translate(
+        "settings.system.remote-access-caption",
         "Expose this workspace over a secure relay and manage remote sessions.",
+    );
+    let empty_title = crate::i18n::translate(
+        "settings.system.remote-access-empty",
         "Remote access is not set up yet",
-    )
+    );
+    render_planned(view, theme, &title, &caption, &empty_title)
 }

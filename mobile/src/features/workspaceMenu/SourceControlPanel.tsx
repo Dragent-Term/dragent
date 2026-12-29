@@ -4,6 +4,8 @@ import {
   ActivityIndicator, FlatList, KeyboardAvoidingView, Linking, Modal, Platform, RefreshControl,
   ScrollView, SectionList, StyleSheet, Switch, Text, View,
 } from "react-native";
+import { useLingui } from "@lingui/react";
+import type { I18n } from "@lingui/core";
 import { AppText, Button, Control, EmptyState, Icon, IconButton, SegmentedControl } from "../../components";
 import { FieldInput } from "../../components/FieldInput";
 import { confirmAction } from "../../components/confirmAction";
@@ -15,9 +17,8 @@ import {
   readGitBranches, readGitLog, readGitStatus,
   type GitActionResult, type GitChange, type GitChangeStatus, type GitCommitSummary, type GitStatus,
 } from "../../transport/relayRpcMethods";
-import { ageLabel } from "../../machines/resume";
 import { baseName, parentPath } from "./paths";
-import type { OpenChange } from "./ChangesPanel";
+import { changeStatusLabel, type OpenChange } from "./ChangesPanel";
 import { PullRequestView } from "./PullRequestView";
 
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
@@ -25,17 +26,19 @@ const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "mon
 const LETTER: Record<GitChangeStatus, string> = {
   modified: "M", added: "A", deleted: "D", renamed: "R", copied: "C", type_changed: "T", untracked: "U", conflicted: "!",
 };
-const WORD: Record<GitChangeStatus, string> = {
-  modified: "Modified", added: "Added", deleted: "Deleted", renamed: "Renamed", copied: "Copied",
-  type_changed: "Type changed", untracked: "New file", conflicted: "Conflict",
-};
 
 type View_ = "changes" | "history" | "pr";
-const VIEWS = [
-  { id: "changes", label: "Changes" },
-  { id: "history", label: "History" },
-  { id: "pr", label: "Pull request" },
-] as const;
+const VIEW_IDS = ["changes", "history", "pr"] as const;
+
+/** ageLabel()'s words, translated (same thresholds; ../../machines/resume). */
+function ageLocalized(i18n: I18n, at: number, now = Date.now()): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (!Number.isFinite(minutes) || minutes < 1) return i18n._({ id: "workspace.source.age-now", message: "just now" });
+  if (minutes < 60) return i18n._({ id: "workspace.source.age-minutes", message: "{minutes}m ago", values: { minutes } });
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return i18n._({ id: "workspace.source.age-hours", message: "{hours}h ago", values: { hours } });
+  return i18n._({ id: "workspace.source.age-days", message: "{days}d ago", values: { days: Math.floor(hours / 24) } });
+}
 
 function messageOf(failure: unknown, fallback: string): string {
   const text = (failure as { message?: unknown } | null)?.message;
@@ -53,6 +56,7 @@ const ChangeRow = memo(function ChangeRow({
   onDiscard: (() => void) | null;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const marks = statusMarkColors(theme.colors);
   const color =
     change.status === "added" || change.status === "untracked" ? marks.success
@@ -63,8 +67,8 @@ const ChangeRow = memo(function ChangeRow({
     <View style={[styles.row, { borderColor: theme.colors.border }]}>
       <Control
         accessibilityRole="button"
-        accessibilityLabel={`${WORD[change.status]}: ${change.path}. Shows its diff.`}
-        accessibilityHint={onDiscard ? "Press and hold to discard this change." : undefined}
+        accessibilityLabel={i18n._({ id: "workspace.source.row-label", message: "{status}: {path}. Shows its diff.", values: { status: changeStatusLabel(i18n, change.status), path: change.path } })}
+        accessibilityHint={onDiscard ? i18n._({ id: "workspace.source.discard-hint", message: "Press and hold to discard this change." }) : undefined}
         onPress={onOpen}
         onLongPress={onDiscard ?? undefined}
         style={({ pressed }) => [styles.rowMain, pressed ? { backgroundColor: theme.colors.surfaceRaised } : null]}
@@ -82,7 +86,7 @@ const ChangeRow = memo(function ChangeRow({
       ) : (
         <IconButton
           name={staged ? "minus" : "plus"}
-          label={staged ? `Unstage ${change.path}` : `Stage ${change.path}`}
+          label={staged ? i18n._({ id: "workspace.source.unstage-path", message: "Unstage {path}", values: { path: change.path } }) : i18n._({ id: "workspace.source.stage-path", message: "Stage {path}", values: { path: change.path } })}
           size="sm"
           onPress={onToggle}
           style={styles.toggle}
@@ -117,6 +121,7 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
   onOpen: (open: OpenChange) => void;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const marks = statusMarkColors(theme.colors);
   const [view, setView] = useState<View_>("changes");
   const [status, setStatus] = useState<GitStatus | null>(null);
@@ -137,12 +142,12 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
     setError(null);
     readGitStatus(rpc, root)
       .then((next) => { if (request.current === id) setStatus(next); })
-      .catch((failure: unknown) => { if (request.current === id) setError(messageOf(failure, "The desktop couldn't read this workspace's changes.")); })
+      .catch((failure: unknown) => { if (request.current === id) setError(messageOf(failure, i18n._({ id: "workspace.changes.read-error", message: "The desktop couldn't read this workspace's changes." }))); })
       .finally(() => { if (request.current === id) setRefreshing(false); });
     if (view === "history") {
       readGitLog(rpc, root).then(setHistory).catch(() => setHistory([]));
     }
-  }, [rpc, root, view]);
+  }, [rpc, root, view, i18n]);
 
   useEffect(() => { load(false); }, [load]);
 
@@ -158,15 +163,15 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
         const text = done(result);
         if (text) setNotice({ text, tone: "ok", url: result.url });
       } else {
-        setNotice({ text: result.message ?? "Git refused that.", tone: "error" });
+        setNotice({ text: result.message ?? i18n._({ id: "workspace.source.git-refused", message: "Git refused that." }), tone: "error" });
       }
       load(false);
       return result;
     } catch (failure) {
-      setNotice({ text: messageOf(failure, "The desktop couldn't do that right now."), tone: "error" });
+      setNotice({ text: messageOf(failure, i18n._({ id: "workspace.source.action-error", message: "The desktop couldn't do that right now." })), tone: "error" });
       return null;
     }
-  }, [load]);
+  }, [load, i18n]);
 
   const toggle = useCallback((change: GitChange, staged: boolean) => {
     setBusy((current) => new Set(current).add(change.path));
@@ -179,17 +184,17 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
   const discard = useCallback((change: GitChange) => {
     const untracked = change.status === "untracked";
     confirmAction({
-      title: untracked ? "Delete this new file?" : "Discard these changes?",
+      title: untracked ? i18n._({ id: "workspace.source.delete-file-title", message: "Delete this new file?" }) : i18n._({ id: "workspace.source.discard-title", message: "Discard these changes?" }),
       message: untracked
-        ? `${change.path} will be deleted from your desktop. This can't be undone.`
-        : `Your unstaged changes to ${change.path} will be thrown away. This can't be undone.`,
-      actionLabel: untracked ? "Delete" : "Discard",
+        ? i18n._({ id: "workspace.source.delete-file-message", message: "{path} will be deleted from your desktop. This can't be undone.", values: { path: change.path } })
+        : i18n._({ id: "workspace.source.discard-message", message: "Your unstaged changes to {path} will be thrown away. This can't be undone.", values: { path: change.path } }),
+      actionLabel: untracked ? i18n._({ id: "workspace.source.delete", message: "Delete" }) : i18n._({ id: "workspace.source.discard", message: "Discard" }),
       actionStyle: "destructive",
       onConfirm: () => {
-        void act(() => gitDiscard(rpc, root, [change.path], untracked), () => `Discarded ${baseName(change.path)}.`);
+        void act(() => gitDiscard(rpc, root, [change.path], untracked), () => i18n._({ id: "workspace.source.discarded", message: "Discarded {name}.", values: { name: baseName(change.path) } }));
       },
     });
-  }, [act, rpc, root]);
+  }, [act, rpc, root, i18n]);
 
   const stageAll = (files: readonly GitChange[], stage: boolean) =>
     act(
@@ -205,7 +210,7 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
         const staged = await stageAll(status.unstaged, true);
         if (!staged?.done) return;
       }
-      const result = await act(() => gitCommit(rpc, root, message), (r) => `Committed ${r.commit?.hash ?? ""} · ${r.commit?.subject ?? ""}`);
+      const result = await act(() => gitCommit(rpc, root, message), (r) => i18n._({ id: "workspace.source.committed", message: "Committed {hash} · {subject}", values: { hash: r.commit?.hash ?? "", subject: r.commit?.subject ?? "" } }));
       if (result?.done) setMessage("");
     } finally {
       setWorking(null);
@@ -215,7 +220,7 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
   const push = async () => {
     setWorking("push");
     try {
-      await act(() => gitPush(rpc, root), () => `Pushed ${status?.branch ?? "the branch"}.`);
+      await act(() => gitPush(rpc, root), () => i18n._({ id: "workspace.source.pushed", message: "Pushed {branch}.", values: { branch: status?.branch ?? i18n._({ id: "workspace.source.the-branch", message: "the branch" }) } }));
     } finally {
       setWorking(null);
     }
@@ -226,7 +231,7 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
     try {
       setBranchSheet(await readGitBranches(rpc, root));
     } catch (failure) {
-      setNotice({ text: messageOf(failure, "The desktop couldn't list branches."), tone: "error" });
+      setNotice({ text: messageOf(failure, i18n._({ id: "workspace.source.branches-error", message: "The desktop couldn't list branches." })), tone: "error" });
     } finally {
       setWorking(null);
     }
@@ -235,19 +240,19 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
   const sections = useMemo(() => {
     if (!status) return [];
     return [
-      { key: "staged" as const, title: "Staged", data: [...status.staged] },
-      { key: "unstaged" as const, title: "Changes", data: [...status.unstaged] },
+      { key: "staged" as const, title: i18n._({ id: "workspace.changes.section-staged", message: "Staged" }), data: [...status.staged] },
+      { key: "unstaged" as const, title: i18n._({ id: "workspace.changes.section-changes", message: "Changes" }), data: [...status.unstaged] },
     ].filter((section) => section.data.length > 0);
-  }, [status]);
+  }, [status, i18n]);
 
   if (error && !status) {
-    return <EmptyState title="Can't show changes" message={error} actionLabel="Try again" onAction={() => load(false)} />;
+    return <EmptyState title={i18n._({ id: "workspace.changes.cant-show-title", message: "Can't show changes" })} message={error} actionLabel={i18n._({ id: "workspace.common.try-again", message: "Try again" })} onAction={() => load(false)} />;
   }
   if (!status) {
     return <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View>;
   }
   if (!status.repository) {
-    return <EmptyState title="Not a git repository" message="This workspace's folder isn't under git, so there are no changes to show." />;
+    return <EmptyState title={i18n._({ id: "workspace.changes.not-git-title", message: "Not a git repository" })} message={i18n._({ id: "workspace.changes.not-git-message", message: "This workspace's folder isn't under git, so there are no changes to show." })} />;
   }
 
   const stagedCount = status.staged.length;
@@ -266,19 +271,19 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
       >
         <Control
           accessibilityRole="button"
-          accessibilityLabel={`Branch ${status.branch ?? "detached"}. Switch branch.`}
+          accessibilityLabel={i18n._({ id: "workspace.source.branch-label", message: "Branch {branch}. Switch branch.", values: { branch: status.branch ?? i18n._({ id: "workspace.source.detached", message: "detached" }) } })}
           onPress={() => void openBranches()}
           style={({ pressed }) => [styles.branchButton, { borderColor: theme.colors.border, backgroundColor: pressed ? theme.colors.surfaceRaised : theme.colors.surface }]}
         >
           <Icon name="branch" size={15} tone="textMuted" />
-          <AppText numberOfLines={1} style={[styles.strong, styles.branchName]}>{status.branch ?? "Detached HEAD"}</AppText>
+          <AppText numberOfLines={1} style={[styles.strong, styles.branchName]}>{status.branch ?? i18n._({ id: "workspace.changes.detached-head", message: "Detached HEAD" })}</AppText>
           {working === "switch" ? <ActivityIndicator size="small" color={theme.colors.textMuted} /> : <Icon name="chevron-down" size={14} tone="textSubtle" />}
         </Control>
         {status.behind > 0 ? <AppText variant="caption" tone="textMuted">↓{status.behind}</AppText> : null}
         <View style={styles.spacer} />
         {canPush ? (
           <Button
-            label={status.ahead > 0 ? `Push ↑${status.ahead}` : "Publish"}
+            label={status.ahead > 0 ? i18n._({ id: "workspace.source.push-ahead", message: "Push ↑{count}", values: { count: status.ahead } }) : i18n._({ id: "workspace.source.publish", message: "Publish" })}
             size="sm"
             variant="ghost"
             leading={<Icon name="upload" size={14} />}
@@ -286,17 +291,17 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
             onPress={() => void push()}
           />
         ) : null}
-        <Button label="Create PR" size="sm" variant="ghost" leading={<Icon name="pull-request" size={14} />} onPress={() => setPrSheet(true)} />
+        <Button label={i18n._({ id: "workspace.source.create-pr", message: "Create PR" })} size="sm" variant="ghost" leading={<Icon name="pull-request" size={14} />} onPress={() => setPrSheet(true)} />
       </ScrollView>
       <View style={styles.segment}>
-        <SegmentedControl label="Source control view" options={VIEWS} value={view} onChange={(next) => setView(next as View_)} />
+        <SegmentedControl label={i18n._({ id: "workspace.source.view-label", message: "Source control view" })} options={VIEW_IDS.map((id) => ({ id, label: id === "changes" ? i18n._({ id: "workspace.source.view-changes", message: "Changes" }) : id === "history" ? i18n._({ id: "workspace.source.view-history", message: "History" }) : i18n._({ id: "workspace.source.view-pr", message: "Pull request" }) }))} value={view} onChange={(next) => setView(next as View_)} />
       </View>
       {notice ? (
         <View style={styles.noticeWrap}>
           <Notice
             text={notice.text}
             tone={notice.tone}
-            action={notice.url ? { label: "Open", onPress: () => void Linking.openURL(notice.url!) } : undefined}
+            action={notice.url ? { label: i18n._({ id: "workspace.common.open", message: "Open" }), onPress: () => void Linking.openURL(notice.url!) } : undefined}
           />
         </View>
       ) : null}
@@ -311,7 +316,7 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
       onCreate={async (title, body, draft) => {
         setWorking("pr");
         try {
-          const result = await act(() => gitCreatePr(rpc, root, title, body, draft), (r) => (r.url ? `Pull request opened: ${r.url}` : "Pull request opened."));
+          const result = await act(() => gitCreatePr(rpc, root, title, body, draft), (r) => (r.url ? i18n._({ id: "workspace.source.pr-opened-url", message: "Pull request opened: {url}", values: { url: r.url } }) : i18n._({ id: "workspace.source.pr-opened", message: "Pull request opened." })));
           if (result?.done) setPrSheet(false);
         } finally {
           setWorking(null);
@@ -344,12 +349,12 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
             <View style={styles.flex}>
               <AppText numberOfLines={2}>{item.subject}</AppText>
               <AppText variant="caption" tone="textSubtle" numberOfLines={1}>
-                <Text style={{ fontFamily: MONO }}>{item.short}</Text> · {item.author} · {ageLabel(item.at * 1000)}
+                <Text style={{ fontFamily: MONO }}>{item.short}</Text> · {item.author} · {ageLocalized(i18n, item.at * 1000)}
               </AppText>
             </View>
           </View>
         )}
-        ListEmptyComponent={history === null ? <ActivityIndicator style={styles.pad} color={theme.colors.accent} /> : <EmptyState title="No commits yet" message="This branch has no history to show." />}
+        ListEmptyComponent={history === null ? <ActivityIndicator style={styles.pad} color={theme.colors.accent} /> : <EmptyState title={i18n._({ id: "workspace.source.no-commits-title", message: "No commits yet" })} message={i18n._({ id: "workspace.source.no-commits-message", message: "This branch has no history to show." })} />}
       />
     );
   }
@@ -366,9 +371,9 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
         ListHeaderComponent={header}
         renderSectionHeader={({ section }) => (
           <View style={[styles.sectionHead, { backgroundColor: theme.colors.background }]}>
-            <AppText variant="caption" tone="textMuted" style={[styles.strong, styles.flex]}>{section.title} · {section.data.length}</AppText>
+            <AppText variant="caption" tone="textMuted" style={[styles.strong, styles.flex]}>{i18n._({ id: "workspace.changes.section-count", message: "{title} · {count}", values: { title: section.title, count: section.data.length } })}</AppText>
             <Button
-              label={section.key === "staged" ? "Unstage all" : "Stage all"}
+              label={section.key === "staged" ? i18n._({ id: "workspace.source.unstage-all", message: "Unstage all" }) : i18n._({ id: "workspace.source.stage-all", message: "Stage all" })}
               size="sm"
               variant="ghost"
               onPress={() => void stageAll(section.data, section.key !== "staged")}
@@ -385,9 +390,9 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
             onDiscard={section.key === "unstaged" ? () => discard(item) : null}
           />
         )}
-        ListEmptyComponent={<EmptyState title="No changes" message="This workspace matches its last commit. Pull down to check again." />}
+        ListEmptyComponent={<EmptyState title={i18n._({ id: "workspace.changes.no-changes-title", message: "No changes" })} message={i18n._({ id: "workspace.changes.no-changes-message", message: "This workspace matches its last commit. Pull down to check again." })} />}
         ListFooterComponent={
-          status.truncated ? <AppText variant="caption" tone="textSubtle" style={styles.pad}>Only the first changes are listed. The rest are on your desktop.</AppText> : undefined
+          status.truncated ? <AppText variant="caption" tone="textSubtle" style={styles.pad}>{i18n._({ id: "workspace.changes.truncated", message: "Only the first changes are listed. The rest are on your desktop." })}</AppText> : undefined
         }
       />
       {stagedCount + unstagedCount > 0 ? (
@@ -396,13 +401,13 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
             containerStyle={styles.flex}
             value={message}
             onChangeText={setMessage}
-            placeholder={stagedCount > 0 ? `Commit message (${stagedCount} staged)` : "Commit message"}
-            accessibilityLabel="Commit message"
+            placeholder={stagedCount > 0 ? i18n._({ id: "workspace.source.commit-placeholder-staged", message: "Commit message ({count} staged)", values: { count: stagedCount } }) : i18n._({ id: "workspace.source.commit-placeholder", message: "Commit message" })}
+            accessibilityLabel={i18n._({ id: "workspace.source.commit-placeholder", message: "Commit message" })}
             multiline
             style={styles.commitInput}
           />
           <Button
-            label={stagedCount > 0 ? "Commit" : "Stage all & commit"}
+            label={stagedCount > 0 ? i18n._({ id: "workspace.source.commit", message: "Commit" }) : i18n._({ id: "workspace.source.stage-all-commit", message: "Stage all & commit" })}
             size="sm"
             leading={<Icon name="check" size={14} tone="onAccent" />}
             loading={working === "commit"}
@@ -412,14 +417,14 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
         </View>
       ) : null}
       <AppText variant="caption" tone="textSubtle" style={styles.legend}>
-        <Text style={{ color: marks.success }}>+</Text> stages a file, <Text style={{ color: marks.danger }}>−</Text> unstages it. Hold a change to discard it.
+        <Text style={{ color: marks.success }}>+</Text> {i18n._({ id: "workspace.source.legend-stages", message: "stages a file," })} <Text style={{ color: marks.danger }}>−</Text> {i18n._({ id: "workspace.source.legend-unstages", message: "unstages it. Hold a change to discard it." })}
       </AppText>
 
       <Modal visible={branchSheet !== null} transparent animationType="slide" onRequestClose={() => setBranchSheet(null)}>
         <ThemedStatusBar />
         <View style={styles.scrim}>
           <View style={[styles.sheet, { backgroundColor: theme.colors.background, borderColor: theme.colors.border }]}>
-            <AppText style={[styles.strong, styles.sheetTitle]}>Switch branch</AppText>
+            <AppText style={[styles.strong, styles.sheetTitle]}>{i18n._({ id: "workspace.source.switch-branch", message: "Switch branch" })}</AppText>
             <FlatList
               data={branchSheet?.branches ?? []}
               keyExtractor={(name) => name}
@@ -427,11 +432,11 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
               renderItem={({ item }) => (
                 <Control
                   accessibilityRole="button"
-                  accessibilityLabel={item === branchSheet?.current ? `${item}, current branch` : `Switch to ${item}`}
+                  accessibilityLabel={item === branchSheet?.current ? i18n._({ id: "workspace.source.branch-current", message: "{name}, current branch", values: { name: item } }) : i18n._({ id: "workspace.source.branch-switch", message: "Switch to {name}", values: { name: item } })}
                   onPress={() => {
                     const current = branchSheet?.current;
                     setBranchSheet(null);
-                    if (item !== current) void act(() => gitSwitch(rpc, root, item), () => `Switched to ${item}.`);
+                    if (item !== current) void act(() => gitSwitch(rpc, root, item), () => i18n._({ id: "workspace.source.switched", message: "Switched to {name}.", values: { name: item } }));
                   }}
                   style={({ pressed }) => [styles.sheetRow, pressed ? { backgroundColor: theme.colors.surfaceRaised } : null]}
                 >
@@ -440,7 +445,7 @@ export function SourceControlPanel({ rpc, root, onOpen }: {
                 </Control>
               )}
             />
-            <Button label="Cancel" variant="ghost" onPress={() => setBranchSheet(null)} />
+            <Button label={i18n._({ id: "workspace.common.cancel", message: "Cancel" })} variant="ghost" onPress={() => setBranchSheet(null)} />
           </View>
         </View>
       </Modal>
@@ -458,6 +463,7 @@ function CreatePrSheet({ visible, branch, busy, onClose, onCreate }: {
   onCreate: (title: string, body: string, draft: boolean) => void;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [draft, setDraft] = useState(false);
@@ -469,19 +475,19 @@ function CreatePrSheet({ visible, branch, busy, onClose, onCreate }: {
       <ThemedStatusBar />
       <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={[styles.sheet, styles.prSheet, { backgroundColor: theme.colors.background, borderColor: theme.colors.border }]}>
-          <AppText style={[styles.strong, styles.sheetTitle]}>Create pull request</AppText>
+          <AppText style={[styles.strong, styles.sheetTitle]}>{i18n._({ id: "workspace.pr.create-pr", message: "Create pull request" })}</AppText>
           <AppText variant="caption" tone="textMuted">
-            From {branch ?? "this branch"}, with your desktop's GitHub login. Push first if the branch isn't on GitHub yet.
+            {i18n._({ id: "workspace.source.pr-create-help", message: "From {branch}, with your desktop's GitHub login. Push first if the branch isn't on GitHub yet.", values: { branch: branch ?? i18n._({ id: "workspace.source.this-branch", message: "this branch" }) } })}
           </AppText>
-          <FieldInput value={title} onChangeText={setTitle} placeholder="Title" accessibilityLabel="Pull request title" />
-          <FieldInput value={body} onChangeText={setBody} placeholder="What changed and why (optional)" accessibilityLabel="Pull request description" multiline style={styles.prBody} />
+          <FieldInput value={title} onChangeText={setTitle} placeholder={i18n._({ id: "workspace.source.pr-title-placeholder", message: "Title" })} accessibilityLabel={i18n._({ id: "workspace.source.pr-title-label", message: "Pull request title" })} />
+          <FieldInput value={body} onChangeText={setBody} placeholder={i18n._({ id: "workspace.source.pr-body-placeholder", message: "What changed and why (optional)" })} accessibilityLabel={i18n._({ id: "workspace.source.pr-body-label", message: "Pull request description" })} multiline style={styles.prBody} />
           <View style={styles.draftRow}>
-            <AppText style={styles.flex}>Open as a draft</AppText>
-            <Switch value={draft} onValueChange={setDraft} accessibilityLabel="Open as a draft" />
+            <AppText style={styles.flex}>{i18n._({ id: "workspace.source.pr-draft", message: "Open as a draft" })}</AppText>
+            <Switch value={draft} onValueChange={setDraft} accessibilityLabel={i18n._({ id: "workspace.source.pr-draft", message: "Open as a draft" })} />
           </View>
           <View style={styles.sheetActions}>
-            <Button label="Cancel" variant="ghost" onPress={onClose} />
-            <Button label="Create PR" loading={busy} disabled={title.trim() === ""} onPress={() => onCreate(title.trim(), body, draft)} />
+            <Button label={i18n._({ id: "workspace.common.cancel", message: "Cancel" })} variant="ghost" onPress={onClose} />
+            <Button label={i18n._({ id: "workspace.source.create-pr", message: "Create PR" })} loading={busy} disabled={title.trim() === ""} onPress={() => onCreate(title.trim(), body, draft)} />
           </View>
         </View>
       </KeyboardAvoidingView>

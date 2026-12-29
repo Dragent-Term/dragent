@@ -1,4 +1,5 @@
 import { router } from "expo-router";
+import { useLingui } from "@lingui/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AgentMark, AgentStateDot, AppText, Button, EmptyState, Icon, LoadingState, RefreshButton, Section } from "../../components";
@@ -17,6 +18,7 @@ import { phoneSecurity } from "../../transport/e2ee/native";
 import { MachineProvider, useMachine } from "../../machines/MachineContext";
 import { countNeeds, needDot, tabNeed } from "../../machines/attention";
 import type { MachineSummary, RelayCatalog, RelayTab } from "../../transport/relayCatalog";
+import { shownAgent } from "../../transport/relayCatalog";
 
 /**
  * Paired desktops for Home: real desktop entries from `machines.list`
@@ -24,6 +26,9 @@ import type { MachineSummary, RelayCatalog, RelayTab } from "../../transport/rel
  * are distinct, and failures never substitute sample data.
  */
 export function MachinesSection() {
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const device = useDevice();
   const machines = useMachines();
   const openMachine = useCallback((deviceId: string) => {
@@ -70,15 +75,15 @@ export function MachinesSection() {
 
   if (device.status !== "paired") {
     return (
-      <Section title="Desktops" description="Your desktops' live projects and tabs.">
+      <Section title={t("machines.list.title", "Desktops")} description={t("machines.list.description", "Your desktops' live projects and tabs.")}>
         <View style={styles.signedOut}>
           <AppText variant="caption" tone="textMuted">
             {device.ready
-              ? "Pair this phone with your desktop to see its live projects and tabs."
-              : "Loading pairing…"}
+              ? t("machines.list.pair-prompt", "Pair this phone with your desktop to see its live projects and tabs.")
+              : t("machines.list.loading-pairing", "Loading pairing…")}
           </AppText>
           {device.ready ? (
-            <Button label="Pair your phone" size="sm" variant="ghost" onPress={() => router.push("/pair-scan")} />
+            <Button label={t("machines.list.pair-phone", "Pair your phone")} size="sm" variant="ghost" onPress={() => router.push("/pair-scan")} />
           ) : null}
         </View>
       </Section>
@@ -87,28 +92,28 @@ export function MachinesSection() {
 
   if (machines.status === "loading") {
     return (
-      <Section title="Desktops" description="Your desktops' live projects and tabs.">
-        <LoadingState label="Looking for your desktops…" />
+      <Section title={t("machines.list.title", "Desktops")} description={t("machines.list.description", "Your desktops' live projects and tabs.")}>
+        <LoadingState label={t("machines.list.loading", "Looking for your desktops…")} />
       </Section>
     );
   }
 
   if (machines.status === "unavailable") {
     return (
-      <Section title="Desktops" description="Your desktops' live projects and tabs.">
+      <Section title={t("machines.list.title", "Desktops")} description={t("machines.list.description", "Your desktops' live projects and tabs.")}>
         <Feedback message={machines.reason} />
-        <Button label={machines.sessionEnded ? "Start new session" : "Retry"} size="sm" variant="ghost" onPress={machines.reconnect} />
+        <Button label={machines.sessionEnded ? t("machines.common.start-new-session", "Start new session") : t("machines.common.retry", "Retry")} size="sm" variant="ghost" onPress={machines.reconnect} />
       </Section>
     );
   }
 
   if (machines.machines.length === 0) {
     return (
-      <Section title="Desktops" description="Your desktops' live projects and tabs.">
+      <Section title={t("machines.list.title", "Desktops")} description={t("machines.list.description", "Your desktops' live projects and tabs.")}>
         <EmptyState
-          title="No desktops sharing yet"
-          message="When a paired desktop shares its live catalog, it appears here."
-          actionLabel="Retry"
+          title={t("machines.list.empty-title", "No desktops sharing yet")}
+          message={t("machines.list.empty-message", "When a paired desktop shares its live catalog, it appears here.")}
+          actionLabel={t("machines.common.retry", "Retry")}
           onAction={machines.reconnect}
         />
       </Section>
@@ -117,10 +122,10 @@ export function MachinesSection() {
 
   return (
     <Section
-      title="Desktops"
-      description="Your desktops' live projects and tabs."
+      title={t("machines.list.title", "Desktops")}
+      description={t("machines.list.description", "Your desktops' live projects and tabs.")}
       actions={
-        <RefreshButton label="Refresh your desktops" onPress={refreshAll} refreshing={refreshing} />
+        <RefreshButton label={t("machines.list.refresh", "Refresh your desktops")} onPress={refreshAll} refreshing={refreshing} />
       }
     >
       <View>
@@ -174,6 +179,9 @@ function LiveMachineRow({
   onRefreshed: (deviceId: string) => void;
 }) {
   const { catalog, reconnect } = useMachine();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const seenTick = useRef(refreshTick);
   const sawLoading = useRef(false);
   useEffect(() => {
@@ -219,14 +227,14 @@ function LiveMachineRow({
       {attention && attention.moreUrgent > 0 ? (
         <SummaryRow
           dot="waiting"
-          label={`${attention.moreUrgent} more ${attention.moreUrgent === 1 ? "needs" : "need"} you`}
+          label={t("machines.list.more-need-you", "{count, plural, one {# more needs you} other {# more need you}}", { count: attention.moreUrgent })}
           onOpen={() => router.push(machineWorkspacesShowing(machine.device_id, "needs_you"))}
         />
       ) : null}
       {attention && attention.reviews > 0 ? (
         <SummaryRow
           dot="done"
-          label={`${attention.reviews} ready to review`}
+          label={t("machines.list.ready-to-review-count", "{count} ready to review", { count: attention.reviews })}
           onOpen={() => router.push(machineWorkspacesShowing(machine.device_id, "review"))}
         />
       ) : null}
@@ -237,11 +245,14 @@ function LiveMachineRow({
 /** One line standing for several tabs: opens the desktop's list filtered to them. */
 function SummaryRow({ dot, label, onOpen }: { dot: "waiting" | "done"; label: string; onOpen: () => void }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   return (
     <Pressable
       onPress={onOpen}
       accessibilityRole="button"
-      accessibilityLabel={`${label}. Shows them on this desktop.`}
+      accessibilityLabel={t("machines.list.summary-accessibility", "{label}. Shows them on this desktop.", { label })}
       style={({ pressed }) => [
         styles.needRow,
         styles.summaryRow,
@@ -265,24 +276,27 @@ function tabContext(catalog: RelayCatalog | null, tab: RelayTab): string {
 /** One tab waiting for the person, indented under its desktop. */
 function NeedsYouRow({ tab, context, onOpen }: { tab: RelayTab; context: string; onOpen: () => void }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const need = tabNeed(tab);
-  const what = need === "needs_input" ? "Needs your input" : need === "failed" ? "Failed" : "Ready to review";
+  const what = need === "needs_input" ? t("machines.list.needs-input", "Needs your input") : need === "failed" ? t("machines.list.failed", "Failed") : t("machines.list.ready-to-review", "Ready to review");
   return (
     <Pressable
       onPress={onOpen}
       accessibilityRole="button"
-      accessibilityLabel={`${tab.title || "Tab"}${context ? ` in ${context}` : ""}: ${what}`}
+      accessibilityLabel={t("machines.list.need-accessibility", "{title}{context}: {what}", { title: tab.title || t("machines.common.tab", "Tab"), context: context ? t("machines.list.need-context", " in {context}", { context }) : "", what })}
       style={({ pressed }) => [
         styles.needRow,
         { borderColor: theme.colors.border, backgroundColor: pressed ? theme.colors.surfaceRaised : theme.colors.background },
       ]}
     >
       <AgentStateDot state={need ? needDot(need) : "idle"} />
-      {tab.agent_kind ? <AgentMark agent={tab.agent_kind} size={16} /> : null}
+      {shownAgent(tab) ? <AgentMark agent={shownAgent(tab)!} size={16} /> : null}
       <View style={styles.needText}>
-        <AppText variant="body" numberOfLines={1}>{tab.title || "Tab"}</AppText>
+        <AppText variant="body" numberOfLines={1}>{tab.title || t("machines.common.tab", "Tab")}</AppText>
         <AppText variant="caption" tone={need === "review" ? "textMuted" : "danger"} numberOfLines={1}>
-          {what}{context ? ` · ${context}` : ""}
+          {what}{context ? t("machines.list.need-detail-context", " · {context}", { context }) : ""}
         </AppText>
       </View>
       <Icon name="chevron-right" size={16} tone="textSubtle" />

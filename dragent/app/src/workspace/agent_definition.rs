@@ -240,7 +240,7 @@ fn first_token(command: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-fn shellexpand_home(path: &str) -> String {
+pub(crate) fn shellexpand_home(path: &str) -> String {
     if let Some(rest) = path.strip_prefix("~/") {
         if let Some(home) = dirs::home_dir() {
             return home.join(rest).to_string_lossy().into_owned();
@@ -339,9 +339,12 @@ mod tests {
             "codebuddy",
             "cursor-agent",
             "droid",
+            "grok",
             "kimi",
             "mimo",
             "muse",
+            "omp",
+            "pi",
             "qwen",
         ];
         // Droid and Muse report through user-level hooks, which are Unix-only.
@@ -363,6 +366,21 @@ mod tests {
         let legacy: CustomAgentDefinition =
             serde_json::from_str(r#"{"id":"old","name":"Old"}"#).unwrap();
         assert!(!AgentDefinition::custom(&legacy).supports_resume());
+    }
+
+    /// Every chat agent is in the terminal registry, under the table's
+    /// name for it, with an icon in both themes: never shown without one.
+    #[test]
+    fn every_chat_agent_is_registered_with_a_name_and_an_icon() {
+        for known in dragent_acp::agents::AGENTS {
+            let agent = PromptAgent::ALL
+                .into_iter()
+                .find(|agent| agent.cli() == Some(known.id))
+                .unwrap_or_else(|| panic!("{} is not in the registry", known.id));
+            assert_eq!(agent.label(), known.name, "{}", known.id);
+            assert!(agent.image_path(true).is_some(), "{} has no dark icon", known.id);
+            assert!(agent.image_path(false).is_some(), "{} has no light icon", known.id);
+        }
     }
 
     #[test]

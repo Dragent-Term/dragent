@@ -60,7 +60,9 @@ impl AcpConversation {
                 let last = self.rows.len().checked_sub(1);
                 match &self.reply {
                     // Same message, still the newest row: keep streaming into it.
-                    Some((id, at)) if Some(*at) == last && (message_id.is_none() || *id == message_id) => {
+                    Some((id, at))
+                        if Some(*at) == last && (message_id.is_none() || *id == message_id) =>
+                    {
                         let at = *at;
                         self.rows[at].text.push_str(&text);
                     }
@@ -96,14 +98,29 @@ impl AcpConversation {
                     self.rows[*at] = tool_row(row.id.clone(), row.at, call);
                 }
             }
-            Update::Usage { used, size } => self.usage = Some((used, size)),
+            Update::Usage { used, size, .. } => self.usage = Some((used, size)),
             Update::ModeChanged(mode) => {
                 if let Some(picker) = self.options.mode.as_mut() {
                     picker.current = mode;
                 }
             }
             Update::OptionsChanged(options) => self.take_options(options),
-            Update::Thought { .. } | Update::Plan(_) | Update::Commands(_) | Update::Other(_) => {}
+            // This view shows the conversation itself, and none of these.
+            Update::Thought { .. }
+            | Update::Plan(_)
+            | Update::Commands(_)
+            | Update::Suggestion(_)
+            | Update::SignIns(_)
+            | Update::SubagentText { .. }
+            | Update::Job(_)
+            | Update::BackgroundNow(_)
+            | Update::Proposed(_)
+            | Update::Compacted
+            | Update::Notice(_)
+            | Update::App(_)
+            | Update::Fast { .. }
+            | Update::Ultracode { .. }
+            | Update::Other(_) => {}
         }
     }
 
@@ -151,7 +168,13 @@ fn line_counts(old: Option<&str>, new: &str) -> (u32, u32) {
 
 /// A tool call as a transcript row, named the way the step renderer reads.
 fn tool_row(id: String, at: Option<i64>, call: &ToolCall) -> Row {
-    let input = |key: &str| call.raw_input.as_ref().and_then(|v| v.get(key)).and_then(|v| v.as_str()).map(str::to_string);
+    let input = |key: &str| {
+        call.raw_input
+            .as_ref()
+            .and_then(|v| v.get(key))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    };
     let path = call.locations.first().cloned().or_else(|| {
         call.content.iter().find_map(|c| match c {
             ToolContent::Diff { path, .. } | ToolContent::Patch { path, .. } => Some(path.clone()),
@@ -159,19 +182,42 @@ fn tool_row(id: String, at: Option<i64>, call: &ToolCall) -> Row {
         })
     });
     let (tool, text) = match call.kind.as_str() {
-        "execute" => ("Bash", input("command").unwrap_or_else(|| call.title.clone())),
+        "execute" => (
+            "Bash",
+            input("command").unwrap_or_else(|| call.title.clone()),
+        ),
         "read" => ("Read", path.clone().unwrap_or_else(|| call.title.clone())),
         "edit" => ("Edit", path.clone().unwrap_or_else(|| call.title.clone())),
         "delete" => ("Delete", path.clone().unwrap_or_else(|| call.title.clone())),
         "move" => ("Edit", path.clone().unwrap_or_else(|| call.title.clone())),
-        "search" => ("Grep", input("pattern").or_else(|| input("query")).unwrap_or_else(|| call.title.clone())),
-        "fetch" => ("WebFetch", input("url").unwrap_or_else(|| call.title.clone())),
+        "search" => (
+            "Grep",
+            input("pattern")
+                .or_else(|| input("query"))
+                .unwrap_or_else(|| call.title.clone()),
+        ),
+        "fetch" => (
+            "WebFetch",
+            input("url").unwrap_or_else(|| call.title.clone()),
+        ),
         _ => ("Tool", call.title.clone()),
     };
     let mut row = Row::new(id, "tool", text);
-    row.tool = Some(if tool == "Tool" && !call.title.is_empty() { call.title.clone() } else { tool.to_string() });
+    // Only the labels the translation audit flagged are localized; the rest
+    // are tool/brand names that stay as-is.
+    row.tool = Some(if tool == "Tool" && !call.title.is_empty() {
+        call.title.clone()
+    } else {
+        match tool {
+            "Grep" => crate::i18n::translate("terminal.acp.tool-grep", "Grep"),
+            "WebFetch" => crate::i18n::translate("terminal.acp.tool-webfetch", "WebFetch"),
+            other => other.to_string(),
+        }
+    });
     row.at = at;
-    row.path = matches!(call.kind.as_str(), "read" | "edit" | "delete" | "move").then_some(path).flatten();
+    row.path = matches!(call.kind.as_str(), "read" | "edit" | "delete" | "move")
+        .then_some(path)
+        .flatten();
     row.running = !call.finished();
     row.error = call.status == "failed";
     let mut counted = false;
@@ -210,7 +256,10 @@ mod tests {
     use dragent_acp::ToolPatch;
 
     fn text(message: Option<&str>, text: &str) -> Update {
-        Update::AgentText { message_id: message.map(str::to_string), text: text.into() }
+        Update::AgentText {
+            message_id: message.map(str::to_string),
+            text: text.into(),
+        }
     }
 
     #[test]
@@ -227,7 +276,11 @@ mod tests {
             raw_input: Some(serde_json::json!({"command": "ls -la"})),
             ..ToolCall::default()
         }));
-        chat.apply(Update::ToolPatch(ToolPatch { id: "t1".into(), status: Some("completed".into()), ..ToolPatch::default() }));
+        chat.apply(Update::ToolPatch(ToolPatch {
+            id: "t1".into(),
+            status: Some("completed".into()),
+            ..ToolPatch::default()
+        }));
         chat.apply(text(Some("m2"), "Two files."));
         let roles: Vec<&str> = chat.rows.iter().map(|r| r.role).collect();
         assert_eq!(roles, ["user", "assistant", "tool", "assistant"]);
@@ -246,7 +299,11 @@ mod tests {
             kind: "edit".into(),
             status: "completed".into(),
             locations: vec!["/p/src/main.rs".into()],
-            content: vec![ToolContent::Diff { path: "/p/src/main.rs".into(), old: Some("a\nb\n".into()), new: "a\nc\nd\n".into() }],
+            content: vec![ToolContent::Diff {
+                path: "/p/src/main.rs".into(),
+                old: Some("a\nb\n".into()),
+                new: "a\nc\nd\n".into(),
+            }],
             ..ToolCall::default()
         }));
         let row = &chat.rows[0];
@@ -263,7 +320,10 @@ mod tests {
             id: "f".into(),
             kind: "edit".into(),
             status: "completed".into(),
-            content: vec![ToolContent::Patch { path: "/p/a.rs".into(), unified: "--- a/a.rs\n+++ b/a.rs\n-old\n+new\n+more\n".into() }],
+            content: vec![ToolContent::Patch {
+                path: "/p/a.rs".into(),
+                unified: "--- a/a.rs\n+++ b/a.rs\n-old\n+new\n+more\n".into(),
+            }],
             ..ToolCall::default()
         }));
         let row = &chat.rows[0];
@@ -274,17 +334,33 @@ mod tests {
     #[test]
     fn earlier_history_comes_first_and_new_rows_follow() {
         let mut chat = AcpConversation::default();
-        chat.preload(vec![Row::new("old-1".into(), "user", "before".into()), Row::new("old-2".into(), "assistant", "reply".into())]);
+        chat.preload(vec![
+            Row::new("old-1".into(), "user", "before".into()),
+            Row::new("old-2".into(), "assistant", "reply".into()),
+        ]);
         chat.you("now");
         assert_eq!(chat.rows.len(), 3);
         assert_eq!(chat.rows[2].text, "now");
-        assert!(chat.rows.iter().map(|r| &r.id).collect::<std::collections::HashSet<_>>().len() == 3, "ids stay unique");
+        assert!(
+            chat.rows
+                .iter()
+                .map(|r| &r.id)
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                == 3,
+            "ids stay unique"
+        );
     }
 
     #[test]
     fn a_stopped_turn_leaves_no_tool_running() {
         let mut chat = AcpConversation::default();
-        chat.apply(Update::ToolCall(ToolCall { id: "t".into(), kind: "execute".into(), status: "in_progress".into(), ..ToolCall::default() }));
+        chat.apply(Update::ToolCall(ToolCall {
+            id: "t".into(),
+            kind: "execute".into(),
+            status: "in_progress".into(),
+            ..ToolCall::default()
+        }));
         assert!(chat.rows[0].running);
         chat.end_turn();
         assert!(!chat.rows[0].running);
@@ -293,8 +369,12 @@ mod tests {
     #[test]
     fn a_loaded_conversation_replays_your_messages() {
         let mut chat = AcpConversation::default();
-        chat.apply(Update::UserText { text: "fix ".into() });
-        chat.apply(Update::UserText { text: "the bug".into() });
+        chat.apply(Update::UserText {
+            text: "fix ".into(),
+        });
+        chat.apply(Update::UserText {
+            text: "the bug".into(),
+        });
         chat.apply(text(None, "Done."));
         assert_eq!(chat.rows[0].text, "fix the bug");
         assert_eq!(chat.rows.len(), 2);

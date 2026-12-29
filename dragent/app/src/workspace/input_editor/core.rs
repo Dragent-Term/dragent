@@ -28,12 +28,13 @@ use crate::workspace::editor_render::{
 };
 use dragent_document::{
     capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow,
+    TextStore,
 };
 use dragent_editor::{
-    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldParser, FoldRegion,
-    FoldState, Language, LineChangeKind, ResolvedDiagnostic,
+    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldRegion,
+    FoldState, Language, LineChangeKind, ResolvedDiagnostic, SyntaxTree,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -71,6 +72,9 @@ use warpui_core::units::IntoPixels;
 
 use super::InputEditor;
 
+/// Lines from the top of a file read to tell how it indents.
+const INDENT_LINES_READ: usize = 2_000;
+
 impl InputEditor {
     pub fn new(
         placeholder: &str,
@@ -103,7 +107,9 @@ impl InputEditor {
         ui_font: FamilyId,
         font_size: f32,
         text_color: ColorU,
-        placeholder_color: ColorU,
+        // Hints always take the theme's secondary text (as after a theme
+        // change), whatever a caller asks for: a fainter one can't be read.
+        _placeholder_color: ColorU,
         cursor_color: ColorU,
         theme: Theme,
         mode: InputMode,
@@ -111,9 +117,9 @@ impl InputEditor {
         secure: bool,
         initial_text: &str,
     ) -> Self {
-        let buffer = initial_text.to_string();
-        let cursor = buffer.chars().count();
-        let document_capabilities = capabilities_for_text(&buffer);
+        let buffer = TextStore::from(initial_text);
+        let cursor = buffer.len_chars();
+        let document_capabilities = buffer.capabilities();
         Self {
             instance_id: NEXT_INPUT_EDITOR_ID.fetch_add(1, Ordering::Relaxed),
             viewport_handle: None,
@@ -122,8 +128,10 @@ impl InputEditor {
             chat_shown: None,
             buffer,
             document_capabilities,
+            look_only: false,
             cursor,
             placeholder: placeholder.to_string(),
+            placeholder_origin: dragent_i18n::origin_of(placeholder),
             ui_font,
             menu_font: ui_font,
             given_font_size: font_size,
@@ -135,7 +143,7 @@ impl InputEditor {
             // editor only sets its own weight for special cases.
             font_weight: Weight::Normal,
             text_color,
-            placeholder_color,
+            placeholder_color: theme.sub_text(),
             cursor_color,
             cursor_style_override: None,
             remote_caret: None,
@@ -156,22 +164,21 @@ impl InputEditor {
             follow_bottom: std::cell::Cell::new(true),
             buffer_revision: 0,
             text_revision: 0,
-            visual_line_cache: RefCell::new(None),
-            lexical_state_cache: RefCell::new(None),
-            lexical_dirty_line: std::cell::Cell::new(None),
-            lexical_force_full_rebuild: std::cell::Cell::new(false),
+            wrapped: RefCell::new(None),
+            wrapped_revision: Cell::new(None),
+            command_diagnostics: RefCell::new(None),
+            line_facts: RefCell::new(None),
             line_layout_cache: RefCell::new(HashMap::new()),
-            large_source_line_index: RefCell::new(None),
             resize_reflow_handle: None,
             source_path: None,
             source_language: Language::PlainText,
             breakpoints: BreakpointRegistry::default(),
             fold_index_cache: RefCell::new(None),
             fold_refresh_handle: None,
-            fold_parser: None,
+            syntax_tree: None,
+            comment_waits: None,
             syntax_highlight_cache: RefCell::new(None),
             syntax_refresh_handle: None,
-            fold_visibility_cache: RefCell::new(None),
             fold_state: FoldState::default(),
             fold_gutter_hover: MouseStateHandle::default(),
             search_matches: Vec::new(),
@@ -180,6 +187,9 @@ impl InputEditor {
             git_diff_projection: None,
             diff_comment_drag: None,
             diff_comment_hover_line: None,
+            line_comments: false,
+            commented_lines: None,
+            comment_card: 0.0,
             source_diagnostic_lines: Default::default(),
             source_diagnostics: Vec::new(),
             source_diagnostics_by_line: Default::default(),
@@ -195,7 +205,10 @@ impl InputEditor {
             is_agent_mode: false,
             mention_sources: false,
             mention_trigger: '@',
+            mention_untyped: None,
             slash_menu: false,
+            more_triggers: false,
+            formatting: false,
             suppress_command_highlight: false,
             secure,
             chip_spans: Vec::new(),
@@ -249,12 +262,13 @@ impl InputEditor {
     pub fn font_size(&self) -> f32 {
         let generation = crate::theme::typography_generation();
         if self.typography_seen.get() != generation {
-            if let (Ok(mut lines), Ok(mut visual)) = (
+            if let (Ok(mut lines), Ok(mut wrapped)) = (
                 self.line_layout_cache.try_borrow_mut(),
-                self.visual_line_cache.try_borrow_mut(),
+                self.wrapped.try_borrow_mut(),
             ) {
                 lines.clear();
-                visual.take();
+                wrapped.take();
+                self.wrapped_revision.set(None);
                 self.typography_seen.set(generation);
             }
         }
@@ -319,7 +333,8 @@ impl InputEditor {
     /// (detected from its content), else the Editor settings' Tab size /
     /// insert-spaces preference.
     pub(crate) fn indent_unit(&self) -> String {
-        super::text::detect_indent_unit(&self.buffer).unwrap_or_else(super::text::tab_insert_text)
+        let opening = self.buffer.slice(0..self.buffer.line_start(INDENT_LINES_READ));
+        super::text::detect_indent_unit(&opening).unwrap_or_else(super::text::tab_insert_text)
     }
 
     pub(crate) fn line_height(&self) -> f32 {
@@ -375,6 +390,18 @@ impl InputEditor {
             self.invalidate_visual_lines();
             ctx.notify();
         }
+    }
+
+    pub fn set_look_only(&mut self, look_only: bool, ctx: &mut ViewContext<Self>) {
+        if self.look_only != look_only {
+            self.look_only = look_only;
+            ctx.notify();
+        }
+    }
+
+    /// Whether what it shows can't be typed into.
+    pub(crate) fn kept_as_it_is(&self) -> bool {
+        self.look_only || self.git_diff_projection.as_ref().is_some_and(|projection| projection.read_only)
     }
 
     pub fn set_language_navigation_capabilities(
@@ -453,12 +480,10 @@ impl InputEditor {
     /// presentation-only; the LSP response remains the authority on whether it
     /// is a semantic link. Work is bounded to the physical source line.
     pub(crate) fn identifier_range_at(&self, char_index: usize) -> Option<std::ops::Range<usize>> {
-        let index = self.large_source_index();
-        let line_number = index.line_for_char(char_index);
-        let (byte_start, byte_end, _) = index.line_range(&self.buffer, line_number)?;
-        let line = self.buffer.get(byte_start..byte_end)?;
-        let line_char_start = index.starts.get(line_number)?.1;
-        identifier_range_in_line(line, line_char_start, char_index)
+        let line_number = self.buffer.line_of_char(char_index);
+        let line = self.buffer.line(line_number);
+        let line_char_start = self.buffer.line_start(line_number);
+        identifier_range_in_line(&line, line_char_start, char_index)
     }
 
     /// Return the content range (quotes excluded) of a path-like string
@@ -466,11 +491,9 @@ impl InputEditor {
     /// `"./a/b/c"` is ONE document link to the target file — not a separate
     /// link per path segment.
     pub(crate) fn string_link_range_at(&self, char_index: usize) -> Option<std::ops::Range<usize>> {
-        let index = self.large_source_index();
-        let line_number = index.line_for_char(char_index);
-        let (byte_start, byte_end, _) = index.line_range(&self.buffer, line_number)?;
-        let line = self.buffer.get(byte_start..byte_end)?;
-        let line_char_start = index.starts.get(line_number)?.1;
+        let line_number = self.buffer.line_of_char(char_index);
+        let line = self.buffer.line(line_number);
+        let line_char_start = self.buffer.line_start(line_number);
 
         let chars: Vec<char> = line.chars().collect();
         let local = char_index.checked_sub(line_char_start)?.min(chars.len());
@@ -520,13 +543,9 @@ impl InputEditor {
         // Import specifiers ("./a/b/c") link as one string; everything else
         // links as a lexical identifier.
         let string_link_range = self.string_link_range_at(cursor);
-        let string_link = string_link_range.clone().map(|range| {
-            self.buffer
-                .chars()
-                .skip(range.start)
-                .take(range.end - range.start)
-                .collect()
-        });
+        let string_link = string_link_range
+            .clone()
+            .map(|range| self.buffer.slice(range).into_owned());
         let Some(symbol_range) = string_link_range
             .clone()
             .or_else(|| self.identifier_range_at(cursor))
@@ -554,12 +573,7 @@ impl InputEditor {
             "[definition-link] requesting definition id={} char={} symbol={:?} range={:?}",
             request_id,
             cursor,
-            &self
-                .buffer
-                .chars()
-                .skip(symbol_range.start)
-                .take(symbol_range.end - symbol_range.start)
-                .collect::<String>(),
+            self.buffer.slice(symbol_range.clone()),
             symbol_range,
         );
         ctx.emit(InputEditorEvent::DefinitionHoverRequested {
@@ -573,32 +587,10 @@ impl InputEditor {
 
     pub(crate) fn invalidate_visual_lines(&mut self) {
         self.buffer_revision = self.buffer_revision.wrapping_add(1);
-        self.visual_line_cache.get_mut().take();
-        // Preserve the previous fold snapshot until the background refresh is
-        // ready. Clearing this cache forced `render` to parse the complete
-        // document synchronously after every character.
-        self.fold_visibility_cache.get_mut().take();
     }
 
     pub(crate) fn invalidate_buffer_content(&mut self) {
-        let dirty_line = physical_line_for_char(&self.buffer, self.cursor);
-        self.lexical_dirty_line.set(Some(
-            self.lexical_dirty_line
-                .get()
-                .map_or(dirty_line, |existing| existing.min(dirty_line)),
-        ));
-        self.invalidate_buffer_content_inner();
-    }
-
-    pub(crate) fn invalidate_buffer_content_fully(&mut self) {
-        self.lexical_dirty_line.set(Some(0));
-        self.lexical_force_full_rebuild.set(true);
-        self.invalidate_buffer_content_inner();
-    }
-
-    pub(crate) fn invalidate_buffer_content_inner(&mut self) {
         self.text_revision = self.text_revision.wrapping_add(1);
-        self.large_source_line_index.get_mut().take();
         self.invalidate_visual_lines();
         // Re-evaluate only when a byte-size threshold was actually crossed.
         // Comparing the byte predicate directly with `large_file` is wrong:
@@ -611,23 +603,23 @@ impl InputEditor {
         let extreme_changed = (byte_size >= dragent_document::EXTREME_FILE_BYTES)
             != (previous_byte_size >= dragent_document::EXTREME_FILE_BYTES);
         if large_changed || extreme_changed {
-            self.document_capabilities = capabilities_for_text(&self.buffer);
+            self.document_capabilities = self.buffer.capabilities();
         } else {
             self.document_capabilities.byte_size = byte_size;
         }
     }
 
-    pub(crate) fn fold_index(&self) -> FoldIndex {
+    pub(crate) fn fold_index(&self) -> Rc<FoldIndex> {
         if let Some(cache) = self.fold_index_cache.borrow().as_ref() {
             // A stale structural snapshot is safe presentation data and is
             // vastly preferable to blocking input. It will be replaced by
             // `schedule_fold_refresh` once the latest parse completes.
-            return cache.index.clone();
+            return Rc::clone(&cache.index);
         }
         // Initial load and edits both populate this cache from the background
         // refresh. Rendering must never become a hidden Tree-sitter entry
         // point: until the first snapshot arrives, folding is simply empty.
-        FoldIndex::default()
+        Rc::default()
     }
 
     /// Re-highlight the buffer with its tree-sitter grammar off the UI
@@ -711,19 +703,29 @@ impl InputEditor {
         }
         let revision = self.text_revision;
         let language = self.source_language;
+        // Moving the caret asks too; the folds of this text are already here.
+        if (self.fold_index_cache.get_mut().as_ref()).is_some_and(|c| c.revision == revision) {
+            return;
+        }
         let text = self.buffer.clone();
-        let parser = self.fold_parser.take();
+        let earlier = self.syntax_tree.clone();
         self.fold_refresh_handle = Some(ctx.spawn(
             async move {
-                let (parser, index) = match parser {
-                    Some(parser) => parser.parse(language, text),
-                    None => FoldParser::initial(language, text),
+                let tree = SyntaxTree::parse(language, &text, earlier.as_ref(), None);
+                let index = match &tree {
+                    Some(tree) => FoldIndex::from_syntax(tree, &text),
+                    None => FoldIndex::from_text(language, &text),
                 };
-                (revision, language, parser, index)
+                (revision, language, tree, index)
             },
-            |editor, (parsed_revision, parsed_language, parser, index), ctx| {
+            |editor, (parsed_revision, parsed_language, tree, index), ctx| {
                 editor.fold_refresh_handle = None;
-                editor.fold_parser = Some(parser);
+                // Toggling a comment may have read a newer version meanwhile.
+                let newest = (editor.syntax_tree.as_ref())
+                    .is_some_and(|tree| tree.is_of(editor.source_language, &editor.buffer));
+                if !newest {
+                    editor.syntax_tree = tree;
+                }
                 if editor.text_revision == parsed_revision
                     && editor.source_language == parsed_language
                     && editor.document_capabilities.folding
@@ -731,9 +733,8 @@ impl InputEditor {
                     editor.fold_state.retain_valid(&index);
                     *editor.fold_index_cache.get_mut() = Some(FoldIndexCache {
                         revision: parsed_revision,
-                        index,
+                        index: Rc::new(index),
                     });
-                    editor.fold_visibility_cache.get_mut().take();
                     ctx.notify();
                 } else {
                     // Coalesce every edit that arrived while parsing into one
@@ -744,92 +745,9 @@ impl InputEditor {
         ));
     }
 
-    pub(crate) fn large_source_index(&self) -> Rc<LargeSourceLineIndex> {
-        if let Some(index) = self.large_source_line_index.borrow().as_ref() {
-            if index.revision == self.text_revision && index.language == self.source_language {
-                return Rc::new(index.clone());
-            }
-        }
-        let index =
-            LargeSourceLineIndex::build(&self.buffer, self.text_revision, self.source_language);
-        *self.large_source_line_index.borrow_mut() = Some(index.clone());
-        Rc::new(index)
-    }
-
-    pub(crate) fn large_source_visual_line(
-        &self,
-        index: &LargeSourceLineIndex,
-        line_number: usize,
-        font_cache: &FontCache,
-        with_layout: bool,
-    ) -> Option<VisualLine> {
-        let (byte_start, byte_end, _) = index.line_range(&self.buffer, line_number)?;
-        let text = bounded_large_source_line(self.buffer.get(byte_start..byte_end)?).to_string();
-        // Rendering creates the actual Text layout. Avoid shaping the full
-        // row a second time just to populate VisualLine when the caller only
-        // needs source text and offsets for the viewport.
-        let layout = if with_layout {
-            unwrapped_line_layout(
-                &text,
-                self.ui_font,
-                self.font_size(),
-                Properties::default().weight(self.font_weight),
-                font_cache,
-            )
-        } else {
-            unwrapped_line_layout(
-                "",
-                self.ui_font,
-                self.font_size(),
-                Properties::default().weight(self.font_weight),
-                font_cache,
-            )
-        };
-        Some(VisualLine {
-            text,
-            abs_char_offset: index.starts[line_number].1,
-            source_line: line_number + 1,
-            continuation: false,
-            layout: std::rc::Rc::new(layout),
-        })
-    }
-
-    pub(crate) fn visible_visual_indices(
-        &self,
-        lines: &[VisualLine],
-        fold_index: &FoldIndex,
-        available_width: f32,
-    ) -> Rc<Vec<usize>> {
-        if let Some(cache) = self.fold_visibility_cache.borrow().as_ref() {
-            if cache.matches(
-                self.buffer_revision,
-                self.fold_state.revision(),
-                available_width,
-            ) {
-                return Rc::clone(&cache.visual_indices);
-            }
-        }
-        let visual_indices = Rc::new(
-            lines
-                .iter()
-                .enumerate()
-                .filter_map(|(index, line)| {
-                    (!self.fold_state.is_line_hidden(line.source_line, fold_index)).then_some(index)
-                })
-                .collect(),
-        );
-        *self.fold_visibility_cache.borrow_mut() = Some(FoldVisibilityCache {
-            revision: self.buffer_revision,
-            fold_revision: self.fold_state.revision(),
-            available_width,
-            visual_indices: Rc::clone(&visual_indices),
-        });
-        visual_indices
-    }
-
     pub(crate) fn schedule_width_reflow(&mut self, width: f32, ctx: &mut ViewContext<Self>) {
         self.available_width.set(width);
-        if self.visual_line_cache.borrow().is_none() {
+        if !self.is_wrapped() {
             self.layout_width.set(width);
             return;
         }
@@ -866,11 +784,7 @@ impl InputEditor {
     /// e.g. line 1100. Folding never shrinks it: collapsing lines must not
     /// reflow the whole editor.
     pub(crate) fn source_max_line(&self) -> usize {
-        if self.document_capabilities.large_file {
-            self.large_source_index().line_count().max(1)
-        } else {
-            self.buffer.bytes().filter(|byte| *byte == b'\n').count() + 1
-        }
+        self.buffer.line_count()
     }
 
     /// Painted gutter width for this document. Every consumer — gutter rows,
@@ -896,10 +810,10 @@ impl InputEditor {
             return;
         }
         self.vim_status_hint = Some(match self.vim_state.mode {
-            VimMode::Insert => "INSERT — type normally · Esc → NORMAL (then x deletes, dd deletes line, i to type again)".into(),
-            VimMode::Normal => "NORMAL — x delete char · dd delete line · h/j/k/l move · i insert · text stays here until you press Enter".into(),
+            VimMode::Insert => crate::i18n::translate("workspace.input_editor.core.insert-type-normally-esc-normal-then-x-deletes-d", "INSERT — type normally · Esc → NORMAL (then x deletes, dd deletes line, i to type again)").into(),
+            VimMode::Normal => crate::i18n::translate("workspace.input_editor.core.normal-x-delete-char-dd-delete-line-h-j-k-l-move", "NORMAL — x delete char · dd delete line · h/j/k/l move · i insert · text stays here until you press Enter").into(),
             VimMode::VisualChar | VimMode::VisualLine => {
-                "VISUAL — x or d delete selection · y yank · Esc → NORMAL".into()
+                crate::i18n::translate("workspace.input_editor.core.visual-x-or-d-delete-selection-y-yank-esc-normal", "VISUAL — x or d delete selection · y yank · Esc → NORMAL").into()
             }
         });
     }
@@ -972,7 +886,7 @@ impl InputEditor {
     }
 
     pub fn set_cursor_char_index(&mut self, index: usize, ctx: &mut ViewContext<Self>) {
-        self.cursor = index.min(self.buffer.chars().count());
+        self.cursor = index.min(self.buffer.len_chars());
         self.clear_selection();
         self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
@@ -993,7 +907,7 @@ impl InputEditor {
         state: &EditorViewState,
         ctx: &mut ViewContext<Self>,
     ) {
-        let length = self.buffer.chars().count();
+        let length = self.buffer.len_chars();
         self.set_cursor_char_index(state.cursor.min(length), ctx);
         self.selection_anchor = state.selection_anchor.map(|anchor| anchor.min(length));
         self.scroll_state
@@ -1008,8 +922,7 @@ impl InputEditor {
     /// explicitly once the destination buffer is active.
     pub fn reveal_cursor(&mut self, ctx: &mut ViewContext<Self>) {
         self.cursor_visible.set(true);
-        let visual_lines = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
-        self.scroll_cursor_into_view_for_layout(&visual_lines, ctx);
+        self.scroll_cursor_row_into_view(ctx);
         self.scroll_source_cursor_horizontally_into_view(ctx);
         self.schedule_cursor_blink(ctx);
         ctx.notify();
@@ -1038,15 +951,18 @@ impl InputEditor {
     }
 
     pub(crate) fn cursor_byte_offset(&self) -> usize {
-        self.buffer
-            .char_indices()
-            .nth(self.cursor)
-            .map(|(i, _)| i)
-            .unwrap_or(self.buffer.len())
+        self.buffer.byte_of_char(self.cursor)
     }
 
+    /// Every character of the document: for acts on lines and words, never
+    /// for typing.
     pub(crate) fn char_vec(&self) -> Vec<char> {
-        self.buffer.chars().collect()
+        self.buffer.chars_from(0).collect()
+    }
+
+    /// Line, from 1, that a character position is on.
+    pub(crate) fn source_line_of(&self, char_index: usize) -> usize {
+        self.buffer.line_of_char(char_index) + 1
     }
 
     pub(crate) fn apply_edit(&mut self, ctx: &mut ViewContext<Self>) {
@@ -1084,18 +1000,19 @@ impl InputEditor {
         match &self.mode {
             InputMode::Search => {
                 ctx.dispatch_typed_action_deferred(WorkspaceAction::SidebarSearchInput {
-                    text: self.buffer.clone(),
+                    text: self.buffer.to_string(),
                 });
             }
             InputMode::Settings(key) => {
                 ctx.dispatch_typed_action_deferred(
                     crate::settings::SettingsAction::UpdateProviderKey(
                         key.clone(),
-                        self.buffer.clone(),
+                        self.buffer.to_string(),
                     ),
                 );
             }
             InputMode::RenameTab(_)
+            | InputMode::RenameChat(_)
             | InputMode::RenameGroup { .. }
             | InputMode::RenameWorkspaceTab(_)
             | InputMode::LanguageRename { .. }
@@ -1111,7 +1028,7 @@ impl InputEditor {
         extend_selection: bool,
         ctx: &mut ViewContext<Self>,
     ) {
-        let len = self.buffer.chars().count();
+        let len = self.buffer.len_chars();
         let new_cursor = new_cursor.min(len);
         if extend_selection {
             if self.selection_anchor.is_none() {
@@ -1125,16 +1042,14 @@ impl InputEditor {
     }
 
     pub(crate) fn delete_range(&mut self, start: usize, end: usize, ctx: &mut ViewContext<Self>) {
-        let len = self.buffer.chars().count();
+        let len = self.buffer.len_chars();
         let start = start.min(len);
         let end = end.min(len);
         if start >= end {
             return;
         }
         self.snapshot_undo();
-        let byte_start = byte_index_for_char(&self.buffer, start);
-        let byte_end = byte_index_for_char(&self.buffer, end);
-        self.buffer.replace_range(byte_start..byte_end, "");
+        self.buffer.replace_chars(start..end, "");
         self.invalidate_buffer_content();
         self.cursor = start;
         self.clear_selection();
@@ -1219,300 +1134,12 @@ impl InputEditor {
         &self.chip_spans
     }
 
-    /// Whether an `@`-mention popup is currently open — parent views must
-    /// not steal Up/Down/Enter/Escape (e.g. for command history recall)
-    /// while this is true; the editor's own handler owns them for popup nav.
-    pub fn mention_active(&self) -> bool {
-        self.active_mention.is_some()
-    }
-
-    /// Push freshly-scored candidates into an open mention popup. A no-op if
-    /// the popup has since closed (e.g. the cursor moved before the results
-    /// came back) or `anchor` no longer matches the live trigger.
-    pub fn set_mention_candidates(
-        &mut self,
-        anchor: usize,
-        entries: Vec<MentionEntry>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        if self.active_mention != Some(anchor) {
-            return;
-        }
-        self.mention_candidates = entries;
-        self.mention_selected = 0;
-        if self.mention_sources {
-            ctx.emit(InputEditorEvent::MentionMenuChanged);
-        }
-        ctx.notify();
-    }
-
-    /// Re-evaluate the live `@`-mention query against the current cursor
-    /// position, closing the popup if the cursor left the query span, the
-    /// `@` was deleted, or whitespace was typed into the query. Called from
-    /// every path that can move the cursor or edit the buffer.
-    pub(crate) fn refresh_mention_state(&mut self, ctx: &mut ViewContext<Self>) {
-        let Some(at) = self.active_mention else {
-            return;
-        };
-        let len = self.buffer.chars().count();
-        if self.cursor <= at || self.cursor > len {
-            self.close_mention(ctx);
-            return;
-        }
-        let chars = self.char_vec();
-        if chars.get(at) != Some(&self.mention_trigger) {
-            self.close_mention(ctx);
-            return;
-        }
-        let query_chars = &chars[at + 1..self.cursor];
-        if query_chars.iter().any(|c| c.is_whitespace()) {
-            self.close_mention(ctx);
-            return;
-        }
-        let query: String = query_chars.iter().collect();
-        ctx.emit(InputEditorEvent::MentionQueryChanged {
-            anchor: at,
-            query,
-            trigger: self.mention_trigger,
-        });
-    }
-
-    pub(crate) fn close_mention(&mut self, ctx: &mut ViewContext<Self>) {
-        if self.active_mention.take().is_some() {
-            self.mention_candidates.clear();
-            self.mention_selected = 0;
-            ctx.emit(InputEditorEvent::MentionClosed);
-        }
-    }
-
-    /// Act on a picked `@` entry. Outside an agent chat every pick is a file
-    /// chip in the text. In an agent chat (`mention_sources`) a file leaves
-    /// the text and is handed to the view as an attachment (shown with its
-    /// icon and name above the text); a skill or MCP server becomes a chip.
-    pub(crate) fn pick_mention(
-        &mut self,
-        mention_anchor: usize,
-        entry: MentionEntry,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        use crate::console::mention_popup::MentionKind;
-        if !self.mention_sources {
-            self.insert_chip(mention_anchor, entry.path, entry.label, entry.is_dir, ctx);
-            return;
-        }
-        if let Some(command) = entry
-            .insert
-            .clone()
-            .filter(|_| entry.run && mention_anchor == 0 && self.char_vec().len() == self.cursor)
-        {
-            // A command alone in the message: run it, leaving the input empty.
-            self.snapshot_undo();
-            self.buffer.clear();
-            self.chip_spans.clear();
-            self.invalidate_buffer_content();
-            self.cursor = 0;
-            self.close_mention(ctx);
-            self.publish_buffer_change(true, ctx);
-            ctx.emit(InputEditorEvent::MentionRun { command });
-            ctx.notify();
-            return;
-        }
-        if let Some(text) = entry.insert.clone() {
-            // A command: its text replaces the trigger and query.
-            self.snapshot_undo();
-            let mut chars = self.char_vec();
-            let start = mention_anchor.min(chars.len());
-            let end = self.cursor.min(chars.len()).max(start);
-            self.drop_and_rebase_chips(start, end);
-            let inserted: Vec<char> = format!("{text} ").chars().collect();
-            chars.splice(start..end, inserted.iter().copied());
-            self.buffer = chars.into_iter().collect();
-            self.invalidate_buffer_content();
-            self.rebase_chips(start, inserted.len() as isize);
-            self.cursor = start + inserted.len();
-            self.close_mention(ctx);
-            self.publish_buffer_change(true, ctx);
-            ctx.notify();
-            return;
-        }
-        if matches!(
-            entry.kind,
-            MentionKind::Action | MentionKind::LinkKind | MentionKind::Link
-        ) {
-            // Clear what was typed after `@`. A kind of linked work keeps the
-            // menu open (now searching it); anything else closes it and
-            // takes the `@` too.
-            let keep_open = entry.kind == MentionKind::LinkKind;
-            self.snapshot_undo();
-            let mut chars = self.char_vec();
-            let start = if keep_open {
-                mention_anchor + 1
-            } else {
-                mention_anchor
-            }
-            .min(chars.len());
-            let end = self.cursor.min(chars.len()).max(start);
-            self.drop_and_rebase_chips(start, end);
-            chars.drain(start..end);
-            self.buffer = chars.into_iter().collect();
-            self.invalidate_buffer_content();
-            self.cursor = start;
-            ctx.emit(InputEditorEvent::MentionPick {
-                kind: entry.kind,
-                payload: entry.payload.clone(),
-            });
-            if keep_open {
-                self.mention_candidates.clear();
-                self.mention_selected = 0;
-                self.publish_buffer_change(true, ctx);
-                self.refresh_mention_state(ctx);
-            } else {
-                self.close_mention(ctx);
-                self.publish_buffer_change(true, ctx);
-            }
-            ctx.notify();
-            return;
-        }
-        match entry.kind {
-            MentionKind::File => {
-                self.snapshot_undo();
-                let mut chars = self.char_vec();
-                let start = mention_anchor.min(chars.len());
-                let end = self.cursor.min(chars.len()).max(start);
-                chars.drain(start..end);
-                self.buffer = chars.into_iter().collect();
-                self.invalidate_buffer_content();
-                self.cursor = start;
-                self.drop_and_rebase_chips(start, end);
-                self.close_mention(ctx);
-                self.publish_buffer_change(true, ctx);
-                ctx.emit(InputEditorEvent::MentionAttach { path: entry.path });
-                ctx.notify();
-            }
-            kind => {
-                self.insert_chip(mention_anchor, entry.path, entry.label, entry.is_dir, ctx);
-                if let Some(chip) = self
-                    .chip_spans
-                    .iter_mut()
-                    .find(|c| c.range.end == self.cursor)
-                {
-                    chip.kind = kind;
-                }
-            }
-        }
-    }
-
-    /// The open menu in an agent chat: its trigger, the typed query, the
-    /// rows and the highlighted row.
-    /// Last: whether the trigger begins the message.
-    pub fn chat_mention_menu(&self) -> Option<(char, String, &[MentionEntry], usize, bool)> {
-        let at = self.active_mention?;
-        let chars = self.char_vec();
-        let query: String = chars
-            .get(at + 1..self.cursor.min(chars.len()))
-            .map(|q| q.iter().collect())
-            .unwrap_or_default();
-        Some((
-            self.mention_trigger,
-            query,
-            &self.mention_candidates,
-            self.mention_selected,
-            at == 0,
-        ))
-    }
-
-    /// Highlight row `index` of the open menu (the pointer moved onto it).
-    pub fn set_mention_selected(&mut self, index: usize, ctx: &mut ViewContext<Self>) {
-        if self.active_mention.is_some()
-            && index < self.mention_candidates.len()
-            && index != self.mention_selected
-        {
-            self.mention_selected = index;
-            ctx.emit(InputEditorEvent::MentionMenuChanged);
-            ctx.notify();
-        }
-    }
-
-    /// Pick row `index` of the open menu (a click on the chat's menu).
-    pub fn pick_mention_index(&mut self, index: usize, ctx: &mut ViewContext<Self>) {
-        if let (Some(at), Some(entry)) = (
-            self.active_mention,
-            self.mention_candidates.get(index).cloned(),
-        ) {
-            self.pick_mention(at, entry, ctx);
-        }
-    }
-
-    /// The text to send: each skill / MCP chip spelled out so any agent
-    /// knows what it names; everything else as typed.
-    pub fn text_with_named_chips(&self) -> String {
-        use crate::console::mention_popup::MentionKind;
-        let chars = self.char_vec();
-        let mut out = String::new();
-        let mut at = 0;
-        for chip in &self.chip_spans {
-            let (start, end) = (
-                chip.range.start.min(chars.len()),
-                chip.range.end.min(chars.len()),
-            );
-            if start < at {
-                continue;
-            }
-            out.extend(&chars[at..start]);
-            match chip.kind {
-                MentionKind::Skill => out.push_str(&format!("the \"{}\" skill", chip.label)),
-                MentionKind::Mcp => out.push_str(&format!("the \"{}\" MCP server", chip.label)),
-                _ => out.extend(&chars[start..end]),
-            }
-            at = end;
-        }
-        out.extend(&chars[at.min(chars.len())..]);
-        out
-    }
-
-    /// Replace the typed `@query` at `[mention_anchor, cursor)` with `label`
-    /// as a single atomic chip, in one undo step.
-    pub(crate) fn insert_chip(
-        &mut self,
-        mention_anchor: usize,
-        path: std::path::PathBuf,
-        label: String,
-        is_dir: bool,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.snapshot_undo();
-        let mut chars = self.char_vec();
-        let mention_anchor = mention_anchor.min(chars.len());
-        let query_end = self.cursor.min(chars.len());
-        let query_end = query_end.max(mention_anchor);
-        if mention_anchor < query_end {
-            chars.drain(mention_anchor..query_end.min(chars.len()));
-        }
-        let label_chars: Vec<char> = label.chars().collect();
-        for (i, c) in label_chars.iter().enumerate() {
-            chars.insert(mention_anchor + i, *c);
-        }
-        self.buffer = chars.into_iter().collect();
-        self.invalidate_buffer_content();
-        self.cursor = mention_anchor + label_chars.len();
-        self.chip_spans.push(ChipSpan {
-            range: mention_anchor..self.cursor,
-            path,
-            label,
-            is_dir,
-            kind: crate::console::mention_popup::MentionKind::File,
-        });
-        self.chip_spans.sort_by_key(|c| c.range.start);
-        self.close_mention(ctx);
-        self.apply_edit(ctx);
-    }
-
     pub fn set_text(&mut self, text: &str, ctx: &mut ViewContext<Self>) {
-        self.buffer = text.to_string();
-        self.document_capabilities = capabilities_for_text(&self.buffer);
+        self.buffer = text.into();
+        self.document_capabilities = self.buffer.capabilities();
         self.fold_index_cache.get_mut().take();
-        self.invalidate_buffer_content_fully();
-        self.cursor = self.buffer.chars().count();
+        self.invalidate_buffer_content();
+        self.cursor = self.buffer.len_chars();
         self.clear_selection();
         self.chip_spans.clear();
         self.active_mention = None;
@@ -1530,14 +1157,14 @@ impl InputEditor {
     /// deliberately does not reset either scroll axis or move the caret to the
     /// end of the file.
     pub fn reload_saved_text(&mut self, text: &str, ctx: &mut ViewContext<Self>) {
-        if self.buffer == text {
+        if self.buffer == *text {
             return;
         }
-        self.buffer = text.to_string();
-        self.document_capabilities = capabilities_for_text(&self.buffer);
+        self.buffer = text.into();
+        self.document_capabilities = self.buffer.capabilities();
         self.fold_index_cache.get_mut().take();
-        self.invalidate_buffer_content_fully();
-        self.cursor = self.cursor.min(self.buffer.chars().count());
+        self.invalidate_buffer_content();
+        self.cursor = self.cursor.min(self.buffer.len_chars());
         self.clear_selection();
         self.chip_spans.clear();
         self.active_mention = None;

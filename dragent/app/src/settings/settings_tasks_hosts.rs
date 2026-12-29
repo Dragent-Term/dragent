@@ -99,7 +99,7 @@ fn limits_from(agents: &str, memory: &str) -> Result<(Option<usize>, Option<u64>
             Ok(n) if n > 0 => Some(n),
             _ => {
                 return Err(
-                    "How many agents at once? Give a whole number, or leave it empty.".into(),
+                    crate::i18n::translate("settings.tasks-hosts.how-many-agents-at-once-give-a-whole-number-or-l", "How many agents at once? Give a whole number, or leave it empty.").into(),
                 )
             }
         },
@@ -110,7 +110,7 @@ fn limits_from(agents: &str, memory: &str) -> Result<(Option<usize>, Option<u64>
             Ok(gb) if (0.25..=4096.0).contains(&gb) => Some((gb * GB) as u64),
             _ => {
                 return Err(
-                    "How much memory per agent? Give GB (0.25 or more), or leave it empty.".into(),
+                    crate::i18n::translate("settings.tasks-hosts.how-much-memory-per-agent-give-gb-0-25-or-more-o", "How much memory per agent? Give GB (0.25 or more), or leave it empty.").into(),
                 )
             }
         },
@@ -205,7 +205,7 @@ fn make_editor(
     });
     ctx.subscribe_to_view(&handle, move |view, _, event, ctx| {
         if let InputEditorEvent::Changed { text, .. } = event {
-            update(&mut view.task_hosts, text.clone());
+            update(&mut view.task_hosts, text.to_string());
             ctx.notify();
         }
     });
@@ -216,17 +216,17 @@ impl TaskHostState {
     pub fn new(ctx: &mut ViewContext<SettingsView>, ui: FamilyId, theme: Theme) -> Self {
         let (max_agents, memory) = saved_limits();
         Self {
-            repo_add_editor: make_editor(ctx, ui, theme, "owner/repo", "repo_add", |s, t| {
+            repo_add_editor: make_editor(ctx, ui, theme, &crate::i18n::translate("settings.tasks-hosts.owner-repo-2", "owner/repo"), "repo_add", |s, t| {
                 s.repo_draft = t
             }),
-            team_add_editor: make_editor(ctx, ui, theme, "ENG", "team_add", |s, t| {
+            team_add_editor: make_editor(ctx, ui, theme, &crate::i18n::translate("settings.tasks-hosts.eng-2", "ENG"), "team_add", |s, t| {
                 s.team_draft = t
             }),
             display_label_editor: make_editor(
                 ctx,
                 ui,
                 theme,
-                "Display label (defaults to machine name)",
+                &crate::i18n::translate("settings.tasks-hosts.display-label-placeholder", "Display label (defaults to machine name)"),
                 "display_label",
                 |s, t| s.display_label_draft = t,
             ),
@@ -250,7 +250,7 @@ impl TaskHostState {
                 ctx,
                 ui,
                 theme,
-                "No cap",
+                &crate::i18n::translate("settings.tasks-hosts.no-cap", "No cap"),
                 "max_agents",
                 &max_agents,
                 |s, t| s.max_agents_draft = t,
@@ -259,7 +259,7 @@ impl TaskHostState {
                 ctx,
                 ui,
                 theme,
-                "GB per agent",
+                &crate::i18n::translate("settings.tasks-hosts.gb-per-agent", "GB per agent"),
                 "memory_limit",
                 &memory,
                 |s, t| s.memory_limit_draft = t,
@@ -524,7 +524,7 @@ impl SettingsView {
                 )
                 .and_then(save_limits);
                 self.task_hosts.limits_note = Some(match saved {
-                    Ok(()) => "Saved.".into(),
+                    Ok(()) => crate::i18n::translate("settings.tasks-hosts.saved", "Saved.").into(),
                     Err(error) => error,
                 });
             }
@@ -610,7 +610,7 @@ fn remove_button(
         view.view_id,
         view.hover(&format!("taskhost:rm:{key}")),
         None,
-        "Remove",
+        &crate::i18n::translate("settings.tasks-hosts.remove", "Remove"),
         Variant::Ghost,
         Size::Xs,
         true,
@@ -667,7 +667,7 @@ pub fn render_tasks_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             .with_spacing(10.0)
             .with_child(mui::eyebrow(ui, theme, title));
         if let Some(caption) = caption {
-            column = column.with_child(mui::text(ui, caption, 12.0, theme.sub_text()));
+            column = column.with_child(mui::text(ui, caption, 11.5, theme.sub_text()));
         }
         column.with_child(body).finish()
     };
@@ -678,7 +678,7 @@ pub fn render_tasks_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(8.0)
                 .with_child(Expanded::new(1.0, text_input(view, theme, editor)).finish())
-                .with_child(small_add_button(view, theme, key, "Add", action))
+                .with_child(small_add_button(view, theme, key, &crate::i18n::translate("settings.tasks-hosts.add-2", "Add"), action))
                 .finish(),
         )
         .with_padding_left(mui::ROW_PAD_X)
@@ -702,8 +702,8 @@ pub fn render_tasks_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         vec![setting_row(
             theme,
             ui,
-            "Default source",
-            Some("Listed first when you link work to a new workspace."),
+            &crate::i18n::translate("settings.tasks-hosts.default-source", "Default source"),
+            Some(&crate::i18n::translate("settings.tasks-hosts.default-source-hint", "Listed first when you link work to a new workspace.")),
             segmented_control(theme, ui, view.view_id, source_options),
         )],
     );
@@ -721,12 +721,12 @@ pub fn render_tasks_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
                 ui,
                 theme,
                 logo,
-                mui::medium(ui, provider_human(key), 13.5, theme.main_text()),
+                mui::medium(ui, provider_human(key), 14.0, theme.main_text()),
                 Some(
                     if visible {
-                        "Offered when linking work"
+                        crate::i18n::translate("settings.tasks-hosts.offered-when-linking", "Offered when linking work")
                     } else {
-                        "Hidden from task pickers"
+                        crate::i18n::translate("settings.tasks-hosts.hidden-from-pickers", "Hidden from task pickers")
                     }
                     .into(),
                 ),
@@ -749,7 +749,7 @@ pub fn render_tasks_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
                 ui,
                 theme,
                 None,
-                mui::medium(ui, repo.clone(), 13.0, theme.main_text()),
+                mui::medium(ui, repo.clone(), 14.0, theme.main_text()),
                 None,
                 vec![remove_button(
                     view,
@@ -774,7 +774,7 @@ pub fn render_tasks_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
                 ui,
                 theme,
                 None,
-                mui::medium(ui, team.clone(), 13.0, theme.main_text()),
+                mui::medium(ui, team.clone(), 14.0, theme.main_text()),
                 None,
                 vec![remove_button(
                     view,
@@ -796,15 +796,15 @@ pub fn render_tasks_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         .with_main_axis_size(warpui::elements::MainAxisSize::Min)
         .with_spacing(28.0)
         .with_child(defaults)
-        .with_child(group("Task pickers", None, mui::list_card(theme, pickers)))
+        .with_child(group(&crate::i18n::translate("settings.tasks-hosts.task-pickers-2", "Task pickers"), None, mui::list_card(theme, pickers)))
         .with_child(group(
-            "Default repository",
-            Some("Where agents file a new issue when they don't name one (owner/repo). The first is used."),
+            &crate::i18n::translate("settings.tasks-hosts.default-repository", "Default repository"),
+            Some(&crate::i18n::translate("settings.tasks-hosts.default-repository-hint", "Where agents file a new issue when they don't name one (owner/repo). The first is used.")),
             mui::list_card(theme, repo_rows),
         ))
         .with_child(group(
-            "Default Linear team",
-            Some("Where agents file a new Linear issue when they don't name a team. The first is used."),
+            &crate::i18n::translate("settings.tasks-hosts.default-linear-team", "Default Linear team"),
+            Some(&crate::i18n::translate("settings.tasks-hosts.default-linear-team-hint", "Where agents file a new Linear issue when they don't name a team. The first is used.")),
             mui::list_card(theme, team_rows),
         ))
         .finish()
@@ -839,7 +839,7 @@ pub fn render_default_host_card(
     let mut host_rows: Vec<Box<dyn Element>> = Vec::new();
     {
         let mut items = vec![SelectItem {
-            label: "First available".into(),
+            label: crate::i18n::translate("settings.tasks-hosts.first-available", "First available").into(),
             selected: hosts.active_runtime_id.is_none(),
             enabled: true,
             hover: view.hover("taskhost:defhost:none"),
@@ -860,16 +860,16 @@ pub fn render_default_host_card(
             .as_deref()
             .and_then(|id| machines.iter().find(|(mid, _)| mid == id))
             .map(|(_, name)| name.clone())
-            .unwrap_or_else(|| "First available".to_string());
+            .unwrap_or_else(|| crate::i18n::translate("settings.tasks-hosts.first-available-2", "First available").to_string());
         host_rows.push(padded(mui::settings_row(
             ui,
             theme,
-            "Default host for new projects",
+            &crate::i18n::translate("settings.tasks-hosts.default-host", "Default host for new projects"),
             vec![],
             Some(mui::text(
                 ui,
-                "Add-project dialogs open on this machine when it exists.",
-                12.0,
+                crate::i18n::translate("settings.tasks-hosts.default-host-help", "Add-project dialogs open on this machine when it exists."),
+                11.5,
                 theme.sub_text(),
             )),
             Some(select_control(
@@ -917,12 +917,12 @@ pub fn render_local_runtime_card(view: &SettingsView, theme: &Theme) -> Box<dyn 
         host_rows.push(padded(mui::settings_row(
             ui,
             theme,
-            "Local runtime",
+            &crate::i18n::translate("settings.tasks-hosts.local-runtime", "Local runtime"),
             vec![],
             Some(mui::text(
                 ui,
                 format!("Local agent runs use {}.", hosts.execution_backend_label()),
-                12.0,
+                11.5,
                 theme.sub_text(),
             )),
             Some(segmented_control(theme, ui, view.view_id, runtime_options)),
@@ -944,7 +944,7 @@ pub fn render_local_runtime_card(view: &SettingsView, theme: &Theme) -> Box<dyn 
             distros.sort();
             distros.dedup();
             let mut items = vec![SelectItem {
-                label: "None".into(),
+                label: crate::i18n::translate("settings.tasks-hosts.none", "None").into(),
                 selected: hosts.wsl_distro.is_none(),
                 enabled: true,
                 hover: view.hover("taskhost:wsl:none"),
@@ -967,12 +967,12 @@ pub fn render_local_runtime_card(view: &SettingsView, theme: &Theme) -> Box<dyn 
             host_rows.push(padded(mui::settings_row(
                 ui,
                 theme,
-                "WSL distro",
+                &crate::i18n::translate("settings.tasks-hosts.wsl-distro", "WSL distro"),
                 vec![],
                 Some(mui::text(
                     ui,
-                    "Used when the local runtime is WSL. Empty on machines without WSL.",
-                    12.0,
+                    crate::i18n::translate("settings.tasks-hosts.wsl-distro-hint", "Used when the local runtime is WSL. Empty on machines without WSL."),
+                    11.5,
                     theme.sub_text(),
                 )),
                 Some(select_control(
@@ -1010,14 +1010,14 @@ pub fn render_resources_card(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         view,
         theme,
         "resources-save",
-        "Save",
+        &crate::i18n::translate("settings.keyboard.save", "Save"),
         TaskHostAction::SaveResourceLimits,
     );
     let clear = small_add_button(
         view,
         theme,
         "resources-clear",
-        "Clear",
+        &crate::i18n::translate("settings.tasks-hosts.clear", "Clear"),
         TaskHostAction::ClearResourceLimits,
     );
     let editors = Flex::row()
@@ -1043,9 +1043,9 @@ pub fn render_resources_card(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
     let mut resource_rows = vec![padded(mui::settings_row(
         ui,
         theme,
-        "Agents at once · memory limit per agent (GB)",
+        &crate::i18n::translate("settings.tasks-hosts.resources-title", "Agents at once · memory limit per agent (GB)"),
         vec![],
-        Some(mui::text(ui, caption, 12.0, theme.sub_text())),
+        Some(mui::text(ui, caption, 11.5, theme.sub_text())),
         None,
     ))];
     resource_rows.push(editors);
@@ -1076,8 +1076,8 @@ pub fn render_routing_card(
         ui,
         view.view_id,
         view.hover("taskhost:routing"),
-        "SSH workspace routing",
-        Some("Route remote work through Dragent's workspace runtime instead of plain SSH."),
+        &crate::i18n::translate("settings.tasks-hosts.ssh-routing", "SSH workspace routing"),
+        Some(&crate::i18n::translate("settings.tasks-hosts.ssh-routing-hint", "Route remote work through Dragent's workspace runtime instead of plain SSH.")),
         hosts.ssh_routing_enabled,
         task_act(TaskHostAction::ToggleSshRouting),
     )];
@@ -1089,8 +1089,8 @@ pub fn render_routing_card(
                 ui,
                 theme,
                 None,
-                mui::medium(ui, target.clone(), 13.0, theme.main_text()),
-                Some("Plain SSH (routing skipped)".into()),
+                mui::medium(ui, target.clone(), 14.0, theme.main_text()),
+                Some(crate::i18n::translate("settings.tasks-hosts.plain-ssh-skipped", "Plain SSH (routing skipped)").into()),
                 vec![remove_button(
                     view,
                     theme,
@@ -1116,7 +1116,7 @@ pub fn render_routing_card(
                 view,
                 theme,
                 "routing-add",
-                "Skip",
+                &crate::i18n::translate("settings.tasks-hosts.skip", "Skip"),
                 TaskHostAction::AddRoutingDisabled,
             ))
             .finish(),
@@ -1124,12 +1124,12 @@ pub fn render_routing_card(
     routing_rows.push(padded(mui::settings_row(
         ui,
         theme,
-        "Targets without routing",
+        &crate::i18n::translate("settings.tasks-hosts.targets-without-routing", "Targets without routing"),
         vec![],
         Some(mui::text(
             ui,
-            "These hosts and machines always fall back to plain SSH, and probes skip anything in the probe-skipped list.",
-            12.0,
+            crate::i18n::translate("settings.tasks-hosts.targets-without-routing-hint", "These hosts and machines always fall back to plain SSH, and probes skip anything in the probe-skipped list."),
+            11.5,
             theme.sub_text(),
         )),
         None,
@@ -1139,13 +1139,13 @@ pub fn render_routing_card(
             theme,
             ui,
             "SSH workspace routing",
-            vec![card_rows(theme, routing_rows)],
+            routing_rows,
         ))
         .with_child(setting_group(
             theme,
             ui,
-            "Routing-skipped targets",
-            vec![mui::list_card(theme, disabled_card_rows)],
+            &crate::i18n::translate("settings.tasks-hosts.routing-skipped-targets", "Routing-skipped targets"),
+            disabled_card_rows,
         ));
 
     // Probe-skipped targets (per-target toggles for known machines).
@@ -1160,10 +1160,10 @@ pub fn render_routing_card(
                     view.view_id,
                     view.hover(&format!("taskhost:probe:{id}")),
                     name,
-                    Some(if skipped {
-                        "Probe skipped."
+                    Some(&if skipped {
+                        crate::i18n::translate("settings.tasks-hosts.probe-skipped", "Probe skipped.")
                     } else {
-                        "Probed on connect."
+                        crate::i18n::translate("settings.tasks-hosts.probed-on-connect", "Probed on connect.")
                     }),
                     !skipped,
                     task_act(TaskHostAction::ToggleProbeSkippedTarget(id.clone())),
@@ -1189,8 +1189,8 @@ pub fn render_routing_card(
         column = column.with_child(setting_group(
             theme,
             ui,
-            "Probe-skipped targets",
-            vec![card_rows(theme, probe_rows)],
+            &crate::i18n::translate("settings.tasks-hosts.probe-skipped-targets", "Probe-skipped targets"),
+            probe_rows,
         ));
     }
 
@@ -1213,7 +1213,7 @@ pub fn render_host_override_card(
         view,
         theme,
         &format!("label-save:{machine_id}"),
-        "Save",
+        &crate::i18n::translate("settings.tasks-hosts.save", "Save"),
         TaskHostAction::SetHostDisplayLabel(machine_id.to_string()),
     );
     let save_location = small_add_button(
@@ -1250,21 +1250,21 @@ pub fn render_host_override_card(
     setting_group(
         theme,
         ui,
-        "Host display & worktrees",
+        &crate::i18n::translate("settings.tasks-hosts.host-display-title", "Host display & worktrees"),
         vec![
             mui::field(
                 ui,
                 theme,
-                "Display label",
+                &crate::i18n::translate("settings.tasks-hosts.display-label", "Display label"),
                 label_row,
-                Some("Shown in lists and the new-project screen. Empty restores the machine name."),
+                Some(&crate::i18n::translate("settings.tasks-hosts.display-label-hint", "Shown in lists and the new-project screen. Empty restores the machine name.")),
             ),
             mui::field(
                 ui,
                 theme,
-                "Default worktree location",
+                &crate::i18n::translate("settings.tasks-hosts.default-worktree-location", "Default worktree location"),
                 location_row,
-                Some("New checkouts on this host start here. Empty restores the machine home."),
+                Some(&crate::i18n::translate("settings.tasks-hosts.default-worktree-location-hint", "New checkouts on this host start here. Empty restores the machine home.")),
             ),
         ],
     )

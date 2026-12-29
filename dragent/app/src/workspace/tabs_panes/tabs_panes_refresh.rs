@@ -5,13 +5,14 @@ impl WorkspaceView {
     /// opened directly. Both kinds appear in the sidebar and must be hideable.
     pub(crate) fn sidebar_project_roots(&self) -> Vec<PathBuf> {
         let mut roots = Vec::new();
-        for root in &self.open_project_roots {
+        let home = crate::workspace::home::is_home;
+        for root in self.open_project_roots.iter().filter(|root| !home(root)) {
             let project = self.project_root_of(root);
             if !roots.contains(&project) {
                 roots.push(project);
             }
         }
-        for workspace in &self.workspaces {
+        for workspace in self.workspaces.iter().filter(|known| !home(&known.root)) {
             let sidebar_root = self.project_root_of(&workspace.root);
             if !roots.contains(&sidebar_root) {
                 roots.push(sidebar_root);
@@ -123,6 +124,7 @@ impl WorkspaceView {
                                     .and_then(crate::console::ai_toolbar::AiTool::from_command)
                             });
                             if tool.is_some()
+                                || pane_tab.pane.is_chat()
                                 || pane_tab.pane.agent_id(ctx).is_some()
                                 || pane_tab.pane.tab_session_kind(ctx)
                                     == crate::agent::TabSessionKind::Agent
@@ -148,6 +150,7 @@ impl WorkspaceView {
                                     tool,
                                     cli: tool.is_some(),
                                     activity_known: tool.is_none(),
+                                    now: crate::workspace::agent_now::of_pane(&pane_tab.pane, ctx),
                                     status: status.clone(),
                                     base_status: status.clone(),
                                 });
@@ -163,7 +166,9 @@ impl WorkspaceView {
                 // off-thread); the row hides whatever is missing or clean.
                 let git_root = crate::workspace::canonical_memo::canonical_or_same(&workspace.root);
                 let git = self.worktree_git_cache.get(&git_root).cloned();
-                if git.is_none() {
+                // Home is no repository and belongs to no project.
+                let home = crate::workspace::home::is_home(&workspace.root);
+                if git.is_none() && !home {
                     self.refresh_worktree_git_status(git_root.clone(), ctx);
                 }
                 let git = git.unwrap_or_default();
@@ -171,11 +176,16 @@ impl WorkspaceView {
                     .review_pr_cache
                     .get(&git_root)
                     .and_then(crate::workspace::worktree_status::pr_badge_from_cached);
+                // One saved in another language, or under its old name.
+                let title = match home {
+                    true => crate::workspace::home::title(),
+                    false => crate::workspace::naming::shown_title(&workspace.root, &workspace.title),
+                };
                 Some(left_panel::TabData {
                     id: pane.id,
                     workspace_id: Some(workspace.id),
-                    label: workspace.title.clone(),
-                    title: workspace.title.clone(),
+                    label: title.clone(),
+                    title: title.clone(),
                     branch_subtitle: None,
                     group: self
                         .workspace_trust
@@ -184,11 +194,12 @@ impl WorkspaceView {
                     color: panes.iter().find_map(|pane| pane.color),
                     is_running: false,
                     cwd: workspace.root.to_string_lossy().into_owned(),
-                    project_key: Some(project.to_string_lossy().into_owned()),
+                    project_key: (!home).then(|| project.to_string_lossy().into_owned()),
                     project_label: project
                         .file_name()
+                        .filter(|_| !home)
                         .map(|name| name.to_string_lossy().into_owned()),
-                    purpose_label: workspace.title.clone(),
+                    purpose_label: title,
                     is_work_item: true,
                     ai_tool: None,
                     last_command: None,
@@ -198,6 +209,7 @@ impl WorkspaceView {
                     diff_files: git.files_changed + git.untracked,
                     diff_added: git.insertions,
                     diff_deleted: git.deletions,
+                    committed: git.committed,
                     pr,
                     git_root: Some(git_root),
                     branch: git.branch,
@@ -272,6 +284,7 @@ impl WorkspaceView {
             .find(|tab| tab.id == self.active_tab_id)
             .map(|tab| tab.pane.pane_uuid(ctx));
         let setup_card = self.setup_card_cached(ctx);
+        let coordination = crate::workspace::team_place::as_panes(&self.coordination_groups);
         ctx.update_view(&self.left_panel_view, |lp, lp_ctx| {
             // Preserve the latest hook snapshot between ordinary UI syncs.
             for tab in &mut tab_data {
@@ -285,6 +298,7 @@ impl WorkspaceView {
                         {
                             agent.status = old.status.clone();
                             agent.activity_known = true;
+                            agent.now = old.now.clone();
                         }
                     }
                 }
@@ -299,8 +313,12 @@ impl WorkspaceView {
                 );
             }
             let newly_active = workspace_visible && lp.active_tab_id != Some(active_tab_id);
+            let made = crate::teams::workers::all();
             lp.coordination =
-                crate::workspace::panel_coordination::assign(&self.coordination_groups, &tab_data);
+                crate::workspace::coordination_row::assign(&coordination, &tab_data, &made);
+            lp.without_rows = crate::workspace::coordination_row::without_rows(&lp.coordination, &tab_data, &made);
+            let runs = crate::automations::rows::all();
+            lp.without_rows.extend(crate::workspace::coordination_row::made_by_runs(&runs, &tab_data));
             lp.set_tabs(tab_data);
             if newly_active {
                 if let Some(pane) = active_pane_uuid {
@@ -325,6 +343,7 @@ impl WorkspaceView {
                 project.pinned = pinned.iter().any(|root| root == &project.key);
             }
             lp.projects = projects;
+            lp.custom_agents.clone_from(&self.cached_custom_agents);
             lp.hidden_projects = hidden_projects;
             lp.active_tab_id = workspace_visible.then_some(active_tab_id);
             (lp.setup_card, lp.launch_profiles, lp.project_actions) = setup_card;
@@ -332,7 +351,8 @@ impl WorkspaceView {
                 .workspaces
                 .iter()
                 .find(|workspace| workspace.active_tab_id == self.active_workspace_tab_id)
-                .map(|workspace| workspace.root.clone());
+                .map(|workspace| workspace.root.clone())
+                .filter(|root| !crate::workspace::home::is_home(root));
             lp.scripts_collapsed = self.scripts_collapsed;
             lp.dev_script_fallback =
                 if lp.launch_profiles.is_empty() && lp.project_actions.is_empty() {
@@ -358,6 +378,7 @@ impl WorkspaceView {
             }
             lp_ctx.notify();
         });
+        self.sync_chat_list(ctx);
         ctx.update_view(&self.project_sidebar_view, |ps, ps_ctx| {
             if ps.theme.accent != content_theme.accent
                 || ps.theme.background != content_theme.background
@@ -753,13 +774,19 @@ impl WorkspaceView {
                 model.refresh_bypass_throttle(cwd, model_ctx)
             });
         }
-        if let (Some(model), Some(folder)) =
-            (self.folder_git_model.clone(), self.folder_git_root.clone())
-        {
-            if under(&folder) {
-                ctx.update_model(&model, |model, model_ctx| {
-                    model.refresh_bypass_throttle(folder, model_ctx)
-                });
+        let mut repositories: Vec<PathBuf> = self
+            .member_git_models
+            .iter()
+            .map(|(root, _)| root.clone())
+            .collect();
+        if let Some(folder) = self.folder_git_root.clone() {
+            if !repositories.contains(&folder) {
+                repositories.push(folder);
+            }
+        }
+        for repository in repositories {
+            if under(&repository) {
+                self.refresh_repository_model(&repository, None, ctx);
             }
         }
         self.sync_left_panel(ctx);
@@ -793,7 +820,9 @@ impl WorkspaceView {
                         },
                     );
                     view.sync_left_panel(ctx);
-                } else {
+                } else if queried.error.is_none() {
+                    // An error (no network) says nothing about the pull
+                    // request: what was known stays.
                     view.review_pr_cache.remove(&key);
                     view.sync_left_panel(ctx);
                 }
@@ -1097,6 +1126,9 @@ pub(crate) fn subscribe_workspace_pane(
         WorkspacePane::Browser(browser) => {
             crate::workspace::browser_tabs::subscribe_browser_pane(tab_id, browser, ctx)
         }
+        WorkspacePane::Chat(chat) => {
+            crate::workspace::chat_tabs::subscribe_chat_pane(tab_id, chat, ctx)
+        }
         WorkspacePane::Settings(_) => {}
     }
 }
@@ -1123,7 +1155,13 @@ pub(crate) fn subscribe_terminal_pane(
     }
 
     let pane_clone = pane.clone();
+    let pictures_shown = std::cell::Cell::new(false);
     ctx.subscribe_to_view(pane, move |view, _, _event, ctx| {
+        // The window draws a terminal's open picture, so it follows each change.
+        let pictures = pane_clone.read(ctx, |terminal, _| terminal.shows_pictures());
+        if pictures_shown.replace(pictures) || pictures {
+            ctx.notify();
+        }
         let has_focus = pane_clone.read(ctx, |tv, app| tv.pane_has_focus(app));
         if let Some(tab_id) = tab_id {
             if has_focus && view.active_tab_id != tab_id && view.terminal_focus_can_activate(tab_id)
@@ -1145,14 +1183,6 @@ pub(crate) fn subscribe_terminal_pane(
             view.notice_branch(repo_root, &status.branch, ctx);
         }
         if tracks_workspace_context && view.active_pane_id == Some(pane_id) {
-            let active_file_diff =
-                matches!(event, crate::git_status::GitRepoStatusEvent::Updated { .. })
-                    .then(|| {
-                        view.document_requested_path
-                            .as_deref()
-                            .and_then(WorkspaceView::parse_git_file_diff_tab_path)
-                    })
-                    .flatten();
             let operation_succeeded = matches!(
                 event,
                 crate::git_status::GitRepoStatusEvent::OperationChanged {
@@ -1179,11 +1209,10 @@ pub(crate) fn subscribe_terminal_pane(
                     c.notify();
                 }
             });
-            if let Some((rel_path, staged)) = active_file_diff {
-                // HEAD/index/worktree may have changed externally (save,
-                // `git add`, reset, checkout). Recompute the active comparison
-                // from its typed identity instead of leaving stale hunks open.
-                view.handle_action(&WorkspaceAction::OpenGitDiff { rel_path, staged }, ctx);
+            if matches!(event, crate::git_status::GitRepoStatusEvent::Updated { .. }) {
+                // HEAD, the index or the files may have changed elsewhere
+                // (save, `git add`, reset, checkout).
+                view.refresh_open_git_diff(ctx);
             }
             ctx.notify();
         }

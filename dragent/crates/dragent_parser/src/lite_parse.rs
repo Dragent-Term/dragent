@@ -7,7 +7,7 @@
 //! `LitePipeline`s, and `LiteGroup`s that preserves source spans but performs
 //! no semantic analysis. The next stage (`classify`) adds command-name lookup.
 
-use crate::lex::{lex, Token};
+use crate::lex::{lex, tokens, Token};
 use crate::span::{HasSpan, Span, Spanned, SpannedItem};
 
 // ── Lite AST ──────────────────────────────────────────────────────────────────
@@ -129,6 +129,34 @@ impl ParseError {
 pub fn lite_parse(input: &str) -> (LiteGroup, Vec<ParseError>) {
     let tokens = lex(input);
     assemble(input, &tokens)
+}
+
+/// The first command of [`lite_parse`]'s first pipeline, reading no further
+/// than its end.
+pub fn first_command(input: &str) -> Option<LiteCommand> {
+    let mut command = LiteCommand::new();
+    for token in tokens(input) {
+        match token.item {
+            Token::Whitespace => command.trailing_whitespace = Some(token.span),
+            Token::Comment
+            | Token::Newline
+            | Token::Semicolon
+            | Token::LogicalAnd
+            | Token::LogicalOr
+            | Token::Ampersand
+            | Token::Pipe => {
+                if !command.is_empty() {
+                    break;
+                }
+            }
+            _ => {
+                command.trailing_whitespace = None;
+                let text = token.span.slice(input).to_string();
+                command.parts.push(text.spanned(token.span));
+            }
+        }
+    }
+    (!command.is_empty()).then_some(command)
 }
 
 // ── Internal assembly ─────────────────────────────────────────────────────────
@@ -364,5 +392,26 @@ mod tests {
         let cmd_span = group.pipelines[0].commands[0].span();
         assert_eq!(cmd_span.start, 0);
         assert_eq!(cmd_span.end, input.len());
+    }
+
+    #[test]
+    fn the_first_command_alone_is_the_one_a_full_parse_finds_first() {
+        for input in [
+            "",
+            "  \n# note\n\n A=1 git push -f | cat\nls",
+            "| ; ls -la > out && x",
+            "FOO=bar",
+            "echo 'a\nb' \\\n c; d",
+            "(cd x)\ny",
+        ] {
+            let full = lite_parse(input).0;
+            let full = full.pipelines.first().and_then(|p| p.commands.first());
+            let first = first_command(input);
+            assert_eq!(
+                first.as_ref().map(|command| &command.parts),
+                full.map(|command| &command.parts),
+                "{input:?}"
+            );
+        }
     }
 }

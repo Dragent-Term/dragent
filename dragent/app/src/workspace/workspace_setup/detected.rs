@@ -214,7 +214,7 @@ pub(super) fn write_detected_setup(
     let local_path = worktree.join(LOCAL_REL);
     let mut local: WorkspaceConfig = match std::fs::read(&local_path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|error| format!("{LOCAL_REL} is not valid: {error}"))?,
+            .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_setup.config-not-valid", "{path} is not valid: {error}", &[("path", LOCAL_REL), ("error", &error.to_string())]))?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => WorkspaceConfig {
             version: VERSION,
             init: Vec::new(),
@@ -272,7 +272,7 @@ fn write_detected_setup_remote(
     let local_path = worktree.join(LOCAL_REL);
     let mut local: WorkspaceConfig = match crate::remote_fs::read(&local_path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|error| format!("{LOCAL_REL} is not valid: {error}"))?,
+            .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_setup.config-not-valid", "{path} is not valid: {error}", &[("path", LOCAL_REL), ("error", &error.to_string())]))?,
         Err(_) => WorkspaceConfig {
             version: VERSION,
             init: Vec::new(),

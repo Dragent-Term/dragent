@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { useLingui } from "@lingui/react";
+import { useI18nLocale } from "../../i18n";
 import { Linking, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import * as Clipboard from "expo-clipboard";
@@ -27,6 +29,7 @@ import { DueDatePicker } from "./DueDatePicker";
 import { MachineHeader } from "./MachineHeader";
 import { Feedback } from "../shared/Feedback";
 import { AgentChips, useStartOptions } from "./StartPickers";
+import { taskPriorityLabel, taskStatusLabel } from "./TaskMove";
 import { useLiveTaskDetail } from "../../tasks/useLiveTasks";
 import {
   commentOnTask,
@@ -43,16 +46,40 @@ import {
 } from "../../tasks/rpc";
 import {
   TASK_PRIORITIES,
-  TASK_PRIORITY_LABEL,
   TASK_STATUSES,
   TASK_STATUS_META,
-  activityLine,
-  dueLabel,
-  shortAge,
+  dueLabelLocalized,
+  shortAgeLocalized,
   type LiveTask,
+  type TaskActivity,
   type TaskComment,
   type TaskLink,
+  type TaskPriority,
+  type TaskStatus,
 } from "../../tasks/types";
+
+type TFn = (id: string, message: string, values?: Record<string, string | number>) => string;
+
+/** Localized `activityLine` (tasks/types carries the English-only original). */
+function activityLineLocalized(t: TFn, entry: TaskActivity): string {
+  const who = entry.actor?.name ?? t("machines.task-detail.someone", "Someone");
+  const via = entry.byAgent ? t("machines.task-detail.via-agent", " (through an agent)") : "";
+  const to = entry.to ?? "";
+  const statusL = (key: string) => taskStatusLabel(t, key as TaskStatus);
+  const priorityL = (key: string) => taskPriorityLabel(t, key as TaskPriority);
+  switch (entry.kind) {
+    case "created": return t("machines.task-detail.activity-created", "{who}{via} created it", { who, via });
+    case "status": return t("machines.task-detail.activity-status", "{who}{via} moved it to {status}", { who, via, status: statusL(to) });
+    case "priority": return t("machines.task-detail.activity-priority", "{who}{via} set priority to {priority}", { who, via, priority: priorityL(to) });
+    case "assignee": return to ? t("machines.task-detail.activity-assigned", "{who}{via} assigned it to {to}", { who, via, to }) : t("machines.task-detail.activity-unassigned", "{who}{via} unassigned it", { who, via });
+    case "title": return t("machines.task-detail.activity-renamed", "{who}{via} renamed it", { who, via });
+    case "description": return t("machines.task-detail.activity-description", "{who}{via} edited the description", { who, via });
+    case "labels": return t("machines.task-detail.activity-labels", "{who}{via} changed labels", { who, via });
+    case "deleted": return t("machines.task-detail.activity-deleted", "{who}{via} deleted it", { who, via });
+    case "restored": return t("machines.task-detail.activity-restored", "{who}{via} restored it", { who, via });
+    default: return t("machines.task-detail.activity-changed", "{who}{via} changed {kind}", { who, via, kind: entry.kind.replace(/_/g, " ") });
+  }
+}
 
 const NOBODY = "__nobody__";
 const NO_PROJECT = "__none__";
@@ -67,6 +94,10 @@ type Menu = "status" | "priority" | "assignee" | "project" | "due" | "start-proj
  */
 export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId: string; task: string }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
+  const locale = useI18nLocale();
   const machine = useMachine();
   const live = useLiveTaskDetail(taskRef);
   const rpc = machine.rpc;
@@ -107,32 +138,32 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
 
   const header = (
     <MachineHeader
-      title={task ? task.key : "Task"}
-      subtitle={task ? task.title : "Tasks"}
+      title={task ? task.key : t("machines.task-detail.task", "Task")}
+      subtitle={task ? task.title : t("machines.task-detail.tasks", "Tasks")}
       online={machine.catalog.status === "live" ? machine.catalog.machine.online : null}
       onBack={toList}
-      backLabel="Back to Tasks"
+      backLabel={t("machines.task-detail.back-to-tasks", "Back to Tasks")}
       actions={
         task && !deleted ? (
           <View style={styles.headerActions}>
             <IconButton
               name="copy"
-              label={`Copy ${task.key}`}
+              label={t("machines.task-detail.copy-key", "Copy {key}", { key: task.key })}
               onPress={() => {
-                void Clipboard.setStringAsync(task.key).then(() => setCopied(`Copied ${task.key}`));
+                void Clipboard.setStringAsync(task.key).then(() => setCopied(t("machines.task-detail.copied-key", "Copied {key}", { key: task.key })));
               }}
             />
             <IconButton
               name="link"
-              label="Copy the task's key and title"
+              label={t("machines.task-detail.copy-key-title", "Copy the task's key and title")}
               onPress={() => {
-                void Clipboard.setStringAsync(`${task.key}: ${task.title}`).then(() => setCopied("Copied the key and title"));
+                void Clipboard.setStringAsync(`${task.key}: ${task.title}`).then(() => setCopied(t("machines.task-detail.copied-key-title", "Copied the key and title")));
               }}
             />
             {rpc !== null && editing === null ? (
               <IconButton
                 name="pencil"
-                label="Edit title and description"
+                label={t("machines.task-detail.edit-title-desc", "Edit title and description")}
                 onPress={() => setEditing({ title: task.title, description: task.description })}
               />
             ) : null}
@@ -150,7 +181,7 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
           {header}
           <View style={styles.padded}>
             <Feedback message={live.state.reason} />
-            <Button label={ended ? "Start new session" : "Retry"} size="sm" variant="ghost" onPress={ended ? live.reconnect : live.retry} />
+            <Button label={ended ? t("machines.common.start-new-session", "Start new session") : t("machines.common.retry", "Retry")} size="sm" variant="ghost" onPress={ended ? live.reconnect : live.retry} />
           </View>
         </View>
       );
@@ -158,7 +189,7 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
     return (
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
         {header}
-        <LoadingState label="Loading the task…" />
+        <LoadingState label={t("machines.task-detail.loading", "Loading the task…")} />
       </View>
     );
   }
@@ -181,25 +212,25 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
     }
   };
   const change = (update: TaskChange) =>
-    run(() => updateTask(rpc!, task.key, update), "That change didn't go through. Check the desktop is online and signed in, then try again.", setChanged);
+    run(() => updateTask(rpc!, task.key, update), t("machines.task-detail.change-error", "That change didn't go through. Check the desktop is online and signed in, then try again."), setChanged);
 
   if (deleted) {
     return (
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
         {header}
         <View style={styles.padded}>
-          <AppText variant="title">{`${task.key} was deleted`}</AppText>
-          <AppText tone="textMuted">It's gone for everyone in your organisation. You can still bring it back.</AppText>
+          <AppText variant="title">{t("machines.task-detail.deleted-title", "{key} was deleted", { key: task.key })}</AppText>
+          <AppText tone="textMuted">{t("machines.task-detail.deleted-message", "It's gone for everyone in your organisation. You can still bring it back.")}</AppText>
           <Feedback message={error} />
           <View style={styles.actions}>
-            <Button label="Back to Tasks" size="sm" variant="ghost" onPress={toList} />
+            <Button label={t("machines.task-detail.back-to-tasks", "Back to Tasks")} size="sm" variant="ghost" onPress={toList} />
             <Button
-              label="Restore"
+              label={t("machines.task-detail.restore", "Restore")}
               size="sm"
               loading={busy}
               disabled={busy}
               onPress={() =>
-                void run(() => restoreTask(rpc!, task.key), "It wasn't restored. Try again.", (restored) => {
+                void run(() => restoreTask(rpc!, task.key), t("machines.task-detail.restore-error", "It wasn't restored. Try again."), (restored) => {
                   setChanged(restored);
                   setDeleted(false);
                 })
@@ -214,7 +245,7 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
   const status = TASK_STATUS_META[task.status];
   const members = options?.members ?? [];
   const assigneeOptions = [
-    { id: NOBODY, label: "Unassigned" },
+    { id: NOBODY, label: t("machines.tasks.unassigned", "Unassigned") },
     ...members.map((member) => ({ id: member.id, label: member.name })),
     // Keep the current assignee selectable even before members load.
     ...(task.assignee && !members.some((member) => member.id === task.assignee?.id)
@@ -224,7 +255,7 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
   // Projects with a shared key are the ones a task can belong to.
   const keyedProjects = (options?.projects ?? []).filter((project) => project.key !== null);
   const projectOptions = [
-    { id: NO_PROJECT, label: "No project" },
+    { id: NO_PROJECT, label: t("machines.task-detail.no-project", "No project") },
     ...keyedProjects
       .filter((project, index) => keyedProjects.findIndex((other) => other.key === project.key) === index)
       .map((project) => ({ id: project.key!, label: project.label, hint: project.key! })),
@@ -266,13 +297,13 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
     setStartNote(null);
     void run(
       () => startTask(rpc!, { task: task.key, agent: chosenAgent, ...(chosenProject ? { project: chosenProject } : {}) }),
-      "The desktop didn't answer. Check it's online, then try again.",
+      t("machines.common.no-answer-error", "The desktop didn't answer. Check it's online, then try again."),
       (result) => {
         if (result.started) {
           setStartOpen(false);
-          setStartNote("Started on the desktop: a new workspace is opening for this task. It shows under its project's workspaces.");
+          setStartNote(t("machines.task-detail.started-note", "Started on the desktop: a new workspace is opening for this task. It shows under its project's workspaces."));
         } else {
-          setStartNote(result.reason ?? "The desktop didn't start it.");
+          setStartNote(result.reason ?? t("machines.new-session.not-started", "The desktop didn't start it."));
         }
       },
     );
@@ -283,23 +314,23 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
       {header}
       <ScrollScreen maxWidth={1040} contentStyle={styles.content}>
         <View style={styles.identityRow}>
-          <StatusBadge label={status.label} tone={status.tone} />
+          <StatusBadge label={taskStatusLabel(t, task.status)} tone={status.tone} />
           <AppText variant="caption" tone="textMuted" numberOfLines={1} style={styles.identity}>
-            {[task.key, task.project, task.dueAt ? dueLabel(task.dueAt) : null].filter(Boolean).join(" · ")}
+            {[task.key, task.project, task.dueAt ? dueLabelLocalized(task.dueAt, Date.now(), locale, t) : null].filter(Boolean).join(" · ")}
           </AppText>
         </View>
         {editing ? (
           <View style={styles.editor}>
             <FormField
-              label="Title"
+              label={t("machines.new-task.field-title", "Title")}
               value={editing.title}
               onChangeText={(title) => setEditing({ ...editing, title })}
               maxLength={500}
               autoFocus
             />
             <FormField
-              label="Description"
-              placeholder="Details, links, acceptance criteria…"
+              label={t("machines.new-task.field-description", "Description")}
+              placeholder={t("machines.task-detail.description-placeholder", "Details, links, acceptance criteria…")}
               value={editing.description}
               onChangeText={(description) => setEditing({ ...editing, description })}
               multiline
@@ -307,13 +338,13 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
             />
             {task.descriptionTruncated ? (
               <AppText variant="caption" tone="textMuted">
-                This description was too long to bring to the phone whole; edit it on the desktop.
+                {t("machines.task-detail.description-truncated-note", "This description was too long to bring to the phone whole; edit it on the desktop.")}
               </AppText>
             ) : null}
             <View style={styles.actions}>
-              <Button label="Cancel" size="sm" variant="ghost" onPress={() => setEditing(null)} />
+              <Button label={t("machines.common.cancel", "Cancel")} size="sm" variant="ghost" onPress={() => setEditing(null)} />
               <Button
-                label="Save"
+                label={t("machines.accounts.save", "Save")}
                 size="sm"
                 loading={busy}
                 disabled={busy || !editing.title.trim()}
@@ -339,33 +370,33 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
           <View style={styles.byline}>
             <Avatar name={task.creator.name} size={16} />
             <AppText variant="caption" tone="textMuted" numberOfLines={1} style={styles.bylineText}>
-              {`${task.creator.name} · updated ${shortAge(task.updatedAt)}`}
+              {t("machines.task-detail.updated-by", "{name} · updated {age}", { name: task.creator.name, age: shortAgeLocalized(task.updatedAt, Date.now(), t) })}
             </AppText>
           </View>
         ) : null}
 
-        <OptionRow accessibilityLabel="Task details">
+        <OptionRow accessibilityLabel={t("machines.task-detail.details-label", "Task details")}>
           <SelectPopover
-            label="Status"
-            caption="STATUS"
-            options={TASK_STATUSES.map((key) => ({ id: key, label: TASK_STATUS_META[key].label }))}
+            label={t("machines.task-detail.status", "Status")}
+            caption={t("machines.task-detail.status-caption", "STATUS")}
+            options={TASK_STATUSES.map((key) => ({ id: key, label: taskStatusLabel(t, key) }))}
             value={task.status}
             onChange={(next) => next !== task.status && void change({ status: next })}
             open={menu === "status"}
             onOpenChange={(open) => setMenu(open ? "status" : null)}
           />
           <SelectPopover
-            label="Priority"
-            caption="PRIORITY"
-            options={TASK_PRIORITIES.map((key) => ({ id: key, label: TASK_PRIORITY_LABEL[key] }))}
+            label={t("machines.task-detail.priority", "Priority")}
+            caption={t("machines.task-detail.priority-caption", "PRIORITY")}
+            options={TASK_PRIORITIES.map((key) => ({ id: key, label: taskPriorityLabel(t, key) }))}
             value={task.priority}
             onChange={(next) => next !== task.priority && void change({ priority: next })}
             open={menu === "priority"}
             onOpenChange={(open) => setMenu(open ? "priority" : null)}
           />
           <SelectPopover
-            label="Assignee"
-            caption="ASSIGN TO"
+            label={t("machines.task-detail.assignee", "Assignee")}
+            caption={t("machines.task-detail.assignee-caption", "ASSIGN TO")}
             options={assigneeOptions}
             value={task.assignee?.id ?? NOBODY}
             onChange={(next) => {
@@ -375,11 +406,11 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
             open={menu === "assignee"}
             onOpenChange={(open) => setMenu(open ? "assignee" : null)}
             searchable={assigneeOptions.length > 8}
-            searchPlaceholder="Find a member"
+            searchPlaceholder={t("machines.task-detail.find-member", "Find a member")}
           />
           <SelectPopover
-            label="Project"
-            caption="PROJECT"
+            label={t("machines.new-session.project", "Project")}
+            caption={t("machines.new-session.project-caption", "PROJECT")}
             options={projectOptions}
             value={task.projectKey ?? NO_PROJECT}
             onChange={(next) => {
@@ -388,11 +419,11 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
             }}
             open={menu === "project"}
             onOpenChange={(open) => setMenu(open ? "project" : null)}
-            triggerLabel={task.project ?? "No project"}
+            triggerLabel={task.project ?? t("machines.task-detail.no-project", "No project")}
           />
           <Button
-            label={task.dueAt ? dueLabel(task.dueAt) : "No due date"}
-            accessibilityLabel={`Due date: ${task.dueAt ? dueLabel(task.dueAt) : "none"}. Change it`}
+            label={task.dueAt ? dueLabelLocalized(task.dueAt, Date.now(), locale, t) : t("machines.due.none", "No due date")}
+            accessibilityLabel={t("machines.task-detail.due-accessibility", "Due date: {due}. Change it", { due: task.dueAt ? dueLabelLocalized(task.dueAt, Date.now(), locale, t) : t("machines.task-detail.due-none", "none") })}
             size="sm"
             variant="ghost"
             leading={<Icon name="clock" size={14} />}
@@ -402,41 +433,41 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
         {menu === "due" ? (
           <DueDatePicker value={task.dueAt} disabled={busy} onPick={(dueAt) => void change({ dueAt })} />
         ) : null}
-        {busy ? <AppText variant="caption" tone="textMuted">Saving…</AppText> : null}
+        {busy ? <AppText variant="caption" tone="textMuted">{t("machines.task-detail.saving", "Saving…")}</AppText> : null}
         {copied ? <AppText variant="caption" tone="textMuted">{copied}</AppText> : null}
         <Feedback message={error} />
 
         {hasWorkspace ? (
-          <Card title="Workspace" subtitle={workspace ? workspace.name : "This task's workspace isn't on this desktop."}>
+          <Card title={t("machines.task-detail.workspace-card", "Workspace")} subtitle={workspace ? workspace.name : t("machines.task-detail.workspace-not-here", "This task's workspace isn't on this desktop.")}>
             {workspace ? (
               <View style={styles.actions}>
-                <Button label="Open workspace" size="sm" onPress={() => router.push(machineWorkspacePath(deviceId, workspaceKey(workspace)))} />
+                <Button label={t("machines.task-detail.open-workspace", "Open workspace")} size="sm" onPress={() => router.push(machineWorkspacePath(deviceId, workspaceKey(workspace)))} />
               </View>
             ) : null}
           </Card>
         ) : null}
-        <Card title={hasWorkspace ? "Start again" : "Start work"} subtitle="An agent works on this task in a new workspace on the desktop.">
+        <Card title={hasWorkspace ? t("machines.task-detail.start-again", "Start again") : t("machines.task-detail.start-work", "Start work")} subtitle={t("machines.task-detail.start-work-subtitle", "An agent works on this task in a new workspace on the desktop.")}>
           {startNote ? <AppText tone="textMuted">{startNote}</AppText> : null}
           {startOpen ? (
             options === null ? (
-              <LoadingState label="Loading the desktop's projects and agents…" />
+              <LoadingState label={t("machines.new-session.loading", "Loading the desktop's projects and agents…")} />
             ) : startProjects.length === 0 ? (
-              <AppText tone="textMuted">No projects are open on the desktop. Open one there, then start this task.</AppText>
+              <AppText tone="textMuted">{t("machines.task-detail.no-projects-start", "No projects are open on the desktop. Open one there, then start this task.")}</AppText>
             ) : (
               <View style={styles.editor}>
                 <SelectPopover
-                  label="Project"
-                  caption="WORK IN"
+                  label={t("machines.new-session.project", "Project")}
+                  caption={t("machines.new-session.workspace-caption", "WORK IN")}
                   options={startProjects.map((project) => ({ id: project.path, label: project.label, hint: project.path }))}
                   value={chosenProject ?? startProjects[0]!.path}
                   onChange={setStartProject}
                   open={menu === "start-project"}
                   onOpenChange={(open) => setMenu(open ? "start-project" : null)}
                   searchable={startProjects.length > 8}
-                  searchPlaceholder="Find a project"
+                  searchPlaceholder={t("machines.new-session.find-project", "Find a project")}
                 />
                 <AgentChips
-                  label="Agent"
+                  label={t("machines.new-session.agent", "Agent")}
                   agents={agents}
                   selected={chosenAgent ? [chosenAgent] : []}
                   onChange={(next) => setStartAgent(next[0] ?? null)}
@@ -444,37 +475,37 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
                   disabled={busy}
                 />
                 <View style={styles.actions}>
-                  <Button label="Cancel" size="sm" variant="ghost" onPress={() => setStartOpen(false)} />
-                  <Button label="Start" size="sm" loading={busy} disabled={busy || !chosenAgent} onPress={start} />
+                  <Button label={t("machines.common.cancel", "Cancel")} size="sm" variant="ghost" onPress={() => setStartOpen(false)} />
+                  <Button label={t("machines.tasks.start", "Start")} size="sm" loading={busy} disabled={busy || !chosenAgent} onPress={start} />
                 </View>
               </View>
             )
           ) : (
             <View style={styles.actions}>
-              <Button label="Start work" size="sm" disabled={rpc === null} onPress={() => setStartOpen(true)} />
+              <Button label={t("machines.task-detail.start-work", "Start work")} size="sm" disabled={rpc === null} onPress={() => setStartOpen(true)} />
             </View>
           )}
         </Card>
 
-        <Card title="Description">
+        <Card title={t("machines.new-task.field-description", "Description")}>
           {task.description.trim() ? (
             <AppText selectable>{task.description}</AppText>
           ) : (
-            <AppText tone="textMuted">No description.</AppText>
+            <AppText tone="textMuted">{t("machines.task-detail.no-description", "No description.")}</AppText>
           )}
           {task.descriptionTruncated ? (
-            <AppText variant="caption" tone="textMuted">The rest is on the desktop.</AppText>
+            <AppText variant="caption" tone="textMuted">{t("machines.task-detail.description-rest", "The rest is on the desktop.")}</AppText>
           ) : null}
         </Card>
 
-        <Card title="Labels">
-          {task.labels.length === 0 ? <AppText tone="textMuted">No labels.</AppText> : null}
+        <Card title={t("machines.task-detail.labels", "Labels")}>
+          {task.labels.length === 0 ? <AppText tone="textMuted">{t("machines.task-detail.no-labels", "No labels.")}</AppText> : null}
           <View style={styles.chips}>
             {task.labels.map((label) => (
               <Control
                 key={label}
                 accessibilityRole="button"
-                accessibilityLabel={`Remove label ${label}`}
+                accessibilityLabel={t("machines.task-detail.remove-label", "Remove label {label}", { label })}
                 disabled={busy}
                 onPress={() => void change({ labels: task.labels.filter((other) => other !== label) })}
                 style={[styles.chip, { borderColor: theme.colors.border }]}
@@ -486,8 +517,8 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
           </View>
           <View style={styles.inline}>
             <FormField
-              label="Add a label"
-              placeholder="bug, design, …"
+              label={t("machines.task-detail.add-label", "Add a label")}
+              placeholder={t("machines.task-detail.label-placeholder", "bug, design, …")}
               value={labelDraft}
               onChangeText={setLabelDraft}
               maxLength={48}
@@ -495,7 +526,7 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
               autoCorrect={false}
               containerStyle={styles.grow}
             />
-            <Button label="Add" size="sm" variant="ghost" disabled={busy || !labelDraft.trim()} onPress={() => addLabel(labelDraft)} />
+            <Button label={t("machines.accounts.add", "Add")} size="sm" variant="ghost" disabled={busy || !labelDraft.trim()} onPress={() => addLabel(labelDraft)} />
           </View>
           {labelSuggestions.length > 0 ? (
             <View style={styles.chips}>
@@ -503,7 +534,7 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
                 <Control
                   key={label}
                   accessibilityRole="button"
-                  accessibilityLabel={`Add label ${label}`}
+                  accessibilityLabel={t("machines.task-detail.add-label-accessibility", "Add label {label}", { label })}
                   disabled={busy}
                   onPress={() => addLabel(label)}
                   style={[styles.chip, { borderColor: theme.colors.border, borderStyle: "dashed" }]}
@@ -516,19 +547,19 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
           ) : null}
         </Card>
 
-        <Card title="Links" subtitle="Pull requests, tracker items and workspaces for this task.">
-          {task.links.length === 0 ? <AppText tone="textMuted">Nothing linked yet.</AppText> : null}
+        <Card title={t("machines.task-detail.links", "Links")} subtitle={t("machines.task-detail.links-subtitle", "Pull requests, tracker items and workspaces for this task.")}>
+          {task.links.length === 0 ? <AppText tone="textMuted">{t("machines.task-detail.nothing-linked", "Nothing linked yet.")}</AppText> : null}
           {task.links.map((link) => (
             <LinkRow
               key={link.id}
               link={link}
               disabled={busy}
-              onRemove={() => void run(() => unlinkFromTask(rpc!, task.key, link.id), "The link wasn't removed. Try again.", setChanged)}
+              onRemove={() => void run(() => unlinkFromTask(rpc!, task.key, link.id), t("machines.task-detail.link-remove-error", "The link wasn't removed. Try again."), setChanged)}
             />
           ))}
           <View style={styles.inline}>
             <FormField
-              label="Link a pull request or item"
+              label={t("machines.task-detail.link-label", "Link a pull request or item")}
               placeholder="https://github.com/… or linear:ENG-12"
               value={linkDraft}
               onChangeText={setLinkDraft}
@@ -538,14 +569,14 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
               containerStyle={styles.grow}
             />
             <Button
-              label="Link"
+              label={t("machines.task-detail.link", "Link")}
               size="sm"
               variant="ghost"
               disabled={busy || !linkDraft.trim()}
               onPress={() =>
                 void run(
                   () => linkToTask(rpc!, task.key, linkDraft),
-                  "That wasn't linked. Use a pull request's web address, or a tracker item as PROVIDER:KEY (linear:ENG-12).",
+                  t("machines.task-detail.link-error", "That wasn't linked. Use a pull request's web address, or a tracker item as PROVIDER:KEY (linear:ENG-12)."),
                   (linked) => {
                     setChanged(linked);
                     setLinkDraft("");
@@ -556,25 +587,25 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
           </View>
         </Card>
 
-        <Card title="Discussion" {...(comments.length ? { subtitle: `${comments.length} comment${comments.length === 1 ? "" : "s"}` } : {})}>
-          {comments.length === 0 ? <AppText tone="textMuted">No comments yet.</AppText> : null}
+        <Card title={t("machines.task-detail.discussion", "Discussion")} {...(comments.length ? { subtitle: t("machines.tasks.comment-count", "{count, plural, one {# comment} other {# comments}}", { count: comments.length }) } : {})}>
+          {comments.length === 0 ? <AppText tone="textMuted">{t("machines.task-detail.no-comments", "No comments yet.")}</AppText> : null}
           {comments.map((entry) => (
             <View key={entry.id} style={[styles.comment, { borderColor: theme.colors.border }]}>
               <View style={styles.byline}>
-                <Avatar name={entry.author?.name ?? "Someone"} size={16} />
+                <Avatar name={entry.author?.name ?? t("machines.task-detail.someone", "Someone")} size={16} />
                 <AppText variant="caption" tone="textMuted" numberOfLines={1} style={styles.bylineText}>
-                  {`${entry.author?.name ?? "Someone"}${entry.byAgent ? " (agent)" : ""} · ${shortAge(entry.createdAt)}`}
+                  {t("machines.task-detail.comment-byline", "{who}{agent} · {age}", { who: entry.author?.name ?? t("machines.task-detail.someone", "Someone"), agent: entry.byAgent ? t("machines.task-detail.agent-suffix", " (agent)") : "", age: shortAgeLocalized(entry.createdAt, Date.now(), t) })}
                 </AppText>
                 {entry.mine && commentEdit?.id !== entry.id ? (
                   <View style={styles.commentActions}>
-                    <IconButton name="pencil" label="Edit your comment" onPress={() => setCommentEdit({ id: entry.id, body: entry.body })} />
+                    <IconButton name="pencil" label={t("machines.task-detail.edit-comment", "Edit your comment")} onPress={() => setCommentEdit({ id: entry.id, body: entry.body })} />
                     <IconButton
                       name="close"
-                      label="Delete your comment"
+                      label={t("machines.task-detail.delete-comment", "Delete your comment")}
                       onPress={() =>
                         void run(
                           () => deleteComment(rpc!, task.key, entry.id),
-                          "Your comment wasn't deleted. Try again.",
+                          t("machines.task-detail.comment-delete-error", "Your comment wasn't deleted. Try again."),
                           () => setEdited((all) => ({ ...all, [entry.id]: null })),
                         )
                       }
@@ -585,7 +616,7 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
               {commentEdit?.id === entry.id ? (
                 <View style={styles.editor}>
                   <FormField
-                    label="Edit comment"
+                    label={t("machines.task-detail.edit-comment-field", "Edit comment")}
                     value={commentEdit.body}
                     onChangeText={(body) => setCommentEdit({ id: entry.id, body })}
                     multiline
@@ -593,15 +624,15 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
                     autoFocus
                   />
                   <View style={styles.actions}>
-                    <Button label="Cancel" size="sm" variant="ghost" onPress={() => setCommentEdit(null)} />
+                    <Button label={t("machines.common.cancel", "Cancel")} size="sm" variant="ghost" onPress={() => setCommentEdit(null)} />
                     <Button
-                      label="Save"
+                      label={t("machines.accounts.save", "Save")}
                       size="sm"
                       disabled={busy || !commentEdit.body.trim()}
                       onPress={() =>
                         void run(
                           () => editComment(rpc!, task.key, entry.id, commentEdit.body),
-                          "Your comment wasn't changed. Try again.",
+                          t("machines.task-detail.comment-change-error", "Your comment wasn't changed. Try again."),
                           (saved) => {
                             setEdited((all) => ({ ...all, [entry.id]: saved }));
                             setCommentEdit(null);
@@ -617,8 +648,8 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
             </View>
           ))}
           <FormField
-            label="Add a comment"
-            placeholder="Write a comment…"
+            label={t("machines.task-detail.add-comment", "Add a comment")}
+            placeholder={t("machines.task-detail.comment-placeholder", "Write a comment…")}
             value={draft}
             onChangeText={setDraft}
             multiline
@@ -626,11 +657,11 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
           />
           <View style={styles.actions}>
             <Button
-              label="Comment"
+              label={t("machines.task-detail.comment", "Comment")}
               size="sm"
               disabled={!draft.trim() || busy}
               onPress={() =>
-                void run(() => commentOnTask(rpc!, task.key, draft), "Your comment wasn't posted. Try again.", (added) => {
+                void run(() => commentOnTask(rpc!, task.key, draft), t("machines.task-detail.comment-post-error", "Your comment wasn't posted. Try again."), (added) => {
                   setPosted((list) => [...list, added]);
                   setDraft("");
                 })
@@ -640,10 +671,10 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
         </Card>
 
         {activity.length > 0 ? (
-          <Card title="History">
+          <Card title={t("machines.task-detail.history", "History")}>
             {[...activity].reverse().slice(0, 30).map((entry) => (
               <AppText key={entry.id} variant="caption" tone="textMuted">
-                {`${activityLine(entry)} · ${shortAge(entry.at)}`}
+                {t("machines.task-detail.history-line", "{activity} · {age}", { activity: activityLineLocalized(t, entry), age: shortAgeLocalized(entry.at, Date.now(), t) })}
               </AppText>
             ))}
           </Card>
@@ -651,18 +682,18 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
 
         {confirmDelete ? (
           <ConfirmationPanel
-            title={`Delete ${task.key}?`}
-            message="It goes for everyone in your organisation. You can restore it right after."
-            actionLabel="Delete"
+            title={t("machines.task-detail.delete-title", "Delete {key}?", { key: task.key })}
+            message={t("machines.task-detail.delete-message", "It goes for everyone in your organisation. You can restore it right after.")}
+            actionLabel={t("machines.common.delete", "Delete")}
             onCancel={() => setConfirmDelete(false)}
             onConfirm={() => {
               setConfirmDelete(false);
-              void run(() => deleteTask(rpc!, task.key), "It wasn't deleted. Try again.", () => setDeleted(true));
+              void run(() => deleteTask(rpc!, task.key), t("machines.task-detail.delete-error", "It wasn't deleted. Try again."), () => setDeleted(true));
             }}
           />
         ) : (
           <View style={styles.actions}>
-            <Button label="Delete task" size="sm" variant="danger" disabled={busy || rpc === null} onPress={() => setConfirmDelete(true)} />
+            <Button label={t("machines.task-detail.delete-task", "Delete task")} size="sm" variant="danger" disabled={busy || rpc === null} onPress={() => setConfirmDelete(true)} />
           </View>
         )}
       </ScrollScreen>
@@ -670,32 +701,37 @@ export function MachineTaskDetailScreen({ deviceId, task: taskRef }: { deviceId:
   );
 }
 
-const LINK_KIND_LABEL: Record<TaskLink["kind"], string> = {
-  pull_request: "Pull request",
-  item: "Tracker item",
-  workspace: "Workspace",
-};
+function linkKindLabel(t: TFn, kind: TaskLink["kind"]): string {
+  switch (kind) {
+    case "pull_request": return t("machines.task-detail.link-kind-pr", "Pull request");
+    case "item": return t("machines.task-detail.link-kind-item", "Tracker item");
+    case "workspace": return t("machines.task-detail.link-kind-workspace", "Workspace");
+  }
+}
 
 function LinkRow({ link, disabled, onRemove }: { link: TaskLink; disabled: boolean; onRemove: () => void }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const url = link.url;
   return (
     <View style={[styles.link, { borderColor: theme.colors.border }]}>
       <Icon name={link.kind === "pull_request" ? "pull-request" : link.kind === "workspace" ? "folder" : "link"} size={16} />
       <Control
         accessibilityRole={url ? "link" : "text"}
-        accessibilityLabel={`${LINK_KIND_LABEL[link.kind]}: ${link.title}`}
+        accessibilityLabel={t("machines.task-detail.link-accessibility", "{kind}: {title}", { kind: linkKindLabel(t, link.kind), title: link.title })}
         disabled={!url}
         onPress={() => url && void Linking.openURL(url)}
         style={styles.linkText}
       >
         <AppText numberOfLines={1}>{link.title}</AppText>
         <AppText variant="caption" tone="textMuted" numberOfLines={1}>
-          {[LINK_KIND_LABEL[link.kind], link.state].filter(Boolean).join(" · ")}
+          {[linkKindLabel(t, link.kind), link.state].filter(Boolean).join(" · ")}
         </AppText>
       </Control>
       {link.kind !== "workspace" ? (
-        <IconButton name="close" label={`Remove ${link.title}`} disabled={disabled} onPress={onRemove} />
+        <IconButton name="close" label={t("machines.task-detail.remove-link", "Remove {title}", { title: link.title })} disabled={disabled} onPress={onRemove} />
       ) : null}
     </View>
   );

@@ -25,8 +25,8 @@ pub const DEFAULT_UI_FONT_LABEL: &str = "Inter";
 #[cfg(target_os = "macos")]
 pub const SYSTEM_UI_FONT_LABEL: &str = "SF Pro";
 
-/// The four font roles every view keeps: interface, prompt, code and
-/// terminal. The families and weight behind them follow Settings →
+/// The font roles every view keeps: interface, prompt, code, terminal and
+/// the conversation in an agent chat. The families and weight behind them follow Settings →
 /// Appearance → Typography, so a change reaches all text at once (see
 /// [`apply_typography`]).
 #[derive(Clone, Copy)]
@@ -35,6 +35,7 @@ struct Roles {
     prompt: FamilyId,
     code: FamilyId,
     terminal: FamilyId,
+    chat: FamilyId,
 }
 
 static ROLES: OnceLock<Roles> = OnceLock::new();
@@ -48,6 +49,7 @@ fn roles(cache: &mut FontCache) -> Roles {
         prompt: roles::create(FamilyId(0)),
         code: roles::create(FamilyId(0)),
         terminal: roles::create(FamilyId(0)),
+        chat: roles::create(FamilyId(0)),
     };
     let roles = *ROLES.get_or_init(|| fresh);
     apply_typography(cache);
@@ -72,6 +74,12 @@ pub fn prompt_family(cache: &mut FontCache) -> FamilyId {
 /// The prompt role without a font-cache borrow.
 pub fn prompt_role(fallback: FamilyId) -> FamilyId {
     ROLES.get().map(|roles| roles.prompt).unwrap_or(fallback)
+}
+
+/// The font of the conversation in an agent chat, without a font-cache
+/// borrow.
+pub fn chat_role(fallback: FamilyId) -> FamilyId {
+    ROLES.get().map(|roles| roles.chat).unwrap_or(fallback)
 }
 
 /// The font for code: editors, diffs, code blocks, paths and commands.
@@ -104,10 +112,12 @@ pub fn apply_typography(cache: &mut FontCache) -> bool {
     let mono_shift = roles::shift_for(settings.editor.font_weight);
     let ui = interface_family(cache, settings.interface_family());
     let prompt = interface_family(cache, settings.prompt_family());
+    let chat = interface_family(cache, settings.chat_family());
     let code = mono_family(cache, settings.code_family());
     let terminal = mono_family(cache, settings.terminal_family());
     let mut changed = roles::retarget(roles.ui, ui, 0);
     changed |= roles::retarget(roles.prompt, prompt, 0);
+    changed |= roles::retarget(roles.chat, chat, 0);
     changed |= roles::retarget(roles.code, code, mono_shift);
     changed |= roles::retarget(roles.terminal, terminal, mono_shift);
     changed

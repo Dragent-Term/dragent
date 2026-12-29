@@ -42,6 +42,8 @@ pub struct PastSession {
     /// Bytes it takes on disk; `None` until measured (a database's take a
     /// moment, see [`measure`]).
     pub size: Option<u64>,
+    /// An agent chat put away until then (ms since the epoch).
+    pub snoozed_until_ms: Option<i64>,
 }
 
 impl PastSession {
@@ -59,7 +61,7 @@ impl PastSession {
     }
 }
 
-fn modified(path: &Path) -> i64 {
+pub(crate) fn modified(path: &Path) -> i64 {
     path.metadata()
         .and_then(|meta| meta.modified())
         .ok()
@@ -75,7 +77,7 @@ fn head_lines(path: &Path) -> Vec<String> {
 /// A title from what the person typed: one line, no markup-wrapped
 /// commands, clipped.
 fn title_from(text: &str) -> Option<String> {
-    let text = text.trim();
+    let text = crate::open_now::without(text).trim();
     // Commands, attached context and system notes arrive wrapped in tags.
     if text.is_empty() || text.starts_with('<') || text.starts_with("Caveat:") {
         return None;
@@ -90,7 +92,7 @@ fn same_folder(a: &Path, b: &Path) -> bool {
 }
 
 /// The folders an account keeps its data in: (account key, label, home).
-fn homes(provider: &str) -> Vec<(String, String, PathBuf)> {
+pub(crate) fn homes(provider: &str) -> Vec<(String, String, PathBuf)> {
     let system = match provider {
         "claude" => std::env::var_os("CLAUDE_CONFIG_DIR")
             .map(PathBuf::from)
@@ -197,6 +199,7 @@ fn claude_sessions(folder: &Path, out: &mut Vec<PastSession>) {
                 };
                 let Some((title, cwd)) = claude_entry(&path) else { continue };
                 out.push(PastSession {
+                    snoozed_until_ms: None,
                     provider: "claude".into(),
                     id,
                     title,
@@ -232,7 +235,7 @@ fn codex_entry(path: &Path) -> Option<(String, PathBuf, String)> {
     Some((id, cwd, title))
 }
 
-fn codex_files(home: &Path, limit: usize) -> Vec<PathBuf> {
+pub(crate) fn codex_files(home: &Path, limit: usize) -> Vec<PathBuf> {
     fn newest_dirs(path: &Path) -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> = std::fs::read_dir(path)
             .into_iter()
@@ -277,6 +280,7 @@ fn codex_sessions(folder: &Path, out: &mut Vec<PastSession>) {
                 continue;
             }
             out.push(PastSession {
+                snoozed_until_ms: None,
                 provider: "codex".into(),
                 id,
                 title,
@@ -332,6 +336,7 @@ fn gemini_sessions(folder: &Path, out: &mut Vec<PastSession>) {
             let Some(id) = head.get("sessionId").and_then(Value::as_str).filter(|id| plain_id(id)) else { continue };
             let Some(title) = first_request(crate::agent_transcript::parse_gemini(&lines.join("\n"))) else { continue };
             out.push(PastSession {
+                snoozed_until_ms: None,
                 provider: "gemini".into(),
                 id: id.to_string(),
                 title,
@@ -385,6 +390,7 @@ fn opencode_family_sessions(provider: &str, folder: &Path, out: &mut Vec<PastSes
         }
         let title = row.title.as_deref().and_then(title_from).unwrap_or_else(|| "Untitled session".into());
         out.push(PastSession {
+            snoozed_until_ms: None,
             provider: provider.into(),
             id: row.id,
             title,
@@ -443,6 +449,7 @@ fn copilot_sessions(folder: &Path, out: &mut Vec<PastSession>) {
         let Some(title) = title else { continue };
         let updated = [modified(&events), modified(&dir.join("workspace.yaml"))].into_iter().max().unwrap_or(0);
         out.push(PastSession {
+            snoozed_until_ms: None,
             provider: "copilot".into(),
             id,
             title,
@@ -478,6 +485,7 @@ fn cursor_sessions(folder: &Path, out: &mut Vec<PastSession>) {
             let title = meta.get("title").and_then(Value::as_str).and_then(title_from).unwrap_or_else(|| "Untitled chat".into());
             let updated = meta.get("updatedAtMs").and_then(Value::as_i64).map_or_else(|| modified(&dir), |ms| ms / 1000);
             out.push(PastSession {
+                snoozed_until_ms: None,
                 provider: "cursor-agent".into(),
                 id: id.to_string(),
                 title,
@@ -501,6 +509,65 @@ fn cursor_transcript(id: &str) -> Option<PathBuf> {
         .filter_map(Result::ok)
         .map(|entry| entry.path().join("agent-transcripts").join(id))
         .find(|path| path.is_dir())
+}
+
+// ── One conversation ─────────────────────────────────────────────────────────
+
+/// What a terminal agent's conversation is called, and the file it is in when
+/// it has one of its own. Opens that conversation only.
+pub(crate) fn title_of(record: &crate::agent_sessions::AgentSession) -> Option<(String, Option<PathBuf>)> {
+    let id = record.conversation_id.as_deref().filter(|id| plain_id(id))?;
+    if matches!(record.provider.as_str(), "opencode" | "mimo") {
+        return database_title(&record.provider, id).map(|title| (title, None));
+    }
+    let source = crate::agent_transcript::source(record)?;
+    let path = source.path.clone();
+    let asked = || {
+        let rows = crate::agent_transcript::read_source(&source, crate::agent_transcript::Extent::Full);
+        first_request(rows.unwrap_or_default())
+    };
+    let title = match record.provider.as_str() {
+        "claude" => claude_entry(&path).map(|(title, _)| title),
+        "codex" => codex_entry(&path).map(|(_, _, title)| title),
+        "gemini" => first_request(crate::agent_transcript::parse_gemini(&head_lines(&path).join("\n"))),
+        "copilot" => {
+            let about = std::fs::read_to_string(path.with_file_name("workspace.yaml")).unwrap_or_default();
+            yaml_value(&about, "name")
+                .or_else(|| yaml_value(&about, "summary"))
+                .and_then(|title| title_from(&title))
+                .or_else(asked)
+        }
+        "cursor-agent" => cursor_title(id).or_else(asked),
+        _ => asked(),
+    }?;
+    let own_file = path.extension().is_none_or(|ext| ext != "db" && ext != "sqlite");
+    Some((title, own_file.then_some(path)))
+}
+
+fn cursor_title(id: &str) -> Option<String> {
+    let chats = std::fs::read_dir(home_dir()?.join(".cursor").join("chats")).ok()?;
+    chats.filter_map(Result::ok).find_map(|group| {
+        let text = std::fs::read_to_string(group.path().join(id).join("meta.json")).ok()?;
+        let meta: Value = serde_json::from_str(&text).ok()?;
+        meta.get("title").and_then(Value::as_str).and_then(title_from)
+    })
+}
+
+fn database_title(provider: &str, id: &str) -> Option<String> {
+    use diesel::prelude::*;
+    use diesel::sql_types::{Nullable, Text};
+
+    #[derive(QueryableByName)]
+    struct Row {
+        #[diesel(sql_type = Nullable<Text>)]
+        title: Option<String>,
+    }
+    let mut connection = connect(&database(provider)?, true).ok()?;
+    let rows: Vec<Row> = diesel::sql_query("SELECT title FROM session WHERE id = ?")
+        .bind::<Text, _>(id)
+        .load(&mut connection)
+        .ok()?;
+    rows.into_iter().next()?.title.as_deref().and_then(title_from)
 }
 
 // ── Space, and deleting ──────────────────────────────────────────────────────

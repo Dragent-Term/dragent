@@ -158,6 +158,12 @@ pub(super) fn output(args: &[String], raw: &str) -> String {
             args.first().map(String::as_str),
             Some("automation" | "automations")
         ) && action == "prompt";
+    // Help payloads are marked at dispatch (locale-independent detection that
+    // survives translation). The marker never reaches any output surface.
+    let (marked_help, raw) = match raw.strip_prefix(super::HELP_MARKER) {
+        Some(body) => (Some(body), body),
+        None => (None, raw),
+    };
     if !tty || machine || raw_content || raw.is_empty() {
         return raw.to_string();
     }
@@ -166,12 +172,13 @@ pub(super) fn output(args: &[String], raw: &str) -> String {
         let mut values = serde_json::Deserializer::from_str(encoded).into_iter::<Value>();
         if let Some(Ok(payload)) = values.next() {
             let rows = payload["rows"].as_array().cloned().unwrap_or_default();
-            let mut out = record_list(
-                &terminal,
-                args,
-                &rows,
-                payload["empty"].as_str().unwrap_or("Nothing here yet."),
-            );
+            let empty = payload["empty"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    crate::i18n::translate("cli.presentation.nothing-here-yet", "Nothing here yet.")
+                });
+            let mut out = record_list(&terminal, args, &rows, &empty);
             let note = encoded[values.byte_offset()..].trim();
             if !note.is_empty() {
                 terminal.paragraph(&mut out, &clean(note), 2);
@@ -179,9 +186,9 @@ pub(super) fn output(args: &[String], raw: &str) -> String {
             return out;
         }
     }
-    // The help payload is an explicit dispatch result, not guessed from user
-    // arguments (a prompt or search query can itself contain "--help").
-    if raw == super::HELP.trim_end() {
+    // A marked help payload is an explicit dispatch result, not guessed from
+    // user content (a prompt or search query can itself contain "--help").
+    if let Some(body) = marked_help {
         let root = args.is_empty()
             || matches!(
                 args.first().map(String::as_str),
@@ -190,9 +197,10 @@ pub(super) fn output(args: &[String], raw: &str) -> String {
         return if root && !args.iter().any(|arg| arg == "--all") {
             root_help(&terminal)
         } else {
-            help(&terminal, raw)
+            help(&terminal, body)
         };
     }
+    // Unmarked help (another crate's English text) still formats as help.
     if (action == "help" || args.len() == 1) && raw.contains("\nUsage: dragent ") {
         return help(&terminal, raw);
     }
@@ -203,11 +211,13 @@ pub(super) fn output(args: &[String], raw: &str) -> String {
             Value::Array(rows) => rows,
             other => vec![other],
         };
-        return record_list(&terminal, args, &rows, "Nothing here yet.");
+        let empty =
+            crate::i18n::translate("cli.presentation.nothing-here-yet-2", "Nothing here yet.");
+        return record_list(&terminal, args, &rows, &empty);
     }
     let clean = clean(raw);
     let title = title(args);
-    let mut out = terminal.banner(title);
+    let mut out = terminal.banner(&title);
     if clean.contains('\t') {
         table(&terminal, &mut out, args, &clean);
     } else {
@@ -292,7 +302,10 @@ pub(super) fn error(args: &[String], message: &str) -> String {
         &format!(
             "{} {}",
             terminal.paint("31;1", "×"),
-            terminal.strong("Couldn't complete the command")
+            terminal.strong(&crate::i18n::translate(
+                "cli.presentation.couldnt-complete-the-command",
+                "Couldn't complete the command"
+            ))
         ),
         2,
     );
@@ -301,124 +314,251 @@ pub(super) fn error(args: &[String], message: &str) -> String {
     out.push('\n');
     terminal.paragraph(
         &mut out,
-        &terminal.muted("Run dragent help to see available commands."),
+        &terminal.muted(&crate::i18n::translate(
+            "cli.presentation.run-dragent-help",
+            "Run dragent help to see available commands.",
+        )),
         2,
     );
     out
 }
 
 fn root_help(t: &Terminal) -> String {
-    let mut out = t.banner("Your workspace, from the command line.");
+    let mut out = t.banner(&crate::i18n::translate(
+        "cli.presentation.root-tagline",
+        "Your workspace, from the command line.",
+    ));
     out.push('\n');
     t.paragraph(
         &mut out,
         &format!(
             "{} {}",
-            t.muted("Usage:"),
+            t.muted(&crate::i18n::translate(
+                "cli.presentation.usage-label",
+                "Usage:"
+            )),
             t.accent("dragent <command> [options]")
         ),
         2,
     );
-    let groups: &[(&str, &[(&str, &str)])] = &[
+    // (section id, section title, [(command, description id, description)]).
+    // Commands stay untranslated; titles and descriptions are translated.
+    let groups: &[(&str, &str, &[(&str, &str, &str)])] = &[
         (
+            "cli.presentation.group-workspaces-projects",
             "Workspaces & projects",
             &[
                 (
                     "workspaces list",
+                    "cli.presentation.root-workspaces-list",
                     "Your workspaces, branches and active agents",
                 ),
                 (
                     "workspaces create [options]",
+                    "cli.presentation.root-workspaces-create",
                     "Start a workspace, with an agent or a terminal",
                 ),
                 (
                     "workspaces delete PATH",
+                    "cli.presentation.root-workspaces-delete",
                     "Close a workspace and remove its worktree",
                 ),
-                ("projects list", "Browse your projects"),
+                (
+                    "projects list",
+                    "cli.presentation.root-projects-list",
+                    "Browse your projects",
+                ),
                 (
                     "projects add PATH | URL",
+                    "cli.presentation.root-projects-add",
                     "Open a folder or clone a repository",
                 ),
-                ("open [PATH]", "Open a project or workspace in Dragent"),
+                (
+                    "open [PATH]",
+                    "cli.presentation.root-open",
+                    "Open a project or workspace in Dragent",
+                ),
             ],
         ),
         (
+            "cli.presentation.group-agents",
             "Agents",
             &[
-                ("agents list", "See which agents are installed"),
-                ("agents running", "See who is working and who needs you"),
-                ("agents read AGENT", "Read an agent's terminal"),
-                ("agents send AGENT TEXT", "Send a follow-up message"),
+                (
+                    "agents list",
+                    "cli.presentation.root-agents-list",
+                    "See which agents are installed",
+                ),
+                (
+                    "agents running",
+                    "cli.presentation.root-agents-running",
+                    "See who is working and who needs you",
+                ),
+                (
+                    "agents read AGENT",
+                    "cli.presentation.root-agents-read",
+                    "Read an agent's terminal",
+                ),
+                (
+                    "agents send AGENT TEXT",
+                    "cli.presentation.root-agents-send",
+                    "Send a follow-up message",
+                ),
                 (
                     "agents start [options]",
+                    "cli.presentation.root-agents-start",
                     "Start another agent in a workspace",
                 ),
-                ("agents stop AGENT", "End an agent's session"),
+                (
+                    "agents stop AGENT",
+                    "cli.presentation.root-agents-stop",
+                    "End an agent's session",
+                ),
             ],
         ),
         (
+            "cli.presentation.group-desktop-apps",
             "Desktop apps",
             &[(
                 "computer help",
+                "cli.presentation.root-computer-help",
                 "Read windows, take screenshots and use desktop apps",
             )],
         ),
         (
+            "cli.presentation.group-automations-integrations",
             "Automations & integrations",
             &[
-                ("automations help", "Schedule agents and manage their runs"),
-                ("integrations list", "See your connected services"),
+                (
+                    "automations help",
+                    "cli.presentation.root-automations-help",
+                    "Schedule agents and manage their runs",
+                ),
+                (
+                    "integrations list",
+                    "cli.presentation.root-integrations-list",
+                    "See your connected services",
+                ),
                 (
                     "integrations help",
+                    "cli.presentation.root-integrations-help",
                     "Find, read and update issues and threads",
                 ),
-                ("mcp", "Expose connected services as an MCP server"),
+                (
+                    "mcp",
+                    "cli.presentation.root-mcp",
+                    "Expose connected services as an MCP server",
+                ),
             ],
         ),
         (
+            "cli.presentation.group-your-app",
             "Your app",
             &[
-                ("status · whoami", "App status and your signed-in account"),
+                (
+                    "status · whoami",
+                    "cli.presentation.root-status-whoami",
+                    "App status and your signed-in account",
+                ),
                 (
                     "org list · org switch NAME",
+                    "cli.presentation.root-org",
                     "Browse or switch organisations",
                 ),
-                ("machines list", "Browse your SSH machines"),
-                ("settings list · theme list", "Personalise Dragent"),
-                ("feedback TEXT", "Send feedback to the Dragent team"),
-                ("help · version", "Command reference and app version"),
+                (
+                    "machines list",
+                    "cli.presentation.root-machines-list",
+                    "Browse your SSH machines",
+                ),
+                (
+                    "settings list · theme list",
+                    "cli.presentation.root-settings-theme-list",
+                    "Personalise Dragent",
+                ),
+                (
+                    "feedback TEXT",
+                    "cli.presentation.root-feedback",
+                    "Send feedback to the Dragent team",
+                ),
+                (
+                    "help · version",
+                    "cli.presentation.root-help-version",
+                    "Command reference and app version",
+                ),
             ],
         ),
     ];
-    for (name, commands) in groups {
-        t.section(&mut out, name);
-        for (command, description) in *commands {
-            t.command(&mut out, command, description, 29);
+    for (section_id, name, commands) in groups {
+        t.section(&mut out, &crate::i18n::translate(section_id, name));
+        for (command, description_id, description) in *commands {
+            t.command(
+                &mut out,
+                command,
+                &crate::i18n::translate(description_id, description),
+                29,
+            );
         }
     }
-    t.section(&mut out, "Start here");
-    t.command(&mut out, "dragent status", "Check your connection", 29);
+    t.section(
+        &mut out,
+        &crate::i18n::translate("cli.presentation.start-here", "Start here"),
+    );
+    t.command(
+        &mut out,
+        "dragent status",
+        &crate::i18n::translate("cli.presentation.check-connection", "Check your connection"),
+        29,
+    );
     t.command(
         &mut out,
         "dragent workspaces help",
-        "Workspace and agent launch options",
+        &crate::i18n::translate(
+            "cli.presentation.workspace-launch-options",
+            "Workspace and agent launch options",
+        ),
         29,
     );
     t.command(
         &mut out,
         "dragent help --all",
-        "Full command reference and options",
+        &crate::i18n::translate(
+            "cli.presentation.full-reference-options",
+            "Full command reference and options",
+        ),
         29,
     );
-    t.section(&mut out, "Output");
-    for (flag, description) in [
-        ("--json", "Machine-readable output"),
-        ("--quiet", "IDs and paths only"),
-        ("--text", "Human-readable output"),
-        ("NO_COLOR=1", "Disable colour"),
+    t.section(
+        &mut out,
+        &crate::i18n::translate("cli.presentation.output-section", "Output"),
+    );
+    for (flag, flag_id, description) in [
+        (
+            "--json",
+            "cli.presentation.flag-json",
+            "Machine-readable output",
+        ),
+        (
+            "--quiet",
+            "cli.presentation.flag-quiet",
+            "IDs and paths only",
+        ),
+        (
+            "--text",
+            "cli.presentation.flag-text",
+            "Human-readable output",
+        ),
+        (
+            "NO_COLOR=1",
+            "cli.presentation.flag-no-color",
+            "Disable colour",
+        ),
     ] {
-        t.command(&mut out, flag, description, 16);
+        t.command(
+            &mut out,
+            flag,
+            &crate::i18n::translate(flag_id, description),
+            16,
+        );
     }
     out
 }
@@ -446,20 +586,103 @@ fn help(t: &Terminal, raw: &str) -> String {
     out
 }
 
-fn title(args: &[String]) -> &'static str {
-    match args.first().map(String::as_str).unwrap_or("") {
-        "status" => "App status",
-        "whoami" | "org" => "Your account",
-        "agents" | "agent" => "Agents",
-        "workspaces" | "workspace" => "Workspaces",
-        "projects" | "project" | "open" => "Projects",
-        "automations" | "automation" => "Automations",
-        "integrations" | "integration" => "Connected services",
-        "machines" => "Machines",
-        "settings" | "theme" => "Preferences",
-        "feedback" => "Feedback sent",
-        _ => "",
+/// Display form of a record-list noun for the `{count} {noun}` summary line.
+/// The internal `noun` stays English (it drives section logic); only the
+/// displayed word is translated, with singular/plural forms.
+fn display_noun(noun: &str, count: usize) -> String {
+    let (one_id, one_en, other_id, other_en) = match noun {
+        "workspace" => (
+            "cli.presentation.noun-workspace-one",
+            "workspace",
+            "cli.presentation.noun-workspace-other",
+            "workspaces",
+        ),
+        "project" => (
+            "cli.presentation.noun-project-one",
+            "project",
+            "cli.presentation.noun-project-other",
+            "projects",
+        ),
+        "agent" => (
+            "cli.presentation.noun-agent-one",
+            "agent",
+            "cli.presentation.noun-agent-other",
+            "agents",
+        ),
+        "automation" => (
+            "cli.presentation.noun-automation-one",
+            "automation",
+            "cli.presentation.noun-automation-other",
+            "automations",
+        ),
+        "run" => (
+            "cli.presentation.noun-run-one",
+            "run",
+            "cli.presentation.noun-run-other",
+            "runs",
+        ),
+        "machine" => (
+            "cli.presentation.noun-machine-one",
+            "machine",
+            "cli.presentation.noun-machine-other",
+            "machines",
+        ),
+        "theme" => (
+            "cli.presentation.noun-theme-one",
+            "theme",
+            "cli.presentation.noun-theme-other",
+            "themes",
+        ),
+        "setting" => (
+            "cli.presentation.noun-setting-one",
+            "setting",
+            "cli.presentation.noun-setting-other",
+            "settings",
+        ),
+        "organisation" => (
+            "cli.presentation.noun-organisation-one",
+            "organisation",
+            "cli.presentation.noun-organisation-other",
+            "organisations",
+        ),
+        "service" => (
+            "cli.presentation.noun-service-one",
+            "service",
+            "cli.presentation.noun-service-other",
+            "services",
+        ),
+        _ => (
+            "cli.presentation.noun-result-one",
+            "result",
+            "cli.presentation.noun-result-other",
+            "results",
+        ),
+    };
+    if count == 1 {
+        crate::i18n::translate(one_id, one_en)
+    } else {
+        crate::i18n::translate(other_id, other_en)
     }
+}
+
+fn title(args: &[String]) -> String {
+    let (id, fallback) = match args.first().map(String::as_str).unwrap_or("") {
+        "status" => ("cli.presentation.title-app-status", "App status"),
+        "whoami" | "org" => ("cli.presentation.title-your-account", "Your account"),
+        "agents" | "agent" => ("cli.presentation.title-agents", "Agents"),
+        "workspaces" | "workspace" => ("cli.presentation.title-workspaces", "Workspaces"),
+        "projects" | "project" | "open" => ("cli.presentation.title-projects", "Projects"),
+        "automations" | "automation" => ("cli.presentation.title-automations", "Automations"),
+        "integrations" | "integration" => (
+            "cli.presentation.title-connected-services",
+            "Connected services",
+        ),
+        "machines" => ("cli.presentation.title-machines", "Machines"),
+        "settings" | "theme" => ("cli.presentation.title-preferences", "Preferences"),
+        "feedback" => ("cli.presentation.title-feedback-sent", "Feedback sent"),
+        _ => ("cli.presentation.title-empty", ""),
+    };
+    crate::i18n::translate(id, fallback)
 }
 
 fn record_list(t: &Terminal, args: &[String], rows: &[Value], empty: &str) -> String {
@@ -484,13 +707,27 @@ fn record_list(t: &Terminal, args: &[String], rows: &[Value], empty: &str) -> St
         _ => "result",
     };
     let mut out = t.banner("");
-    t.section(&mut out, title(args));
-    let summary = format!(
-        "{} {}{}",
-        rows.len(),
-        noun,
-        if rows.len() == 1 { "" } else { "s" }
-    );
+    t.section(&mut out, &title(args));
+    let count_str = rows.len().to_string();
+    let summary = if rows.len() == 1 {
+        crate::i18n::translate_fmt(
+            "cli.presentation.summary-count-noun-one",
+            "{count} {noun}",
+            &[
+                ("count", count_str.as_str()),
+                ("noun", &display_noun(noun, 1)),
+            ],
+        )
+    } else {
+        crate::i18n::translate_fmt(
+            "cli.presentation.summary-count-noun-other",
+            "{count} {noun}",
+            &[
+                ("count", count_str.as_str()),
+                ("noun", &display_noun(noun, rows.len())),
+            ],
+        )
+    };
     t.paragraph(&mut out, &t.muted(&summary), 2);
     if noun == "workspace" {
         let agents: Vec<_> = rows
@@ -506,38 +743,74 @@ fn record_list(t: &Terminal, args: &[String], rows: &[Value], empty: &str) -> St
             .iter()
             .filter(|agent| matches!(agent["state"].as_str(), Some("needs_input" | "failed")))
             .count();
+        let total = agents.len().to_string();
+        let busy_str = busy.to_string();
+        let attention_str = attention.to_string();
         t.paragraph(
             &mut out,
-            &format!(
-                "{} agent sessions  ·  {} busy  ·  {} need attention",
-                agents.len(),
-                busy,
-                attention
+            &crate::i18n::translate_fmt(
+                "cli.presentation.workspace-session-line",
+                "{total} agent sessions  ·  {busy} busy  ·  {attention} need attention",
+                &[
+                    ("total", total.as_str()),
+                    ("busy", busy_str.as_str()),
+                    ("attention", attention_str.as_str()),
+                ],
             ),
             2,
         );
     }
     let explanation = match noun {
-        "workspace" => "Each workspace has its own branch, folder and agent sessions.",
-        "agent" if subcommand(args) == "list" => {
-            "Available agent keys. Use a key with --agent when starting work."
-        }
-        "agent" => {
-            "Working = busy. Waiting = ready for your next message. Needs input = approval or an answer is required."
-        }
-        "project" => "Your projects and the folders they use on disk.",
-        "automation" => {
-            "Scheduled agents. Review the schedule, target workspace and latest run below."
-        }
-        "run" => "Recent runs and their recorded progress, replies and errors.",
-        "service" => "Connection state and the actions each service allows.",
-        "setting" => "Current values, with a description of what each preference controls.",
-        "machine" => "Saved remote machines and their associated projects.",
-        "organisation" => "Your organisations. Active identifies the one these commands use.",
-        "theme" => "Available colour themes. Active identifies your current theme.",
-        _ => "Full details from Dragent.",
+        "workspace" => crate::i18n::translate(
+            "cli.presentation.explain-workspace",
+            "Each workspace has its own branch, folder and agent sessions.",
+        ),
+        "agent" if subcommand(args) == "list" => crate::i18n::translate(
+            "cli.presentation.explain-agent-list",
+            "Available agent keys. Use a key with --agent when starting work.",
+        ),
+        "agent" => crate::i18n::translate(
+            "cli.presentation.explain-agent",
+            "Working = busy. Waiting = ready for your next message. Needs input = approval or an answer is required.",
+        ),
+        "project" => crate::i18n::translate(
+            "cli.presentation.explain-project",
+            "Your projects and the folders they use on disk.",
+        ),
+        "automation" => crate::i18n::translate(
+            "cli.presentation.explain-automation",
+            "Scheduled agents. Review the schedule, target workspace and latest run below.",
+        ),
+        "run" => crate::i18n::translate(
+            "cli.presentation.explain-run",
+            "Recent runs and their recorded progress, replies and errors.",
+        ),
+        "service" => crate::i18n::translate(
+            "cli.presentation.explain-service",
+            "Connection state and the actions each service allows.",
+        ),
+        "setting" => crate::i18n::translate(
+            "cli.presentation.explain-setting",
+            "Current values, with a description of what each preference controls.",
+        ),
+        "machine" => crate::i18n::translate(
+            "cli.presentation.explain-machine",
+            "Saved remote machines and their associated projects.",
+        ),
+        "organisation" => crate::i18n::translate(
+            "cli.presentation.explain-organisation",
+            "Your organisations. Active identifies the one these commands use.",
+        ),
+        "theme" => crate::i18n::translate(
+            "cli.presentation.explain-theme",
+            "Available colour themes. Active identifies your current theme.",
+        ),
+        _ => crate::i18n::translate(
+            "cli.presentation.explain-result",
+            "Full details from Dragent.",
+        ),
     };
-    t.paragraph(&mut out, explanation, 2);
+    t.paragraph(&mut out, &explanation, 2);
     if rows.is_empty() {
         out.push('\n');
         t.paragraph(&mut out, &clean(empty), 4);
@@ -548,7 +821,8 @@ fn record_list(t: &Terminal, args: &[String], rows: &[Value], empty: &str) -> St
             .find(|key| row[*key].as_str().is_some_and(|value| !value.is_empty()));
         let heading = primary
             .and_then(|key| row[key].as_str())
-            .unwrap_or("Details");
+            .map(str::to_string)
+            .unwrap_or_else(|| crate::i18n::translate("cli.presentation.details", "Details"));
         out.push('\n');
         // Preserve the full name; status has its own row. Quoted link values
         // wrap into gutter-aligned rows with their complete target retained.
@@ -578,7 +852,7 @@ fn record_list(t: &Terminal, args: &[String], rows: &[Value], empty: &str) -> St
         } else {
             ""
         };
-        let header = clean(heading);
+        let header = clean(&heading);
         let lines: Vec<_> = header
             .lines()
             .flat_map(|line| wrap(line, t.width.saturating_sub(10).max(1)))
@@ -596,7 +870,10 @@ fn record_list(t: &Terminal, args: &[String], rows: &[Value], empty: &str) -> St
                 &mut out,
                 &format!(
                     "{}  {}",
-                    t.muted("Workspace status:"),
+                    t.muted(&crate::i18n::translate(
+                        "cli.presentation.workspace-status-label",
+                        "Workspace status:"
+                    )),
                     t.strong(badge.trim().trim_matches(['[', ']']))
                 ),
                 5,
@@ -692,7 +969,10 @@ fn command_footer(t: &Terminal, out: &mut String, noun: &str, rows: &[Value]) {
                 .min_by_key(|path| path.len())
             {
                 commands.push((
-                    "Open a workspace",
+                    crate::i18n::translate(
+                        "cli.presentation.try-open-workspace",
+                        "Open a workspace",
+                    ),
                     format!("dragent open {}", shell_arg(path)),
                 ));
             }
@@ -703,7 +983,10 @@ fn command_footer(t: &Terminal, out: &mut String, noun: &str, rows: &[Value]) {
                 .find_map(|agent| agent["id"].as_str())
             {
                 commands.push((
-                    "Read an agent's screen",
+                    crate::i18n::translate(
+                        "cli.presentation.try-read-agent-screen",
+                        "Read an agent's screen",
+                    ),
                     format!("dragent agents read {}", shell_arg(id)),
                 ));
             }
@@ -711,7 +994,10 @@ fn command_footer(t: &Terminal, out: &mut String, noun: &str, rows: &[Value]) {
         "agent" => {
             if let Some(id) = rows.iter().find_map(|row| row["id"].as_str()) {
                 commands.push((
-                    "Read an agent's screen",
+                    crate::i18n::translate(
+                        "cli.presentation.try-read-agent-screen-2",
+                        "Read an agent's screen",
+                    ),
                     format!("dragent agents read {}", shell_arg(id)),
                 ));
             }
@@ -719,7 +1005,10 @@ fn command_footer(t: &Terminal, out: &mut String, noun: &str, rows: &[Value]) {
         "automation" => {
             if let Some(id) = rows.iter().find_map(|row| row["id"].as_str()) {
                 commands.push((
-                    "Inspect recent runs",
+                    crate::i18n::translate(
+                        "cli.presentation.try-inspect-runs",
+                        "Inspect recent runs",
+                    ),
                     format!("dragent automations runs {}", shell_arg(id)),
                 ));
             }
@@ -727,9 +1016,12 @@ fn command_footer(t: &Terminal, out: &mut String, noun: &str, rows: &[Value]) {
         _ => {}
     }
     if !commands.is_empty() {
-        t.section(out, "Try next");
+        t.section(
+            out,
+            &crate::i18n::translate("cli.presentation.try-next", "Try next"),
+        );
         for (description, command) in commands {
-            t.paragraph(out, &t.muted(description), 4);
+            t.paragraph(out, &t.muted(&description), 4);
             out.push_str(&format!("    {}\n", t.accent(&clean(&command))));
         }
     }
@@ -773,11 +1065,15 @@ fn workspace_agents(agents: Option<&Vec<Value>>) -> String {
         let provider = agent["agent"].as_str().unwrap_or("agent");
         let state = agent["state"].as_str().unwrap_or("");
         let label = match state {
-            "working" | "running" => "running",
-            "waiting" => "waiting",
-            "needs_input" => "needs input",
-            "failed" => "failed",
-            _ => state,
+            "working" | "running" => {
+                crate::i18n::translate("cli.presentation.agent-state-running", "running")
+            }
+            "waiting" => crate::i18n::translate("cli.presentation.agent-state-waiting", "waiting"),
+            "needs_input" => {
+                crate::i18n::translate("cli.presentation.agent-state-needs-input", "needs input")
+            }
+            "failed" => crate::i18n::translate("cli.presentation.agent-state-failed", "failed"),
+            _ => state.to_string(),
         };
         let id = agent["id"].as_str().unwrap_or("");
         if id.is_empty() {
@@ -789,10 +1085,34 @@ fn workspace_agents(agents: Option<&Vec<Value>>) -> String {
         .iter()
         .filter(|a| matches!(a["state"].as_str().unwrap_or(""), "working" | "running"))
         .count();
+    let total = agents.len().to_string();
     if running > 0 {
-        format!("{} agents · {} running", agents.len(), running)
+        let running_str = running.to_string();
+        if agents.len() == 1 {
+            crate::i18n::translate_fmt(
+                "cli.presentation.multi-agent-line-one",
+                "{total} agent · {running} running",
+                &[("total", total.as_str()), ("running", running_str.as_str())],
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                "cli.presentation.multi-agent-line-other",
+                "{total} agents · {running} running",
+                &[("total", total.as_str()), ("running", running_str.as_str())],
+            )
+        }
+    } else if agents.len() == 1 {
+        crate::i18n::translate_fmt(
+            "cli.presentation.multi-agent-idle-one",
+            "{total} agent",
+            &[("total", total.as_str())],
+        )
     } else {
-        format!("{} agents", agents.len())
+        crate::i18n::translate_fmt(
+            "cli.presentation.multi-agent-idle-other",
+            "{total} agents",
+            &[("total", total.as_str())],
+        )
     }
 }
 
@@ -851,8 +1171,7 @@ fn workspace_hint(rows: &[Value], width: usize) -> Option<String> {
         .flatten()
         .find_map(|agent| agent["id"].as_str());
     match id {
-        Some(id) => Some(format!("› dragent agents read {id}"),
-        ),
+        Some(id) => Some(format!("› dragent agents read {id}")),
         None => Some("› dragent open PATH".to_string()),
     }
 }
@@ -874,14 +1193,21 @@ fn workspace_overview(t: &Terminal, rows: &[Value], empty: &str) -> String {
         })
         .count();
     let summary = if rows.is_empty() {
-        "Workspaces".to_string()
+        crate::i18n::translate("cli.presentation.workspaces-title", "Workspaces")
     } else if active == 0 {
-        format!("Workspaces · {}", rows.len())
+        let count = rows.len().to_string();
+        crate::i18n::translate_fmt(
+            "cli.presentation.workspaces-count",
+            "Workspaces · {count}",
+            &[("count", count.as_str())],
+        )
     } else {
-        format!(
-            "Workspaces · {} ({} active)",
-            rows.len(),
-            active
+        let count = rows.len().to_string();
+        let active_str = active.to_string();
+        crate::i18n::translate_fmt(
+            "cli.presentation.workspaces-count-active",
+            "Workspaces · {count} ({active} active)",
+            &[("count", count.as_str()), ("active", active_str.as_str())],
         )
     };
     out.push('\n');
@@ -895,7 +1221,10 @@ fn workspace_overview(t: &Terminal, rows: &[Value], empty: &str) -> String {
         let agents = row["agents"].as_array();
         let (dot, _) = workspace_status(t, agents);
         let name = truncate_end(
-            &clean(row["name"].as_str().unwrap_or("Untitled")),
+            &clean(row["name"].as_str().unwrap_or(&crate::i18n::translate(
+                "cli.presentation.untitled",
+                "Untitled",
+            ))),
             t.width.saturating_sub(6).clamp(12, 56),
         );
         t.paragraph(&mut out, &format!("{dot} {}", t.strong(&name)), 2);
@@ -918,14 +1247,11 @@ fn workspace_overview(t: &Terminal, rows: &[Value], empty: &str) -> String {
         if !agent_text.is_empty() {
             meta.push(agent_text);
         } else {
-            meta.push("idle".to_string());
+            meta.push(crate::i18n::translate("cli.presentation.meta-idle", "idle"));
         }
         // Keep the meta line to a single row: truncate the joined text
         // rather than wrapping it into a paragraph.
-        let meta_line = truncate_end(
-            &meta.join(" · "),
-            t.width.saturating_sub(4).max(16),
-        );
+        let meta_line = truncate_end(&meta.join(" · "), t.width.saturating_sub(4).max(16));
         t.paragraph(&mut out, &t.muted(&meta_line), 4);
 
         if let Some(path) = row["path"].as_str() {
@@ -955,33 +1281,51 @@ fn workspace_overview(t: &Terminal, rows: &[Value], empty: &str) -> String {
 }
 
 fn field_label(key: &str) -> String {
-    match key {
-        "cwd" => "Working directory".into(),
-        "id" => "ID".into(),
-        "session" => "Session ID".into(),
-        "since_ms" => "Activity since (Unix ms)".into(),
-        "for" => "Last activity".into(),
-        "path" => "Folder".into(),
-        "workspace_path" => "Workspace folder".into(),
-        "about" => "Description".into(),
-        "can" => "Allowed actions".into(),
-        "schedule_label" => "Schedule description".into(),
-        "next_run_at" => "Next run (Unix ms)".into(),
+    let (id, fallback) = match key {
+        "cwd" => (
+            "cli.presentation.field-working-directory",
+            "Working directory",
+        ),
+        "id" => ("cli.presentation.field-id", "ID"),
+        "session" => ("cli.presentation.field-session-id", "Session ID"),
+        "since_ms" => (
+            "cli.presentation.field-activity-since",
+            "Activity since (Unix ms)",
+        ),
+        "for" => ("cli.presentation.field-last-activity", "Last activity"),
+        "path" => ("cli.presentation.field-folder", "Folder"),
+        "workspace_path" => (
+            "cli.presentation.field-workspace-folder",
+            "Workspace folder",
+        ),
+        "about" => ("cli.presentation.field-description", "Description"),
+        "can" => ("cli.presentation.field-allowed-actions", "Allowed actions"),
+        "schedule_label" => (
+            "cli.presentation.field-schedule-description",
+            "Schedule description",
+        ),
+        "next_run_at" => ("cli.presentation.field-next-run", "Next run (Unix ms)"),
         _ => {
-            let value = key.replace('_', " ").replace('-', " ");
-            let mut chars = value.chars();
-            chars
-                .next()
-                .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
-                .unwrap_or_default()
+            return {
+                let value = key.replace('_', " ").replace('-', " ");
+                let mut chars = value.chars();
+                chars
+                    .next()
+                    .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
+                    .unwrap_or_default()
+            }
         }
-    }
+    };
+    crate::i18n::translate(id, fallback)
 }
 
 fn record_field(t: &Terminal, out: &mut String, key: &str, value: &Value, depth: usize) {
     let indent = 5 + depth * 2;
     let label = if key == "session" && value.is_boolean() {
-        "Project-less session".into()
+        crate::i18n::translate(
+            "cli.presentation.project-less-session",
+            "Project-less session",
+        )
     } else {
         field_label(key)
     };
@@ -997,13 +1341,13 @@ fn record_field(t: &Terminal, out: &mut String, key: &str, value: &Value, depth:
             }
         }
         Value::Array(values) => {
-            t.card_paragraph(
-                out,
-                &t.muted(&format!("{label} {}", values.len())),
-                indent,
-            );
+            t.card_paragraph(out, &t.muted(&format!("{label} {}", values.len())), indent);
             if values.is_empty() {
-                t.card_paragraph(out, "None", indent + 2);
+                t.card_paragraph(
+                    out,
+                    &crate::i18n::translate("cli.presentation.list-none", "None"),
+                    indent + 2,
+                );
             }
             for (index, item) in values.iter().enumerate() {
                 if key == "agents"
@@ -1035,9 +1379,12 @@ fn record_field(t: &Terminal, out: &mut String, key: &str, value: &Value, depth:
         }
         _ => {
             let text = match value {
-                Value::Null => "Not set".to_string(),
-                Value::Bool(true) => t.paint("32", "Yes"),
-                Value::Bool(false) => "No".to_string(),
+                Value::Null => crate::i18n::translate("cli.presentation.value-not-set", "Not set"),
+                Value::Bool(true) => t.paint(
+                    "32",
+                    &crate::i18n::translate("cli.presentation.value-yes", "Yes"),
+                ),
+                Value::Bool(false) => crate::i18n::translate("cli.presentation.value-no", "No"),
                 Value::String(value) if matches!(key, "state" | "status") => {
                     activity_label(t, value)
                 }
@@ -1060,7 +1407,7 @@ fn record_field(t: &Terminal, out: &mut String, key: &str, value: &Value, depth:
                 _ => value.to_string(),
             };
             let text = if text.is_empty() {
-                "Empty".to_string()
+                crate::i18n::translate("cli.presentation.value-empty", "Empty")
             } else {
                 text
             };
@@ -1103,64 +1450,158 @@ fn record_field(t: &Terminal, out: &mut String, key: &str, value: &Value, depth:
 
 fn activity_label(t: &Terminal, value: &str) -> String {
     let (label, color) = match value {
-        "running" => ("Running", "32"),
-        "working" => ("Working", "32"),
-        "waiting" => ("Waiting for your next message", "33"),
-        "needs_input" => ("Needs your input", "33"),
-        "failed" => ("Failed — review the error", "31"),
-        "done" | "completed" => ("Completed", "32"),
-        "unknown" => ("Unknown — activity not reported", "90"),
+        "running" => (
+            crate::i18n::translate("cli.presentation.activity-running", "Running"),
+            "32",
+        ),
+        "working" => (
+            crate::i18n::translate("cli.presentation.activity-working", "Working"),
+            "32",
+        ),
+        "waiting" => (
+            crate::i18n::translate(
+                "cli.presentation.activity-waiting-message",
+                "Waiting for your next message",
+            ),
+            "33",
+        ),
+        "needs_input" => (
+            crate::i18n::translate("cli.presentation.activity-needs-input", "Needs your input"),
+            "33",
+        ),
+        "failed" => (
+            crate::i18n::translate(
+                "cli.presentation.activity-failed-review",
+                "Failed — review the error",
+            ),
+            "31",
+        ),
+        "done" | "completed" => (
+            crate::i18n::translate("cli.presentation.activity-completed", "Completed"),
+            "32",
+        ),
+        "unknown" => (
+            crate::i18n::translate(
+                "cli.presentation.activity-unknown",
+                "Unknown — activity not reported",
+            ),
+            "90",
+        ),
         _ => return state(t, &clean(value)),
     };
-    format!("{} {}", t.paint(color, "●"), t.paint(color, label))
+    format!("{} {}", t.paint(color, "●"), t.paint(color, &label))
 }
 
 fn next_steps(t: &Terminal, out: &mut String, args: &[String]) {
     let command = args.first().map(String::as_str).unwrap_or("");
-    let suggestions: &[(&str, &str)] = match command {
+    // (command, description id, description). Commands stay untranslated.
+    let suggestions: &[(&str, &str, &str)] = match command {
         "workspace" | "workspaces" => &[
-            ("dragent agents running", "See all agent activity"),
-            ("dragent workspaces help", "Workspace options and commands"),
+            (
+                "dragent agents running",
+                "cli.presentation.next-see-agent-activity",
+                "See all agent activity",
+            ),
+            (
+                "dragent workspaces help",
+                "cli.presentation.next-workspace-options",
+                "Workspace options and commands",
+            ),
         ],
         "project" | "projects" | "open" => &[
-            ("dragent workspaces list", "Browse workspaces"),
-            ("dragent projects list", "Browse projects"),
+            (
+                "dragent workspaces list",
+                "cli.presentation.next-browse-workspaces",
+                "Browse workspaces",
+            ),
+            (
+                "dragent projects list",
+                "cli.presentation.next-browse-projects",
+                "Browse projects",
+            ),
         ],
         "agent" | "agents" => &[
-            ("dragent agents running", "See agent activity and IDs"),
-            ("dragent agents list", "See installed agents"),
+            (
+                "dragent agents running",
+                "cli.presentation.next-see-activity-ids",
+                "See agent activity and IDs",
+            ),
+            (
+                "dragent agents list",
+                "cli.presentation.next-see-installed-agents",
+                "See installed agents",
+            ),
         ],
         "automation" | "automations" => &[
             (
                 "dragent automations list",
+                "cli.presentation.next-browse-schedules",
                 "Browse schedules and recent activity",
             ),
             (
                 "dragent automations help",
+                "cli.presentation.next-scheduling-options",
                 "Scheduling and workspace options",
             ),
         ],
         "status" | "whoami" | "org" => &[
             (
                 "dragent projects list",
+                "cli.presentation.next-browse-org-projects",
                 "Browse projects in this organisation",
             ),
-            ("dragent org list", "See which organisation is active"),
+            (
+                "dragent org list",
+                "cli.presentation.next-see-active-org",
+                "See which organisation is active",
+            ),
         ],
         "settings" | "theme" => &[
-            ("dragent settings list", "See current preferences"),
-            ("dragent theme list", "Browse available themes"),
+            (
+                "dragent settings list",
+                "cli.presentation.next-see-preferences",
+                "See current preferences",
+            ),
+            (
+                "dragent theme list",
+                "cli.presentation.next-browse-themes",
+                "Browse available themes",
+            ),
         ],
-        "machines" => &[("dragent projects list", "Browse available projects")],
+        "machines" => &[(
+            "dragent projects list",
+            "cli.presentation.next-browse-available-projects",
+            "Browse available projects",
+        )],
         "integration" | "integrations" => &[
-            ("dragent integrations list", "See connection status"),
-            ("dragent integrations help", "Connected service commands"),
+            (
+                "dragent integrations list",
+                "cli.presentation.next-see-connection-status",
+                "See connection status",
+            ),
+            (
+                "dragent integrations help",
+                "cli.presentation.next-connected-service-commands",
+                "Connected service commands",
+            ),
         ],
-        _ => &[("dragent help", "Browse available commands")],
+        _ => &[(
+            "dragent help",
+            "cli.presentation.next-browse-commands",
+            "Browse available commands",
+        )],
     };
-    t.section(out, "Explore more");
-    for (command, description) in suggestions {
-        t.command(out, command, description, 36);
+    t.section(
+        out,
+        &crate::i18n::translate("cli.presentation.explore-more", "Explore more"),
+    );
+    for (command, description_id, description) in suggestions {
+        t.command(
+            out,
+            command,
+            &crate::i18n::translate(description_id, description),
+            36,
+        );
     }
 }
 
@@ -1170,22 +1611,58 @@ fn subcommand(args: &[String]) -> String {
         .unwrap_or_default()
 }
 
-fn headers(args: &[String], count: usize) -> Vec<&'static str> {
+fn headers(args: &[String], count: usize) -> Vec<String> {
     let command = args.first().map(String::as_str).unwrap_or("");
     let action = subcommand(args);
-    let columns: &[&str] = match (command, action.as_str()) {
-        ("projects" | "project", _) => &["PROJECT", "PATH"],
-        ("workspaces" | "workspace", _) => &["WORKSPACE", "BRANCH", "PROJECT", "AGENTS", "PATH"],
-        ("agents" | "agent", "list") => &["KEY", "AGENT"],
-        ("agents" | "agent", "running" | "status") => &["ID", "AGENT", "ACTIVITY", "WORKSPACE"],
-        ("org", _) => &["ORGANISATION", "ROLE", "ID"],
-        ("machines", _) => &["MACHINE", "PROJECTS", "ID"],
-        ("theme", _) => &["ID", "THEME"],
-        ("settings", _) => &["SETTING", "VALUE", "DESCRIPTION"],
+    // Column ids are display-only: matching uses the column count.
+    let columns: &[(&str, &str)] = match (command, action.as_str()) {
+        ("projects" | "project", _) => &[
+            ("cli.presentation.header-project", "PROJECT"),
+            ("cli.presentation.header-path", "PATH"),
+        ],
+        ("workspaces" | "workspace", _) => &[
+            ("cli.presentation.header-workspace", "WORKSPACE"),
+            ("cli.presentation.header-branch", "BRANCH"),
+            ("cli.presentation.header-project-2", "PROJECT"),
+            ("cli.presentation.header-agents", "AGENTS"),
+            ("cli.presentation.header-path-2", "PATH"),
+        ],
+        ("agents" | "agent", "list") => &[
+            ("cli.presentation.header-key", "KEY"),
+            ("cli.presentation.header-agent", "AGENT"),
+        ],
+        ("agents" | "agent", "running" | "status") => &[
+            ("cli.presentation.header-id", "ID"),
+            ("cli.presentation.header-agent-2", "AGENT"),
+            ("cli.presentation.header-activity", "ACTIVITY"),
+            ("cli.presentation.header-workspace-2", "WORKSPACE"),
+        ],
+        ("org", _) => &[
+            ("cli.presentation.header-organisation", "ORGANISATION"),
+            ("cli.presentation.header-role", "ROLE"),
+            ("cli.presentation.header-id-2", "ID"),
+        ],
+        ("machines", _) => &[
+            ("cli.presentation.header-machine", "MACHINE"),
+            ("cli.presentation.header-projects", "PROJECTS"),
+            ("cli.presentation.header-id-3", "ID"),
+        ],
+        ("theme", _) => &[
+            ("cli.presentation.header-id-4", "ID"),
+            ("cli.presentation.header-theme", "THEME"),
+        ],
+        ("settings", _) => &[
+            ("cli.presentation.header-setting", "SETTING"),
+            ("cli.presentation.header-value", "VALUE"),
+            ("cli.presentation.header-description", "DESCRIPTION"),
+        ],
         _ => &[],
     };
     if columns.len() == count {
-        columns.to_vec()
+        columns
+            .iter()
+            .map(|(id, fallback)| crate::i18n::translate(id, fallback))
+            .collect()
     } else {
         Vec::new()
     }
@@ -1266,11 +1743,22 @@ fn table(t: &Terminal, out: &mut String, args: &[String], raw: &str) {
     }
     out.push_str(&format!(
         "\n  {}\n",
-        t.muted(&format!(
-            "{} {}",
-            rows.len(),
-            if rows.len() == 1 { "item" } else { "items" }
-        ))
+        t.muted(&{
+            let count = rows.len().to_string();
+            if rows.len() == 1 {
+                crate::i18n::translate_fmt(
+                    "cli.presentation.table-count-one",
+                    "{count} item",
+                    &[("count", count.as_str())],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "cli.presentation.table-count-other",
+                    "{count} items",
+                    &[("count", count.as_str())],
+                )
+            }
+        }),
     ));
 }
 
@@ -1430,8 +1918,8 @@ fn ansi_supported(_: bool) -> bool {
 #[cfg(windows)]
 fn ansi_supported(stderr: bool) -> bool {
     use windows::Win32::System::Console::{
-        CONSOLE_MODE, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle,
-        STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetConsoleMode,
+        GetConsoleMode, GetStdHandle, SetConsoleMode, CONSOLE_MODE,
+        ENABLE_VIRTUAL_TERMINAL_PROCESSING, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
     };
     unsafe {
         let Ok(handle) = GetStdHandle(if stderr {

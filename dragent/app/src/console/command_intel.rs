@@ -17,23 +17,18 @@ pub struct CommandDiagnostic {
     pub message: String,
 }
 
-/// Shell-like tokenization with byte ranges (no quote handling beyond skipping empty).
-fn tokenize(command: &str) -> Vec<(Range<usize>, &str)> {
-    let mut tokens = Vec::new();
-    let mut start: Option<usize> = None;
-    for (byte_idx, ch) in command.char_indices() {
-        if ch.is_whitespace() {
-            if let Some(s) = start.take() {
-                tokens.push((s..byte_idx, &command[s..byte_idx]));
-            }
-        } else if start.is_none() {
-            start = Some(byte_idx);
-        }
-    }
-    if let Some(s) = start {
-        tokens.push((s..command.len(), &command[s..command.len()]));
-    }
-    tokens
+/// Shell-like tokenization with byte ranges (no quote handling beyond skipping
+/// empty). Read as far as it is asked: the text may be a long paste.
+fn tokenize(command: &str) -> impl Iterator<Item = (Range<usize>, &str)> + Clone {
+    command.split_whitespace().map(move |token| {
+        let start = token.as_ptr() as usize - command.as_ptr() as usize;
+        (start..start + token.len(), token)
+    })
+}
+
+/// Where a command starts once the blanks around it are left out.
+fn blanks_before(command: &str) -> usize {
+    command.len() - command.trim_start().len()
 }
 
 fn find_spec(name: &str) -> Option<&'static CommandSpec> {
@@ -48,44 +43,40 @@ fn find_flag_spec(spec: &CommandSpec, token: &str) -> Option<&'static FlagSpec> 
     spec.flags.iter().find(|f| flag_matches(f, token))
 }
 
-fn collect_specs_for_tokens(tokens: &[&str]) -> Option<&'static CommandSpec> {
-    if tokens.is_empty() {
-        return None;
-    }
-    let mut spec = find_spec(tokens[0])?;
-    for part in tokens.iter().skip(1) {
+fn collect_specs_for_tokens<'a>(
+    mut tokens: impl Iterator<Item = &'a str>,
+) -> Option<&'static CommandSpec> {
+    let mut spec = find_spec(tokens.next()?)?;
+    for part in tokens {
         if part.starts_with('-') {
             continue;
         }
-        spec = spec.subcommands.iter().find(|s| s.name == *part)?;
+        spec = spec.subcommands.iter().find(|s| s.name == part)?;
     }
     Some(spec)
 }
 
+/// The shell has something to run by this name.
+pub fn is_known(name: &str) -> bool {
+    find_spec(name).is_some() || is_known_path_command(name) || looks_like_path(name) || is_common_builtin(name)
+}
+
 pub fn diagnostics_for(command: &str) -> Vec<CommandDiagnostic> {
-    use dragent_parser::{classify_command, lite_parse, EmptyRegistry};
+    use dragent_parser::{classify_command, first_command, EmptyRegistry};
 
     let trimmed = command.trim();
-    if trimmed.is_empty() {
+    let mut raw_tokens = tokenize(trimmed);
+    let Some((first_range, _)) = raw_tokens.clone().next() else {
         return Vec::new();
-    }
+    };
 
-    let raw_tokens: Vec<(Range<usize>, &str)> = tokenize(trimmed);
-    if raw_tokens.is_empty() {
-        return Vec::new();
-    }
-
-    let offset = command.find(trimmed).unwrap_or(0);
+    let offset = blanks_before(command);
     let mut out = Vec::new();
 
     // Use the parser to find the real command name, skipping leading KEY=VALUE env-var
     // assignments. Without this, "FOO=bar git push" underlines "FOO=bar" as unknown.
-    let (group, _) = lite_parse(trimmed);
-    let Some(classified) = group
-        .pipelines
-        .first()
-        .and_then(|p| p.commands.first())
-        .map(|cmd| classify_command(cmd.clone(), &EmptyRegistry))
+    let Some(classified) =
+        first_command(trimmed).map(|command| classify_command(command, &EmptyRegistry))
     else {
         return out;
     };
@@ -98,36 +89,34 @@ pub fn diagnostics_for(command: &str) -> Vec<CommandDiagnostic> {
     let env_var_count = classified.env_vars.len();
     let first = classified.name.item.as_str();
 
-    let known = find_spec(first).is_some()
-        || is_known_path_command(first)
-        || looks_like_path(first)
-        || is_common_builtin(first);
-
-    if !known {
+    if !is_known(first) {
+        // A sentence for the agent is no command misspelt.
+        if crate::terminal::suggestion::spoken::read(trimmed, is_known) == crate::terminal::suggestion::spoken::Meant::Agent {
+            return out;
+        }
         // Underline the actual command token, not any preceding env-var.
         let cmd_range = raw_tokens
-            .get(env_var_count)
-            .map(|(r, _)| r.clone())
-            .unwrap_or_else(|| raw_tokens[0].0.clone());
+            .nth(env_var_count)
+            .map_or(first_range, |(range, _)| range);
         out.push(CommandDiagnostic {
             byte_range: (offset + cmd_range.start)..(offset + cmd_range.end),
             kind: DiagnosticKind::UnknownCommand,
-            message: format!("Unknown command '{first}'"),
+            message: crate::i18n::translate_fmt(
+                crate::console::ids::DIAG_UNKNOWN_COMMAND,
+                "Unknown command '{first}'",
+                &[("first", first)],
+            ),
         });
         return out;
     }
 
     // Skip env-var prefix tokens before looking up specs and checking flags.
-    let parts: Vec<&str> = raw_tokens
-        .iter()
-        .skip(env_var_count)
-        .map(|(_, t)| *t)
-        .collect();
-    let Some(active_spec) = collect_specs_for_tokens(&parts) else {
+    let parts = raw_tokens.clone().skip(env_var_count).map(|(_, t)| t);
+    let Some(active_spec) = collect_specs_for_tokens(parts) else {
         return out;
     };
 
-    for (range, token) in raw_tokens.iter().skip(env_var_count + 1) {
+    for (range, token) in raw_tokens.skip(env_var_count + 1) {
         if !token.starts_with('-') {
             continue;
         }
@@ -136,7 +125,11 @@ pub fn diagnostics_for(command: &str) -> Vec<CommandDiagnostic> {
             out.push(CommandDiagnostic {
                 byte_range,
                 kind: DiagnosticKind::UnknownFlag,
-                message: format!("Unknown flag '{token}' for {}", active_spec.name),
+                message: crate::i18n::translate_fmt(
+                    crate::console::ids::DIAG_UNKNOWN_FLAG,
+                    "Unknown flag '{token}' for {name}",
+                    &[("token", token), ("name", active_spec.name)],
+                ),
             });
         }
     }
@@ -149,26 +142,48 @@ pub fn token_hint_at(command: &str, cursor_byte: usize) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    let offset = command.find(trimmed).unwrap_or(0);
+    let offset = blanks_before(command);
     let local_cursor = cursor_byte.saturating_sub(offset);
 
-    let tokens: Vec<(Range<usize>, &str)> = tokenize(trimmed);
+    let tokens: Vec<(Range<usize>, &str)> = tokenize(trimmed).collect();
     for (range, token) in &tokens {
         if local_cursor >= range.start && local_cursor <= range.end {
             let parts: Vec<&str> = tokens.iter().map(|(_, t)| *t).collect();
+            // Command path for stable IDs: non-flag tokens only.
+            let cmd_path: Vec<&str> = parts
+                .iter()
+                .copied()
+                .filter(|t| !t.starts_with('-'))
+                .collect();
             if *token == parts[0] {
-                return find_spec(token).map(|s| s.description.to_string());
+                return find_spec(token).map(|s| {
+                    crate::console::cmd_suggest::localized_spec_desc(&[*token], s.description)
+                });
             }
             if token.starts_with('-') {
-                if let Some(spec) = collect_specs_for_tokens(&parts) {
+                if let Some(spec) = collect_specs_for_tokens(parts.iter().copied()) {
                     if let Some(flag) = find_flag_spec(spec, token) {
-                        return Some(flag.description.to_string());
+                        let first = flag.names.first().copied().unwrap_or(*token);
+                        return Some(crate::console::cmd_suggest::localized_flag_desc(
+                            &cmd_path,
+                            first,
+                            flag.description,
+                        ));
                     }
                 }
             }
-            if let Some(spec) = collect_specs_for_tokens(&parts) {
+            if let Some(spec) = collect_specs_for_tokens(parts.iter().copied()) {
                 if let Some(sub) = spec.subcommands.iter().find(|s| s.name == *token) {
-                    return Some(sub.description.to_string());
+                    let mut sub_path = cmd_path.clone();
+                    // `cmd_path` already ends with this subcommand when the
+                    // cursor is on it; avoid doubling (`git status status`).
+                    if sub_path.last() != Some(token) {
+                        sub_path.push(token);
+                    }
+                    return Some(crate::console::cmd_suggest::localized_spec_desc(
+                        &sub_path,
+                        sub.description,
+                    ));
                 }
             }
         }

@@ -28,7 +28,7 @@ pub fn render(
     let name = root
         .file_name()
         .and_then(|v| v.to_str())
-        .unwrap_or("this folder");
+        .map(|n| n.to_string()).unwrap_or_else(|| crate::i18n::translate("workspace.trust_prompt.this-folder", "this folder"));
     let panel = Container::new(
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -41,13 +41,13 @@ pub fn render(
                     .finish(),
             )
             .with_child(
-                Text::new(format!("Do you trust ‘{name}’?"), ui, crate::theme::type_scale::headline())
+                Text::new(crate::i18n::translate_fmt("workspace.trust_prompt.do-you-trust", "Do you trust ‘{name}’?", &[("name", &format!("{name}"))]), ui, crate::theme::type_scale::headline())
                     .with_color(theme.main_text())
                     .finish(),
             )
             .with_child(
                 Text::new(
-                    "Trust allows Dragent to read project files, start language servers, and run project tooling. Only continue when you know the source of this folder.",
+                    crate::i18n::translate("workspace.trust_prompt.trust-allows-dragent-to-read-project-files-start", "Trust allows Dragent to read project files, start language servers, and run project tooling. Only continue when you know the source of this folder."),
                     ui,
                     crate::theme::type_scale::small(),
                 )
@@ -71,8 +71,8 @@ pub fn render(
             .with_child(
                 Flex::row()
                     .with_spacing(8.0)
-                    .with_child(button("Not now", false, WorkspaceAction::DismissWorkspaceTrust, theme, ui, id, states))
-                    .with_child(button("Trust folder", true, WorkspaceAction::TrustPendingWorkspace, theme, ui, id, states))
+                    .with_child(button(&crate::i18n::translate("workspace.trust.not-now", "Not now"), false, WorkspaceAction::DismissWorkspaceTrust, theme, ui, id, states))
+                    .with_child(button(&crate::i18n::translate("workspace.trust.trust-folder", "Trust folder"), true, WorkspaceAction::TrustPendingWorkspace, theme, ui, id, states))
                     .finish(),
             )
             .finish(),
@@ -110,7 +110,7 @@ fn button(
                 Align::new(
                     Text::new(label.clone(), ui, crate::theme::type_scale::small())
                         .with_color(if primary {
-                            theme.accent_text()
+                            theme.solid_button_text()
                         } else {
                             theme.main_text()
                         })
@@ -131,18 +131,18 @@ fn button(
             .with_padding_top(8.0)
             .with_padding_bottom(8.0)
             .with_background_color(if primary {
-                theme.accent
+                theme.solid_button_background()
             } else if state.is_hovered() {
                 theme.surface_2()
             } else {
                 theme.surface_1()
             })
             .with_border(Border::all(1.0).with_border_color(if primary {
-                theme.accent
+                theme.solid_button_background()
             } else {
                 theme.outline()
             }))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .finish()
         })
         .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(id, action.clone())),

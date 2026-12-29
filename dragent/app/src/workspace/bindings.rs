@@ -6,7 +6,7 @@ use crate::terminal::view::actions::TerminalAction;
 
 use super::WorkspaceAction;
 use crate::settings::shortcut_settings::{
-    NAV_BACK_CHORD, NAV_FORWARD_CHORD, OPEN_SEARCH_CHORD, TOGGLE_LEFT_PANEL_CHORD,
+    DICTATE_CHORD, NAV_BACK_CHORD, NAV_FORWARD_CHORD, OPEN_SEARCH_CHORD, SNAP_WINDOW_CHORD, TOGGLE_LEFT_PANEL_CHORD,
 };
 
 /// Workspace-level shortcuts as (action-id, default chord). The id is the
@@ -29,6 +29,8 @@ const EDITABLE_DEFAULTS: &[(&str, &str)] = &[
     ("nav-forward", NAV_FORWARD_CHORD),
     ("toggle-left-panel", TOGGLE_LEFT_PANEL_CHORD),
     ("open-search", OPEN_SEARCH_CHORD),
+    ("snap-window", SNAP_WINDOW_CHORD),
+    ("dictate", DICTATE_CHORD),
 ];
 
 /// The shortcut shown in a header tooltip: the user's own binding when set,
@@ -120,6 +122,8 @@ pub fn register(ctx: &mut AppContext) {
         "nav-forward" => WorkspaceAction::NavForward,
         "toggle-left-panel" => WorkspaceAction::ToggleLeftPanel,
         "open-search" => WorkspaceAction::OpenSearch,
+        "snap-window" => WorkspaceAction::Snap { page: false },
+        "dictate" => WorkspaceAction::Dictate,
         _ => WorkspaceAction::ToggleAgentsPanel,
     };
 
@@ -133,6 +137,22 @@ pub fn register(ctx: &mut AppContext) {
         })
         .collect();
     ctx.register_editable_bindings(editable);
+    // Dictation goes to the text box the keyboard is in, before the one the
+    // window would choose.
+    let dictate = |binding: EditableBinding| binding.with_key_binding(DICTATE_CHORD);
+    ctx.register_editable_bindings([
+        dictate(EditableBinding::new(
+            "dictate",
+            "dictate",
+            crate::chat::composer::ComposerAction::Dictate,
+        ))
+        .with_context_predicate(id!("ChatComposer")),
+        dictate(EditableBinding::new("dictate", "dictate", TerminalAction::Dictate))
+            .with_context_predicate(id!("TerminalView")),
+        #[cfg(not(target_family = "wasm"))]
+        dictate(EditableBinding::new("dictate", "dictate", crate::teams::TeamsAction::Dictate))
+            .with_context_predicate(id!("TeamsView")),
+    ]);
 
     // Fixed extras: alternate tab-switch chords. They stay fixed so a
     // rebinding can never strand the action without any chord; the primary
@@ -149,6 +169,8 @@ pub fn register(ctx: &mut AppContext) {
             context.clone(),
         ),
     ]);
+
+    crate::chat::composer::register_shortcuts(ctx);
 
     // Terminal clipboard stays fixed: rebinding copy/paste is served through
     // the terminal key handler's override check, which runs before these
@@ -211,8 +233,11 @@ pub fn register_script_bindings(ctx: &mut AppContext, ids: &[String]) {
                 continue;
             }
             let leaked_name: &'static str = Box::leak(name.into_boxed_str());
-            let description: &'static str =
-                Box::leak(format!("Run project action {action_id}").into_boxed_str());
+            let description: &'static str = crate::i18n::intern_label(crate::i18n::translate_fmt(
+                "workspace.bindings.run-project-action",
+                "Run project action {action}",
+                &[("action", action_id.as_str())],
+            ));
             fresh.push(
                 EditableBinding::new(
                     leaked_name,

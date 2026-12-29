@@ -179,7 +179,7 @@ impl WorkspaceView {
                 log::warn!("[workspace] launch request timed out; clearing stuck flag");
                 self.clear_launch_pending();
                 self.shape_coordination_error = Some(
-                    "An execution request timed out without an answer. Driving the scheduler again — no work was cancelled.".into(),
+                    crate::i18n::translate("workspace.view_exec_launch.an-execution-request-timed-out-without-an-answer", "An execution request timed out without an answer. Driving the scheduler again — no work was cancelled."),
                 );
             } else {
                 return;
@@ -254,7 +254,7 @@ impl WorkspaceView {
                 return;
             }
             Err(error) => {
-                self.shape_coordination_error = Some(format!("Could not schedule work: {error}"));
+                self.shape_coordination_error = Some(crate::i18n::translate_fmt("workspace.view_exec_launch.could-not-schedule-work", "Could not schedule work: {error}", &[("error", &error.to_string())]));
                 ctx.notify();
                 return;
             }
@@ -313,15 +313,14 @@ impl WorkspaceView {
                             );
                     } else {
                         self.shape_coordination_error = Some(
-                            "The exact candidate checkout required by this review task is unavailable."
-                                .into(),
+                            crate::i18n::translate("workspace.view_exec_launch.candidate-checkout-unavailable", "The exact candidate checkout required by this review task is unavailable."),
                         );
                         ctx.notify();
                         return;
                     }
                 } else {
                     self.shape_coordination_error = Some(
-                        "The approved review target has no unresolved candidate to inspect.".into(),
+                        crate::i18n::translate("workspace.view_exec_launch.the-approved-review-target-has-no-unresolved-can", "The approved review target has no unresolved candidate to inspect."),
                     );
                     ctx.notify();
                     return;
@@ -377,9 +376,7 @@ impl WorkspaceView {
                                 view.continue_workspace_launch(ctx);
                             }
                             Err(error) => {
-                                view.shape_coordination_error = Some(format!(
-                                    "Could not prepare isolated agent checkout: {error}"
-                                ));
+                                view.shape_coordination_error = Some(crate::i18n::translate_fmt("workspace.view_exec_launch.could-not-prepare-checkout", "Could not prepare isolated agent checkout: {error}", &[("error", &error.to_string())]));
                             }
                         }
                         ctx.notify();
@@ -429,7 +426,7 @@ impl WorkspaceView {
         crate::bg::detach(move || {
             let result = writer
                 .accept_workspace_command(command)
-                .map_err(|error| format!("Could not advance workspace execution: {error:#}"));
+                .map_err(|error| crate::i18n::translate_fmt("workspace.view_exec_launch.could-not-advance-execution", "Could not advance workspace execution: {error}", &[("error", &format!("{error:#}"))]));
             let _ = tx.send_blocking(result);
         });
         ctx.spawn_stream_local(
@@ -521,9 +518,7 @@ impl WorkspaceView {
                                     }
                                     Ok(None) => {}
                                     Err(error) => {
-                                        view.shape_coordination_error = Some(format!(
-                                            "Execution committed but could not be mounted: {error}"
-                                        ));
+                                        view.shape_coordination_error = Some(crate::i18n::translate_fmt("workspace.view_exec_launch.committed-but-not-mounted", "Execution committed but could not be mounted: {error}", &[("error", &error.to_string())]));
                                     }
                                 }
                             }
@@ -533,7 +528,7 @@ impl WorkspaceView {
                     }
                     Ok(_empty) => {
                         view.shape_coordination_error = Some(
-                            "Authority returned no execution events; expected at least one".into(),
+                            crate::i18n::translate("workspace.view_exec_launch.authority-returned-no-execution-events-expected", "Authority returned no execution events; expected at least one"),
                         );
                     }
                     Err(error) => view.shape_coordination_error = Some(error),
@@ -605,7 +600,7 @@ impl WorkspaceView {
                 log::warn!("[workspace] launch request timed out in poll; clearing stuck flag");
                 self.clear_launch_pending();
                 self.shape_coordination_error = Some(
-                    "An execution request timed out without an answer. Driving the scheduler again — no work was cancelled.".into(),
+                    crate::i18n::translate("workspace.view_exec_launch.an-execution-request-timed-out-without-an-answer", "An execution request timed out without an answer. Driving the scheduler again — no work was cancelled."),
                 );
                 ctx.notify();
                 self.continue_workspace_launch(ctx);
@@ -650,7 +645,10 @@ impl WorkspaceView {
     pub(crate) fn mount_recovered_attempts(&mut self, ctx: &mut ViewContext<Self>) {
         // Tasks on agent CLIs: re-adopt the agent's terminal.
         #[cfg(not(target_family = "wasm"))]
-        for attempt_id in self.workspace_execution_runtime.take_recovered_cli_attempts() {
+        for attempt_id in self
+            .workspace_execution_runtime
+            .take_recovered_cli_attempts()
+        {
             let Some(request) = self
                 .workspace_execution_runtime
                 .mounted_request(attempt_id)
@@ -702,9 +700,8 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
     ) {
         let autonomy = crate::settings::AppSettings::global().agent.clone();
-        let request = request.with_auto_approval(
-            autonomy.approval_mode() == crate::settings::ApprovalMode::Auto,
-        );
+        let request = request
+            .with_auto_approval(autonomy.approval_mode() == crate::settings::ApprovalMode::Auto);
         let launch = request.launch().clone();
         let attempt_id = launch.attempt.id;
         let root = request.project_root().to_path_buf();
@@ -755,13 +752,14 @@ impl WorkspaceView {
         let display = format!("{}\n\n{}", launch.task.title, launch.task.description);
         // A role pinned to an agent CLI is reviewed by Dragent's agent: its
         // checks run through host verification. It takes the usual route.
-        let model_route = if dragent_workspace_model::route_agent(&launch.attempt.model_route).is_some() {
-            self.local_workspace_launch_policy(ctx)
-                .map(|policy| policy.effective_model_route)
-                .unwrap_or_default()
-        } else {
-            launch.attempt.model_route.clone()
-        };
+        let model_route =
+            if dragent_workspace_model::route_agent(&launch.attempt.model_route).is_some() {
+                self.local_workspace_launch_policy(ctx)
+                    .map(|policy| policy.effective_model_route)
+                    .unwrap_or_default()
+            } else {
+                launch.attempt.model_route.clone()
+            };
         let tools = launch.contract.tools.clone();
         let read_only = launch.contract.write_scope.is_empty();
         let restored_blocks = self
@@ -829,7 +827,10 @@ impl WorkspaceView {
                 AgentConversationEvent::BlocksChanged => ctx.notify(),
                 AgentConversationEvent::TurnCompleted { assistant_text, .. } => {
                     let summary = if assistant_text.trim().is_empty() {
-                        "The agent finished without a summary.".to_string()
+                        crate::i18n::translate(
+                            "workspace.view_exec_launch.the-agent-finished-without-a-summary",
+                            "The agent finished without a summary.",
+                        )
                     } else {
                         assistant_text.clone()
                     };

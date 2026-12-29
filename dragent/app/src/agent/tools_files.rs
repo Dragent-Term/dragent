@@ -183,9 +183,9 @@ pub fn filesystem_tool_defs() -> Vec<(String, String, String)> {
 }
 
 pub(crate) fn str_arg<'a>(args: &'a serde_json::Value, key: &str) -> Result<&'a str, String> {
-    args[key]
-        .as_str()
-        .ok_or_else(|| format!("missing required argument: {key}"))
+    args[key].as_str().ok_or_else(|| {
+        format!("missing required argument: {key}", key = key)
+    })
 }
 
 // ── read_file ─────────────────────────────────────────────────────────────────
@@ -201,7 +201,15 @@ pub(crate) fn exec_read_file(args: &serde_json::Value) -> (String, bool) {
     let path = resolved.to_string_lossy();
 
     let content = match std::fs::read_to_string(resolved.as_path()) {
-        Err(e) => return (format!("Cannot open {path}: {e}"), true),
+        Err(e) => {
+            return (
+                {
+                    let e_s = e.to_string();
+                    format!("Cannot open {path}: {error}", path = path.as_ref(), error = e_s.as_str())
+                },
+                true,
+            )
+        }
         Ok(c) => c,
     };
 
@@ -227,12 +235,10 @@ pub(crate) fn exec_read_file(args: &serde_json::Value) -> (String, bool) {
     }
 
     if end < total {
-        out.push_str(&format!(
-            "\n... ({} more lines, {} total. Use offset={} to read more.)",
-            total - end,
-            total,
-            end + 1
-        ));
+        let more_s = (total - end).to_string();
+        let total_s = total.to_string();
+        let next_s = (end + 1).to_string();
+        out.push_str(&format!("\n... ({more} more lines, {total} total. Use offset={next} to read more.)", more = more_s.as_str(), total = total_s.as_str(), next = next_s.as_str()));
     }
 
     // Record the read so the write-guard knows this file has been seen. Note a
@@ -264,18 +270,18 @@ pub(crate) fn exec_write_file(args: &serde_json::Value) -> (String, bool) {
     // imagined. Creating a NEW file is always allowed (nothing to lose).
     if resolved.exists() && !crate::agent::session_facts::was_read(pane, resolved.as_path()) {
         return (
-            format!(
-                "write_file refused: {path} already exists and has not been read this task. \
-                 Read it first (read_file), then write — or use edit_file for a targeted change. \
-                 This guard prevents overwriting a file with assumed contents."
-            ),
+            format!("write_file refused: {path} already exists and has not been read this task. Read it first (read_file), then write — or use edit_file for a targeted change. This guard prevents overwriting a file with assumed contents.", path = path.as_str()),
             true,
         );
     }
 
     if let Some(parent) = resolved.parent() {
         if let Err(e) = std::fs::create_dir_all(parent) {
-            return (format!("Cannot create directories for {path}: {e}"), true);
+            let e_s = e.to_string();
+            return (
+                format!("Cannot create directories for {path}: {error}", path = path.as_str(), error = e_s.as_str()),
+                true,
+            );
         }
     }
     // Capture the prior content BEFORE the write so the UI gets a ±diff card
@@ -291,9 +297,18 @@ pub(crate) fn exec_write_file(args: &serde_json::Value) -> (String, bool) {
                     crate::agent::edit_diff::EditDiff { files: vec![fd] },
                 );
             }
-            (format!("Written {} bytes to {path}", content.len()), false)
+            (
+                format!("Written {bytes} bytes to {path}", bytes = &content.len().to_string(), path = path.as_str()),
+                false,
+            )
         }
-        Err(e) => (format!("Cannot write {path}: {e}"), true),
+        Err(e) => {
+            let e_s = e.to_string();
+            (
+                format!("Cannot write {path}: {error}", path = path.as_str(), error = e_s.as_str()),
+                true,
+            )
+        }
     }
 }
 
@@ -319,7 +334,13 @@ pub(crate) fn exec_edit_file(args: &serde_json::Value) -> (String, bool) {
 
     let original = match std::fs::read_to_string(&resolved) {
         Ok(s) => s,
-        Err(e) => return (format!("Cannot read {path}: {e}"), true),
+        Err(e) => {
+            let e_s = e.to_string();
+            return (
+                format!("Cannot read {path}: {error}", path = path.as_str(), error = e_s.as_str()),
+                true,
+            );
+        }
     };
 
     // Normalise CRLF so Windows-edited files match correctly
@@ -329,19 +350,14 @@ pub(crate) fn exec_edit_file(args: &serde_json::Value) -> (String, bool) {
     let count = original.matches(old_str.as_str()).count();
     if count == 0 {
         return (
-            format!(
-                "edit_file: old_str not found in {path}. \
-                 Check exact whitespace and indentation (copy verbatim from read_file output)."
-            ),
+            format!("edit_file: old_str not found in {path}. Check exact whitespace and indentation (copy verbatim from read_file output).", path = path.as_str()),
             true,
         );
     }
     if count > 1 && !replace_all {
+        let count_s = count.to_string();
         return (
-            format!(
-                "edit_file: old_str matches {count} locations in {path}. \
-                 Provide more surrounding context to make it unique, or set replace_all=true."
-            ),
+            format!("edit_file: old_str matches {count} locations in {path}. Provide more surrounding context to make it unique, or set replace_all=true.", count = count_s.as_str(), path = path.as_str()),
             true,
         );
     }
@@ -366,9 +382,19 @@ pub(crate) fn exec_edit_file(args: &serde_json::Value) -> (String, bool) {
                 );
             }
             let n = if replace_all { count } else { 1 };
-            (format!("Applied {n} replacement(s) in {path}"), false)
+            let n_s = n.to_string();
+            (
+                format!("Applied {n} replacement(s) in {path}", n = n_s.as_str(), path = path.as_str()),
+                false,
+            )
         }
-        Err(e) => (format!("Cannot write {path}: {e}"), true),
+        Err(e) => {
+            let e_s = e.to_string();
+            (
+                format!("Cannot write {path}: {error}", path = path.as_str(), error = e_s.as_str()),
+                true,
+            )
+        }
     }
 }
 
@@ -380,7 +406,12 @@ pub(crate) fn exec_edit_file(args: &serde_json::Value) -> (String, bool) {
 pub(crate) fn exec_batch_edit(args: &serde_json::Value) -> (String, bool) {
     let edits = match args["edits"].as_array() {
         Some(e) if !e.is_empty() => e,
-        _ => return ("'edits' must be a non-empty array".to_string(), true),
+        _ => {
+            return (
+                "'edits' must be a non-empty array".to_string(),
+                true,
+            )
+        }
     };
 
     struct EditPlan {
@@ -393,17 +424,21 @@ pub(crate) fn exec_batch_edit(args: &serde_json::Value) -> (String, bool) {
     // Parse edit specs
     let mut plans: Vec<EditPlan> = Vec::new();
     for (i, edit) in edits.iter().enumerate() {
+        let i_s = i.to_string();
+        let missing = |field: &str| {
+            format!("edit[{index}]: missing '{field}'", index = i_s.as_str(), field = field)
+        };
         let raw_path = match edit["path"].as_str() {
             Some(s) => s,
-            None => return (format!("edit[{i}]: missing 'path'"), true),
+            None => return (missing("path"), true),
         };
         let old_str = match edit["old_str"].as_str() {
             Some(s) => s,
-            None => return (format!("edit[{i}]: missing 'old_str'"), true),
+            None => return (missing("old_str"), true),
         };
         let new_str = match edit["new_str"].as_str() {
             Some(s) => s,
-            None => return (format!("edit[{i}]: missing 'new_str'"), true),
+            None => return (missing("new_str"), true),
         };
         plans.push(EditPlan {
             path: resolve_path(raw_path).to_string_lossy().into_owned(),
@@ -425,33 +460,33 @@ pub(crate) fn exec_batch_edit(args: &serde_json::Value) -> (String, bool) {
                     backups.insert(plan.path.clone(), c.clone());
                     file_contents.insert(plan.path.clone(), c);
                 }
-                Err(e) => return (format!("Cannot read {}: {e}", plan.path), true),
+                Err(e) => {
+                    let e_s = e.to_string();
+                    return (
+                        format!("Cannot read {path}: {error}", path = plan.path.as_str(), error = e_s.as_str()),
+                        true,
+                    );
+                }
             }
         }
 
         let content = file_contents.get_mut(&plan.path).unwrap();
         let count = content.matches(plan.old_str.as_str()).count();
         if count == 0 {
+            let edit_n = plans
+                .iter()
+                .position(|p| std::ptr::eq(p, plan))
+                .unwrap_or(0)
+                .to_string();
             return (
-                format!(
-                    "batch_edit: old_str not found in {} (edit {}). \
-                     No files were changed.",
-                    plan.path,
-                    plans
-                        .iter()
-                        .position(|p| std::ptr::eq(p, plan))
-                        .unwrap_or(0)
-                ),
+                format!("batch_edit: old_str not found in {path} (edit {index}). No files were changed.", path = plan.path.as_str(), index = edit_n.as_str()),
                 true,
             );
         }
         if count > 1 && !plan.replace_all {
+            let count_s = count.to_string();
             return (
-                format!(
-                    "batch_edit: old_str matches {count} times in {} — use replace_all or \
-                     add more context. No files were changed.",
-                    plan.path
-                ),
+                format!("batch_edit: old_str matches {count} times in {path} — use replace_all or add more context. No files were changed.", count = count_s.as_str(), path = plan.path.as_str()),
                 true,
             );
         }
@@ -479,11 +514,10 @@ pub(crate) fn exec_batch_edit(args: &serde_json::Value) -> (String, bool) {
                 for wp in &written {
                     let _ = std::fs::write(wp, &backups[wp]);
                 }
+                let e_s = e.to_string();
+                let n_s = written.len().to_string();
                 return (
-                    format!(
-                        "Write failed for {path} (rolled back {} file(s)): {e}",
-                        written.len()
-                    ),
+                    format!("Write failed for {path} (rolled back {n} file(s)): {error}", path = path.as_str(), n = n_s.as_str(), error = e_s.as_str()),
                     true,
                 );
             }
@@ -506,13 +540,10 @@ pub(crate) fn exec_batch_edit(args: &serde_json::Value) -> (String, bool) {
         crate::agent::edit_diff::record(&cid, crate::agent::edit_diff::EditDiff { files });
     }
 
+    let edits_s = plans.len().to_string();
+    let files_s = changed_paths.len().to_string();
     (
-        format!(
-            "Applied {} edits across {} file(s): {}",
-            plans.len(),
-            changed_paths.len(),
-            changed_paths.join(", ")
-        ),
+        format!("Applied {edits} edits across {files} file(s): {list}", edits = edits_s.as_str(), files = files_s.as_str(), list = &changed_paths.join(", ")),
         false,
     )
 }
@@ -545,11 +576,22 @@ pub(crate) fn exec_apply_patch(args: &serde_json::Value) -> (String, bool) {
 
     let patches = match parse_patch(patch_text) {
         Ok(p) => p,
-        Err(e) => return (format!("Failed to parse patch: {e}"), true),
+        Err(e) => {
+            return (
+                {
+                    let e_s = e.to_string();
+                    format!("Failed to parse patch: {error}", error = e_s.as_str())
+                },
+                true,
+            )
+        }
     };
 
     if patches.is_empty() {
-        return ("No files found in patch".to_string(), true);
+        return (
+            "No files found in patch".to_string(),
+            true,
+        );
     }
     // Relative paths are the project's, like every other file tool (they
     // used to resolve against the app's own working directory).
@@ -571,7 +613,15 @@ pub(crate) fn exec_apply_patch(args: &serde_json::Value) -> (String, bool) {
                 backups.insert(fp.path.clone(), lines.clone());
                 contents.insert(fp.path.clone(), lines);
             }
-            Err(e) => return (format!("Cannot read {}: {e}", fp.path), true),
+            Err(e) => {
+                return (
+                    {
+                        let e_s = e.to_string();
+                        format!("Cannot read {path}: {error}", path = fp.path.as_str(), error = e_s.as_str())
+                    },
+                    true,
+                )
+            }
         }
     }
 
@@ -580,7 +630,13 @@ pub(crate) fn exec_apply_patch(args: &serde_json::Value) -> (String, bool) {
         let file_lines = contents.get_mut(&fp.path).unwrap();
         for hunk in &fp.hunks {
             if let Err(e) = apply_hunk(file_lines, hunk) {
-                return (format!("Failed to apply hunk to {}: {e}", fp.path), true);
+                return (
+                    {
+                        let e_s = e.to_string();
+                        format!("Failed to apply hunk to {path}: {error}", path = fp.path.as_str(), error = e_s.as_str())
+                    },
+                    true,
+                );
             }
         }
     }
@@ -601,12 +657,10 @@ pub(crate) fn exec_apply_patch(args: &serde_json::Value) -> (String, bool) {
                 for wp in &written {
                     let _ = std::fs::write(wp, backups[wp].join("\n"));
                 }
+                let e_s = e.to_string();
+                let n_s = written.len().to_string();
                 return (
-                    format!(
-                        "Write failed for {} (rolled back {}): {e}",
-                        fp.path,
-                        written.len()
-                    ),
+                    format!("Write failed for {path} (rolled back {n}): {error}", path = fp.path.as_str(), n = n_s.as_str(), error = e_s.as_str()),
                     true,
                 );
             }
@@ -632,11 +686,12 @@ pub(crate) fn exec_apply_patch(args: &serde_json::Value) -> (String, bool) {
         crate::agent::edit_diff::record(&cid, crate::agent::edit_diff::EditDiff { files });
     }
 
+    let patched_n = patches.len().to_string();
     (
         format!(
-            "Patched {} file(s): {}",
-            patches.len(),
-            patches
+            "Patched {n} file(s): {list}",
+            n = patched_n.as_str(),
+            list = &patches
                 .iter()
                 .map(|f| f.path.as_str())
                 .collect::<Vec<_>>()
@@ -710,13 +765,13 @@ pub(crate) fn parse_patch(text: &str) -> Result<Vec<FilePatch>, String> {
 pub(crate) fn parse_hunk_header(line: &str) -> Result<usize, String> {
     // @@ -start[,count] +start[,count] @@
     let after = line.trim_start_matches('@').trim_start_matches(' ');
-    let minus = after
-        .strip_prefix('-')
-        .ok_or("invalid hunk header: missing -")?;
+    let minus = after.strip_prefix('-').ok_or_else(|| {
+        "invalid hunk header: missing -".to_string()
+    })?;
     let num_str = minus.split(&[',', ' '][..]).next().unwrap_or("1");
-    num_str
-        .parse::<usize>()
-        .map_err(|_| format!("invalid hunk header line number: {num_str}"))
+    num_str.parse::<usize>().map_err(|_| {
+        format!("invalid hunk header line number: {line}", line = num_str)
+    })
 }
 
 pub(crate) fn apply_hunk(file_lines: &mut Vec<String>, hunk: &Hunk) -> Result<(), String> {
@@ -756,8 +811,8 @@ pub(crate) fn apply_hunk(file_lines: &mut Vec<String>, hunk: &Hunk) -> Result<()
         .or_else(|| find_context(file_lines, &expected, 0))
         .ok_or_else(|| {
             format!(
-                "context not found in file (expected lines: {:?})",
-                &expected[..expected.len().min(3)]
+                "context not found in file (expected lines: {preview})",
+                preview = &format!("{:?}", &expected[..expected.len().min(3)]),
             )
         })?;
 
@@ -819,7 +874,13 @@ pub(crate) fn exec_list_directory(args: &serde_json::Value) -> (String, bool) {
 
     let mut entries = Vec::new();
     if let Err(e) = collect_dir(&path_str, &path_str, recursive, &mut entries, 0) {
-        return (format!("Cannot list {path_str}: {e}"), true);
+        return (
+            {
+                let e_s = e.to_string();
+                format!("Cannot list {path}: {error}", path = path_str.as_str(), error = e_s.as_str())
+            },
+            true,
+        );
     }
     (entries.join("\n"), false)
 }
@@ -922,7 +983,10 @@ pub(crate) fn exec_read_multiple_files(args: &serde_json::Value) -> (String, boo
                     &c,
                 );
             }
-            Err(e) => out.push_str(&format!("[error: {e}]\n")),
+            Err(e) => {
+                let e_s = e.to_string();
+                out.push_str(&format!("[error: {error}]\n", error = e_s.as_str()))
+            }
         }
         out.push('\n');
     }
@@ -940,8 +1004,17 @@ pub(crate) fn exec_create_directory(args: &serde_json::Value) -> (String, bool) 
     let resolved = resolve_path(raw_path);
     let path = resolved.to_string_lossy().into_owned();
     match std::fs::create_dir_all(&resolved) {
-        Ok(_) => (format!("Created directory {path}"), false),
-        Err(e) => (format!("Cannot create {path}: {e}"), true),
+        Ok(_) => (
+            format!("Created directory {path}", path = path.as_str()),
+            false,
+        ),
+        Err(e) => {
+            let e_s = e.to_string();
+            (
+                format!("Cannot create {path}: {error}", path = path.as_str(), error = e_s.as_str()),
+                true,
+            )
+        }
     }
 }
 
@@ -958,7 +1031,15 @@ pub(crate) fn exec_list_directory_with_sizes(args: &serde_json::Value) -> (Strin
 
     let read = match std::fs::read_dir(&resolved) {
         Ok(r) => r,
-        Err(e) => return (format!("Cannot list {path_str}: {e}"), true),
+        Err(e) => {
+            return (
+                {
+                    let e_s = e.to_string();
+                    format!("Cannot list {path}: {error}", path = path_str.as_str(), error = e_s.as_str())
+                },
+                true,
+            )
+        }
     };
     let mut entries: Vec<_> = read.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
@@ -975,7 +1056,7 @@ pub(crate) fn exec_list_directory_with_sizes(args: &serde_json::Value) -> (Strin
         }
     }
     if out.is_empty() {
-        out.push_str("(empty)\n");
+        out.push_str(&"(empty)\n");
     }
     (out, false)
 }
@@ -995,10 +1076,14 @@ pub(crate) fn exec_directory_tree(args: &serde_json::Value) -> (String, bool) {
 
     let mut out = String::new();
     if let Err(e) = build_tree(&resolved, 0, max_depth, &mut out) {
-        return (format!("Cannot walk {path_str}: {e}"), true);
+        let e_s = e.to_string();
+        return (
+            format!("Cannot walk {path}: {error}", path = path_str.as_str(), error = e_s.as_str()),
+            true,
+        );
     }
     if out.is_empty() {
-        out.push_str("(empty)\n");
+        out.push_str(&"(empty)\n");
     }
     (out, false)
 }
@@ -1050,11 +1135,14 @@ pub(crate) fn exec_move_file(args: &serde_json::Value) -> (String, bool) {
     );
 
     if !src.exists() {
-        return (format!("move_file: source does not exist: {src_s}"), true);
+        return (
+            format!("move_file: source does not exist: {path}", path = src_s.as_str()),
+            true,
+        );
     }
     if dst.exists() {
         return (
-            format!("move_file: destination already exists: {dst_s}"),
+            format!("move_file: destination already exists: {path}", path = dst_s.as_str()),
             true,
         );
     }
@@ -1062,8 +1150,17 @@ pub(crate) fn exec_move_file(args: &serde_json::Value) -> (String, bool) {
         let _ = std::fs::create_dir_all(parent);
     }
     match std::fs::rename(&src, &dst) {
-        Ok(_) => (format!("Moved {src_s} → {dst_s}"), false),
-        Err(e) => (format!("Cannot move {src_s} → {dst_s}: {e}"), true),
+        Ok(_) => (
+            format!("Moved {src} → {dst}", src = src_s.as_str(), dst = dst_s.as_str()),
+            false,
+        ),
+        Err(e) => {
+            let e_s = e.to_string();
+            (
+                format!("Cannot move {src} → {dst}: {error}", src = src_s.as_str(), dst = dst_s.as_str(), error = e_s.as_str()),
+                true,
+            )
+        }
     }
 }
 

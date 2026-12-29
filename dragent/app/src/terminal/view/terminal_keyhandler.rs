@@ -52,6 +52,7 @@ use crate::terminal::render::{
     CellGlyphCache, CellMetrics, DiagramCanvasState, StickyBlockHeader, TerminalSizeElement,
     BLOCK_HEADER_HEIGHT, BLOCK_LIST_BOTTOM_POSITION_ID,
 };
+use crate::terminal::suggestion;
 use crate::terminal::view::actions::{EntryHint, LinkHint, TerminalAction};
 use crate::terminal::viewport::{
     is_block_list_virtualization_enabled, ScrollMode, ScrollPosition, ViewportState,
@@ -116,6 +117,8 @@ impl TerminalView {
         let rich_input_editor_handle = self.rich_input_editor.clone();
         let feedback_editor_view_id = self.feedback_editor.id();
         let question_editor_view_id = self.question_editor.id();
+        let agent_box = self.agent_box.clone();
+        let picture_open = self.shows_pictures();
         let block_filter_editor_view_id = self.block_filter_editor.id();
         // Popover editors must count as "input active" too, or the pane's
         // focus gate drops their Escape/Enter before the handlers below run —
@@ -143,6 +146,7 @@ impl TerminalView {
         let slash_project_root = self.cwd(app);
         let cmd_hist_open = self.cmd_hist_open;
 
+        let card = self.suggestion_at_hand().map(suggestion::Can::from);
         let command_running = self.model.read(app, |m, _| m.is_command_running());
         // An open ask_user card enables Alt-gated keyboard nav (Alt+Up/Down to
         // move, Alt+1..9 to pick, Alt+Enter to select). Read up front so the
@@ -237,7 +241,8 @@ impl TerminalView {
                     }
                 }
                 let focused = app.focused_view_id(window_id_for_focus);
-                let input_keys_active = focused.is_some_and(|id| {
+                let in_agent_box = agent_box.read(app, |agent_box, app| agent_box.holds_focus(app));
+                let input_keys_active = in_agent_box || focused.is_some_and(|id| {
                     id == pane_view_id
                         || id == command_editor_view_id
                         || id == rich_input_editor_view_id
@@ -247,7 +252,7 @@ impl TerminalView {
                         || id == new_branch_editor_view_id
                         || id == model_search_editor_view_id
                 });
-                let embedded_editor_focused = focused.is_some_and(|id| {
+                let embedded_editor_focused = in_agent_box || focused.is_some_and(|id| {
                     id == command_editor_view_id
                         || id == rich_input_editor_view_id
                         || id == feedback_editor_view_id
@@ -256,6 +261,24 @@ impl TerminalView {
                         || id == new_branch_editor_view_id
                         || id == model_search_editor_view_id
                 });
+                if input_keys_active || pane_active {
+                    // Escape first closes what is open in the box.
+                    let typing = in_agent_box && !picture_open && agent_box.read(app, |agent_box, app| agent_box.escape_leaves(app));
+                    if let Some(act) = suggestion::key(keystroke, card.as_ref(), typing, command_running) {
+                        event_ctx.dispatch_typed_action(TerminalAction::Suggest(act));
+                        return DispatchEventResult::StopPropagation;
+                    }
+                    // The box took its keys already, or gave this one up: it
+                    // had been for a button of the card.
+                    if in_agent_box && !(keystroke.ctrl && keystroke.key == "c") {
+                        if crate::chat::composer::is_cards(keystroke) {
+                            let key = crate::chat::composer::ComposerAction::Key(keystroke.clone());
+                            event_ctx.dispatch_typed_action_for(agent_box.id(), key);
+                            return DispatchEventResult::StopPropagation;
+                        }
+                        return DispatchEventResult::PropagateToParent;
+                    }
+                }
                 // Ask-user card keyboard nav (opencode QUESTION_MODE parity).
                 // Alt-gated so typing, history, completion, and global chords
                 // are untouched; the PTY pane is excluded so no bytes are ever

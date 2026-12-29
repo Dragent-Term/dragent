@@ -299,23 +299,22 @@ impl WorkspaceView {
                         .role_definition(agent.role_definition_id)
                 })
                 .map(|role| role.name.clone())
-                .unwrap_or_else(|| "Agent".to_string());
+                .unwrap_or_else(|| crate::i18n::translate("workspace.action_menus.agent", "Agent"));
             Some(crate::agent::controller::AgentAuthor {
                 display_name: role_name,
                 avatar_url: String::new(),
             })
         };
         self.workspace_principal_coordination_activity = Some(match &author {
-            None => "your message".to_string(),
-            Some(author) => format!(
-                "a {} from {}",
-                match target_message.kind {
-                    AgentMessageKind::Handoff => "handoff",
-                    AgentMessageKind::Blocker => "blocker",
-                    _ => "request",
-                },
-                author.display_name
-            ),
+            None => crate::i18n::translate("workspace.view_principal.your-message", "your message"),
+            Some(author) => {
+                let kind = match target_message.kind {
+                    AgentMessageKind::Handoff => crate::i18n::translate("workspace.view_principal.kind-handoff", "handoff"),
+                    AgentMessageKind::Blocker => crate::i18n::translate("workspace.view_principal.kind-blocker", "blocker"),
+                    _ => crate::i18n::translate("workspace.view_principal.kind-request", "request"),
+                };
+                crate::i18n::translate_fmt("workspace.view_principal.activity-kind", "a {kind} from {author}", &[("kind", kind.as_str()), ("author", author.display_name.as_str())])
+            }
         });
         let display = target_message.body.clone();
         let agent = self.ensure_work_item_agent(work_item_id, ctx);
@@ -378,7 +377,7 @@ impl WorkspaceView {
             Ok(outcome) => outcome,
             Err(error) => {
                 self.shape_coordination_error =
-                    Some(format!("Principal coordination turn failed: {error}"));
+                    Some(crate::i18n::translate_fmt("workspace.view_principal.coordination-turn-failed", "Principal coordination turn failed: {error}", &[("error", &error.to_string())]));
                 ctx.notify();
                 return;
             }
@@ -413,7 +412,10 @@ impl WorkspaceView {
                     kind: outcome.escalation_kind.unwrap_or(AttentionKind::Decision),
                     status: AttentionStatus::Open,
                     summary: outcome.escalation_summary.clone().unwrap_or_else(|| {
-                        "The Principal needs your decision to continue coordination.".to_string()
+                        crate::i18n::translate(
+                        "workspace.view_principal.the-principal-needs-your-decision-to-continue-co",
+                        "The Principal needs your decision to continue coordination.",
+                    )
                     }),
                     requested_by: principal.id,
                     assigned_to: vec![ActorRef::local_user(project_id, None).id],
@@ -428,12 +430,12 @@ impl WorkspaceView {
         } else if outcome.escalate {
             PRINCIPAL_ESCALATED_REPLY.to_string()
         } else if !outcome.add_tasks.is_empty() || !outcome.propose_roles.is_empty() {
-            "Done.".to_string()
+            crate::i18n::translate("workspace.view_principal.done", "Done.")
         } else {
             // A handoff/status the Principal had nothing to add to still
             // gets an explicit acknowledgement so the thread reads as
             // answered (and the selector stops re-offering it).
-            "Acknowledged.".to_string()
+            crate::i18n::translate("workspace.view_principal.acknowledged", "Acknowledged.")
         };
         if !self.enqueue_principal_plan_actions(work_item_id, &outcome, now, ctx) {
             // No acknowledgement of actions that could not even be prepared.
@@ -548,8 +550,10 @@ impl WorkspaceView {
             return true;
         }
         let Some(mut plan) = self.workspace_state.latest_structured_plan().cloned() else {
-            self.shape_coordination_error =
-                Some("The Principal tried to add work, but no plan exists yet.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_principal.the-principal-tried-to-add-work-but-no-plan-exis",
+                "The Principal tried to add work, but no plan exists yet.",
+            ));
             ctx.notify();
             return false;
         };
@@ -653,10 +657,7 @@ impl WorkspaceView {
                 task_criteria
             };
             if work_contract.success_criteria.is_empty() {
-                self.shape_coordination_error = Some(format!(
-                    "Cannot propose role '{}': the work item has no acceptance criteria yet for it to satisfy.",
-                    role_definition.name
-                ));
+                self.shape_coordination_error = Some(crate::i18n::translate_fmt("workspace.view_principal.cannot-propose-role", "Cannot propose role '{role}': the work item has no acceptance criteria yet for it to satisfy.", &[("role", role_definition.name.as_str())]));
                 ctx.notify();
                 return false;
             }
@@ -834,8 +835,10 @@ impl WorkspaceView {
                         .find(|criterion| criterion.id == acceptance_criterion_id)
                 })
         else {
-            self.shape_coordination_error =
-                Some("This acceptance criterion is no longer available.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_principal.this-acceptance-criterion-is-no-longer-available",
+                "This acceptance criterion is no longer available.",
+            ));
             ctx.notify();
             return;
         };
@@ -849,8 +852,10 @@ impl WorkspaceView {
         let now = chrono::Utc::now().timestamp_millis();
         let actor = ActorRef::local_user(self.workspace_state.project().id, None);
         criterion.status = dragent_workspace_model::AcceptanceStatus::Waived;
-        criterion.waiver_reason =
-            Some("Explicitly waived by the workspace owner during final review.".into());
+        criterion.waiver_reason = Some(crate::i18n::translate(
+            "workspace.view_principal.explicitly-waived-by-the-workspace-owner-during",
+            "Explicitly waived by the workspace owner during final review.",
+        ));
         criterion.waived_by = Some(actor.id);
         criterion.updated_at_unix_ms = now;
         criterion
@@ -894,8 +899,10 @@ impl WorkspaceView {
             return;
         }
         let Some(attempt) = self.workspace_state.execution_attempt(attempt_id).cloned() else {
-            self.shape_coordination_error =
-                Some("This execution review is no longer available.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_principal.this-execution-review-is-no-longer-available",
+                "This execution review is no longer available.",
+            ));
             ctx.notify();
             return;
         };
@@ -909,8 +916,10 @@ impl WorkspaceView {
                         attempt_id,
                     )))
         {
-            self.shape_coordination_error =
-                Some("Only completed isolated changes can be reviewed.".into());
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_principal.only-completed-isolated-changes-can-be-reviewed",
+                "Only completed isolated changes can be reviewed.",
+            ));
             ctx.notify();
             return;
         }
@@ -926,9 +935,10 @@ impl WorkspaceView {
         if resolution == dragent_workspace_model::ExecutionReviewResolution::Integrated
             && review_root.is_none()
         {
-            self.shape_coordination_error = Some(
-                "The isolated review checkout is unavailable. It may already be resolved.".into(),
-            );
+            self.shape_coordination_error = Some(crate::i18n::translate(
+                "workspace.view_principal.the-isolated-review-checkout-is-unavailable-it-m",
+                "The isolated review checkout is unavailable. It may already be resolved.",
+            ));
             ctx.notify();
             return;
         }
@@ -985,10 +995,10 @@ impl WorkspaceView {
                                 .iter()
                                 .any(|fingerprint| fingerprint != &plan.candidate_fingerprint)
                             {
-                                return Err("Candidate changed after verification; request another review before integration.".into());
+                                return Err(crate::i18n::translate("workspace.view_principal.candidate-changed-after-verification-request-ano", "Candidate changed after verification; request another review before integration."));
                             }
                             let plan_json = serde_json::to_string(&plan).map_err(|error| {
-                                format!("Could not encode integration recovery plan: {error}")
+                                crate::i18n::translate_fmt("workspace.view_principal.could-not-encode-recovery-plan", "Could not encode integration recovery plan: {error}", &[("error", &error.to_string())])
                             })?;
                             dragent_persistence::begin_workspace_integration(
                                 &mut conn,
@@ -1018,12 +1028,12 @@ impl WorkspaceView {
                             )
                             .map_err(|error| error.to_string())?;
                             if claimed.is_none() {
-                                return Err("Another process is already reconciling this integration; it will resume from the durable intent.".into());
+                                return Err(crate::i18n::translate("workspace.view_principal.another-process-is-already-reconciling-this-inte", "Another process is already reconciling this integration; it will resume from the durable intent."));
                             }
                             if let Err(error) =
                                 crate::git_status::worktree::apply_agent_integration_plan(&plan)
                             {
-                                let reason = format!("Git integration stopped safely before canonical completion: {error}");
+                                let reason = crate::i18n::translate_fmt("workspace.view_principal.git-integration-stopped", "Git integration stopped safely before canonical completion: {error}", &[("error", &error.to_string())]);
                                 dragent_persistence::block_claimed_workspace_integration(
                                     &mut conn,
                                     attempt_id,
@@ -1031,9 +1041,7 @@ impl WorkspaceView {
                                     &reason,
                                 )
                                 .map_err(|block_error| {
-                                    format!(
-                                        "{reason}; could not record blocked state: {block_error}"
-                                    )
+                                    crate::i18n::translate_fmt("workspace.view_principal.could-not-record-blocked", "{reason}; could not record blocked state: {error}", &[("reason", reason.as_str()), ("error", &block_error.to_string())])
                                 })?;
                                 return Err(reason);
                             }
@@ -1044,7 +1052,7 @@ impl WorkspaceView {
                             )
                             .map_err(|error| error.to_string())?
                             {
-                                return Err("Integration ownership changed before acknowledgment; recovery will reconcile the durable intent.".into());
+                                return Err(crate::i18n::translate("workspace.view_principal.integration-ownership-changed-before-acknowledgm", "Integration ownership changed before acknowledgment; recovery will reconcile the durable intent."));
                             }
                             return Ok(());
                         }
@@ -1068,9 +1076,7 @@ impl WorkspaceView {
                         parked.launch_pending = false;
                         parked.launch_pending_since = None;
                         if let Err(error) = result {
-                            parked.record_principal_error(format!(
-                                "Could not resolve isolated changes: {error}"
-                            ));
+                            parked.record_principal_error(crate::i18n::translate_fmt("workspace.view_principal.could-not-resolve-isolated-changes", "Could not resolve isolated changes: {error}", &[("error", &error.to_string())]));
                         }
                     }
                     ctx.notify();
@@ -1084,7 +1090,7 @@ impl WorkspaceView {
                     }
                     Err(error) => {
                         view.shape_coordination_error =
-                            Some(format!("Could not resolve isolated changes: {error}"));
+                            Some(crate::i18n::translate_fmt("workspace.view_principal.could-not-resolve-isolated-changes", "Could not resolve isolated changes: {error}", &[("error", &error.to_string())]));
                     }
                 }
                 ctx.notify();
@@ -1198,7 +1204,7 @@ impl WorkspaceView {
                         view.principal_coordination_turns.remove(&work_item_id)
                     {
                         let result = if assistant_text.trim().is_empty() {
-                            Err("Principal coordination turn ended without a response".to_string())
+                            Err(crate::i18n::translate("workspace.view_principal.principal-coordination-turn-ended-without-a-resp", "Principal coordination turn ended without a response"))
                         } else {
                             super::coordination_principal::parse_coordination_response(
                                 assistant_text,
@@ -1321,10 +1327,7 @@ impl WorkspaceView {
         if controller.read(ctx, |c, _| c.turn_count())
             >= crate::agent::controller::MAX_SESSION_TURNS
         {
-            let _ = reply.send(Err(format!(
-                "Session limit reached ({} passes). Start a new work item to continue.",
-                crate::agent::controller::MAX_SESSION_TURNS
-            )));
+            let _ = reply.send(Err(crate::i18n::translate_fmt("workspace.view_principal.session-limit-reached", "Session limit reached ({passes} passes). Start a new work item to continue.", &[("passes", &crate::agent::controller::MAX_SESSION_TURNS.to_string())])));
             return;
         }
         // A pass still registered here was superseded (Stop / resubmit):

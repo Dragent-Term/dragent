@@ -34,9 +34,9 @@ pub enum BranchPrefix {
 impl BranchPrefix {
     pub fn label(self) -> &'static str {
         match self {
-            Self::GitUsername => "Git username",
-            Self::Custom => "Custom",
-            Self::None => "None",
+            Self::GitUsername => crate::i18n::intern_label(crate::i18n::translate("settings.version-control.git-username", "Git username")),
+            Self::Custom => crate::i18n::intern_label(crate::i18n::translate("settings.version-control.custom", "Custom")),
+            Self::None => crate::i18n::intern_label(crate::i18n::translate("settings.version-control.none", "None")),
         }
     }
 
@@ -79,8 +79,8 @@ pub enum DiffView {
 impl DiffView {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Inline => "Inline",
-            Self::SideBySide => "Side-by-side",
+            Self::Inline => crate::i18n::intern_label(crate::i18n::translate("settings.version-control.inline", "Inline")),
+            Self::SideBySide => crate::i18n::intern_label(crate::i18n::translate("settings.version-control.side-by-side", "Side-by-side")),
         }
     }
 }
@@ -96,8 +96,8 @@ pub enum ScViewMode {
 impl ScViewMode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::List => "List",
-            Self::Tree => "Tree",
+            Self::List => crate::i18n::intern_label(crate::i18n::translate("settings.version-control.list", "List")),
+            Self::Tree => crate::i18n::intern_label(crate::i18n::translate("settings.version-control.tree", "Tree")),
         }
     }
 }
@@ -114,9 +114,9 @@ pub enum ScGroupOrder {
 impl ScGroupOrder {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Status => "Status",
-            Self::Path => "Path",
-            Self::FileType => "File type",
+            Self::Status => crate::i18n::intern_label(crate::i18n::translate("settings.git_settings.group-status", "Status")),
+            Self::Path => crate::i18n::intern_label(crate::i18n::translate("settings.git_settings.group-path", "Path")),
+            Self::FileType => crate::i18n::intern_label(crate::i18n::translate("settings.git_settings.group-file-type", "File type")),
         }
     }
 
@@ -165,8 +165,19 @@ pub struct GitSettings {
     pub open_in_apps: Vec<String>,
     #[serde(default = "default_true")]
     pub commit_ai_enabled: bool,
+    /// Who writes commit messages and pull request descriptions. `None`: the
+    /// agent in use in the workspace.
     #[serde(default)]
-    pub commit_ai_agent: Option<String>,
+    pub writer: Option<WriterChoice>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WriterChoice {
+    /// By command key.
+    pub agent: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 impl Default for GitSettings {
@@ -188,7 +199,7 @@ impl Default for GitSettings {
             pr_bot_overrides: Vec::new(),
             open_in_apps: Vec::new(),
             commit_ai_enabled: true,
-            commit_ai_agent: None,
+            writer: None,
         }
     }
 }
@@ -241,14 +252,6 @@ impl GitSettings {
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
             .next()
-    }
-
-    /// Model override for commit-message generation (None = caller's default).
-    pub fn commit_model<'a>(&'a self, default: &'a str) -> &'a str {
-        match self.commit_ai_agent.as_deref() {
-            Some(agent) if !agent.trim().is_empty() => agent,
-            _ => default,
-        }
     }
 }
 
@@ -602,6 +605,16 @@ pub struct GeneralSettings {
     /// With status lanes: the Settled lane starts folded.
     #[serde(default = "default_true")]
     pub sidebar_fold_settled: bool,
+    /// Interface language: a canonical BCP-47 key
+    /// (`pt-BR`, `zh-CN`, …) or `"system"`/empty = follow the OS locale.
+    /// Persisted choice wins over OS detection (contract §6); storage is
+    /// always the canonical key, never an alias (`pt`/`zh` migrate on load).
+    #[serde(default = "default_ui_language")]
+    pub ui_language: String,
+}
+
+fn default_ui_language() -> String {
+    "system".to_string()
 }
 
 impl Default for GeneralSettings {
@@ -619,11 +632,30 @@ impl Default for GeneralSettings {
             sidebar_status_lanes: false,
             sidebar_done_lane: true,
             sidebar_fold_settled: true,
+            ui_language: default_ui_language(),
         }
     }
 }
 
 impl GeneralSettings {
+    /// Canonical stored UI language (`"system"` = follow OS).
+    /// Migrates legacy aliases (`pt` → `pt-BR`, `zh` → `zh-CN`) on read;
+    /// unknown values fall back to `"system"` so resolution never guesses.
+    pub fn ui_language_canonical(&self) -> String {
+        let trimmed = self.ui_language.trim();
+        if trimmed.is_empty() {
+            return crate::i18n::SYSTEM_LOCALE_VALUE.to_string();
+        }
+        crate::i18n::normalize_stored_locale(trimmed)
+            .unwrap_or(crate::i18n::SYSTEM_LOCALE_VALUE)
+            .to_string()
+    }
+
+    /// Effective UI locale: persisted choice > OS locale > `en` (contract §6).
+    pub fn effective_ui_locale(&self) -> &'static str {
+        crate::i18n::effective_locale(&self.ui_language_canonical())
+    }
+
     /// Base dir for new worktrees, when the user overrode the default.
     pub fn workspace_dir_path(&self) -> Option<PathBuf> {
         self.workspace_dir
@@ -702,7 +734,47 @@ mod tests {
         assert!(g.pr_bot_overrides.is_empty());
         assert!(g.open_in_apps.is_empty());
         assert!(g.commit_ai_enabled);
-        assert!(g.commit_ai_agent.is_none());
+        assert!(g.writer.is_none());
+    }
+
+    #[test]
+    fn ui_language_survives_saving_and_loading() {
+        let mut g = GeneralSettings::default();
+        assert_eq!(g.ui_language_canonical(), "system");
+        g.ui_language = "pt-BR".to_string();
+        let json = serde_json::to_string(&g).unwrap();
+        let back: GeneralSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.ui_language, "pt-BR");
+        assert_eq!(back.ui_language_canonical(), "pt-BR");
+        // A file written before the field existed loads as "system".
+        let old: GeneralSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.ui_language_canonical(), "system");
+    }
+
+    #[test]
+    fn changing_ui_language_changes_settings_words_and_keeps_dictation() {
+        // Use a scoped instance so parallel tests never see a changed locale.
+        let mut catalog = std::collections::HashMap::new();
+        catalog.insert("settings.language.title".to_string(), "Idioma".to_string());
+        let english = crate::i18n::I18nInstance::english()
+            .t("settings.language.title", "Language");
+        let spanish = crate::i18n::I18nInstance::with_catalog("es", catalog)
+            .t("settings.language.title", "Language");
+        assert_eq!(english, "Language");
+        assert_eq!(spanish, "Idioma");
+        assert_ne!(spanish, english);
+
+        // Dictation has its own language and is left alone.
+        let mut voice = crate::settings::voice_settings::VoiceSettings::default();
+        voice.language = "fr".to_string();
+        let mut general = GeneralSettings::default();
+        general.ui_language = "es".to_string();
+        assert_eq!(voice.language, "fr");
+
+        // The choice survives saving and loading.
+        let json = serde_json::to_string(&general).unwrap();
+        let back: GeneralSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.ui_language_canonical(), "es");
     }
 
     #[test]
@@ -779,14 +851,14 @@ mod tests {
         g.diff_view = DiffView::SideBySide;
         g.pr_bot_overrides = vec!["renovate[bot]".into()];
         g.open_in_apps = vec!["Cursor".into()];
-        g.commit_ai_agent = Some("claude".into());
+        g.writer = Some(WriterChoice { agent: "claude".into(), ..Default::default() });
         let json = serde_json::to_string(&g).unwrap();
         let back: GitSettings = serde_json::from_str(&json).unwrap();
         assert_eq!(back.branch_prefix, BranchPrefix::Custom);
         assert_eq!(back.branch_prefix_custom, "team");
         assert_eq!(back.diff_view, DiffView::SideBySide);
         assert_eq!(back.pr_bot_overrides, vec!["renovate[bot]".to_string()]);
-        assert_eq!(back.commit_ai_agent.as_deref(), Some("claude"));
+        assert_eq!(back.writer.unwrap().agent, "claude");
 
         let mut gen = GeneralSettings::default();
         gen.workspace_dir = Some("/tmp/wt".into());

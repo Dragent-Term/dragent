@@ -83,21 +83,42 @@ impl Token {
 /// offsets relative to `input`, so `span.slice(input)` always recovers the
 /// original text.
 pub fn lex(input: &str) -> Vec<Spanned<Token>> {
-    let mut tokens = Vec::new();
-    let bytes = input.as_bytes();
-    let len = bytes.len();
-    let mut i = 0usize;
+    tokens(input).collect()
+}
 
-    while i < len {
+/// The tokens of [`lex`], one at a time: reading only the first command of a
+/// long paste must not cost as much as reading all of it.
+pub fn tokens(input: &str) -> Tokens<'_> {
+    Tokens {
+        bytes: input.as_bytes(),
+        at: 0,
+    }
+}
+
+pub struct Tokens<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Iterator for Tokens<'_> {
+    type Item = Spanned<Token>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let bytes = self.bytes;
+        let len = bytes.len();
+        let mut i = self.at;
+        if i >= len {
+            return None;
+        }
         let start = i;
 
-        match bytes[i] {
+        let token = match bytes[i] {
             // ── Whitespace ────────────────────────────────────────────────────
             b' ' | b'\t' => {
                 while i < len && (bytes[i] == b' ' || bytes[i] == b'\t') {
                     i += 1;
                 }
-                tokens.push(Token::Whitespace.spanned(Span::new(start, i)));
+                Token::Whitespace
             }
 
             // ── Newlines ──────────────────────────────────────────────────────
@@ -106,7 +127,7 @@ pub fn lex(input: &str) -> Vec<Spanned<Token>> {
                 if bytes[start] == b'\r' && i < len && bytes[i] == b'\n' {
                     i += 1; // consume \r\n as a single Newline
                 }
-                tokens.push(Token::Newline.spanned(Span::new(start, i)));
+                Token::Newline
             }
 
             // ── Comments ──────────────────────────────────────────────────────
@@ -114,7 +135,7 @@ pub fn lex(input: &str) -> Vec<Spanned<Token>> {
                 while i < len && bytes[i] != b'\n' {
                     i += 1;
                 }
-                tokens.push(Token::Comment.spanned(Span::new(start, i)));
+                Token::Comment
             }
 
             // ── Pipe or logical OR ────────────────────────────────────────────
@@ -122,9 +143,9 @@ pub fn lex(input: &str) -> Vec<Spanned<Token>> {
                 i += 1;
                 if i < len && bytes[i] == b'|' {
                     i += 1;
-                    tokens.push(Token::LogicalOr.spanned(Span::new(start, i)));
+                    Token::LogicalOr
                 } else {
-                    tokens.push(Token::Pipe.spanned(Span::new(start, i)));
+                    Token::Pipe
                 }
             }
 
@@ -133,19 +154,19 @@ pub fn lex(input: &str) -> Vec<Spanned<Token>> {
                 i += 1;
                 if i < len && bytes[i] == b'&' {
                     i += 1;
-                    tokens.push(Token::LogicalAnd.spanned(Span::new(start, i)));
+                    Token::LogicalAnd
                 } else if i < len && bytes[i] == b'>' {
                     i += 1;
-                    tokens.push(Token::RedirectBoth.spanned(Span::new(start, i)));
+                    Token::RedirectBoth
                 } else {
-                    tokens.push(Token::Ampersand.spanned(Span::new(start, i)));
+                    Token::Ampersand
                 }
             }
 
             // ── Semicolon ─────────────────────────────────────────────────────
             b';' => {
                 i += 1;
-                tokens.push(Token::Semicolon.spanned(Span::new(start, i)));
+                Token::Semicolon
             }
 
             // ── Stdout redirect ───────────────────────────────────────────────
@@ -153,16 +174,16 @@ pub fn lex(input: &str) -> Vec<Spanned<Token>> {
                 i += 1;
                 if i < len && bytes[i] == b'>' {
                     i += 1;
-                    tokens.push(Token::RedirectAppend.spanned(Span::new(start, i)));
+                    Token::RedirectAppend
                 } else {
-                    tokens.push(Token::RedirectOut.spanned(Span::new(start, i)));
+                    Token::RedirectOut
                 }
             }
 
             // ── Stdin redirect ────────────────────────────────────────────────
             b'<' => {
                 i += 1;
-                tokens.push(Token::RedirectIn.spanned(Span::new(start, i)));
+                Token::RedirectIn
             }
 
             // ── Stderr redirect: 2> or 2>> ────────────────────────────────────
@@ -173,9 +194,9 @@ pub fn lex(input: &str) -> Vec<Spanned<Token>> {
                 i += 2;
                 if i < len && bytes[i] == b'>' {
                     i += 1;
-                    tokens.push(Token::RedirectErrAppend.spanned(Span::new(start, i)));
+                    Token::RedirectErrAppend
                 } else {
-                    tokens.push(Token::RedirectErr.spanned(Span::new(start, i)));
+                    Token::RedirectErr
                 }
             }
 
@@ -191,7 +212,7 @@ pub fn lex(input: &str) -> Vec<Spanned<Token>> {
                 if i < len {
                     i += 1; // consume closing quote
                 }
-                tokens.push(Token::SingleQuoted.spanned(Span::new(start, i)));
+                Token::SingleQuoted
             }
 
             // ── Double-quoted string ──────────────────────────────────────────
@@ -206,7 +227,7 @@ pub fn lex(input: &str) -> Vec<Spanned<Token>> {
                 if i < len {
                     i += 1;
                 }
-                tokens.push(Token::DoubleQuoted.spanned(Span::new(start, i)));
+                Token::DoubleQuoted
             }
 
             // ── Backtick-quoted string ────────────────────────────────────────
@@ -221,29 +242,29 @@ pub fn lex(input: &str) -> Vec<Spanned<Token>> {
                 if i < len {
                     i += 1;
                 }
-                tokens.push(Token::BacktickQuoted.spanned(Span::new(start, i)));
+                Token::BacktickQuoted
             }
 
             // ── Command substitution $( ───────────────────────────────────────
             b'$' if i + 1 < len && bytes[i + 1] == b'(' => {
                 i += 2;
-                tokens.push(Token::CommandSubstOpen.spanned(Span::new(start, i)));
+                Token::CommandSubstOpen
             }
 
             // ── Parentheses ───────────────────────────────────────────────────
             b'(' => {
                 i += 1;
-                tokens.push(Token::OpenParen.spanned(Span::new(start, i)));
+                Token::OpenParen
             }
             b')' => {
                 i += 1;
-                tokens.push(Token::CloseParen.spanned(Span::new(start, i)));
+                Token::CloseParen
             }
 
             // ── Line continuation: backslash + newline ────────────────────────
             b'\\' if i + 1 < len && bytes[i + 1] == b'\n' => {
                 i += 2;
-                tokens.push(Token::Whitespace.spanned(Span::new(start, i)));
+                Token::Whitespace
             }
 
             // ── Bare word ─────────────────────────────────────────────────────
@@ -262,12 +283,12 @@ pub fn lex(input: &str) -> Vec<Spanned<Token>> {
                         _ => i += 1,
                     }
                 }
-                tokens.push(Token::Bare.spanned(Span::new(start, i)));
+                Token::Bare
             }
-        }
+        };
+        self.at = i;
+        Some(token.spanned(Span::new(start, i)))
     }
-
-    tokens
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────────

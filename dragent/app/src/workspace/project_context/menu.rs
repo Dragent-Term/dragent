@@ -46,7 +46,7 @@ pub(crate) fn render_project_context_menu(
                 },
             ),
             item(
-                "Terminal",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.render_picker.terminal", "Terminal")),
                 AppIcon::Terminal,
                 false,
                 WorkspaceAction::OpenProjectInTerminal {
@@ -54,7 +54,7 @@ pub(crate) fn render_project_context_menu(
                 },
             ),
             item(
-                "Copy path",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.panel_tabs.copy-path", "Copy path")),
                 AppIcon::Copy,
                 false,
                 WorkspaceAction::CopyProjectPath {
@@ -64,7 +64,7 @@ pub(crate) fn render_project_context_menu(
         ],
         vec![if dev_running {
             item(
-                "Stop dev",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.stop-dev", "Stop dev")),
                 AppIcon::Square,
                 false,
                 WorkspaceAction::StopProjectDev {
@@ -73,7 +73,7 @@ pub(crate) fn render_project_context_menu(
             )
         } else {
             item(
-                "Start dev",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.start-dev", "Start dev")),
                 AppIcon::Play,
                 false,
                 WorkspaceAction::StartProjectDev {
@@ -84,9 +84,9 @@ pub(crate) fn render_project_context_menu(
         vec![
             item(
                 if pinned {
-                    "Unpin project"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.unpin-project", "Unpin project"))
                 } else {
-                    "Pin project"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.pin-project", "Pin project"))
                 },
                 if pinned {
                     AppIcon::PinFilled
@@ -99,7 +99,7 @@ pub(crate) fn render_project_context_menu(
                 },
             ),
             item(
-                "Edit project…",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.edit-project-ellipsis", "Edit project…")),
                 AppIcon::Edit,
                 false,
                 WorkspaceAction::EditProject {
@@ -107,7 +107,7 @@ pub(crate) fn render_project_context_menu(
                 },
             ),
             item(
-                "New group",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.new-group", "New group")),
                 AppIcon::Plus,
                 false,
                 WorkspaceAction::NewProjectGroup {
@@ -115,7 +115,7 @@ pub(crate) fn render_project_context_menu(
                 },
             ),
             item(
-                "Import untracked worktrees",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.import-untracked-worktrees", "Import untracked worktrees")),
                 AppIcon::GitBranch,
                 false,
                 WorkspaceAction::ImportProjectWorktrees {
@@ -125,7 +125,7 @@ pub(crate) fn render_project_context_menu(
         ],
         vec![
             item(
-                "Project settings…",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.project-settings", "Project settings…")),
                 AppIcon::Sliders,
                 false,
                 WorkspaceAction::OpenProjectSettings {
@@ -133,7 +133,7 @@ pub(crate) fn render_project_context_menu(
                 },
             ),
             item(
-                "Change project icon",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.change-project-icon", "Change project icon")),
                 AppIcon::Palette,
                 false,
                 WorkspaceAction::OpenProjectSettings {
@@ -143,7 +143,7 @@ pub(crate) fn render_project_context_menu(
         ],
         vec![
             item(
-                "Hide from sidebar",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.hide-from-sidebar", "Hide from sidebar")),
                 AppIcon::EyeOff,
                 false,
                 WorkspaceAction::HideProjectFromSidebar {
@@ -151,7 +151,7 @@ pub(crate) fn render_project_context_menu(
                 },
             ),
             item(
-                "Archive all workspaces…",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.archive-all-workspaces", "Archive all workspaces…")),
                 AppIcon::Layers,
                 true,
                 WorkspaceAction::RequestArchiveProject {
@@ -159,7 +159,7 @@ pub(crate) fn render_project_context_menu(
                 },
             ),
             item(
-                "Delete project…",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.delete-project", "Delete project…")),
                 AppIcon::Trash,
                 true,
                 WorkspaceAction::RequestDeleteProject {
@@ -171,7 +171,7 @@ pub(crate) fn render_project_context_menu(
     // Hidden folders can be brought back from here.
     for name in hidden_groups {
         groups[2].push(item(
-            &format!("Show folder {name}"),
+            &crate::i18n::translate_fmt("workspace.project_context.show-folder-name", "Show folder {name}", &[("name", name.as_str())]),
             AppIcon::Eye,
             false,
             WorkspaceAction::ShowWorkspaceGroup {
@@ -186,7 +186,7 @@ pub(crate) fn render_project_context_menu(
     if dev_running {
         if dev_url.is_some() {
             run_view.push(item(
-                "Open dev server",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.open-dev-server", "Open dev server")),
                 AppIcon::ExternalLink,
                 false,
                 WorkspaceAction::OpenDevServer {
@@ -196,7 +196,7 @@ pub(crate) fn render_project_context_menu(
         }
     }
     run_view.push(item(
-        "Open in Kanban",
+        crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.open-in-kanban", "Open in Kanban")),
         AppIcon::TaskList,
         false,
         WorkspaceAction::OpenProjectKanban {
@@ -210,7 +210,7 @@ pub(crate) fn render_project_context_menu(
     if let Some(config) = super::super::workspace_setup::effective_config_peek(root).flatten() {
         for action in config.actions.iter().filter(|action| !action.removed) {
             run_view.push(item(
-                &format!("Run action: {}", action.name),
+                &crate::i18n::translate_fmt("workspace.project_context.run-action-name", "Run action: {name}", &[("name", action.name.as_str())]),
                 AppIcon::Play,
                 false,
                 WorkspaceAction::RunProjectAction {
@@ -231,33 +231,33 @@ pub(crate) fn render_project_context_menu(
         let mut machine_group = match machine.status {
             MachineStatus::Connected | MachineStatus::Connecting | MachineStatus::Reconnecting => {
                 vec![item(
-                    "Disconnect",
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.disconnect", "Disconnect")),
                     AppIcon::Power,
                     false,
                     WorkspaceAction::Remote(RemoteAction::Disconnect(id)),
                 )]
             }
             MachineStatus::Error => vec![item(
-                "Try again",
+                &crate::i18n::translate("reviews.empty.retry", "Try again"),
                 AppIcon::RefreshCw,
                 false,
                 WorkspaceAction::Remote(RemoteAction::Connect(id)),
             )],
             MachineStatus::Idle => vec![item(
-                "Connect",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.connect", "Connect")),
                 AppIcon::Plug,
                 false,
                 WorkspaceAction::Remote(RemoteAction::Connect(id)),
             )],
         };
         machine_group.push(item(
-            "Manage machine…",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.manage-machine", "Manage machine…")),
             AppIcon::Sliders,
             false,
             WorkspaceAction::Remote(RemoteAction::Manage(machine.machine_id.clone())),
         ));
         machine_group.push(item(
-            "Open plain SSH terminal",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.project_context.open-plain-ssh-terminal", "Open plain SSH terminal")),
             AppIcon::Terminal,
             false,
             WorkspaceAction::Remote(RemoteAction::PlainSshFor(machine.machine_id.clone())),

@@ -18,10 +18,10 @@ impl SettingsView {
                 let ui = self.ui_font;
                 let theme = self.theme();
                 let input =
-                    |placeholder: &'static str, key: &'static str, ctx: &mut ViewContext<Self>| {
+                    |placeholder: String, key: &'static str, ctx: &mut ViewContext<Self>| {
                         ctx.add_typed_action_view(move |inner| {
                             InputEditor::new(
-                                placeholder,
+                                &placeholder,
                                 ui,
                                 crate::theme::type_scale::body(),
                                 theme.main_text(),
@@ -33,12 +33,25 @@ impl SettingsView {
                             )
                         })
                     };
-                let name_editor = input("my-skill", "skill_name", ctx);
-                let description_editor =
-                    input("When should this skill be used?", "skill_description", ctx);
+                let name_editor = input(
+                    crate::i18n::translate("settings.skills-actions.name-placeholder", "my-skill"),
+                    "skill_name",
+                    ctx,
+                );
+                let description_editor = input(
+                    crate::i18n::translate(
+                        "settings.skills-actions.description-placeholder",
+                        "When should this skill be used?",
+                    ),
+                    "skill_description",
+                    ctx,
+                );
                 let body_editor = ctx.add_typed_action_view(move |inner| {
                     InputEditor::new_secure(
-                        "Add skill instructions…",
+                        &crate::i18n::translate(
+                            "settings.skills-actions.body-placeholder",
+                            "Add skill instructions…",
+                        ),
                         ui,
                         crate::theme::type_scale::body(),
                         theme.main_text(),
@@ -98,9 +111,10 @@ impl SettingsView {
                         draft.disable_model_invocation,
                     ) {
                         Ok(path) => {
-                            self.status_message = Some(format!(
-                                "Installed {}. Agents already running elsewhere need a restart to see it.",
-                                path.display()
+                            self.status_message = Some(crate::i18n::translate_fmt(
+                                "settings.skills-actions.installed-restart",
+                                "Installed {path}. Agents already running elsewhere need a restart to see it.",
+                                &[("path", &path.display().to_string())],
                             ));
                             self.skill_draft = None;
                         }
@@ -148,10 +162,16 @@ impl SettingsView {
                     if let Some(directory) = path.parent() {
                         self.status_message = Some(
                             match crate::agent::skill_discovery::trash_skill_directory(directory) {
-                                Ok(destination) => {
-                                    format!("Moved skill to Trash: {}", destination.display())
-                                }
-                                Err(error) => format!("Could not delete skill: {error}"),
+                                Ok(destination) => crate::i18n::translate_fmt(
+                                    "settings.skills-actions.moved-to-trash",
+                                    "Moved skill to Trash: {path}",
+                                    &[("path", &destination.display().to_string())],
+                                ),
+                                Err(error) => crate::i18n::translate_fmt(
+                                    "settings.skills-actions.could-not-delete-skill-error",
+                                    "Could not delete skill: {error}",
+                                    &[("error", &error.to_string())],
+                                ),
                             },
                         );
                     }

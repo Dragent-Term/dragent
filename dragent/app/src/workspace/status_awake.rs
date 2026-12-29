@@ -47,18 +47,18 @@ fn warm(theme: &Theme, alpha: u8) -> ColorU {
 pub(crate) fn remaining(seconds: u64) -> String {
     let minutes = seconds.div_ceil(60);
     match (minutes / 60, minutes % 60) {
-        (0, 0) => "<1m".into(),
-        (0, m) => format!("{m}m"),
-        (h, 0) => format!("{h}h"),
-        (h, m) => format!("{h}h {m}m"),
+        (0, 0) => crate::i18n::translate("workspace.status_awake.less-than-minute", "<1m"),
+        (0, m) => crate::i18n::translate_fmt("workspace.status_awake.minutes-short", "{minutes}m", &[("minutes", &m.to_string())]),
+        (h, 0) => crate::i18n::translate_fmt("workspace.status_awake.hours-short", "{hours}h", &[("hours", &h.to_string())]),
+        (h, m) => crate::i18n::translate_fmt("workspace.status_awake.hours-minutes-short", "{hours}h {minutes}m", &[("hours", &h.to_string()), ("minutes", &m.to_string())]),
     }
 }
 
 /// The words beside the icon in the bar: only when there's a reason to say.
 fn badge(status: AwakeStatus) -> Option<String> {
     match status {
-        AwakeStatus::ForAgents(1) => Some("1 working".into()),
-        AwakeStatus::ForAgents(n) => Some(format!("{n} working")),
+        AwakeStatus::ForAgents(1) => Some(crate::i18n::translate("workspace.status_awake.working-one", "1 working").into()),
+        AwakeStatus::ForAgents(n) => Some(crate::i18n::translate_fmt("workspace.status_awake.working-other", "{count} working", &[("count", &n.to_string())])),
         AwakeStatus::ForTime(left) => Some(remaining(left)),
         _ => None,
     }
@@ -67,25 +67,25 @@ fn badge(status: AwakeStatus) -> Option<String> {
 /// The popover's one-line status under its title.
 fn headline(status: AwakeStatus, supported: bool) -> String {
     if !supported {
-        return "This computer gives Dragent no way to stay awake.".into();
+        return crate::i18n::translate("workspace.status_awake.this-computer-gives-dragent-no-way-to-stay-awake", "This computer gives Dragent no way to stay awake.").into();
     }
     match status {
-        AwakeStatus::MaySleep => "Your computer sleeps as usual.".into(),
-        AwakeStatus::Watching => "Stays awake as soon as an agent starts working.".into(),
-        AwakeStatus::ForAgents(1) => "Awake while 1 agent works.".into(),
-        AwakeStatus::ForAgents(n) => format!("Awake while {n} agents work."),
-        AwakeStatus::ForTime(left) => format!("Awake for another {}.", remaining(left)),
-        AwakeStatus::Always => "Awake until you change it.".into(),
+        AwakeStatus::MaySleep => crate::i18n::translate("workspace.status_awake.your-computer-sleeps-as-usual", "Your computer sleeps as usual.").into(),
+        AwakeStatus::Watching => crate::i18n::translate("workspace.status_awake.stays-awake-as-soon-as-an-agent-starts-working", "Stays awake as soon as an agent starts working.").into(),
+        AwakeStatus::ForAgents(1) => crate::i18n::translate("workspace.status_awake.awake-while-one", "Awake while 1 agent works.").into(),
+        AwakeStatus::ForAgents(n) => crate::i18n::translate_fmt("workspace.status_awake.awake-while-other", "Awake while {count} agents work.", &[("count", &n.to_string())]),
+        AwakeStatus::ForTime(left) => crate::i18n::translate_fmt("workspace.status_awake.awake-for-another", "Awake for another {remaining}.", &[("remaining", &remaining(left))]),
+        AwakeStatus::Always => crate::i18n::translate("workspace.status_awake.awake-until-you-change-it", "Awake until you change it.").into(),
     }
 }
 
 fn tooltip(status: AwakeStatus) -> String {
     match status {
-        AwakeStatus::MaySleep => "Stay awake: off".into(),
-        AwakeStatus::Watching => "Stay awake: while agents work (none working)".into(),
-        AwakeStatus::ForAgents(_) => "Staying awake while agents work".into(),
-        AwakeStatus::ForTime(left) => format!("Staying awake for {}", remaining(left)),
-        AwakeStatus::Always => "Staying awake".into(),
+        AwakeStatus::MaySleep => crate::i18n::translate("workspace.status_awake.stay-awake-off", "Stay awake: off").into(),
+        AwakeStatus::Watching => crate::i18n::translate("workspace.status_awake.stay-awake-while-agents-work-none-working", "Stay awake: while agents work (none working)").into(),
+        AwakeStatus::ForAgents(_) => crate::i18n::translate("workspace.status_awake.staying-awake-while-agents-work", "Staying awake while agents work").into(),
+        AwakeStatus::ForTime(left) => crate::i18n::translate_fmt("workspace.status_awake.staying-awake-for", "Staying awake for {remaining}", &[("remaining", &remaining(left))]),
+        AwakeStatus::Always => crate::i18n::translate("workspace.status_awake.staying-awake", "Staying awake").into(),
     }
 }
 
@@ -175,43 +175,45 @@ struct Option_ {
     tag: Option<&'static str>,
 }
 
-const OPTIONS: [Option_; 5] = [
+fn options() -> [Option_; 5] {
+    [
     Option_ {
         choice: AwakeChoice::WhileAgentsWork,
         icon: AppIcon::AwakeSun,
-        title: "While agents work",
-        about: "Awake only while an agent or automation is busy",
-        tag: Some("Best"),
+        title: crate::i18n::intern_label(crate::i18n::translate("workspace.status_awake.while-agents-work", "While agents work")),
+        about: crate::i18n::intern_label(crate::i18n::translate("workspace.status_awake.while-busy", "Awake only while an agent or automation is busy")),
+        tag: Some(crate::i18n::intern_label(crate::i18n::translate("workspace.status_awake.best", "Best"))),
     },
     Option_ {
         choice: AwakeChoice::ForHours(1),
         icon: AppIcon::Clock,
-        title: "For 1 hour",
-        about: "Then it sleeps as usual",
+        title: crate::i18n::intern_label(crate::i18n::translate("workspace.status_awake.for-1-hour", "For 1 hour")),
+        about: crate::i18n::intern_label(crate::i18n::translate("workspace.status_awake.then-sleeps", "Then it sleeps as usual")),
         tag: None,
     },
     Option_ {
         choice: AwakeChoice::ForHours(4),
         icon: AppIcon::Clock,
-        title: "For 4 hours",
-        about: "Then it sleeps as usual",
+        title: crate::i18n::intern_label(crate::i18n::translate("workspace.status_awake.for-4-hours", "For 4 hours")),
+        about: crate::i18n::intern_label(crate::i18n::translate("workspace.status_awake.then-sleeps", "Then it sleeps as usual")),
         tag: None,
     },
     Option_ {
         choice: AwakeChoice::Always,
         icon: AppIcon::AwakeSun,
-        title: "Always",
-        about: "Until you change it",
+        title: crate::i18n::intern_label(crate::i18n::translate("workspace.status_awake.always", "Always")),
+        about: crate::i18n::intern_label(crate::i18n::translate("workspace.status_awake.until-changed", "Until you change it")),
         tag: None,
     },
     Option_ {
         choice: AwakeChoice::Sleep,
         icon: AppIcon::SleepMoon,
-        title: "Sleep as usual",
-        about: "Your computer's own settings",
+        title: crate::i18n::intern_label(crate::i18n::translate("workspace.status_awake.sleep-as-usual", "Sleep as usual")),
+        about: crate::i18n::intern_label(crate::i18n::translate("workspace.status_awake.system-settings", "Your computer's own settings")),
         tag: None,
     },
-];
+    ]
+}
 
 /// Which row is in use: a timed hold ticks the row nearest what's left.
 fn in_use(current: AwakeChoice, status: AwakeStatus, option: AwakeChoice) -> bool {
@@ -284,7 +286,7 @@ pub(crate) fn awake_menu_overlay(
                     .with_spacing(2.0)
                     .with_child(
                         Text::new(
-                            "Stay awake".to_string(),
+                            crate::i18n::translate("workspace.status_awake.stay-awake", "Stay awake").to_string(),
                             font,
                             crate::theme::type_scale::large(),
                         )
@@ -319,7 +321,7 @@ pub(crate) fn awake_menu_overlay(
     let mut list = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(2.0);
-    for option in OPTIONS {
+    for option in options() {
         let selected = in_use(current, status, option.choice);
         let choice = option.choice;
         let key = format!("status_awake_option_{:?}", option.choice);
@@ -413,7 +415,7 @@ pub(crate) fn awake_menu_overlay(
 
     let footer = Container::new(
         Text::new(
-            "The screen can still dim and sleep. Quitting Dragent lets the computer sleep again."
+            crate::i18n::translate("workspace.status_awake.the-screen-can-still-dim-and-sleep-quitting-drag", "The screen can still dim and sleep. Quitting Dragent lets the computer sleep again.")
                 .to_string(),
             font,
             crate::theme::type_scale::caption(),
@@ -443,7 +445,7 @@ pub(crate) fn awake_menu_overlay(
         .finish();
     let menu = ConstrainedBox::new(
         Container::new(body)
-            .with_background_color(theme.surface_1())
+            .with_background_color(theme.float_surface())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
             .with_drop_shadow(DropShadow {

@@ -259,6 +259,20 @@ pub fn configure_std_shell_command(cmd: &mut std::process::Command, shell: &str)
     }
 }
 
+/// `path` with the folder agents' own installers put them in at its end.
+/// Some of those only ask the person to add it to their shell's profile.
+/// `None`: it is there already, or there is no such folder.
+#[cfg(not(windows))]
+fn with_own_bin(path: &std::ffi::OsStr, home: &std::path::Path) -> Option<std::ffi::OsString> {
+    let own = home.join(".local/bin");
+    let mut dirs: Vec<_> = std::env::split_paths(path).collect();
+    if dirs.contains(&own) || !own.is_dir() {
+        return None;
+    }
+    dirs.push(own);
+    std::env::join_paths(dirs).ok()
+}
+
 /// Whether to ask Claude Code for its full-screen renderer. Claude otherwise
 /// picks between that and an inline one per version and account, and inline
 /// it paints inside a command block instead of taking over the pane the way
@@ -338,6 +352,12 @@ fn apply_shell_environment(cmd: &mut CommandBuilder, shell: &str) {
     if needs_login_environment_patch() {
         for (key, value) in login_environment_for_shell(shell) {
             cmd.env(key, value);
+        }
+    }
+    #[cfg(not(windows))]
+    if let (Some(path), Some(home)) = (cmd.get_env("PATH").map(|path| path.to_os_string()), std::env::var_os("HOME")) {
+        if let Some(path) = with_own_bin(&path, std::path::Path::new(&home)) {
+            cmd.env("PATH", path);
         }
     }
 }
@@ -480,6 +500,20 @@ fn macos_user_shell() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn agents_from_their_own_installers_are_found_in_a_terminal() {
+        let home = std::env::temp_dir().join(format!("dragent-own-bin-{}", std::process::id()));
+        let usual = std::ffi::OsStr::new("/usr/bin:/bin");
+        assert_eq!(with_own_bin(usual, &home), None, "no such folder");
+        let own = home.join(".local/bin");
+        std::fs::create_dir_all(&own).unwrap();
+        let path = with_own_bin(usual, &home).unwrap();
+        assert_eq!(path.to_str().unwrap(), format!("/usr/bin:/bin:{}", own.display()));
+        assert_eq!(with_own_bin(&path, &home), None);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn detects_shell_families() {

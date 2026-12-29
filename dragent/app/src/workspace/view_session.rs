@@ -159,8 +159,14 @@ impl WorkspaceView {
         self.tabs.push(PaneTab {
             id: tab_id,
             surface_id,
-            title: "Shared session".to_string(),
-            custom_label: Some("Shared".to_string()),
+            title: crate::i18n::translate(
+                "workspace.view_session.shared-session",
+                "Shared session",
+            ),
+            custom_label: Some(crate::i18n::translate(
+                "workspace.view_session.shared",
+                "Shared",
+            )),
             color: None,
             work_item_id: Some(WorkItemId::new()),
             project_root: None,
@@ -171,7 +177,7 @@ impl WorkspaceView {
         self.active_tab_id = tab_id;
         let sm = SessionManager::handle(ctx);
         ctx.update_model(&sm, |m, mctx| {
-            if let Err(e) = m.start_viewer(mctx, &session, &secret, "Viewer") {
+            if let Err(e) = m.start_viewer(mctx, &session, &secret, &crate::i18n::translate("workspace.view_session.viewer", "Viewer")) {
                 log::warn!("[share] bad join credentials: {e}");
             }
             // Pump mirror input → host for the life of the session.
@@ -253,6 +259,7 @@ impl WorkspaceView {
             self.settings_project_root = self.active_project_root();
         }
         self.settings_open = true;
+        ctx.update_view(&self.settings_view, |page, ctx| page.take_switched_agents(ctx));
         #[cfg(not(target_family = "wasm"))]
         ctx.update_view(&self.settings_view, |view, ctx| {
             if view.section == crate::settings::SettingsSection::ComputerUse {
@@ -313,7 +320,8 @@ impl WorkspaceView {
         for terminal in parked {
             ctx.update_view(&terminal, |tv, tctx| tv.sync_editor_settings(tctx));
         }
-        if let Some(terminal) = self.prompt_install_terminal.clone() {
+        let hidden: Vec<_> = self.installs.terminals().cloned().collect();
+        for terminal in self.prompt_install_terminal.clone().into_iter().chain(hidden) {
             ctx.update_view(&terminal, |tv, tctx| tv.sync_editor_settings(tctx));
         }
         let font_cache = ctx.get_singleton_model_handle::<FontCache>();
@@ -420,7 +428,10 @@ impl WorkspaceView {
             id: tab_id,
             surface_id,
             title,
-            custom_label: Some("Agent".to_string()),
+            custom_label: Some(crate::i18n::translate(
+                "workspace.action_menus.agent",
+                "Agent",
+            )),
             color: None,
             work_item_id: Some(WorkItemId::new()),
             project_root: Some(project_root),

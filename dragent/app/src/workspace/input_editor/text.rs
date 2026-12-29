@@ -40,13 +40,13 @@ use warpui_core::units::IntoPixels;
 
 use dragent_document::{
     capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow,
+    TextStore,
 };
 use dragent_editor::{
-    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldParser, FoldRegion,
+    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldRegion,
     FoldState, Language, LineChangeKind, ResolvedDiagnostic,
 };
 
-use super::LargeSourceLineIndex;
 
 use crate::console::command_intel::{diagnostic_cols_on_line, diagnostics_for};
 use crate::console::input_bar::{
@@ -184,53 +184,6 @@ pub(crate) fn multiline_render_range(
     )
 }
 
-/// Byte offset of a character index. O(index) scan without allocating —
-/// used by the in-place String edit paths so a keystroke never rebuilds the
-/// whole buffer as a `Vec<char>`.
-pub(crate) fn byte_index_for_char(text: &str, char_index: usize) -> usize {
-    text.char_indices()
-        .nth(char_index)
-        .map_or(text.len(), |(byte, _)| byte)
-}
-
-pub(crate) fn physical_line_for_char(text: &str, char_index: usize) -> usize {
-    text.chars()
-        .take(char_index)
-        .filter(|character| *character == '\n')
-        .count()
-}
-
-pub(crate) fn lexical_line_start_states_after_edit(
-    language: Language,
-    source: &str,
-    previous: Option<&[dragent_editor::HighlightState]>,
-    dirty_line: usize,
-    force_full: bool,
-) -> Vec<dragent_editor::HighlightState> {
-    let physical_line_count = source.bytes().filter(|byte| *byte == b'\n').count() + 1;
-    let Some(previous) = previous.filter(|states| {
-        !force_full && states.len() == physical_line_count && dirty_line < states.len()
-    }) else {
-        return dragent_editor::LexicalHighlighter::line_start_states(language, source);
-    };
-
-    let mut states = previous.to_vec();
-    let mut state = states[dirty_line];
-    for (line_index, line) in source.split('\n').enumerate().skip(dirty_line) {
-        states[line_index] = state;
-        let old_next = states.get(line_index + 1).copied();
-        let _ = dragent_editor::LexicalHighlighter::highlight_line_with_state(
-            language, &line, &mut state,
-        );
-        // Once the outgoing state rejoins the old snapshot, all unchanged
-        // following lines necessarily retain their cached start state.
-        if old_next == Some(state) {
-            break;
-        }
-    }
-    states
-}
-
 pub(crate) fn source_content_x(
     pointer_x: f32,
     viewport_x: f32,
@@ -250,12 +203,6 @@ pub(crate) fn bounded_large_source_line(line: &str) -> &str {
         end -= 1;
     }
     &line[..end]
-}
-
-pub(crate) fn large_source_layout_char_extent(index: &LargeSourceLineIndex) -> usize {
-    index
-        .longest_line_chars
-        .min(LARGE_SOURCE_MAX_SHAPED_LINE_BYTES)
 }
 
 pub(crate) fn identifier_range_in_line(

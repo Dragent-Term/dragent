@@ -226,7 +226,7 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
         project_root: Option<PathBuf>,
     ) -> PaneTab {
-        let cwd = project_root.clone().unwrap_or_else(default_pane_cwd);
+        let cwd = self.agent_tab_folder(project_root.as_deref());
         self.build_host_tab(
             ctx,
             Some("Dragent".to_string()),
@@ -327,7 +327,7 @@ impl WorkspaceView {
         };
         let terminal_handle = match &pane {
             WorkspacePane::Terminal(handle) => Some(handle.clone()),
-            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) => None,
+            WorkspacePane::Settings(_) | WorkspacePane::Browser(_) | WorkspacePane::Chat(_) => None,
         };
 
         let anchor = if is_remote {
@@ -753,7 +753,7 @@ impl WorkspaceView {
             log::warn!("[host-tab] cannot restart {} for the new theme", plan.name);
             return;
         };
-        let notice = format!("Restarting {} for the new theme…", plan.name);
+        let notice = crate::i18n::translate_fmt("workspace.host_tabs.restarting-for-theme", "Restarting {name} for the new theme…", &[("name", plan.name.as_str())]);
         let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) else {
             return;
         };
@@ -794,6 +794,7 @@ impl WorkspaceView {
     /// Close one host session after its tab is gone: detach the slot and
     /// dispose the daemon PTY. Quit never calls this — sessions survive it.
     pub(crate) fn close_host_tab_session(&mut self, tab_id: usize) {
+        super::chat_tabs::close(self.workspace_view_id, tab_id);
         let Some(owned) = self.host_owned_tabs.remove(&tab_id) else {
             return;
         };
@@ -813,7 +814,7 @@ impl WorkspaceView {
         crate::bg::detach(move || {
             let Ok(client) = bound_client.map(Ok).unwrap_or_else(|| {
                 if remote_host.is_some() {
-                    Err("Remote session has no connected host authority".into())
+                    Err(crate::i18n::translate("workspace.host_tabs.remote-session-has-no-connected-host-authority", "Remote session has no connected host authority").into())
                 } else {
                     dragent_host::HostClient::ensure_host()
                 }
@@ -851,7 +852,7 @@ impl WorkspaceView {
             let pane = reattach.pane.clone();
             ctx.update_view(&pane, |view, ctx| {
                 view.set_host_notice(
-                    Some("Reconnecting to the original terminal session…".into()),
+                    Some(crate::i18n::translate("workspace.host_tabs.reconnecting-to-the-original-terminal-session", "Reconnecting to the original terminal session…").into()),
                     ctx,
                 );
                 if let Some(machine_id) = &machine_id {
@@ -971,7 +972,7 @@ impl WorkspaceView {
                             if attempt < UPDATE_WAIT_ATTEMPTS
                                 || dragent_host::pty_supervisor::update_predecessor_running(&binding.session_id)
                             {
-                                return Err("Waiting for the updated terminal service".into());
+                                return Err(crate::i18n::translate("workspace.host_tabs.waiting-for-the-updated-terminal-service", "Waiting for the updated terminal service").into());
                             }
                             log::warn!("[host-tab] updated terminal service not ready; recovering anyway tab={tab_id}");
                         }
@@ -1070,9 +1071,9 @@ impl WorkspaceView {
                                 // A reboot left no process: a new one is resuming
                                 // the pane's recorded conversation.
                                 let notice = if resumed {
-                                    format!("Resuming {}…", view.host_recovery_plan(&pane, ctx).name)
+                                    crate::i18n::translate_fmt("workspace.host_tabs.resuming", "Resuming {name}…", &[("name", view.host_recovery_plan(&pane, ctx).name.as_str())])
                                 } else {
-                                    "Restoring terminal state…".to_string()
+                                    crate::i18n::translate("workspace.host_tabs.restoring-terminal-state", "Restoring terminal state…").to_string()
                                 };
                                 ctx.update_view(&pane, |tv, tctx| tv.set_host_notice(Some(notice), tctx));
                             }
@@ -1215,15 +1216,9 @@ impl WorkspaceView {
     ) -> String {
         let plan = self.host_recovery_plan(pane, app);
         match plan.agent {
-            Some(AgentResume::Unsupported) => format!(
-                "{} can't resume a previous conversation after its process is lost. Start a new session to continue.",
-                plan.name
-            ),
-            Some(AgentResume::Supported) if plan.resume.is_none() => format!(
-                "No resumable {} conversation was recorded for this pane.",
-                plan.name
-            ),
-            _ => "Session unavailable: its original process has ended.".to_string(),
+            Some(AgentResume::Unsupported) => crate::i18n::translate_fmt("workspace.host_tabs.cant-resume", "{name} can't resume a previous conversation after its process is lost. Start a new session to continue.", &[("name", plan.name.as_str())]),
+            Some(AgentResume::Supported) if plan.resume.is_none() => crate::i18n::translate_fmt("workspace.host_tabs.no-resumable", "No resumable {name} conversation was recorded for this pane.", &[("name", plan.name.as_str())]),
+            _ => crate::i18n::translate("workspace.host_tabs.session-unavailable-its-original-process-has-end", "Session unavailable: its original process has ended.").to_string(),
         }
     }
 

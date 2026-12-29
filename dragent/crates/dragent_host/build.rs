@@ -51,8 +51,8 @@ fn main() {
         let skill_md = dir.join("SKILL.md");
         writeln!(
             code,
-            "    BundledSkill {{ name: {name:?}, content: include_str!({:?}), files: &[",
-            skill_md.display().to_string()
+            "    BundledSkill {{ name: {name:?}, content: include_str!({}), files: &[",
+            source(&manifest, &skill_md)
         )
         .unwrap();
         for (relative, path, executable) in files {
@@ -60,8 +60,8 @@ fn main() {
             feed(&fs::read(path).expect("read skill file"));
             writeln!(
                 code,
-                "        BundledFile {{ path: {relative:?}, bytes: include_bytes!({:?}), executable: {executable} }},",
-                path.display().to_string()
+                "        BundledFile {{ path: {relative:?}, bytes: include_bytes!({}), executable: {executable} }},",
+                source(&manifest, path)
             )
             .unwrap();
         }
@@ -72,6 +72,14 @@ fn main() {
 
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("out dir")).join("bundled_skills.rs");
     fs::write(out, code).expect("write bundled_skills.rs");
+}
+
+/// `path` for the generated code, from wherever the crate is compiled:
+/// checkouts that share a build folder don't read each other's files.
+fn source(manifest: &Path, path: &Path) -> String {
+    let relative = path.strip_prefix(manifest).expect("inside the crate");
+    let relative = relative.display().to_string().replace('\\', "/");
+    format!("concat!(env!(\"CARGO_MANIFEST_DIR\"), {:?})", format!("/{relative}"))
 }
 
 fn is_plain_dir(path: &Path) -> bool {

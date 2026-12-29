@@ -161,6 +161,8 @@ pub struct AgentController {
     /// Command-intent requests always require a visible approval, even when
     /// the user's normal autonomy mode or an always-allow rule would auto-run
     /// the generated shell command.
+    /// Who does the turns' work, by CLI name; `None`: Dragent's own agent.
+    pub(crate) turn_agent: Option<String>,
     pub(crate) force_command_approval: bool,
     /// Whether the user's own prompt explicitly allowed changing the visible
     /// terminal's working directory.
@@ -315,6 +317,7 @@ impl AgentController {
             gate_tools_until_plan: false,
             mode_gate: false,
             read_only_mode: false,
+            turn_agent: None,
             force_command_approval: false,
             allow_terminal_cwd_change: false,
             unattended: false,

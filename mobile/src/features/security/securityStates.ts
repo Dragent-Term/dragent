@@ -75,60 +75,96 @@ function screen(
   return Object.freeze({ kind, title, body, actions: Object.freeze(actions), transient });
 }
 
+export type SecurityTranslateFn = (
+  id: string,
+  fallback: string,
+  values?: Record<string, string | number>,
+) => string;
+
+const englishT: SecurityTranslateFn = (id, fallback, values) => {
+  void id;
+  let out = fallback;
+  for (const [key, value] of Object.entries(values ?? {})) out = out.replaceAll(`{${key}}`, String(value));
+  return out;
+};
+
 /**
  * Which §9 phone screen (if any) the person should see. Order matters: the
  * pin-store check comes first (fail closed), then the admission refusals,
  * then the link state.
+ *
+ * `securityStateFor` stays English for tests/logic; the socket-error
+ * comparisons against `UPDATE_APP_MESSAGE` / `PAIR_AGAIN_MESSAGE` are
+ * protocol matching against the transport's English literals and must not
+ * be localized. UI layers call `securityStateForLocalized` with an
+ * `i18n._`-shaped `t` so titles/bodies resolve via `security.*` catalog IDs.
  */
 export function securityStateFor(input: SecurityInputs): SecurityScreenState | null {
-  const name = (input.desktopName ?? "").trim() || "this desktop";
+  return securityStateForLocalized(input, englishT);
+}
+
+export function securityStateForLocalized(
+  input: SecurityInputs,
+  t: SecurityTranslateFn,
+): SecurityScreenState | null {
+  const name = (input.desktopName ?? "").trim() || t("security.desktop.this", "this desktop");
   const secure = input.secure ?? null;
 
   if (secure?.state === "lost") {
-    return screen("store-lost", "Pair again", STORE_LOST_MESSAGE, ["pair-again"]);
+    return screen(
+      "store-lost",
+      t("security.action.pair-again", "Pair again"),
+      t("security.store-lost.body", STORE_LOST_MESSAGE),
+      ["pair-again"],
+    );
   }
   if (input.socketError === UPDATE_APP_MESSAGE) {
-    return screen("update-app", UPDATE_APP_MESSAGE, "Phone access is now end-to-end encrypted.", ["retry"]);
+    return screen(
+      "update-app",
+      t("security.update-app.title", UPDATE_APP_MESSAGE),
+      t("security.update-app.body", "Phone access is now end-to-end encrypted."),
+      ["retry"],
+    );
   }
   if (input.socketError === PAIR_AGAIN_MESSAGE) {
-    return screen("pair-again", PAIR_AGAIN_MESSAGE, "", ["pair-again"]);
+    return screen("pair-again", t("security.pair-again.title", PAIR_AGAIN_MESSAGE), "", ["pair-again"]);
   }
   if (secure?.state === "unpaired") {
     // §6.3: a same-account desktop that isn't paired shows with no name.
-    return screen("pair-desktop", "Pair this desktop to open it.", "", ["pair-again"]);
+    return screen("pair-desktop", t("security.pair-desktop.title", "Pair this desktop to open it."), "", ["pair-again"]);
   }
   if (secure?.problem === "refused") {
     return screen(
       "pair-again",
-      `This phone isn't paired with ${name} any more.`,
-      "Pair again.",
+      t("security.pair-again.refused-title", "This phone isn't paired with {name} any more.", { name }),
+      t("security.pair-again.body", "Pair again."),
       ["pair-again"],
     );
   }
   if (input.desktopLegacy === true) {
-    return screen("update-desktop", `Update Dragent on ${name} to connect.`, "", ["retry"]);
+    return screen("update-desktop", t("security.update-desktop.title", "Update Dragent on {name} to connect.", { name }), "", ["retry"]);
   }
   if (secure?.problem === "handshake") {
     if (input.wasOpen === true) {
       return screen(
         "key-changed",
-        "This desktop's security key changed.",
-        "If you reinstalled Dragent or reset its keys, pair again from Settings → Mobile on that desktop. If you didn't, don't continue.",
+        t("security.key-changed.title", "This desktop's security key changed."),
+        t("security.key-changed.body", "If you reinstalled Dragent or reset its keys, pair again from Settings → Mobile on that desktop. If you didn't, don't continue."),
         ["pair-again", "remove-desktop"],
       );
     }
     return screen(
       "cannot-connect",
-      `Can't make a secure connection to ${name}.`,
-      "Retrying…",
+      t("security.cannot-connect.title", "Can't make a secure connection to {name}.", { name }),
+      t("security.cannot-connect.body", "Retrying…"),
       ["retry"],
     );
   }
   if (secure?.problem === "interrupted") {
     return screen(
       "interrupted",
-      `Connection to ${name} was interrupted.`,
-      "Reconnecting…",
+      t("security.interrupted.title", "Connection to {name} was interrupted.", { name }),
+      t("security.interrupted.body", "Reconnecting…"),
       ["retry"],
       true,
     );

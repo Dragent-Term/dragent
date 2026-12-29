@@ -154,7 +154,11 @@ impl super::manager::SessionManager {
                             public_url: forward.public_url,
                         });
                         mctx.emit(SessionManagerEvent::ForwardOpFinished {
-                            notice: format!("Port {} forwarded", forward.port),
+                            notice: crate::i18n::translate_fmt(
+                                "realtime.session_viewer.port-forwarded",
+                                "Port {port} forwarded",
+                                &[("port", forward.port.to_string().as_str())],
+                            ),
                             error: None,
                         });
                     }
@@ -162,7 +166,10 @@ impl super::manager::SessionManager {
                         let message = format!("could not forward port {port}: {error:?}");
                         this.forward_error = Some(message.clone());
                         mctx.emit(SessionManagerEvent::ForwardOpFinished {
-                            notice: "Couldn't forward port".into(),
+                            notice: crate::i18n::translate(
+                                "realtime.session_viewer.couldnt-forward-port",
+                                "Couldn't forward port",
+                            ),
                             error: Some(message),
                         });
                     }
@@ -190,7 +197,10 @@ impl super::manager::SessionManager {
                         this.forwards.retain(|f| f.id != forward_id);
                         this.forward_error = None;
                         mctx.emit(SessionManagerEvent::ForwardOpFinished {
-                            notice: "Port forward stopped".into(),
+                            notice: crate::i18n::translate(
+                                "realtime.session_viewer.port-forward-stopped",
+                                "Port forward stopped",
+                            ),
                             error: None,
                         });
                     }
@@ -198,7 +208,10 @@ impl super::manager::SessionManager {
                         let message = format!("could not stop port forward: {error:?}");
                         this.forward_error = Some(message.clone());
                         mctx.emit(SessionManagerEvent::ForwardOpFinished {
-                            notice: "Couldn't stop port forward".into(),
+                            notice: crate::i18n::translate(
+                                "realtime.session_viewer.couldnt-stop-port-forward",
+                                "Couldn't stop port forward",
+                            ),
                             error: Some(message),
                         });
                     }

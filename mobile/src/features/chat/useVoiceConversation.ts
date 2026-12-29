@@ -7,8 +7,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from "expo-speech-recognition";
 import * as Speech from "expo-speech";
+import { useLingui } from "@lingui/react";
 import { spokenText } from "../../chat/voice";
 import { meterLevel } from "./dictationText";
+import { toSpeechLang, useI18nLocale } from "../../i18n";
 
 export type VoicePhase = "off" | "starting" | "listening" | "sending" | "waiting" | "speaking" | "error";
 
@@ -51,6 +53,8 @@ export function useVoiceConversation({
     phaseRef.current = next;
     setPhase(next);
   }, []);
+  const { i18n } = useLingui();
+  const locale = useI18nLocale();
 
   const listen = useCallback(async () => {
     if (phaseRef.current === "off") return;
@@ -60,12 +64,16 @@ export function useVoiceConversation({
     try {
       const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if (!permission.granted) {
-        setError("Allow the microphone and speech recognition to talk to the agent.");
+        setError(i18n._({ id: "chat.voice.allow-mic", message: "Allow the microphone and speech recognition to talk to the agent." }));
         move("error");
         return;
       }
       if (phaseRef.current !== "starting") return;
+      // Same resolved lang as dictation (contract §7a) — previously this
+      // path omitted `lang` and always used the OS default.
+      const lang = toSpeechLang(locale);
       ExpoSpeechRecognitionModule.start({
+        lang,
         interimResults: true,
         continuous: true,
         addsPunctuation: true,
@@ -80,10 +88,10 @@ export function useVoiceConversation({
         },
       });
     } catch {
-      setError("The microphone isn't available.");
+      setError(i18n._({ id: "chat.voice.mic-unavailable", message: "The microphone isn't available." }));
       move("error");
     }
-  }, [move]);
+  }, [move, i18n, locale]);
 
   const deliver = useCallback(
     async (text: string) => {
@@ -97,13 +105,13 @@ export function useVoiceConversation({
       const sent = await sendRef.current(words);
       if (phaseRef.current === "off") return;
       if (!sent) {
-        setError("That didn't reach the agent. Try again.");
+        setError(i18n._({ id: "chat.voice.failed", message: "That didn't reach the agent. Try again." }));
         void listen();
         return;
       }
       move("waiting");
     },
-    [listen, move],
+    [listen, move, i18n],
   );
 
   useSpeechRecognitionEvent("start", () => {
@@ -136,7 +144,7 @@ export function useVoiceConversation({
       void listen();
       return;
     }
-    setError("Voice stopped. Tap to talk again.");
+    setError(i18n._({ id: "chat.voice.stopped", message: "Voice stopped. Tap to talk again." }));
     move("error");
   });
 

@@ -69,6 +69,11 @@ impl SessionController {
         self.core.state()
     }
 
+    /// Viewer: use the new link secret on the next reconnect.
+    pub fn set_viewer_secret(&mut self, secret: &str) {
+        self.core.set_viewer_secret(secret);
+    }
+
     pub fn is_host(&self) -> bool {
         self.core.is_host()
     }

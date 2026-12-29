@@ -18,7 +18,7 @@ fn inside(relative: &Path) -> Result<(), String> {
             )
         });
     if escapes {
-        Err("Entry is outside the project".into())
+        Err(crate::i18n::translate("workspace.documents_entries.entry-is-outside-the-project", "Entry is outside the project"))
     } else {
         Ok(())
     }
@@ -71,18 +71,18 @@ pub(crate) fn read_preview(root: &Path, relative_path: &Path) -> ReadOnlyDocumen
         fingerprint: None,
     };
     if inside(relative_path).is_err() {
-        return failure("File is outside the project".into());
+        return failure(crate::i18n::translate("workspace.documents.file-outside-project", "File is outside the project"));
     }
     let path = root.join(relative_path);
     if is_visual_asset(&path) {
-        return failure("Images on a remote machine can't be previewed yet.".into());
+        return failure(crate::i18n::translate("workspace.documents_remote.images-on-a-remote-machine-can-t-be-previewed-ye", "Images on a remote machine can't be previewed yet.").into());
     }
     let bytes = match remote_fs::read(&path) {
         Ok(bytes) => bytes,
-        Err(error) => return failure(format!("File could not be read: {error}")),
+        Err(error) => return failure(crate::i18n::translate_fmt("workspace.documents.file-could-not-be-read", "File could not be read: {error}", &[("error", &error.to_string())])),
     };
     if bytes.contains(&0) {
-        return failure("Binary files cannot be previewed".into());
+        return failure(crate::i18n::translate("workspace.documents.binary-cannot-be-previewed", "Binary files cannot be previewed"));
     }
     let fingerprint = Some(fingerprint(&bytes));
     let text = match String::from_utf8(bytes) {
@@ -107,10 +107,10 @@ pub(crate) fn save_text(
     inside(relative_path)?;
     let path = root.join(relative_path);
     if let Some(expected) = expected {
-        let current = remote_fs::read(&path).map_err(|e| format!("Read file before save: {e}"))?;
+        let current = remote_fs::read(&path).map_err(|e| crate::i18n::translate_fmt("workspace.documents.read-file-before-save", "Read file before save: {error}", &[("error", &e.to_string())]))?;
         if fingerprint(&current) != expected {
             return Err(
-                "File changed on disk. Compare, overwrite, or revert before saving.".into(),
+                crate::i18n::translate("workspace.documents_remote.file-changed-on-disk-compare-overwrite-or-revert", "File changed on disk. Compare, overwrite, or revert before saving.").into(),
             );
         }
     }
@@ -131,12 +131,12 @@ pub(crate) fn create_entry(
     let relative = relative_parent.join(name);
     let destination = root.join(&relative);
     if remote_fs::exists(&destination) {
-        return Err(format!("{name} already exists"));
+        return Err(crate::i18n::translate_fmt("workspace.documents.name-already-exists", "{name} already exists", &[("name", name)]));
     }
     if directory {
-        remote_fs::create_dir_all(&destination).map_err(|e| format!("Create folder: {e}"))?;
+        remote_fs::create_dir_all(&destination).map_err(|e| crate::i18n::translate_fmt("workspace.documents.create-folder", "Create folder: {error}", &[("error", &e.to_string())]))?;
     } else {
-        remote_fs::create_file(&destination).map_err(|e| format!("Create file: {e}"))?;
+        remote_fs::create_file(&destination).map_err(|e| crate::i18n::translate_fmt("workspace.documents.create-file", "Create file: {error}", &[("error", &e.to_string())]))?;
     }
     Ok(relative)
 }
@@ -149,7 +149,7 @@ pub(crate) fn rename_destination_path(source: &Path, name: &str) -> Result<PathB
     let name = validate_entry_name(name)?;
     let destination = source
         .parent()
-        .ok_or_else(|| "Project root cannot be renamed".to_string())?
+        .ok_or_else(|| crate::i18n::translate("workspace.documents_entries.project-root-cannot-be-renamed", "Project root cannot be renamed"))?
         .join(name);
     Ok(destination)
 }
@@ -163,10 +163,10 @@ pub(crate) fn rename_entry_destination(
     let name = validate_entry_name(name)?;
     let destination = source
         .parent()
-        .ok_or_else(|| "Project root cannot be renamed".to_string())?
+        .ok_or_else(|| crate::i18n::translate("workspace.documents_entries.project-root-cannot-be-renamed", "Project root cannot be renamed"))?
         .join(name);
     if destination != source && remote_fs::exists(&root.join(&destination)) {
-        return Err(format!("{name} already exists"));
+        return Err(crate::i18n::translate_fmt("workspace.documents.name-already-exists", "{name} already exists", &[("name", name)]));
     }
     Ok(destination)
 }
@@ -177,7 +177,7 @@ pub(crate) fn rename_entry(root: &Path, source: &Path, name: &str) -> Result<Pat
         return Ok(destination);
     }
     remote_fs::rename(&root.join(source), &root.join(&destination))
-        .map_err(|e| format!("Rename entry: {e}"))?;
+        .map_err(|e| crate::i18n::translate_fmt("workspace.documents.rename-entry", "Rename entry: {error}", &[("error", &e.to_string())]))?;
     Ok(destination)
 }
 
@@ -216,16 +216,16 @@ pub(crate) fn copy_entry(root: &Path, source: &Path, directory: &Path) -> Result
         inside(directory)?;
     }
     if directory.starts_with(source) {
-        return Err("A folder cannot be copied into itself".into());
+        return Err(crate::i18n::translate("workspace.documents.folder-cannot-be-copied-into-itself", "A folder cannot be copied into itself"));
     }
     let name = source
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| "Project root cannot be copied".to_string())?;
+        .ok_or_else(|| crate::i18n::translate("workspace.documents.project-root-cannot-be-copied", "Project root cannot be copied"))?;
     let is_file = !remote_fs::is_dir(&root.join(source));
     let destination = unique_destination(root, directory, name, is_file);
     remote_fs::copy(&root.join(source), &root.join(&destination))
-        .map_err(|e| format!("Copy entry: {e}"))?;
+        .map_err(|e| crate::i18n::translate_fmt("workspace.documents.copy-entry", "Copy entry: {error}", &[("error", &e.to_string())]))?;
     Ok(destination)
 }
 
@@ -235,29 +235,29 @@ pub(crate) fn move_entry(root: &Path, source: &Path, directory: &Path) -> Result
         inside(directory)?;
     }
     if directory.starts_with(source) {
-        return Err("A folder cannot be moved into itself".into());
+        return Err(crate::i18n::translate("workspace.documents.folder-cannot-be-moved-into-itself", "A folder cannot be moved into itself"));
     }
     let name = source
         .file_name()
-        .ok_or_else(|| "Project root cannot be moved".to_string())?;
+        .ok_or_else(|| crate::i18n::translate("workspace.documents.project-root-cannot-be-moved", "Project root cannot be moved"))?;
     let destination = directory.join(name);
     if destination == source {
         return Ok(destination);
     }
     if remote_fs::exists(&root.join(&destination)) {
-        return Err(format!("{} already exists", destination.display()));
+        return Err(crate::i18n::translate_fmt("workspace.documents.path-already-exists", "{path} already exists", &[("path", &destination.display().to_string())]));
     }
     remote_fs::rename(&root.join(source), &root.join(&destination))
-        .map_err(|e| format!("Move entry: {e}"))?;
+        .map_err(|e| crate::i18n::translate_fmt("workspace.documents.move-entry", "Move entry: {error}", &[("error", &e.to_string())]))?;
     Ok(destination)
 }
 
 pub(crate) fn delete_entry(root: &Path, relative_path: &Path) -> Result<(), String> {
     inside(relative_path)?;
     if relative_path.as_os_str().is_empty() {
-        return Err("Project root cannot be deleted".into());
+        return Err(crate::i18n::translate("workspace.documents_remote.project-root-cannot-be-deleted", "Project root cannot be deleted").into());
     }
-    remote_fs::remove(&root.join(relative_path)).map_err(|e| format!("Delete entry: {e}"))
+    remote_fs::remove(&root.join(relative_path)).map_err(|e| crate::i18n::translate_fmt("workspace.documents.delete-entry", "Delete entry: {error}", &[("error", &e.to_string())]))
 }
 
 #[cfg(test)]

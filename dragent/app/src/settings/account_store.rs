@@ -213,7 +213,10 @@ impl AccountStore {
                 // The request thread died without sending. Surface it: silence
                 // would leave the toggle showing a value the server never took.
                 log::warn!("[account] credit preference save channel disconnected");
-                self.error = Some("Could not save that setting. Try again.".to_string());
+                self.error = Some(crate::i18n::translate(
+                    "settings.account-store.could-not-save-that-setting-try-again",
+                    "Could not save that setting. Try again.",
+                ));
                 ctx.notify();
             }
             Ok(Ok(_)) => {
@@ -223,7 +226,10 @@ impl AccountStore {
             }
             Ok(Err(e)) => {
                 log::warn!("[account] could not save credit preference: {e}");
-                self.error = Some("Could not save that setting. Try again.".to_string());
+                self.error = Some(crate::i18n::translate(
+                    "settings.account-store.could-not-save-that-setting-try-again-2",
+                    "Could not save that setting. Try again.",
+                ));
                 ctx.notify();
             }
         }
@@ -249,7 +255,10 @@ impl AccountStore {
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.loading = false;
-                self.error = Some("account fetch channel disconnected".to_string());
+                self.error = Some(crate::i18n::translate(
+                    "settings.account-store.account-fetch-channel-disconnected",
+                    "account fetch channel disconnected",
+                ));
                 ctx.emit(AccountStoreEvent::FetchFailed(
                     self.error.clone().unwrap_or_default(),
                 ));

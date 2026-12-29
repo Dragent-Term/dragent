@@ -8,14 +8,26 @@ pub(super) fn run(flags: &Flags) -> Result<String, String> {
     let id = || {
         flags
             .argument(1)
-            .ok_or("Specify an account ID")?
+            .ok_or(crate::i18n::translate(
+                "cli.agent-accounts.specify-an-account-id",
+                "Specify an account ID",
+            ))?
             .parse::<uuid::Uuid>()
-            .map_err(|_| "Invalid account ID".to_string())
+            .map_err(|_| {
+                crate::i18n::translate(
+                    "cli.agent-accounts.invalid-account-id",
+                    "Invalid account ID",
+                )
+            })
     };
     let result = match operation {
         "list" => {
             let registry = Registry::load()?;
             let rows = registry.profiles.iter().filter(|p| provider.as_ref().is_none_or(|key| &p.provider == key)).map(|p| serde_json::json!({"id":p.id,"agent":p.provider,"name":p.label,"kind":p.kind.as_str(),"machine_id":p.machine_id,"status":"Not checked"})).collect();
+            let empty = crate::i18n::translate(
+                "cli.agent-accounts.no-provider-accounts-yet",
+                "No provider accounts yet. Use agents accounts add --agent KEY --name NAME.",
+            );
             return Ok(listing(
                 flags,
                 rows,
@@ -29,12 +41,16 @@ pub(super) fn run(flags: &Flags) -> Result<String, String> {
                         text(r, "kind")
                     )
                 },
-                "No provider accounts yet. Use agents accounts add --agent KEY --name NAME.",
+                &empty,
             ));
         }
         "capabilities" => {
             let settings = crate::setup::UiSettings::load();
             let rows = crate::workspace::all_definitions(&settings.custom_agents, false).into_iter().filter(|d| provider.as_ref().is_none_or(|p| p == &d.id)).map(|d| serde_json::json!({"agent":d.id,"name":d.name,"capabilities":agent_accounts::capability(&d.id)})).collect();
+            let empty = crate::i18n::translate(
+                "cli.agent-accounts.no-agents-available",
+                "No agents available.",
+            );
             return Ok(listing(
                 flags,
                 rows,
@@ -46,23 +62,41 @@ pub(super) fn run(flags: &Flags) -> Result<String, String> {
                         r["capabilities"]["reason"].as_str().unwrap_or_default()
                     )
                 },
-                "No agents available.",
+                &empty,
             ));
         }
         "add" => {
-            let provider = provider.as_deref().ok_or("Specify --agent KEY")?;
-            let name = flags.value("name").ok_or("Specify --name NAME")?;
+            let provider = provider.as_deref().ok_or(crate::i18n::translate(
+                "cli.agent-accounts.specify-agent-key",
+                "Specify --agent KEY",
+            ))?;
+            let name = flags.value("name").ok_or(crate::i18n::translate(
+                "cli.agent-accounts.specify-name-name",
+                "Specify --name NAME",
+            ))?;
             let kind = flags
                 .value("kind")
                 .map(agent_accounts::CredentialKind::parse)
                 .transpose()?
                 .unwrap_or_default();
-            serde_json::to_value(Registry::update(|r| r.add(provider, name, kind))?)
-                .map_err(|_| "Could not serialize account")?
+            serde_json::to_value(Registry::update(|r| r.add(provider, name, kind))?).map_err(
+                |_| {
+                    crate::i18n::translate(
+                        "cli.agent-accounts.could-not-serialize-account",
+                        "Could not serialize account",
+                    )
+                },
+            )?
         }
         "rename" => {
             Registry::update(|r| {
-                r.rename(id()?, flags.value("name").ok_or("Specify --name NAME")?)
+                r.rename(
+                    id()?,
+                    flags.value("name").ok_or(crate::i18n::translate(
+                        "cli.agent-accounts.specify-name-name-2",
+                        "Specify --name NAME",
+                    ))?,
+                )
             })?;
             serde_json::json!({"renamed":true})
         }
@@ -71,12 +105,15 @@ pub(super) fn run(flags: &Flags) -> Result<String, String> {
             serde_json::json!({"removed":true,"note":"Native credentials and history retained. Existing bindings and defaults will refuse future launches."})
         }
         "default" => {
-            let provider = provider.as_deref().ok_or("Specify --agent KEY")?;
-            let selection = Selection::parse(
-                flags
-                    .value("account")
-                    .ok_or("Specify --account ID|system|inherit")?,
-            )?;
+            let provider = provider.as_deref().ok_or(crate::i18n::translate(
+                "cli.agent-accounts.specify-agent-key-2",
+                "Specify --agent KEY",
+            ))?;
+            let selection =
+                Selection::parse(flags.value("account").ok_or(crate::i18n::translate(
+                    "cli.agent-accounts.specify-account-idsysteminherit",
+                    "Specify --account ID|system|inherit",
+                ))?)?;
             let project = flags.value("project").map(absolute);
             Registry::update(|r| r.set_default(provider, project.as_deref(), selection))?;
             serde_json::json!({"saved":true,"scope":if project.is_some(){"project"}else{"app"}})
@@ -84,27 +121,37 @@ pub(super) fn run(flags: &Flags) -> Result<String, String> {
         "status" | "login" => {
             let id = id()?;
             let registry = Registry::load()?;
-            let profile = registry
-                .profiles
-                .iter()
-                .find(|p| p.id == id)
-                .ok_or("Account no longer exists")?;
+            let profile =
+                registry
+                    .profiles
+                    .iter()
+                    .find(|p| p.id == id)
+                    .ok_or(crate::i18n::translate(
+                        "cli.agent-accounts.account-no-longer-exists",
+                        "Account no longer exists",
+                    ))?;
             let binding = registry.resolve(&profile.provider, None, &Selection::Profile(id))?;
             if operation == "login" {
                 if flags.json {
-                    return Err("Native login is interactive; rerun with --text".into());
+                    return Err(crate::i18n::translate(
+                        "cli.agent-accounts.native-login-is-interactive-rerun-with-text",
+                        "Native login is interactive; rerun with --text",
+                    ));
                 }
                 let code = agent_accounts::login(id)?;
                 if code != 0 {
-                    return Err("Native sign-in did not complete".into());
+                    return Err(crate::i18n::translate(
+                        "cli.agent-accounts.native-sign-in-did-not-complete",
+                        "Native sign-in did not complete",
+                    ));
                 }
             }
             serde_json::json!({"id":id,"name":profile.label,"status":agent_accounts::status(&binding,std::path::Path::new(&profile.provider))?})
         }
-        _ => return Err(
-            "Use agents accounts list, capabilities, add, rename, remove, default, login or status"
-                .into(),
-        ),
+        _ => return Err(crate::i18n::translate(
+            "cli.agent-accounts.use-agents-accounts-list",
+            "Use agents accounts list, capabilities, add, rename, remove, default, login or status",
+        )),
     };
     if flags.json {
         Ok(pretty(result))

@@ -27,6 +27,7 @@ pub mod input_editing;
 pub mod input_layout;
 pub mod input_overlays;
 pub mod mention_popup;
+pub mod next_command;
 pub mod path_picker;
 pub mod prefixed_history;
 pub mod shell_aliases;
@@ -35,3 +36,45 @@ pub mod suggest_engine;
 pub mod vim_mode;
 pub mod workflow_search;
 pub mod workflows;
+
+/// Stable catalog IDs for console surfaces (`console.*`).
+/// English fallbacks are the current UI copy (the bundled `en` catalog).
+pub mod ids {
+    pub const INPUT_INTERRUPT: &str = "console.input.interrupt";
+    pub const INPUT_EXIT_PYTHON: &str = "console.input.exit-python";
+    pub const INPUT_EXIT_NODE: &str = "console.input.exit-node";
+    pub const INPUT_EXIT_IRB: &str = "console.input.exit-irb";
+    pub const INPUT_EXIT_SSH: &str = "console.input.exit-ssh";
+    pub const INPUT_EXIT_SQL: &str = "console.input.exit-sql";
+    pub const INPUT_EXIT_DOCKER: &str = "console.input.exit-docker";
+    pub const INPUT_RUNNING: &str = "console.input.running";
+    pub const INPUT_PUSHING: &str = "console.input.pushing";
+    pub const INPUT_PULLING: &str = "console.input.pulling";
+    pub const INPUT_HISTORY_SEARCH: &str = "console.input.history-search";
+    pub const INPUT_WORKFLOW_SEARCH: &str = "console.input.workflow-search";
+    pub const INPUT_WORKFLOW_SESSION: &str = "console.input.workflow-session";
+    pub const OVERLAY_RECENT: &str = "console.overlay.recent";
+    pub const OVERLAY_SEARCH: &str = "console.overlay.search";
+    pub const OVERLAY_NO_MATCHES: &str = "console.overlay.no-matches";
+    pub const OVERLAY_NAV_HINT: &str = "console.overlay.nav-hint";
+    pub const OVERLAY_WORKFLOWS: &str = "console.overlay.workflows";
+    pub const OVERLAY_WORKFLOWS_QUERY: &str = "console.overlay.workflows-query";
+    pub const OVERLAY_NO_WORKFLOWS: &str = "console.overlay.no-workflows";
+    pub const DIAG_UNKNOWN_COMMAND: &str = "console.diag.unknown-command";
+    pub const DIAG_UNKNOWN_FLAG: &str = "console.diag.unknown-flag";
+    pub const SUGGEST_SYSTEM_COMMAND: &str = "console.suggest.system-command";
+    pub const SUGGEST_COMMANDS: &str = "console.suggest.commands";
+    pub const SUGGEST_AGENTS: &str = "console.suggest.agents";
+    pub const WORKFLOW_PERF_TOGGLE: &str = "console.workflows.perf-toggle";
+    pub const WORKFLOW_PERF_DESC: &str = "console.workflows.perf-desc";
+    pub const WORKFLOW_GIT_STATUS: &str = "console.workflows.git-status";
+    pub const WORKFLOW_GIT_STATUS_DESC: &str = "console.workflows.git-status-desc";
+    pub const WORKFLOW_CARGO_BUILD: &str = "console.workflows.cargo-build";
+    pub const WORKFLOW_CARGO_BUILD_DESC: &str = "console.workflows.cargo-build-desc";
+    pub const WORKFLOW_DEPLOY: &str = "console.workflows.deploy";
+    pub const WORKFLOW_DEPLOY_DESC: &str = "console.workflows.deploy-desc";
+    pub const VIM_NORMAL: &str = "console.vim.normal";
+    pub const VIM_INSERT: &str = "console.vim.insert";
+    pub const VIM_VISUAL: &str = "console.vim.visual";
+    pub const VIM_VLINE: &str = "console.vim.vline";
+}

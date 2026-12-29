@@ -25,6 +25,8 @@ import { SESSION, adoptLegacyToken, markSignedOut } from "@/lib/token";
 import { readHandoff, clearHandoff, type DesktopHandoff } from "@/lib/desktopHandoff";
 import OrgSwitcher, { type OrgWithRole } from "@/components/organization/OrgSwitcher";
 import OrganizationSection, { MyInvitationsBanner } from "@/components/organization/OrganizationSection";
+import { useI18n } from "@/i18n/client";
+import { LanguageSwitcher } from "@/i18n/LanguageSwitcher";
 
 // ── Types mirroring the Go API (/api/v1/account, /billing/plans, /packs) ──────
 
@@ -83,8 +85,11 @@ interface Pack {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const usd = (dollars: number) =>
-  dollars.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+// Formatters take `locale` explicitly (contract §7b) — the caller passes
+// `i18n.locale`. Defaults preserve the previous en-US rendering for call
+// sites not yet migrated.
+const usd = (dollars: number, locale = "en-US") =>
+  dollars.toLocaleString(locale, { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 const fromCents = (c: number) => usd(c / 100);
 const pct = (used: number, cap: number) => (cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 0);
 // Purchased "credits" are shown as a count, not a dollar value: 1 credit = 1¢
@@ -99,9 +104,9 @@ function fmtCtx(n: number): string {
   if (n >= 1_000) return `${Math.round(n / 1000).toLocaleString()}K ctx`;
   return `${n} ctx`;
 }
-const toCredits = (mc: number) => Math.round(mc / 10_000).toLocaleString("en-US");
-const fmtDate = (unixSec: number) =>
-  unixSec ? new Date(unixSec * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—";
+const toCredits = (mc: number, locale = "en-US") => Math.round(mc / 10_000).toLocaleString(locale);
+const fmtDate = (unixSec: number, locale = "en-US") =>
+  unixSec ? new Date(unixSec * 1000).toLocaleDateString(locale, { month: "short", day: "numeric", year: "numeric" }) : "—";
 const initials = (name: string, email: string) => {
   const n = (name || email || "?").trim();
   const parts = n.split(/\s+/);
@@ -144,6 +149,18 @@ export default function DashboardPage() {
   const [section, setSection] = useState<Section>("overview");
   const [billingInterval, setBillingInterval] = useState<"monthly" | "annual">("annual");
   const [busy, setBusy] = useState<string | null>(null);
+
+  const { t, locale } = useI18n();
+  // dashboard.nav.settings, not settings.title: same English "Settings" but
+  // a different context (dashboard section nav vs generic settings title).
+  const navLabels: Record<Section, string> = {
+    overview: t("dashboard.nav.overview", "Overview"),
+    usage: t("dashboard.nav.usage", "Usage"),
+    billing: t("dashboard.nav.billing", "Plans & billing"),
+    credits: t("dashboard.nav.credits", "Credits"),
+    team: t("dashboard.nav.team", "Team"),
+    settings: t("dashboard.nav.settings", "Settings"),
+  };
 
   // A pending "Open in Dragent" hand-off, left by /login when the desktop app
   // started this sign-in. Read once on mount; dismissing clears it so a later
@@ -313,13 +330,13 @@ export default function DashboardPage() {
           <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#1d1d1d] p-4 shadow-2xl">
             <div className="mb-3 flex items-start justify-between gap-3">
               <p className="text-sm text-white/70">
-                You signed in from the Dragent app. Open it to finish linking.
+                {t("dashboard.handoff.link", "You signed in from the Dragent app. Open it to finish linking.")}
               </p>
               <button
                 onClick={dismissHandoff}
                 className="shrink-0 text-xs text-white/40 transition-colors hover:text-white/80"
               >
-                Dismiss
+                {t("dashboard.handoff.dismiss", "Dismiss")}
               </button>
             </div>
             <SessionControl
@@ -356,7 +373,7 @@ export default function DashboardPage() {
               }`}
             >
               <n.icon className={`w-4 h-4 ${section === n.key ? "text-[#ffb08a]" : ""}`} />
-              {n.label}
+              {navLabels[n.key]}
             </button>
           ))}
         </nav>
@@ -373,7 +390,7 @@ export default function DashboardPage() {
             onClick={signOut}
             className="mt-2 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-[13px] text-white/50 hover:text-white hover:bg-white/[0.04] transition-colors"
           >
-            <LogOut className="w-4 h-4" /> Sign out
+            <LogOut className="w-4 h-4" /> {t("dashboard.signout", "Sign out")}
           </button>
         </div>
       </aside>
@@ -383,16 +400,17 @@ export default function DashboardPage() {
         {/* Top bar */}
         <div className="sticky top-0 z-20 flex items-center gap-3 border-b border-white/8 bg-[#111111]/80 backdrop-blur-xl px-5 sm:px-8 h-16">
           <h1 className="font-[family-name:var(--font-outfit)] text-lg font-semibold capitalize">
-            {NAV.find((n) => n.key === section)?.label}
+            {navLabels[section]}
           </h1>
           <div className="ml-auto flex items-center gap-3">
             <TierBadge tier={tier} />
             {account && (
               <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1 text-xs text-white/60">
                 <Wallet className="w-3.5 h-3.5 text-[#ffb08a]" />
-                {toCredits(account.usage.deposit_balance_mc)} credits
+                {t("dashboard.credits-pill", "{count} credits", { count: toCredits(account.usage.deposit_balance_mc, locale) })}
               </span>
             )}
+            <LanguageSwitcher current={locale} className="text-white/60" />
           </div>
         </div>
 
@@ -406,7 +424,7 @@ export default function DashboardPage() {
                 section === n.key ? "bg-[#f2612d]/15 text-white" : "text-white/50"
               }`}
             >
-              {n.label}
+              {navLabels[n.key]}
             </button>
           ))}
         </div>
@@ -485,36 +503,37 @@ function Overview({
   const allowUsed = isPaid ? paid.used_mc : free.used_mc;
   const allowCap = isPaid ? paid.cap_mc : free.cap_mc;
   const usePct = pct(allowUsed, allowCap);
+  const { t, locale } = useI18n();
   return (
     <div className="space-y-8">
       <div>
         <h2 className="font-[family-name:var(--font-outfit)] text-2xl font-semibold tracking-tight">
-          Welcome back, {name.split(" ")[0]}.
+          {t("dashboard.welcome-back", "Welcome back, {firstName}.", { firstName: name.split(" ")[0] ?? name })}
         </h2>
-        <p className="text-sm text-white/45 mt-1">Here&apos;s your account at a glance.</p>
+        <p className="text-sm text-white/45 mt-1">{t("dashboard.glance", "Here's your account at a glance.")}</p>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard icon={<Sparkles className="w-4 h-4" />} label="Plan" value={<span className="capitalize">{tier}</span>} hint={tier === "free" ? "Upgrade for more" : "Active"} />
-        <StatCard icon={<Gauge className="w-4 h-4" />} label="Monthly usage" value={`${usePct}%`} hint="of your monthly allowance" accent />
-        <StatCard icon={<Coins className="w-4 h-4" />} label="Top-up credits" value={toCredits(deposit)} hint="1 credit = 1¢ · never expire" />
+        <StatCard icon={<Sparkles className="w-4 h-4" />} label={t("dashboard.stat.plan", "Plan")} value={<span className="capitalize">{tier}</span>} hint={tier === "free" ? t("dashboard.stat.upgrade", "Upgrade for more") : t("dashboard.stat.active", "Active")} />
+        <StatCard icon={<Gauge className="w-4 h-4" />} label={t("dashboard.stat.usage", "Monthly usage")} value={`${usePct}%`} hint={t("dashboard.stat.usage-hint", "of your monthly allowance")} accent />
+        <StatCard icon={<Coins className="w-4 h-4" />} label={t("dashboard.stat.credits", "Top-up credits")} value={toCredits(deposit, locale)} hint={t("dashboard.stat.credits-hint", "1 credit = 1¢ · never expire")} />
       </div>
 
       <Card>
-        <h3 className="font-[family-name:var(--font-outfit)] font-semibold mb-4">Monthly usage</h3>
+        <h3 className="font-[family-name:var(--font-outfit)] font-semibold mb-4">{t("dashboard.stat.usage", "Monthly usage")}</h3>
         {/* Paid users have a plan allowance (spent first) AND a free allowance;
             free users just the free one. Show each meter the user has. */}
         {isPaid && (
           <>
-            <Meter label="Plan allowance" used={paid.used_mc} cap={paid.cap_mc} />
+            <Meter label={t("dashboard.meter.plan", "Plan allowance")} used={paid.used_mc} cap={paid.cap_mc} />
             <p className="text-xs text-white/40 mt-2 mb-4 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5" /> Resets {fmtDate(paid.resets_at)}
+              <Clock className="w-3.5 h-3.5" /> {t("dashboard.resets", "Resets {date}", { date: fmtDate(paid.resets_at, locale) })}
             </p>
           </>
         )}
-        <Meter label="Free allowance" used={free.used_mc} cap={free.cap_mc} />
+        <Meter label={t("dashboard.meter.free", "Free allowance")} used={free.used_mc} cap={free.cap_mc} />
         <p className="text-xs text-white/40 mt-2 flex items-center gap-1.5">
-          <Clock className="w-3.5 h-3.5" /> Resets {fmtDate(free.resets_at)}
+          <Clock className="w-3.5 h-3.5" /> {t("dashboard.resets", "Resets {date}", { date: fmtDate(free.resets_at, locale) })}
         </p>
       </Card>
 
@@ -745,6 +764,7 @@ function CreditsSection({
 }
 
 function SettingsSection({ account, onSignOut }: { account: Account; onSignOut: () => void }) {
+  const { t } = useI18n();
   const u = account.user;
   const rows = [
     { label: "Name", value: u.display_name || `${u.first_name} ${u.last_name}`.trim() || "—" },
@@ -784,7 +804,7 @@ function SettingsSection({ account, onSignOut }: { account: Account; onSignOut: 
           onClick={onSignOut}
           className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#f43f5e]/25 text-[#fca5b4] px-4 py-2.5 text-sm hover:bg-[#f43f5e]/10 transition"
         >
-          <LogOut className="w-4 h-4" /> Sign out
+          <LogOut className="w-4 h-4" /> {t("dashboard.signout", "Sign out")}
         </button>
       </div>
     </div>

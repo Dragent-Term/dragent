@@ -297,6 +297,8 @@ mod execution_runtime_tests {
 
     #[test]
     fn restart_recovery_readopts_agent_cli_attempts_without_a_checkpoint() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("en");
         let (mut started, mut contract) = fixture();
         contract.write_scope.clear();
         let WorkspaceEventPayload::AgentExecutionStarted {

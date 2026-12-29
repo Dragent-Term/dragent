@@ -18,10 +18,10 @@ dragent tasks add "QA invites" --qa --integrated --agent claude \
   --prompt "Start the app (README). Invite, accept, expired link, invalid email, double invite."
 dragent team show --text        # show the person; wait for go-ahead
 dragent tasks start              # t1 and t2 start from a snapshot of /abs/app
-dragent tasks wait --timeout 100
 ```
 
-`t1` reports done. Verify before taking it:
+End your turn. When `t1` is done, Dragent types it in; `dragent tasks wait`
+gives the details. Verify before taking it:
 
 ```sh
 dragent tasks diff t1 --json
@@ -124,5 +124,5 @@ dragent msg inbox --team team-1a2b3c4d
 ```
 
 Tell the person which tasks are done, which are integrated, which are
-running or blocked, and what's waiting for an answer; then carry on with
-`tasks wait`.
+running or blocked, and what's waiting for an answer; then act on it, and end
+your turn when only the workers have something to do.

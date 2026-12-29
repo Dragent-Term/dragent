@@ -214,7 +214,7 @@ fn unlabelled_chip_for_pane<C: ReadView>(
     use super::agent_definition::{definition_by_cli, definition_by_id};
     if tab.pane.is_settings() {
         return SurfaceChip {
-            label: "Settings".to_string(),
+            label: crate::i18n::translate("workspace.panel_tabs.settings", "Settings").to_string(),
             icon: SurfaceChipIcon::App(AppIcon::Settings),
         };
     }
@@ -227,6 +227,9 @@ fn unlabelled_chip_for_pane<C: ReadView>(
                 .map(SurfaceChipIcon::File)
                 .unwrap_or(SurfaceChipIcon::App(AppIcon::Globe)),
         };
+    }
+    if let super::pane::WorkspacePane::Chat(chat) = &tab.pane {
+        return super::chat_tabs::chip(chat, ctx, is_dark);
     }
     if let Some(tool) = tab.pane.active_ai_tool(ctx) {
         return live_tool_chip(tool, is_dark);
@@ -248,12 +251,12 @@ fn unlabelled_chip_for_pane<C: ReadView>(
     }
     if tab.pane.tab_session_kind(ctx) == TabSessionKind::Agent {
         return SurfaceChip {
-            label: "Agent".to_string(),
+            label: crate::i18n::translate("workspace.action_menus.agent", "Agent").to_string(),
             icon: SurfaceChipIcon::App(AppIcon::Agent),
         };
     }
     SurfaceChip {
-        label: "Terminal".to_string(),
+        label: crate::i18n::translate("workspace.action_sharing.terminal", "Terminal").to_string(),
         icon: SurfaceChipIcon::App(AppIcon::Terminal),
     }
 }
@@ -286,7 +289,7 @@ impl WorkspaceView {
                 .find(|tab| tab.id == self.active_tab_id)
                 .map(|tab| self.full_pane_chip(tab, ctx))
                 .unwrap_or(SurfaceChip {
-                    label: "Empty".to_string(),
+                    label: crate::i18n::translate("workspace.workspace_tab_strip.empty", "Empty").to_string(),
                     icon: SurfaceChipIcon::App(AppIcon::Terminal),
                 });
             return self.apply_custom_chip_name(surface_id, chip);
@@ -304,7 +307,7 @@ impl WorkspaceView {
                     .or_else(|| tab.panes.first())
                     .map(|pane| self.full_pane_chip(pane, ctx))
                     .unwrap_or(SurfaceChip {
-                        label: "Empty".to_string(),
+                        label: crate::i18n::translate("workspace.workspace_tab_strip.empty", "Empty"),
                         icon: SurfaceChipIcon::App(AppIcon::Terminal),
                     })
             };
@@ -390,7 +393,7 @@ impl WorkspaceView {
                 self.workspace_principal_coordination_activity
                     .clone()
                     .filter(|text| !text.trim().is_empty())
-                    .unwrap_or_else(|| "Working…".to_string()),
+                    .unwrap_or_else(|| crate::i18n::translate("workspace.workspace_tab_strip.working", "Working…").to_string()),
             )
         } else {
             all.iter()
@@ -491,7 +494,7 @@ impl WorkspaceView {
         if super::agent_sleep::any_asleep()
             && super::agent_sleep::is_pane_asleep(tab.pane.pane_uuid(ctx))
         {
-            chip.label = format!("{} · Sleeping", chip.label);
+            chip.label = crate::i18n::translate_fmt("workspace.workspace_tab_strip.sleeping", "{label} · Sleeping", &[("label", chip.label.as_str())]);
             return chip;
         }
         if let Some(resources) = self.pane_resources(tab.pane.pane_uuid(ctx)) {
@@ -1202,7 +1205,7 @@ impl WorkspaceView {
             .with_main_axis_alignment(MainAxisAlignment::End)
             .with_spacing(10.0)
             .with_child(button(
-                "Cancel".to_string(),
+                crate::i18n::translate("workspace.common.cancel", &crate::i18n::translate("tasks.form.cancel", "Cancel")).to_string(),
                 theme.sub_text(),
                 theme.outline(),
                 "cancel",
@@ -1210,11 +1213,13 @@ impl WorkspaceView {
             ))
             .with_child(button(
                 if workspace.is_some() {
-                    "Close workspace"
+                    crate::i18n::translate(
+                        "workspace.workspace_tab_strip.close-workspace",
+                        "Close workspace",
+                    )
                 } else {
-                    "Close tab"
-                }
-                .to_string(),
+                    crate::i18n::translate("workspace.workspace_tab_strip.close-tab", "Close tab")
+                },
                 theme.ui_red(),
                 theme.ui_red(),
                 "confirm",
@@ -1225,14 +1230,12 @@ impl WorkspaceView {
             .finish();
 
         let mut body = if session_count == 1 {
-            format!("This will close \u{201c}{name}\u{201d} and stop its session.")
+            crate::i18n::translate_fmt("workspace.workspace_tab_strip.close-body-one", "This will close “{name}” and stop its session.", &[("name", name.as_str())])
         } else {
-            format!("This will close \u{201c}{name}\u{201d} and stop its {session_count} sessions.")
+            crate::i18n::translate_fmt("workspace.workspace_tab_strip.close-body-other", "This will close “{name}” and stop its {count} sessions.", &[("name", name.as_str()), ("count", &session_count.to_string())])
         };
         if !summary.is_empty() {
-            body.push_str(&format!(
-                " \u{201c}{short}\u{201d} is still running and will be stopped."
-            ));
+            body.push_str(&crate::i18n::translate_fmt("workspace.workspace_tab_strip.still-running", " “{name}” is still running and will be stopped.", &[("name", short.as_str())]));
         }
 
         let dialog = Container::new(
@@ -1242,7 +1245,7 @@ impl WorkspaceView {
                 .with_spacing(12.0)
                 .with_child(
                     Text::new(
-                        format!("Close \u{201c}{name}\u{201d}?"),
+                        crate::i18n::translate_fmt("workspace.workspace_tab_strip.close-title", "Close “{name}”?", &[("name", name.as_str())]),
                         ui,
                         crate::theme::type_scale::heading(),
                     )

@@ -1,8 +1,10 @@
 //! Agent launch picker: clicking a rail agent opens this card instead of
 //! launching straight away. Top to bottom: the agent's accounts (only when
 //! it has more than the system login), a searchable model list with the
-//! agent default first, the reasoning-effort slider when the agent takes
+//! agent's own choice first, the reasoning-effort slider when the agent takes
 //! one, and Chat / Terminal choices that launch with everything picked.
+//! Chat opens an agent chat tab and runs no command; an agent that can't
+//! work in a chat offers only the terminal.
 
 use warpui::elements::{
     Align, ClippedScrollable, ConstrainedBox, Container, CrossAxisAlignment, DispatchEventResult,
@@ -18,8 +20,7 @@ use warpui_core::text_layout::ClipConfig;
 
 use crate::icons::{render_icon, AppIcon};
 use crate::settings::AgentModelFavorite;
-use crate::terminal::view::agent_launch_choices;
-use crate::terminal::view::terminal_cli_chat::known_efforts;
+use crate::teams::efforts;
 use crate::theme::Theme;
 
 use super::agent_definition::AgentDefinition;
@@ -32,9 +33,9 @@ use super::{InputEditor, WorkspaceAction};
 pub(crate) struct AgentLaunchPicker {
     pub(crate) agent_id: String,
     pub(crate) account: dragent_host::agent_accounts::Selection,
-    /// `None` is the agent's own default model.
+    /// `None`: not picked; the card shows the one the agent uses by itself.
     pub(crate) model: Option<String>,
-    /// `None` is the agent's own default effort.
+    /// `None`: not picked; the card shows the level the agent works at.
     pub(crate) effort: Option<String>,
     pub(crate) search: String,
     pub(crate) editor: ViewHandle<InputEditor>,
@@ -52,10 +53,15 @@ pub(crate) struct PickerAccount {
 /// Extra launch choices from the picker, on top of the account binding.
 #[derive(Clone, Default)]
 pub(crate) struct AgentLaunchExtras {
-    /// Open as a chat instead of a terminal.
-    pub(crate) chat: bool,
     pub(crate) model: Option<String>,
     pub(crate) effort: Option<String>,
+}
+
+/// Whether the card offers a chat. Dragent's own tab is one.
+fn offers_chat(definition: &AgentDefinition) -> bool {
+    definition.builtin.is_some_and(|agent| {
+        agent == super::action::PromptAgent::Dragent || super::can_chat(agent)
+    })
 }
 
 /// The CLI key whose catalog and launch grammar describe this agent.
@@ -66,50 +72,8 @@ pub(crate) fn picker_provider_key(definition: &AgentDefinition) -> String {
         .unwrap_or_else(|| definition.id.clone())
 }
 
-/// The effort stops the slider offers: the agent default (empty id) first,
-/// then every level the agent takes. Empty when the agent has no effort
-/// choice at launch time.
-pub(crate) fn picker_effort_stops(provider_key: &str, model: Option<&str>) -> Vec<String> {
-    let levels: Vec<String> = match provider_key {
-        "dragent" => ["low", "medium", "high"]
-            .iter()
-            .map(|level| level.to_string())
-            .collect(),
-        "claude" => known_efforts("claude")
-            .unwrap_or_default()
-            .into_iter()
-            .map(|choice| choice.id)
-            .collect(),
-        "codex" | "copilot" => agent_launch_choices::effort_levels(provider_key)
-            .unwrap_or(&[])
-            .iter()
-            .map(|level| level.to_string())
-            .collect(),
-        // OpenCode's reasoning levels are per-model variants. Use the
-        // model's own list when the catalog has recorded one; otherwise
-        // the generic ladder `--variant` accepts.
-        "opencode" => model
-            .and_then(|m| crate::teams::live_models::variants("opencode", m))
-            .unwrap_or_else(|| {
-                ["minimal", "low", "medium", "high", "max"]
-                    .iter()
-                    .map(|level| level.to_string())
-                    .collect()
-            }),
-        _ => Vec::new(),
-    };
-    if levels.is_empty() {
-        return Vec::new();
-    }
-    let mut stops = vec![String::new()];
-    stops.extend(levels);
-    stops
-}
-
+/// A level's name as the pickers show it.
 pub(crate) fn effort_stop_label(level: &str) -> String {
-    if level.is_empty() {
-        return "Default".to_string();
-    }
     let mut chars = level.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
@@ -117,44 +81,23 @@ pub(crate) fn effort_stop_label(level: &str) -> String {
     }
 }
 
-/// The picker's model rows before search/favorites: the agent default
-/// first (id `None`), then the agent's own catalog.
+/// The picker's model rows before search/favorites: the one the agent uses by
+/// itself first, then the others it has.
 fn picker_models(
     app: &warpui::AppContext,
     definition: &AgentDefinition,
 ) -> Vec<(Option<String>, String)> {
-    let mut rows = Vec::new();
-    match definition.builtin {
-        Some(agent) => {
-            rows.push((
-                None,
-                if agent == super::action::PromptAgent::Dragent {
-                    "Current model"
-                } else {
-                    "Default"
-                }
-                .to_string(),
-            ));
-            rows.extend(
-                crate::teams::models::choices(agent, app)
-                    .into_iter()
-                    .map(|(id, label)| (Some(id), label)),
-            );
-        }
+    let models = match definition.builtin {
+        Some(agent) => crate::teams::models::choices(agent, app),
         None => {
-            rows.push((None, "Default".to_string()));
             let key = definition
                 .id
                 .strip_prefix("custom:")
                 .unwrap_or(&definition.id);
-            rows.extend(
-                crate::teams::models::choices_for_key(key)
-                    .into_iter()
-                    .map(|(id, label)| (Some(id), label)),
-            );
+            crate::teams::models::choices_for_key(key)
         }
-    }
-    rows
+    };
+    models.into_iter().map(|(id, label)| (Some(id), label)).collect()
 }
 
 fn favorite_key(definition: &AgentDefinition) -> String {
@@ -173,7 +116,33 @@ pub(crate) fn visible_picker_models(
     search: &str,
     favorites: &[AgentModelFavorite],
 ) -> Vec<(Option<String>, String)> {
-    let key = favorite_key(definition);
+    let valid = |custom: &str| match definition.builtin {
+        Some(super::action::PromptAgent::Dragent) | None => {
+            !custom.is_empty()
+                && custom
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-._:/@[]".contains(c))
+        }
+        Some(agent) => crate::cli::model::check(agent.command_key(), custom).is_ok(),
+    };
+    arranged_models(
+        picker_models(app, definition),
+        &favorite_key(definition),
+        search,
+        favorites,
+        valid,
+    )
+}
+
+/// `rows` as the list shows them; `valid` says whether typed words could be
+/// a model id of the agent `key`.
+pub(crate) fn arranged_models(
+    rows: Vec<(Option<String>, String)>,
+    key: &str,
+    search: &str,
+    favorites: &[AgentModelFavorite],
+    valid: impl Fn(&str) -> bool,
+) -> Vec<(Option<String>, String)> {
     let is_favorite = |id: &Option<String>| {
         id.as_ref().is_some_and(|id| {
             favorites
@@ -182,7 +151,7 @@ pub(crate) fn visible_picker_models(
         })
     };
     let needle = search.trim().to_lowercase();
-    let mut rows: Vec<(Option<String>, String)> = picker_models(app, definition)
+    let mut rows: Vec<(Option<String>, String)> = rows
         .into_iter()
         .filter(|(id, label)| {
             needle.is_empty()
@@ -194,17 +163,15 @@ pub(crate) fn visible_picker_models(
         .collect();
     if rows.is_empty() && !needle.is_empty() {
         let custom = search.trim();
-        let valid = match definition.builtin {
-            Some(super::action::PromptAgent::Dragent) | None => {
-                !custom.is_empty()
-                    && custom
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || "-._:/@[]".contains(c))
-            }
-            Some(agent) => crate::cli::model::check(agent.command_key(), custom).is_ok(),
-        };
-        if valid {
-            rows.push((Some(custom.to_string()), format!("Use {custom}")));
+        if valid(custom) {
+            rows.push((
+                Some(custom.to_string()),
+                crate::i18n::translate_fmt(
+                    "workspace.agent_launch_picker.use-custom",
+                    "Use {custom}",
+                    &[("custom", custom)],
+                ),
+            ));
         }
     }
     rows.sort_by_key(|(id, _)| !is_favorite(id));
@@ -273,8 +240,8 @@ impl WorkspaceView {
     ) -> (Vec<PickerAccount>, Option<String>) {
         let provider = dragent_host::provider_accounts::provider_name(agent_id);
         let mut accounts = vec![PickerAccount {
-            label: format!("{provider} · Default"),
-            short: "System".to_string(),
+            label: crate::i18n::translate_fmt("workspace.agent_launch_picker.provider-default", "{provider} · Default", &[("provider", provider.as_str())]),
+            short: crate::i18n::translate("workspace.agent_launch_picker.system-account", "System"),
             selection: dragent_host::agent_accounts::Selection::System,
             accent: None,
         }];
@@ -302,13 +269,13 @@ impl WorkspaceView {
                         });
                     }
                     if cache.loading && cache.profiles.is_empty() {
-                        note = Some("Loading accounts…".to_string());
+                        note = Some(crate::i18n::translate("workspace.render_overlays.loading-accounts", "Loading accounts…").to_string());
                     } else if let Some(error) = &cache.error {
                         let _ = error;
-                        note = Some("Couldn't read accounts on that machine".to_string());
+                        note = Some(crate::i18n::translate("workspace.agent_launch_picker.couldnt-read-accounts", "Couldn't read accounts on that machine"));
                     }
                 }
-                None => note = Some("Loading accounts…".to_string()),
+                None => note = Some(crate::i18n::translate("workspace.render_overlays.loading-accounts", "Loading accounts…")),
             }
         } else if let Ok(registry) = dragent_host::agent_accounts::Registry::load_cached() {
             if let Some(entry) = registry.system.get(agent_id) {
@@ -350,7 +317,7 @@ impl WorkspaceView {
         let theme_owned = *theme;
         let Some(definition) = self.picker_definition(&picker.agent_id, theme.is_dark) else {
             return Text::new(
-                "Agent unavailable.".to_string(),
+                crate::i18n::translate("workspace.agent_launch_picker.agent-unavailable", "Agent unavailable."),
                 ui,
                 crate::theme::type_scale::body(),
             )
@@ -601,7 +568,7 @@ impl WorkspaceView {
                 .find(|a| a.selection == picker.account)
                 .map(|a| a.label.clone())
                 .unwrap_or_else(|| agent_name.clone()),
-            _ => format!("Default / {agent_name}"),
+            _ => crate::i18n::translate_fmt("workspace.agent_launch_picker.default-slash-agent", "Default / {agent}", &[("agent", agent_name.as_str())]),
         };
         card = card.with_child(
             Container::new(
@@ -628,6 +595,14 @@ impl WorkspaceView {
                     .any(|f| f.agent == favorite_key && &f.model == id)
             })
         });
+        let in_use = crate::teams::usual_model::in_use(&picker_provider_key(&definition), picker.model.as_deref());
+        if rows.is_empty() {
+            list = list.with_child(crate::workspace::prompt_menu_caption(
+                theme,
+                ui,
+                &crate::i18n::translate("workspace.project_prompt.agent-picks-own-model", "This agent picks its own model"),
+            ));
+        }
         let mut last_starred: Option<bool> = None;
         for (index, (id, label)) in rows.iter().enumerate() {
             let favorited = id.as_ref().is_some_and(|id| {
@@ -639,7 +614,7 @@ impl WorkspaceView {
                 list = list.with_child(
                     Container::new(
                         Text::new(
-                            if favorited { "Favorites" } else { "All models" }.to_string(),
+                            if favorited { crate::i18n::translate("workspace.agent_launch_picker.favorites", "Favorites") } else { crate::i18n::translate("workspace.agent_launch_picker.all-models", "All models") },
                             ui,
                             crate::theme::type_scale::caption(),
                         )
@@ -658,7 +633,7 @@ impl WorkspaceView {
                 );
                 last_starred = Some(favorited);
             }
-            let selected = *id == picker.model;
+            let selected = *id == in_use;
             let model_id = id.clone();
             let mouse = self
                 .new_tab_picker_mouse_states
@@ -819,7 +794,7 @@ impl WorkspaceView {
             list = list.with_child(
                 Container::new(
                     Text::new(
-                        "No models match your search.".to_string(),
+                        crate::i18n::translate("workspace.agent_launch_picker.no-models-match", "No models match your search."),
                         ui,
                         crate::theme::type_scale::body(),
                     )
@@ -863,9 +838,18 @@ impl WorkspaceView {
 
         // Effort slider card.
         let provider_key = picker_provider_key(&definition);
-        let stops = picker_effort_stops(&provider_key, picker.model.as_deref());
-        if stops.len() > 1 {
-            card = card.with_child(self.render_picker_effort(theme, ui, picker, &stops));
+        let stops = efforts::levels(&provider_key, picker.model.as_deref());
+        let level = efforts::in_use(&provider_key, picker.model.as_deref(), picker.effort.as_deref());
+        if let Some(level) = level {
+            card = card.with_child(self.render_picker_effort(theme, ui, &level, &stops));
+        } else if efforts::has_none(&provider_key, picker.model.as_deref()) {
+            card = card.with_child(
+                Container::new(super::project_prompt::no_effort_note(theme, ui))
+                    .with_padding_left(14.0)
+                    .with_padding_right(14.0)
+                    .with_padding_top(8.0)
+                    .finish(),
+            );
         }
 
         // Launch row: two pills — Chat outlined with a ⌘⏎ hint,
@@ -950,27 +934,34 @@ impl WorkspaceView {
             })
             .finish()
         };
-        let bottom = Flex::row()
+        let mut bottom = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Max)
-            .with_spacing(8.0)
-            .with_child(
+            .with_spacing(8.0);
+        if offers_chat(&definition) {
+            bottom = bottom.with_child(
                 Expanded::new(
                     1.0,
-                    launch_pill(true, "Launch chat", AppIcon::MessageSquare, "⌘⏎"),
+                    launch_pill(true, crate::i18n::intern_label(crate::i18n::translate("workspace.agent_launch_picker.launch-chat", "Launch chat")), AppIcon::MessageSquare, "⌘⏎"),
                 )
                 .finish(),
-            )
+            );
+        }
+        let bottom = bottom
             .with_child(
                 Expanded::new(
                     1.0,
-                    launch_pill(false, "Launch terminal", AppIcon::Terminal, "⏎"),
+                    launch_pill(false, crate::i18n::intern_label(crate::i18n::translate("workspace.agent_launch_picker.launch-terminal", "Launch terminal")), AppIcon::Terminal, "⏎"),
                 )
                 .finish(),
             )
             .finish();
         card = card.with_child(
-            Container::new(bottom)
+            Container::new(
+                warpui::elements::SavePosition::new(bottom, super::tour::steps::LAUNCH_BUTTONS)
+                    .for_single_frame()
+                    .finish(),
+            )
                 .with_padding_left(12.0)
                 .with_padding_right(12.0)
                 .with_padding_top(10.0)
@@ -982,52 +973,19 @@ impl WorkspaceView {
     }
 
     /// The stepped effort slider: the level's name centred in the accent,
-    /// a reset button at the right, and a chunky pill track — accent fill
+    /// and a chunky pill track — accent fill
     /// up to the thumb, a solid white thumb disc, and a dot per stop.
     fn render_picker_effort(
         &self,
         theme: &Theme,
         ui: FamilyId,
-        picker: &AgentLaunchPicker,
+        level: &str,
         stops: &[String],
     ) -> Box<dyn Element> {
-        let theme_owned = *theme;
         let view_id = self.workspace_view_id;
-        let want = picker.effort.clone().unwrap_or_default();
-        let at = stops.iter().position(|level| *level == want).unwrap_or(0);
-        let label = effort_stop_label(&stops[at]);
+        let at = stops.iter().position(|stop| stop == level).unwrap_or(0);
+        let label = effort_stop_label(level);
         let count = stops.len();
-
-        let reset_mouse = self
-            .new_tab_picker_mouse_states
-            .borrow_mut()
-            .entry("alpicker-effort-reset".to_string())
-            .or_default()
-            .clone();
-        let can_reset = picker.effort.is_some();
-        let reset = Hoverable::new(reset_mouse, move |state| {
-            Container::new(render_icon(
-                AppIcon::RotateCcw,
-                if !can_reset {
-                    theme_owned.disabled_text()
-                } else if state.is_hovered() {
-                    theme_owned.main_text()
-                } else {
-                    theme_owned.sub_text()
-                },
-                14.0,
-            ))
-            .with_padding_left(6.0)
-            .with_padding_right(6.0)
-            .with_padding_top(6.0)
-            .with_padding_bottom(6.0)
-            .finish()
-        })
-        .with_cursor(Cursor::PointingHand)
-        .on_click(move |ctx, _, _| {
-            ctx.dispatch_typed_action_for(view_id, WorkspaceAction::AgentPickerResetEffort);
-        })
-        .finish();
 
         const TRACK_H: f32 = 28.0;
         // Pill track: accent fill up to the thumb's centre, rest empty.
@@ -1135,33 +1093,21 @@ impl WorkspaceView {
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_child(
-                    Flex::row()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_main_axis_size(MainAxisSize::Max)
-                        .with_child(
-                            ConstrainedBox::new(Empty::new().finish())
-                                .with_width(26.0)
-                                .with_height(26.0)
-                                .finish(),
-                        )
-                        .with_child(
-                            Expanded::new(
-                                1.0,
-                                Align::new(
-                                    Text::new(label, ui, crate::theme::type_scale::heading())
-                                        .with_color(theme.accent)
-                                        .with_style(
-                                            warpui::fonts::Properties::default()
-                                                .weight(warpui::fonts::Weight::Semibold),
-                                        )
-                                        .finish(),
+                    // As tall as a row of the lists above.
+                    ConstrainedBox::new(
+                        Align::new(
+                            Text::new(label, ui, crate::theme::type_scale::heading())
+                                .with_color(theme.accent_ink())
+                                .with_style(
+                                    warpui::fonts::Properties::default()
+                                        .weight(warpui::fonts::Weight::Semibold),
                                 )
                                 .finish(),
-                            )
-                            .finish(),
                         )
-                        .with_child(reset)
                         .finish(),
+                    )
+                    .with_height(26.0)
+                    .finish(),
                 )
                 .with_child(
                     Container::new(track)
@@ -1203,14 +1149,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn effort_stops_start_with_default() {
-        let stops = picker_effort_stops("codex", None);
-        assert_eq!(stops.first().map(String::as_str), Some(""));
-        assert!(stops.iter().any(|s| s == "high"));
-        assert!(picker_effort_stops("gemini", None).is_empty());
-        // OpenCode always offers its variant ladder.
-        let oc = picker_effort_stops("opencode", None);
-        assert_eq!(oc.first().map(String::as_str), Some(""));
-        assert!(oc.iter().any(|s| s == "high"));
+    fn only_agents_that_can_chat_offer_one() {
+        use super::super::action::PromptAgent;
+        let offers = |agent| offers_chat(&AgentDefinition::builtin(agent, false));
+        assert!(offers(PromptAgent::Claude) && offers(PromptAgent::Codex) && offers(PromptAgent::Antigravity));
+        assert!(offers(PromptAgent::Dragent) && !offers(PromptAgent::Letta));
     }
 }

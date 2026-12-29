@@ -20,8 +20,9 @@ use crate::workspace::{
     EditorContextMenuCommand, InlineRenameState, InputEditor, InputEditorEvent, InputMode,
     LanguageNavigationCapabilities, LanguageNavigationKind, WorkspaceAction,
 };
+use dragent_document::TextStore;
 use dragent_editor::{
-    find_buffer_matches, lsp_range_to_char_range, BufferSearchOptions, LineChangeKind, TextRange,
+    lsp_range_to_char_range, BufferSearchOptions, LineChangeKind, TextRange,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -82,6 +83,8 @@ struct EditorUiState {
     history: bool,
     staged_collapsed: bool,
     changes_collapsed: bool,
+    explorer_hidden: bool,
+    page_source: bool,
 }
 
 impl ProjectSidebarView {
@@ -101,6 +104,8 @@ impl ProjectSidebarView {
             history: self.git_panel_mode == GitPanelMode::History,
             staged_collapsed: self.git_staged_collapsed,
             changes_collapsed: self.git_changes_collapsed,
+            explorer_hidden: self.tools.explorer_hidden,
+            page_source: self.tools.page_source,
         })
         .unwrap_or_default()
     }
@@ -117,6 +122,8 @@ impl ProjectSidebarView {
             };
             self.git_staged_collapsed = state.staged_collapsed;
             self.git_changes_collapsed = state.changes_collapsed;
+            self.tools.explorer_hidden = state.explorer_hidden;
+            self.tools.page_source = state.page_source;
         }
     }
 
@@ -132,6 +139,7 @@ impl ProjectSidebarView {
         ctx.update_view(&self.document_editor, |editor, editor_ctx| {
             editor.set_theme(theme, editor_ctx);
         });
+        self.set_page_theme(theme, ctx);
         ctx.update_view(&self.buffer_search_editor, |editor, editor_ctx| {
             editor.set_theme(theme, editor_ctx);
         });
@@ -216,7 +224,7 @@ impl ProjectSidebarView {
             editor.reload_saved_text(text, editor_ctx);
         });
         if self.buffer_search_open {
-            self.refresh_buffer_search(true, ctx);
+            self.refresh_buffer_search_at_caret(ctx);
         }
         ctx.notify();
     }
@@ -264,7 +272,7 @@ impl ProjectSidebarView {
         let Some(text) = self.model.read(ctx, |model, _| {
             model.buffer.as_ref().and_then(|buffer| {
                 (buffer.document().relative_path == relative_path)
-                    .then(|| buffer.text().to_string())
+                    .then(|| buffer.text().clone())
             })
         }) else {
             return false;
@@ -275,30 +283,28 @@ impl ProjectSidebarView {
         // highlight the whole file, so collapse any multi-line target to a
         // cursor at its start — the navigation goal is "open this file", not
         // "select everything in it".
-        let spans_multiple_lines = text
-            .chars()
-            .take(char_range.end.min(text.chars().count()))
-            .filter(|ch| *ch == '\n')
-            .count()
-            > text
-                .chars()
-                .take(char_range.start.min(text.chars().count()))
-                .filter(|ch| *ch == '\n')
-                .count();
+        let spans_multiple_lines =
+            text.line_of_char(char_range.start) != text.line_of_char(char_range.end);
         if spans_multiple_lines {
             char_range = char_range.start..char_range.start;
         }
-        let path = relative_path.to_path_buf();
-        let needs_document_sync = self.editor_document_path.as_deref() != Some(relative_path);
+        // A file just read reaches the editor after this, with the cursor where
+        // it was left, so the place waits for it.
+        let file = self.model.read(ctx, |model, _| model.workspace_root().join(relative_path));
+        if self.editor_document_key.as_ref() != Some(&file) {
+            self.pending_place = Some((file, char_range));
+            return true;
+        }
+        self.pending_place = None;
+        self.opened_at_line(true);
+        self.sync_page(ctx);
+        let keep_keyboard = std::mem::take(&mut self.tools.keep_keyboard);
         ctx.update_view(&self.document_editor, |editor, editor_ctx| {
-            if needs_document_sync {
-                editor.set_document_path(Some(relative_path), editor_ctx);
-                editor.set_text(&text, editor_ctx);
-            }
             editor.navigate_to_char_range(char_range, editor_ctx);
-            editor_ctx.focus_self();
+            if !keep_keyboard {
+                editor_ctx.focus_self();
+            }
         });
-        self.editor_document_path = Some(path);
         self.markdown_preview_open = false;
         ctx.notify();
         true
@@ -322,9 +328,9 @@ impl ProjectSidebarView {
         });
     }
 
-    pub fn document_text_and_cursor(&self, app: &AppContext) -> Option<(String, usize)> {
+    pub fn document_text_and_cursor(&self, app: &AppContext) -> Option<(TextStore, usize)> {
         self.document_editor.read(app, |editor, _| {
-            Some((editor.get_text().to_string(), editor.cursor_char_index()))
+            Some((editor.text().clone(), editor.cursor_char_index()))
         })
     }
 
@@ -339,228 +345,6 @@ impl ProjectSidebarView {
                 .read(app, |editor, app| editor.is_focused(app))
     }
 
-    pub fn open_buffer_search(&mut self, seed_selection: bool, ctx: &mut ViewContext<Self>) {
-        self.buffer_search_open = true;
-        if seed_selection {
-            let selected = self
-                .document_editor
-                .read(ctx, |editor, _| editor.selected_text());
-            if let Some(selected) = selected {
-                ctx.update_view(&self.buffer_search_editor, |editor, editor_ctx| {
-                    editor.set_text(&selected, editor_ctx);
-                });
-            }
-        }
-        // Show and focus the bar FIRST so the very next frames paint it; the
-        // document-wide scan is deferred below so opening the filter never
-        // blocks the frame that reveals it. A zero timer can resolve before
-        // the redraw runs, so wait long enough that the bar is definitely on
-        // screen before scanning (50ms is imperceptible).
-        ctx.update_view(&self.buffer_search_editor, |_, editor_ctx| {
-            editor_ctx.focus_self();
-        });
-        ctx.notify();
-        ctx.spawn_abortable(
-            Timer::after(std::time::Duration::from_millis(50)),
-            |view, _, ctx| view.refresh_buffer_search_at_caret(ctx),
-            |_, _| {},
-        );
-    }
-
-    /// Refresh matches and activate the first match at/after the caret
-    /// WITHOUT scrolling — opening Find must not yank the editor away from
-    /// the line the user is on (Enter then advances from that match).
-    pub(crate) fn refresh_buffer_search_at_caret(&mut self, ctx: &mut ViewContext<Self>) {
-        if !self.buffer_search_open {
-            return;
-        }
-        let cursor = self
-            .document_editor
-            .read(ctx, |editor, _| editor.cursor_char_index());
-        let query = self
-            .buffer_search_editor
-            .read(ctx, |editor, _| editor.get_text().to_string());
-        // Scan inside the read closure so the document text never has to be
-        // cloned out of the editor.
-        let found = self.document_editor.read(ctx, |editor, _| {
-            find_buffer_matches(editor.get_text(), &query, self.buffer_search_options)
-        });
-        match found {
-            Ok(matches) => {
-                self.buffer_search_matches = matches
-                    .into_iter()
-                    .map(|buffer_match| buffer_match.range)
-                    .collect();
-                self.buffer_search_error = None;
-                // Activate the first match at/after the caret; wrap to the
-                // first match when the caret sits after the last one.
-                self.buffer_search_active = if self.buffer_search_matches.is_empty() {
-                    None
-                } else {
-                    Some(
-                        self.buffer_search_matches
-                            .iter()
-                            .position(|range| range.start >= cursor)
-                            .unwrap_or(0),
-                    )
-                };
-            }
-            Err(error) => {
-                self.buffer_search_matches.clear();
-                self.buffer_search_active = None;
-                self.buffer_search_error = Some(error);
-            }
-        }
-        self.apply_active_buffer_match(false, ctx);
-        ctx.notify();
-    }
-
-    pub fn close_buffer_search(&mut self, ctx: &mut ViewContext<Self>) {
-        self.buffer_search_open = false;
-        self.buffer_replace_open = false;
-        self.buffer_search_matches.clear();
-        self.buffer_search_active = None;
-        self.buffer_search_error = None;
-        ctx.update_view(&self.document_editor, |editor, editor_ctx| {
-            editor.set_search_matches(Vec::new(), None, editor_ctx);
-            editor_ctx.focus_self();
-        });
-        ctx.notify();
-    }
-
-    pub fn navigate_buffer_search(&mut self, previous: bool, ctx: &mut ViewContext<Self>) {
-        let count = self.buffer_search_matches.len();
-        if count == 0 {
-            return;
-        }
-        self.buffer_search_active = Some(match self.buffer_search_active {
-            Some(0) if previous => count - 1,
-            Some(index) if previous => index - 1,
-            Some(index) => (index + 1) % count,
-            None if previous => count - 1,
-            None => 0,
-        });
-        self.apply_active_buffer_match(true, ctx);
-    }
-
-    pub fn toggle_buffer_search_case(&mut self, ctx: &mut ViewContext<Self>) {
-        self.buffer_search_options.case_sensitive = !self.buffer_search_options.case_sensitive;
-        self.refresh_buffer_search_at_caret(ctx);
-    }
-
-    pub fn toggle_buffer_search_whole_word(&mut self, ctx: &mut ViewContext<Self>) {
-        self.buffer_search_options.whole_word = !self.buffer_search_options.whole_word;
-        self.refresh_buffer_search_at_caret(ctx);
-    }
-
-    pub fn toggle_buffer_search_regex(&mut self, ctx: &mut ViewContext<Self>) {
-        self.buffer_search_options.regex = !self.buffer_search_options.regex;
-        self.refresh_buffer_search_at_caret(ctx);
-    }
-
-    pub fn toggle_buffer_search_replace(&mut self, ctx: &mut ViewContext<Self>) {
-        self.buffer_replace_open = !self.buffer_replace_open;
-        if self.buffer_replace_open {
-            ctx.update_view(&self.buffer_replace_editor, |_, editor_ctx| {
-                editor_ctx.focus_self();
-            });
-        } else {
-            ctx.update_view(&self.buffer_search_editor, |_, editor_ctx| {
-                editor_ctx.focus_self();
-            });
-        }
-        ctx.notify();
-    }
-
-    pub fn replace_buffer_search_match(&mut self, replace_all: bool, ctx: &mut ViewContext<Self>) {
-        let ranges = if replace_all {
-            self.buffer_search_matches.clone()
-        } else {
-            self.buffer_search_active
-                .and_then(|index| self.buffer_search_matches.get(index).cloned())
-                .into_iter()
-                .collect()
-        };
-        if ranges.is_empty() {
-            return;
-        }
-        let replacement = self
-            .buffer_replace_editor
-            .read(ctx, |editor, _| editor.get_text().to_string());
-        ctx.update_view(&self.document_editor, |editor, editor_ctx| {
-            editor.replace_char_ranges(&ranges, &replacement, editor_ctx);
-        });
-    }
-
-    pub(crate) fn refresh_buffer_search(
-        &mut self,
-        select_first: bool,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let text = self
-            .document_editor
-            .read(ctx, |editor, _| editor.get_text().to_string());
-        self.refresh_buffer_search_for_text(&text, select_first, ctx);
-    }
-
-    pub(crate) fn refresh_buffer_search_for_text(
-        &mut self,
-        text: &str,
-        select_first: bool,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let query = self
-            .buffer_search_editor
-            .read(ctx, |editor, _| editor.get_text().to_string());
-        match find_buffer_matches(text, &query, self.buffer_search_options) {
-            Ok(matches) => {
-                self.buffer_search_matches = matches
-                    .into_iter()
-                    .map(|buffer_match| buffer_match.range)
-                    .collect();
-                self.buffer_search_error = None;
-                self.buffer_search_active = if self.buffer_search_matches.is_empty() {
-                    None
-                } else if select_first {
-                    Some(0)
-                } else {
-                    self.buffer_search_active
-                        .map(|index| index.min(self.buffer_search_matches.len() - 1))
-                        .or(Some(0))
-                };
-            }
-            Err(error) => {
-                self.buffer_search_matches.clear();
-                self.buffer_search_active = None;
-                self.buffer_search_error = Some(error);
-            }
-        }
-        // Editing the document must only refresh decorations. Re-selecting the
-        // active match here moves the caret and scrolls back to the Find result
-        // on every keystroke, even when the user is typing elsewhere.
-        self.apply_active_buffer_match(select_first, ctx);
-        ctx.notify();
-    }
-
-    pub(crate) fn apply_active_buffer_match(
-        &self,
-        reveal_active_match: bool,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let matches = self.buffer_search_matches.clone();
-        let active = self.buffer_search_active;
-        let active_range = active.and_then(|index| matches.get(index).cloned());
-        ctx.update_view(&self.document_editor, |editor, editor_ctx| {
-            editor.set_search_matches(matches, active, editor_ctx);
-            if reveal_active_match {
-                if let Some(range) = active_range {
-                    editor.select_char_range(range, editor_ctx);
-                }
-            }
-        });
-        ctx.notify();
-    }
-
     pub fn render_document_workspace(
         &self,
         app: &AppContext,
@@ -571,7 +355,7 @@ impl ProjectSidebarView {
         self.model.read(app, |model, _| {
             let Some(preview) = &model.preview else {
                 return Align::new(
-                    Text::new("Loading document…", ui, crate::theme::type_scale::large())
+                    Text::new(crate::i18n::translate("workspace.project_sidebar.sidebar_document.loading-document", "Loading document…"), ui, crate::theme::type_scale::large())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -603,9 +387,9 @@ impl ProjectSidebarView {
                         AppIcon::Eye
                     },
                     if self.markdown_preview_open {
-                        "Edit Markdown"
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.sidebar_document.edit-markdown", "Edit Markdown"))
                     } else {
-                        "Open Markdown preview"
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.sidebar_document.open-markdown-preview", "Open Markdown preview"))
                     },
                     "markdown_preview",
                     WorkspaceAction::ToggleMarkdownPreview,
@@ -613,7 +397,8 @@ impl ProjectSidebarView {
                     self,
                 ));
             }
-            if !self.markdown_preview_open && !is_review_surface {
+            let page = self.page(model);
+            if !self.markdown_preview_open && page.is_none() && !is_review_surface {
                 header_actions = header_actions.with_child(document_action_button(
                     AppIcon::Search,
                     "buffer_search",
@@ -637,7 +422,8 @@ impl ProjectSidebarView {
                     self,
                 ));
             }
-            let header_actions = header_actions
+            let header_actions = self
+                .with_document_tools(header_actions, model, theme)
                 .with_child(document_action_button(
                     AppIcon::XClose,
                     "close_document",
@@ -680,7 +466,7 @@ impl ProjectSidebarView {
                             })
                             .with_child(if model.git_diff_loading {
                                 Text::new(
-                                    "Updating diff…".to_string(),
+                                    crate::i18n::translate("workspace.project_sidebar.sidebar_document.updating-diff", "Updating diff…").to_string(),
                                     ui,
                                     crate::theme::type_scale::small(),
                                 )
@@ -719,7 +505,7 @@ impl ProjectSidebarView {
             } else if model.git_diff_loading && !has_retained_git_surface {
                 Align::new(
                     Text::new(
-                        "Loading changes…".to_string(),
+                        crate::i18n::translate("workspace.project_sidebar.sidebar_document.loading-changes", "Loading changes…").to_string(),
                         ui,
                         crate::theme::type_scale::body(),
                     )
@@ -749,10 +535,9 @@ impl ProjectSidebarView {
                 } else {
                     let git_panel = self.git_panel.borrow();
                     let term_id = git_panel.terminal_view_id;
-                    let git_root = git_panel
-                        .cwd
-                        .clone()
-                        .unwrap_or_else(|| model.workspace_root().to_path_buf());
+                    // The repository this diff came from; the Changes column
+                    // may be on another one by now.
+                    let git_root = model.workspace_root().to_path_buf();
                     render_git_file_diff(
                         diff,
                         self,
@@ -783,10 +568,8 @@ impl ProjectSidebarView {
                         })
                         .flatten()
                 });
-                let git_panel = self.git_panel.borrow();
                 let multi_diff_root = model
                     .git_review_root()
-                    .or(git_panel.cwd.as_deref())
                     .unwrap_or(model.workspace_root());
                 render_git_multi_diff(
                     diff,
@@ -834,6 +617,8 @@ impl ProjectSidebarView {
                     .finish(),
                 )
                 .finish()
+            } else if let Some(page) = page {
+                ChildView::new(page).finish()
             } else {
                 // With review tools off, markdown opens as source.
                 if self.markdown_preview_open && is_markdown && review_tools {
@@ -915,7 +700,7 @@ impl ProjectSidebarView {
                     // toggle is persisted and visibly adds/removes the rail.
                     let editor_body =
                         Container::new(ChildView::new(&self.document_editor).finish())
-                            .with_padding_left(4.0)
+                            .with_padding_left(super::sidebar_line_comments::EDITOR_BODY_PADDING_LEFT)
                             // Keep the editor's overlay scrollbar directly against
                             // the document wall instead of nesting it in panel padding.
                             .with_padding_top(12.0)
@@ -923,6 +708,7 @@ impl ProjectSidebarView {
                             .with_padding_right(0.0)
                             .with_background_color(theme.content_background())
                             .finish();
+                    let editor_body = self.with_file_comment(editor_body, model, app);
                     if minimap {
                         Flex::row()
                             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -1058,7 +844,7 @@ impl ProjectSidebarView {
                             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                             .with_spacing(6.0)
                             .with_child(
-                                Text::new("Source actions", ui, crate::theme::type_scale::small())
+                                Text::new(crate::i18n::translate("workspace.project_sidebar.sidebar_document.source-actions", "Source actions"), ui, crate::theme::type_scale::small())
                                     .with_color(theme.sub_text())
                                     .finish(),
                             )
@@ -1188,11 +974,11 @@ impl ProjectSidebarView {
                         Text::new(
                             self.language_locations_title
                                 .clone()
-                                .unwrap_or_else(|| "References".to_string()),
+                                .unwrap_or_else(|| crate::i18n::translate("workspace.project_sidebar.sidebar_document.references", "References")),
                             ui,
                             crate::theme::type_scale::small(),
                         )
-                        .with_color(theme.accent)
+                        .with_color(theme.accent_ink())
                         .finish(),
                     )
                     .with_child(
@@ -1257,7 +1043,7 @@ impl ProjectSidebarView {
             let group_header = Hoverable::new(group_mouse, move |state| {
                 let count_pill = Container::new(
                     Text::new(count.to_string(), ui, crate::theme::type_scale::caption())
-                        .with_color(theme.accent)
+                        .with_color(theme.accent_ink())
                         .finish(),
                 )
                 .with_padding_left(7.0)

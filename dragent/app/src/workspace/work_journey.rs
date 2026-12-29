@@ -46,11 +46,11 @@ pub(super) fn render(
     let completed = work_status == WorkStatus::Completed;
     let stages = [
         (
-            "Shape",
+            crate::i18n::translate("workspace.work_journey.shape", "Shape"),
             if approved {
-                "Outcome defined"
+                crate::i18n::translate("workspace.work_journey.outcome-defined", "Outcome defined")
             } else {
-                "Define outcome"
+                crate::i18n::translate("workspace.work_journey.define-outcome", "Define outcome")
             },
             if approved {
                 StageState::Complete
@@ -59,11 +59,11 @@ pub(super) fn render(
             },
         ),
         (
-            "Approve",
+            crate::i18n::translate("workspace.work_journey.approve", "Approve"),
             if approved {
-                "Plan approved"
+                crate::i18n::translate("workspace.work_journey.plan-approved", "Plan approved")
             } else {
-                "Lock the plan"
+                crate::i18n::translate("workspace.work_journey.lock-plan", "Lock the plan")
             },
             if approved {
                 StageState::Complete
@@ -72,11 +72,11 @@ pub(super) fn render(
             },
         ),
         (
-            "Coordinate",
+            crate::i18n::translate("workspace.work_journey.coordinate", "Coordinate"),
             if approved {
-                "Assign & launch"
+                crate::i18n::translate("workspace.work_journey.assign-launch", "Assign & launch")
             } else {
-                "Assign roles"
+                crate::i18n::translate("workspace.work_journey.assign-roles", "Assign roles")
             },
             if executing || reviewing || completed {
                 StageState::Complete
@@ -87,11 +87,11 @@ pub(super) fn render(
             },
         ),
         (
-            "Develop",
+            crate::i18n::translate("workspace.work_journey.develop", "Develop"),
             if executing {
-                "Agents working"
+                crate::i18n::translate("workspace.work_journey.agents-working", "Agents working")
             } else {
-                "Execute & test"
+                crate::i18n::translate("workspace.work_journey.execute-test", "Execute & test")
             },
             if reviewing || completed {
                 StageState::Complete
@@ -102,11 +102,14 @@ pub(super) fn render(
             },
         ),
         (
-            "Review",
+            crate::i18n::translate("workspace.work_journey.review", "Review"),
             if completed {
-                "Evidence accepted"
+                crate::i18n::translate(
+                    "workspace.work_journey.evidence-accepted",
+                    "Evidence accepted",
+                )
             } else {
-                "Evidence & ship"
+                crate::i18n::translate("workspace.work_journey.evidence-ship", "Evidence & ship")
             },
             if completed {
                 StageState::Complete
@@ -129,8 +132,9 @@ pub(super) fn render(
                 11.0,
             ));
         }
-        flow = flow
-            .with_child(Expanded::new(1.0, stage(name, description, state, theme, font)).finish());
+        flow = flow.with_child(
+            Expanded::new(1.0, stage(&name, &description, state, theme, font)).finish(),
+        );
     }
 
     Container::new(
@@ -140,10 +144,21 @@ pub(super) fn render(
             .with_child(
                 Flex::row()
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_child(label("WORK JOURNEY", theme.disabled_text(), 9.1, font))
+                    .with_child(label(
+                        &crate::i18n::translate(
+                            "workspace.work_journey.title",
+                            "WORK JOURNEY",
+                        ),
+                        theme.disabled_text(),
+                        9.1,
+                        font,
+                    ))
                     .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                     .with_child(label(
-                        "One work item · layouts change the lens, not the running work",
+                        &crate::i18n::translate(
+                            "workspace.work_journey.subtitle",
+                            "One work item · layouts change the lens, not the running work",
+                        ),
                         theme.sub_text(),
                         9.4,
                         font,
@@ -170,10 +185,26 @@ fn stage(
     font: FamilyId,
 ) -> Box<dyn Element> {
     let (color, state_label, icon) = match state {
-        StageState::Complete => (theme.ui_green(), "Complete", AppIcon::Check),
-        StageState::Current => (theme.accent, "Current", AppIcon::Agent),
-        StageState::Running => (theme.link(), "Running", AppIcon::TerminalPanel),
-        StageState::Queued => (theme.disabled_text(), "Queued", AppIcon::ChevronRight),
+        StageState::Complete => (
+            theme.ui_green(),
+            crate::i18n::translate("workspace.work_journey.complete", "Complete"),
+            AppIcon::Check,
+        ),
+        StageState::Current => (
+            theme.accent,
+            crate::i18n::translate("workspace.work_journey.current", "Current"),
+            AppIcon::Agent,
+        ),
+        StageState::Running => (
+            theme.link(),
+            crate::i18n::translate("workspace.work_journey.running", "Running"),
+            AppIcon::Terminal,
+        ),
+        StageState::Queued => (
+            theme.disabled_text(),
+            crate::i18n::translate("workspace.work_journey.queued", "Queued"),
+            AppIcon::ChevronRight,
+        ),
     };
 
     Container::new(
@@ -187,7 +218,7 @@ fn stage(
                     .with_child(render_icon(icon, color, 11.0))
                     .with_child(label(name, theme.main_text(), 10.2, font))
                     .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-                    .with_child(label(state_label, color, 8.8, font))
+                    .with_child(label(&state_label, color, 8.8, font))
                     .finish(),
             )
             .with_child(label(description, theme.sub_text(), 9.0, font))

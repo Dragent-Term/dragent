@@ -1,6 +1,7 @@
 //! Sidebar action dispatch.
 //!
 //! TypedActionView implementation. Moved verbatim; same behavior.
+use crate::workspace::ErrorNotice;
 
 use super::detect;
 use super::detect::QuickAction;
@@ -245,7 +246,13 @@ impl TypedActionView for ProjectSidebarView {
                             .env("GH_PAGER", "")
                             .no_window()
                             .output()
-                            .map_err(|error| format!("Could not start gh: {error}"))?;
+                            .map_err(|error| {
+                                crate::i18n::translate_fmt(
+                                    "workspace.project_sidebar.sidebar_actions.could-not-start-gh",
+                                    "Could not start gh: {error}",
+                                    &[("error", error.to_string().as_str())],
+                                )
+                            })?;
                         if output.status.success() {
                             Ok(())
                         } else {
@@ -266,7 +273,7 @@ impl TypedActionView for ProjectSidebarView {
                             }
                             Err(error) => {
                                 view.review_action_error = None;
-                                ctx.dispatch_typed_action_deferred(WorkspaceAction::ShowErrorNotice { title: "Review operation failed".into(), message: error });
+                                ctx.dispatch_typed_action_deferred(WorkspaceAction::ShowErrorNotice { notice: ErrorNotice::ReviewOperationFailed, message: error });
                             }
                         }
                         view.review_resolving_thread = None;
@@ -274,8 +281,13 @@ impl TypedActionView for ProjectSidebarView {
                     },
                 );
             }
-            SidebarAction::ToggleGitGroup { staged } => {
-                if *staged {
+            SidebarAction::SetGitRepositoryOpen { root, open } => {
+                self.set_git_repository_open(root, *open, ctx);
+            }
+            SidebarAction::ToggleGitGroup { repo, staged } => {
+                if let Some(repo) = repo {
+                    self.git_repositories.toggle_group(repo, *staged);
+                } else if *staged {
                     self.git_staged_collapsed = !self.git_staged_collapsed;
                 } else {
                     self.git_changes_collapsed = !self.git_changes_collapsed;
@@ -290,6 +302,8 @@ impl TypedActionView for ProjectSidebarView {
                         self.load_git_history(ctx);
                     }
                     ctx.notify();
+                    // The workspace draws the History repository chips.
+                    ctx.emit(());
                 }
             }
             SidebarAction::ToggleGitDiffLayout => {

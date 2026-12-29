@@ -76,9 +76,20 @@ impl DiscoveredSkill {
     pub fn slash_name(&self) -> String {
         match &self.source {
             SkillSource::ProjectLocal { project_root } => {
-                let folder = project_root.file_name().and_then(|name| name.to_str()).unwrap_or("project");
+                let folder = project_root
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("project");
                 let namespace = folder.split_whitespace().collect::<Vec<_>>().join("-");
-                format!("/{}:{}", if namespace.is_empty() { "project" } else { &namespace }, self.name)
+                format!(
+                    "/{}:{}",
+                    if namespace.is_empty() {
+                        "project"
+                    } else {
+                        &namespace
+                    },
+                    self.name
+                )
             }
             SkillSource::BuiltIn | SkillSource::Global => format!("/:{}", self.name),
         }
@@ -95,10 +106,12 @@ impl DiscoveredSkill {
         if let Some(body) = self.built_in_body {
             return Ok(body.to_string());
         }
-        let content = std::fs::read_to_string(&self.source_path)
-            .map_err(|e| format!("Failed to read {}: {e}", self.source_path.display()))?;
+        let content = std::fs::read_to_string(&self.source_path).map_err(|e| {
+            let e_s = e.to_string();
+            format!("Failed to read {path}: {e}", path = &self.source_path.display().to_string(), e = e_s.as_str())
+        })?;
         if content.len() > MAX_SKILL_FILE_SIZE {
-            return Err("Skill exceeds the 100KB size limit".into());
+            return Err("Skill exceeds the 100KB size limit".to_string());
         }
         split_frontmatter(&content).map(|(_, body)| body.to_string())
     }
@@ -118,28 +131,28 @@ struct SkillMetadata {
     allowed_tools: Option<serde_yaml::Value>,
 }
 
-pub fn validate_name(name: &str) -> Result<(), &'static str> {
+pub fn validate_name(name: &str) -> Result<(), String> {
     if name.is_empty() || name.len() > 64 {
-        return Err("Name must contain 1–64 characters");
+        return Err("Name must contain 1–64 characters".to_string());
     }
     if name.starts_with('-') || name.ends_with('-') {
-        return Err("Name cannot start or end with a hyphen");
+        return Err("Name cannot start or end with a hyphen".to_string());
     }
     if !name
         .bytes()
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     {
-        return Err("Use only lowercase letters, numbers, and hyphens");
+        return Err("Use only lowercase letters, numbers, and hyphens".to_string());
     }
     Ok(())
 }
 
-pub fn validate_description(description: &str) -> Result<(), &'static str> {
+pub fn validate_description(description: &str) -> Result<(), String> {
     if description.trim().is_empty() {
-        return Err("Description is required");
+        return Err("Description is required".to_string());
     }
     if description.chars().count() > MAX_SKILL_DESCRIPTION_LEN {
-        return Err("Description must be 1024 characters or fewer");
+        return Err("Description must be 1024 characters or fewer".to_string());
     }
     Ok(())
 }
@@ -148,20 +161,24 @@ fn split_frontmatter(content: &str) -> Result<(SkillMetadata, &str), String> {
     let rest = content
         .strip_prefix("---\n")
         .or_else(|| content.strip_prefix("---\r\n"))
-        .ok_or("SKILL.md must begin with YAML frontmatter")?;
-    let (yaml, body) = rest
-        .split_once("\n---")
-        .ok_or("SKILL.md frontmatter is missing its closing ---")?;
-    let metadata: SkillMetadata =
-        serde_yaml::from_str(yaml).map_err(|e| format!("Invalid skill frontmatter: {e}"))?;
-    validate_name(&metadata.name).map_err(str::to_string)?;
-    validate_description(&metadata.description).map_err(str::to_string)?;
+        .ok_or_else(|| {
+            "SKILL.md must begin with YAML frontmatter".to_string()
+        })?;
+    let (yaml, body) = rest.split_once("\n---").ok_or_else(|| {
+        "SKILL.md frontmatter is missing its closing ---".to_string()
+    })?;
+    let metadata: SkillMetadata = serde_yaml::from_str(yaml).map_err(|e| {
+        let e_s = e.to_string();
+        format!("Invalid skill frontmatter: {e}", e = e_s.as_str())
+    })?;
+    validate_name(&metadata.name)?;
+    validate_description(&metadata.description)?;
     Ok((metadata, body.trim_start_matches(['\r', '\n'])))
 }
 
 pub fn parse_skill_file(content: &str, path: &Path) -> Result<DiscoveredSkill, String> {
     if content.len() > MAX_SKILL_FILE_SIZE {
-        return Err("Skill exceeds the 100KB size limit".into());
+        return Err("Skill exceeds the 100KB size limit".to_string());
     }
     let (metadata, _) = split_frontmatter(content)?;
     Ok(DiscoveredSkill {
@@ -231,8 +248,12 @@ pub fn resolve_project_root(path: &Path) -> PathBuf {
     } else {
         path
     };
+    // A repository around Dragent's own folder is not Home's.
+    let home = crate::workspace::home::is_home;
+    let in_home = home(start);
     start
         .ancestors()
+        .take_while(|candidate| !in_home || home(candidate))
         .find(|candidate| candidate.join(".git").exists())
         .unwrap_or(start)
         .to_path_buf()
@@ -270,7 +291,10 @@ pub(crate) fn bundle_dir() -> Option<&'static Path> {
         match dragent_host::agent_skills::materialize_bundle(&root) {
             Ok(dir) => Some(dir),
             Err(error) => {
-                log::warn!("[skills] couldn't unpack the bundled skills into {}: {error}", root.display());
+                log::warn!(
+                    "[skills] couldn't unpack the bundled skills into {}: {error}",
+                    root.display()
+                );
                 None
             }
         }
@@ -376,7 +400,10 @@ pub fn skill_resources(dir: &Path, limit: usize) -> Vec<String> {
 }
 
 fn user_global_skills() -> Vec<DiscoveredSkill> {
-    scan_skills_dir(&global_skills_dir(), SkillSource::Global).into_iter().filter(|s| !is_bundled_mirror(s)).collect()
+    scan_skills_dir(&global_skills_dir(), SkillSource::Global)
+        .into_iter()
+        .filter(|s| !is_bundled_mirror(s))
+        .collect()
 }
 
 /// Metadata-only flat scan. It is intentionally uncached, so externally added,
@@ -386,18 +413,22 @@ pub fn discover_skills(project_root: &Path) -> Vec<DiscoveredSkill> {
     let project_source = SkillSource::ProjectLocal {
         project_root: project_root.clone(),
     };
-    let project_skills =
-        if crate::workspace::trust_store::WorkspaceTrustStore::load().permits(&project_root, crate::settings::AppSettings::global().agent.workspace_trust_enabled) {
-            scan_skills_dir(&project_skills_dir(&project_root), project_source.clone())
-                .into_iter()
-                .chain(scan_skills_dir(
-                    &project_dragent_skills_dir(&project_root),
-                    project_source,
-                ))
-                .collect::<Vec<_>>()
-        } else {
-            Vec::new()
-        };
+    let project_skills = if crate::workspace::trust_store::WorkspaceTrustStore::load().permits(
+        &project_root,
+        crate::settings::AppSettings::global()
+            .agent
+            .workspace_trust_enabled,
+    ) {
+        scan_skills_dir(&project_skills_dir(&project_root), project_source.clone())
+            .into_iter()
+            .chain(scan_skills_dir(
+                &project_dragent_skills_dir(&project_root),
+                project_source,
+            ))
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
     let all = built_in_skills()
         .into_iter()
         .chain(user_global_skills())
@@ -445,7 +476,10 @@ pub fn skill_load_issues(project_root: Option<&Path>) -> Vec<SkillLoadIssue> {
         }
         None => vec![global_skills_dir()],
     };
-    roots.iter().flat_map(|root| skill_load_issues_in(root)).collect()
+    roots
+        .iter()
+        .flat_map(|root| skill_load_issues_in(root))
+        .collect()
 }
 
 fn skill_load_issues_in(root: &Path) -> Vec<SkillLoadIssue> {
@@ -573,7 +607,7 @@ pub fn render_skill_envelope(skill: &DiscoveredSkill) -> Result<String, String> 
         skill.source.label()
     );
     if skill.directory_path.as_os_str().is_empty() {
-        envelope.push_str("This skill's supporting files aren't available; follow its instructions only.\n");
+        envelope.push_str(&"This skill's supporting files aren't available; follow its instructions only.\n");
     } else {
         envelope.push_str(&format!(
             "<directory>{}</directory>\nRelative paths in this skill resolve against &lt;directory&gt;: read references with your file tools and run helper scripts from there.\n",
@@ -587,7 +621,7 @@ pub fn render_skill_envelope(skill: &DiscoveredSkill) -> Result<String, String> 
                 envelope.push('\n');
             }
             if resources.len() > LISTED_RESOURCES {
-                envelope.push_str("…more files in the directory\n");
+                envelope.push_str(&"…more files in the directory\n");
             }
             envelope.push_str("</resources>\n");
         }
@@ -601,12 +635,10 @@ pub fn render_skill_envelope(skill: &DiscoveredSkill) -> Result<String, String> 
 
 pub fn format_skill_list(skills: &[DiscoveredSkill]) -> String {
     if skills.is_empty() {
-        return format!(
-            "No skills found. Add global skills to {} or project skills to .agents/skills.",
-            global_skills_dir().display()
-        );
+        return format!("No skills found. Add global skills to {dir} or project skills to .agents/skills.", dir = &global_skills_dir().display().to_string());
     }
-    let mut out = format!("{} skill(s) available:\n\n", skills.len());
+    let n_s = skills.len().to_string();
+    let mut out = format!("{n} skill(s) available:\n\n", n = n_s.as_str());
     for skill in skills {
         out.push_str(&skill.summary());
     }
@@ -620,22 +652,22 @@ pub fn write_skill(
     body: &str,
     disable_model_invocation: bool,
 ) -> Result<PathBuf, String> {
-    validate_name(name).map_err(str::to_string)?;
-    validate_description(description).map_err(str::to_string)?;
+    validate_name(name)?;
+    validate_description(description)?;
     if body.trim().is_empty() {
-        return Err("Skill instructions are required".into());
+        return Err("Skill instructions are required".to_string());
     }
     let root = project_root
         .map(|root| project_skills_dir(&resolve_project_root(root)))
         .unwrap_or_else(global_skills_dir);
     let path = root.join(name).join(SKILL_FILE_NAME);
     if path.exists() {
-        return Err(format!(
-            "A skill named '{name}' already exists in this scope"
-        ));
+        return Err(format!("A skill named '{name}' already exists in this scope", name = name));
     }
-    std::fs::create_dir_all(path.parent().unwrap())
-        .map_err(|e| format!("Failed to create skill directory: {e}"))?;
+    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| {
+        let e_s = e.to_string();
+        format!("Failed to create skill directory: {e}", e = e_s.as_str())
+    })?;
     let yaml = serde_yaml::to_string(&SkillMetadata {
         name: name.into(),
         description: description.into(),
@@ -645,32 +677,38 @@ pub fn write_skill(
     .map_err(|e| e.to_string())?;
     let content = format!("---\n{}---\n\n{}\n", yaml, body.trim());
     if content.len() > MAX_SKILL_FILE_SIZE {
-        return Err("Skill exceeds the 100KB size limit".into());
+        return Err("Skill exceeds the 100KB size limit".to_string());
     }
-    std::fs::write(&path, content)
-        .map_err(|e| format!("Failed to write {}: {e}", path.display()))?;
+    std::fs::write(&path, content).map_err(|e| {
+        let e_s = e.to_string();
+        format!("Failed to write {path}: {e}", path = &path.display().to_string(), e = e_s.as_str())
+    })?;
     Ok(path)
 }
 
 pub fn delete_skill(skill: &DiscoveredSkill) -> Result<(), String> {
     if matches!(skill.source, SkillSource::BuiltIn) {
-        return Err("Built-in skills cannot be deleted".into());
+        return Err("Built-in skills cannot be deleted".to_string());
     }
     trash_skill_directory(&skill.directory_path).map(|_| ())
 }
 
 pub fn trash_skill_directory(directory: &Path) -> Result<PathBuf, String> {
-    let home = dirs::home_dir().ok_or("Home directory is unavailable")?;
+    let home = dirs::home_dir().ok_or_else(|| {
+        "Home directory is unavailable".to_string()
+    })?;
     #[cfg(target_os = "macos")]
     let trash = home.join(".Trash");
     #[cfg(all(unix, not(target_os = "macos")))]
     let trash = home.join(".local/share/Trash/files");
     #[cfg(windows)]
-    return Err("Move this skill directory to the Recycle Bin manually".into());
+    return Err("Move this skill directory to the Recycle Bin manually".to_string());
     #[cfg(unix)]
     {
-        std::fs::create_dir_all(&trash)
-            .map_err(|error| format!("Could not open Trash: {error}"))?;
+        std::fs::create_dir_all(&trash).map_err(|error| {
+            let error_s = error.to_string();
+            format!("Could not open Trash: {error}", error = error_s.as_str())
+        })?;
         let base = directory
             .file_name()
             .and_then(|name| name.to_str())
@@ -680,8 +718,10 @@ pub fn trash_skill_directory(directory: &Path) -> Result<PathBuf, String> {
             .unwrap_or_default()
             .as_millis();
         let destination = trash.join(format!("{base}-{stamp}"));
-        std::fs::rename(directory, &destination)
-            .map_err(|error| format!("Could not move skill to Trash: {error}"))?;
+        std::fs::rename(directory, &destination).map_err(|error| {
+            let error_s = error.to_string();
+            format!("Could not move skill to Trash: {error}", error = error_s.as_str())
+        })?;
         Ok(destination)
     }
 }
@@ -694,17 +734,26 @@ mod tests {
         for entry in dragent_host::agent_skills::BUNDLED_SKILLS {
             let skill = super::bundled_skill(entry, None).expect("valid bundled skill");
             assert_eq!(skill.name, entry.name);
-            assert!(names.insert(skill.name.clone()), "skill names must be unique");
+            assert!(
+                names.insert(skill.name.clone()),
+                "skill names must be unique"
+            );
             assert!(!skill.disable_model_invocation);
             assert!(!skill.load_body().unwrap().trim().is_empty());
             let command = format!("/:{} a concrete task", skill.name);
-            let (found, arguments) = super::invoked_among(&command, vec![skill]).expect("explicit invocation resolves");
+            let (found, arguments) =
+                super::invoked_among(&command, vec![skill]).expect("explicit invocation resolves");
             assert_eq!(arguments, "a concrete task");
             let envelope = super::render_skill_envelope(&found).unwrap();
-            assert!(!envelope.contains("<built-in>"), "never a path ordinary tools can't read");
+            assert!(
+                !envelope.contains("<built-in>"),
+                "never a path ordinary tools can't read"
+            );
         }
         let builtins = super::built_in_skills();
-        for name in names { assert!(builtins.iter().any(|s| s.name == name)); }
+        for name in names {
+            assert!(builtins.iter().any(|s| s.name == name));
+        }
     }
 
     use super::*;
@@ -718,13 +767,20 @@ mod tests {
         let unpacked = dragent_host::agent_skills::materialize_bundle(root.path()).unwrap();
         for entry in dragent_host::agent_skills::BUNDLED_SKILLS {
             let skill = bundled_skill(entry, Some(&unpacked)).unwrap();
-            assert!(skill.source_path.is_file(), "{}", skill.source_path.display());
+            assert!(
+                skill.source_path.is_file(),
+                "{}",
+                skill.source_path.display()
+            );
             let resources = skill_resources(skill.dir(), usize::MAX);
             assert_eq!(resources.len() + 1, entry.files.len());
             let envelope = render_skill_envelope(&skill).unwrap();
             for resource in resources.iter().take(LISTED_RESOURCES) {
                 assert!(envelope.contains(resource.as_str()));
-                assert!(skill.dir().join(resource).is_file(), "listed files are readable");
+                assert!(
+                    skill.dir().join(resource).is_file(),
+                    "listed files are readable"
+                );
             }
         }
     }
@@ -757,13 +813,22 @@ mod tests {
         let skills = || vec![skill("review"), skill("clear"), skill("tmp")];
 
         let (found, arguments) = invoked_among("/:review the auth module", skills()).unwrap();
-        assert_eq!((found.name.as_str(), arguments.as_str()), ("review", "the auth module"));
+        assert_eq!(
+            (found.name.as_str(), arguments.as_str()),
+            ("review", "the auth module")
+        );
         let (found, arguments) = invoked_among("  /review", skills()).unwrap();
         assert_eq!((found.name.as_str(), arguments.as_str()), ("review", ""));
-        assert!(invoked_among("/clear", skills()).is_none(), "/clear is Dragent's own command");
+        assert!(
+            invoked_among("/clear", skills()).is_none(),
+            "/clear is Dragent's own command"
+        );
         assert_eq!(invoked_among("/:clear", skills()).unwrap().0.name, "clear");
         #[cfg(unix)]
-        assert!(invoked_among("/tmp", skills()).is_none(), "a real path stays a path");
+        assert!(
+            invoked_among("/tmp", skills()).is_none(),
+            "a real path stays a path"
+        );
         assert_eq!(invoked_among("/:tmp", skills()).unwrap().0.name, "tmp");
         assert!(invoked_among("please /review", skills()).is_none());
         assert!(invoked_among("/reviewer", skills()).is_none());
@@ -771,10 +836,17 @@ mod tests {
 
     #[test]
     fn project_skill_commands_work_with_spaces_in_the_folder_name() {
-        let mut skill = parse_skill_file(&valid("review", "Review changes", "Instructions"), Path::new("SKILL.md")).unwrap();
-        skill.source = SkillSource::ProjectLocal { project_root: "/work/My Project".into() };
+        let mut skill = parse_skill_file(
+            &valid("review", "Review changes", "Instructions"),
+            Path::new("SKILL.md"),
+        )
+        .unwrap();
+        skill.source = SkillSource::ProjectLocal {
+            project_root: "/work/My Project".into(),
+        };
         assert_eq!(skill.slash_name(), "/My-Project:review");
-        let (found, arguments) = invoked_among("/My-Project:review staged files", vec![skill]).unwrap();
+        let (found, arguments) =
+            invoked_among("/My-Project:review staged files", vec![skill]).unwrap();
         assert_eq!(found.name, "review");
         assert_eq!(arguments, "staged files");
     }
@@ -819,7 +891,9 @@ mod tests {
         }
         let issues = skill_load_issues(Some(project.path()));
         assert_eq!(issues.len(), 2);
-        assert!(issues.iter().all(|issue| issue.message.contains("frontmatter")));
+        assert!(issues
+            .iter()
+            .all(|issue| issue.message.contains("frontmatter")));
     }
 
     #[test]
@@ -833,5 +907,4 @@ mod tests {
         std::fs::write(&path, valid("demo", "Demo", "Second")).unwrap();
         assert_eq!(skill.load_body().unwrap(), "Second");
     }
-
 }

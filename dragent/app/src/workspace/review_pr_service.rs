@@ -57,11 +57,17 @@ impl ReviewShipState {
     /// None when Create PR may run; otherwise the greyed-out reason.
     pub fn create_pr_block_reason(&self) -> Option<String> {
         if !self.has_upstream {
-            return Some("Push the branch first".to_string());
+            return Some(crate::i18n::translate(
+                "workspace.review_pr_service.push-the-branch-first",
+                "Push the branch first",
+            ));
         }
         match &self.base_branch {
-            None => Some("Could not determine the base branch".to_string()),
-            Some(base) if self.commits_ahead == 0 => Some(format!("No commits ahead of {base}")),
+            None => Some(crate::i18n::translate(
+                "workspace.review_pr_service.could-not-determine-the-base-branch",
+                "Could not determine the base branch",
+            )),
+            Some(base) if self.commits_ahead == 0 => Some(crate::i18n::translate_fmt("workspace.review_pr_service.no-commits-ahead-of-base", "No commits ahead of {base}", &[("base", base.as_str())])),
             _ => None,
         }
     }
@@ -208,12 +214,20 @@ pub(crate) struct CachedReviewPr {
 fn gh_text(root: &PathBuf, args: &[&str]) -> Result<String, String> {
     if let Some(remote) = crate::remote_fs::resolve(root) {
         if args.get(..2) != Some(&["pr", "view"]) {
-            return Err("Remote review comments are not available through this request.".into());
+            return Err(crate::i18n::translate(
+                "workspace.review_pr_service.remote-review-comments-are-not-available-through",
+                "Remote review comments are not available through this request.",
+            ));
         }
         let client = crate::remote_fs::client(&remote.machine_id)?;
-        return match client.development(dragent_host::development::DevelopmentRequest::PullRequest { root: remote.path })? {
+        return match client.development(
+            dragent_host::development::DevelopmentRequest::PullRequest { root: remote.path },
+        )? {
             dragent_host::development::DevelopmentResponse::Text(text) => Ok(text),
-            _ => Err("The remote runtime did not return pull request details.".into()),
+            _ => Err(crate::i18n::translate(
+                "workspace.review_pr_service.the-remote-runtime-did-not-return-pull-request-d",
+                "The remote runtime did not return pull request details.",
+            )),
         };
     }
     let output = crate::process_ext::gh_command()
@@ -223,7 +237,7 @@ fn gh_text(root: &PathBuf, args: &[&str]) -> Result<String, String> {
         .env("GH_PAGER", "")
         .no_window()
         .output()
-        .map_err(|error| format!("Could not start gh: {error}"))?;
+        .map_err(|error| crate::i18n::translate_fmt("workspace.action_review_git.could-not-start-gh", "Could not start gh: {error}", &[("error", &error.to_string())]))?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     } else {
@@ -297,7 +311,10 @@ pub(crate) fn query_review_pr_state(root: Option<PathBuf>, want_comments: bool) 
             return QueriedReviewPr {
                 pr: None,
                 comments: None,
-                error: Some("Could not parse gh output.".to_string()),
+                error: Some(crate::i18n::translate(
+                    "workspace.review_pr_service.could-not-parse-gh-output",
+                    "Could not parse gh output.",
+                )),
             };
         }
     };

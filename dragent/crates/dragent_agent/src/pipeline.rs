@@ -109,6 +109,8 @@ pub enum StreamError {
     /// every 20s, so silence means the connection or the backend is dead.
     Timeout(String),
     Parse(String),
+    /// A plain sentence, shown to the person as it is.
+    Said(String),
 }
 
 impl std::fmt::Display for StreamError {
@@ -121,6 +123,7 @@ impl std::fmt::Display for StreamError {
             Self::Network(s) => write!(f, "network error: {s}"),
             Self::Timeout(s) => write!(f, "timed out: {s}"),
             Self::Parse(s) => write!(f, "parse error: {s}"),
+            Self::Said(s) => write!(f, "{s}"),
         }
     }
 }

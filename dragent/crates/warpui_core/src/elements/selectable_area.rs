@@ -14,7 +14,7 @@ use pathfinder_geometry::vector::{vec2f, Vector2F};
 
 use super::{
     AfterLayoutContext, AppContext, ColorU, Element, Event, EventContext, LayoutContext,
-    PaintContext, Point, SelectionFragment, SizeConstraint,
+    PaintContext, Point, SelectionFragment, SizeConstraint, ZIndex,
 };
 use crate::event::{DispatchedEvent, ModifiersState};
 use crate::text::word_boundaries::WordBoundariesPolicy;
@@ -28,6 +28,8 @@ pub struct SelectableArea {
     child: Box<dyn Element>,
     size: Option<Vector2F>,
     origin: Option<Point>,
+    /// The topmost layer the child painted in, which may lie above `origin`'s.
+    child_max_z_index: Option<ZIndex>,
     selection_handler: SelectionHandler,
     selection_updated_handler: Option<SelectionUpdatedHandler>,
     selection_right_click_handler: Option<SelectionRightClickHandler>,
@@ -226,6 +228,7 @@ impl SelectableArea {
             child,
             size: None,
             origin: None,
+            child_max_z_index: None,
             selectable_area_state,
             selection_handler: Box::new(selection_handler),
             selection_updated_handler: None,
@@ -650,6 +653,7 @@ impl Element for SelectableArea {
         ctx.current_selection = self.get_current_selection_absolute();
         self.child.paint(origin, ctx, app);
         ctx.current_selection = None;
+        self.child_max_z_index = Some(ctx.scene.max_active_z_index());
     }
 
     fn dispatch_event(
@@ -682,7 +686,9 @@ impl Element for SelectableArea {
             event.raw_event(),
             Event::LeftMouseDown { .. } | Event::RightMouseDown { .. }
         ) && self
-            .z_index()
+            // Above the child's own layers: a list paints its rows in a layer
+            // of its own, and they don't cover themselves.
+            .child_max_z_index
             .is_some_and(|z_index| event.at_z_index(z_index, ctx).is_none())
         {
             return false;

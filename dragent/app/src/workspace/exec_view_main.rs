@@ -362,6 +362,23 @@ pub(crate) fn render_activity_dock_panel(
         .finish()
 }
 
+fn active_agents_label(active_count: usize) -> String {
+    let count = active_count.to_string();
+    if active_count == 1 {
+        crate::i18n::translate_fmt(
+            "workspace.exec_view_main.active-agents-one",
+            "{count} active agent",
+            &[("count", count.as_str())],
+        )
+    } else {
+        crate::i18n::translate_fmt(
+            "workspace.exec_view_main.active-agents-other",
+            "{count} active agents",
+            &[("count", count.as_str())],
+        )
+    }
+}
+
 pub(crate) fn execution_summary(
     active_count: usize,
     plan: Option<&Plan>,
@@ -386,20 +403,29 @@ pub(crate) fn execution_summary(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(12.0)
         .with_child(status_dot(theme.accent))
-        .with_child(label(work_status_label(status), theme.accent, 11.5, font))
+        .with_child(label(
+            &ui_work_status_label(status),
+            theme.accent,
+            11.5,
+            font,
+        ))
         .with_child(divider(theme))
         .with_child(label(
-            &format!(
-                "{active_count} active agent{}",
-                if active_count == 1 { "" } else { "s" }
-            ),
+            &active_agents_label(active_count),
             theme.main_text(),
             11.0,
             font,
         ))
         .with_child(progress_bar(86.0, progress, theme.accent, theme))
         .with_child(label(
-            &format!("{completed}/{total} tasks"),
+            &crate::i18n::translate_fmt(
+                "workspace.exec_view_main.tasks-progress",
+                "{completed}/{total} tasks",
+                &[
+                    ("completed", completed.to_string().as_str()),
+                    ("total", total.to_string().as_str()),
+                ],
+            ),
             theme.sub_text(),
             10.5,
             font,
@@ -409,9 +435,9 @@ pub(crate) fn execution_summary(
         row = row
             .with_child(action_button(
                 if status == WorkStatus::Paused {
-                    "Resume"
+                    crate::i18n::translate("automations.row-menu.resume", "Resume")
                 } else {
-                    "Pause"
+                    crate::i18n::translate("automations.row-menu.pause", "Pause")
                 },
                 theme.sub_text(),
                 WorkspaceAction::ToggleWorkspaceExecutionPause,
@@ -420,7 +446,7 @@ pub(crate) fn execution_summary(
                 view_id,
             ))
             .with_child(action_button(
-                "Cancel",
+                &crate::i18n::translate("workspace.common.cancel", &crate::i18n::translate("tasks.form.cancel", "Cancel")),
                 theme.ui_red(),
                 WorkspaceAction::CancelWorkspaceExecution,
                 *theme,

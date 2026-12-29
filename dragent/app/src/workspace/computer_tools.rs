@@ -103,7 +103,9 @@ impl WorkspaceView {
                     })
             })
             .filter(|title| !title.trim().is_empty())
-            .unwrap_or_else(|| "An agent".into());
+            .unwrap_or_else(|| {
+                crate::i18n::translate("workspace.computer_tools.an-agent", "An agent")
+            });
         let scope = format!(
             "{}/{}",
             dragent_paths::organisation_id(),
@@ -118,7 +120,15 @@ impl WorkspaceView {
                 let preview = match preview {
                     Some(Ok(preview)) => preview,
                     Some(Err(error)) => return respond(&id, Err(error)),
-                    None => return respond(&id, Err("Computer use stopped unexpectedly.".into())),
+                    None => {
+                        return respond(
+                            &id,
+                            Err(crate::i18n::translate(
+                                "workspace.computer_tools.computer-use-stopped-unexpectedly",
+                                "Computer use stopped unexpectedly.",
+                            )),
+                        )
+                    }
                 };
                 let settings = crate::settings::AppSettings::global().computer_use.clone();
                 if !request.is_diagnostic() && !settings.enabled {
@@ -161,7 +171,10 @@ impl WorkspaceView {
                     view.computer_asks.remove(position);
                     respond(
                         &id,
-                        Err("No one answered in time, so nothing was done.".into()),
+                        Err(crate::i18n::translate(
+                            "workspace.computer_tools.no-one-answered-in-time-so-nothing-was-done",
+                            "No one answered in time, so nothing was done.",
+                        )),
                     );
                     ctx.notify();
                 }
@@ -184,7 +197,10 @@ impl WorkspaceView {
         {
             respond(
                 &id,
-                Err("The desktop account or organisation changed. Make a new request.".into()),
+                Err(crate::i18n::translate(
+                    "workspace.computer_tools.the-desktop-account-or-organisation-changed-make",
+                    "The desktop account or organisation changed. Make a new request.",
+                )),
             );
             return;
         }
@@ -240,7 +256,12 @@ impl WorkspaceView {
             move |_, result, _| {
                 respond(
                     &id,
-                    result.unwrap_or_else(|| Err("Computer use stopped unexpectedly.".into())),
+                    result.unwrap_or_else(|| {
+                        Err(crate::i18n::translate(
+                            "workspace.computer_tools.computer-use-stopped-unexpectedly",
+                            "Computer use stopped unexpectedly.",
+                        ))
+                    }),
                 );
             },
         );
@@ -358,11 +379,19 @@ pub(crate) fn render_computer_ask(
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(4.0)
-                    .with_child(mui::text(ui, "It wants to", 12.0, theme.sub_text()))
+                    .with_child(mui::text(
+                        ui,
+                        crate::i18n::translate(
+                            "workspace.computer_tools.it-wants-to",
+                            "It wants to",
+                        ),
+                        12.0,
+                        theme.sub_text(),
+                    ))
                     .with_child(mui::semibold(ui, &ask.preview.action, 15.0, theme.main_text()))
                     .finish(),
             )
-            .with_background_color(theme.surface_2())
+            .with_background_color(theme.popover_background())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
             .with_padding_left(14.0)
@@ -373,17 +402,29 @@ pub(crate) fn render_computer_ask(
         )
         .with_child(mui::text(
             ui,
-            format!("Dragent does it as you would: the click or keys go to {app}. Choosing Allow for this app remembers approval until this Dragent window closes."),
+            crate::i18n::translate_fmt(
+                "workspace.computer_tools.allow-remembers",
+                "Dragent does it as you would: the click or keys go to {app}. Choosing Allow for this app remembers approval until this Dragent window closes.",
+                &[("app", app.as_str())],
+            ),
             12.0,
             theme.sub_text(),
         ));
     if waiting > 1 {
-        body = body.with_child(mui::text(
-            ui,
-            format!("{} more waiting after this.", waiting - 1),
-            12.0,
-            theme.sub_text(),
-        ));
+        let remaining = waiting - 1;
+        let more_label = if remaining == 1 {
+            crate::i18n::translate(
+                "workspace.computer_tools.more-waiting-one",
+                "1 more waiting after this.",
+            )
+        } else {
+            crate::i18n::translate_fmt(
+                "workspace.computer_tools.more-waiting-other",
+                "{count} more waiting after this.",
+                &[("count", &remaining.to_string())],
+            )
+        };
+        body = body.with_child(mui::text(ui, more_label, 12.0, theme.sub_text()));
     }
     let answer = |allow: bool, remember: bool| WorkspaceAction::AnswerComputerAsk {
         request_id: ask.id.clone(),
@@ -399,7 +440,7 @@ pub(crate) fn render_computer_ask(
             view_id,
             hover("computer-ask-deny"),
             None,
-            "Deny",
+            &crate::i18n::translate("terminal.approval.deny", "Deny"),
             mui::Variant::Ghost,
             mui::Size::Md,
             true,
@@ -414,7 +455,10 @@ pub(crate) fn render_computer_ask(
             view_id,
             hover("computer-ask-remember"),
             None,
-            "Allow for this app",
+            &crate::i18n::translate(
+                "workspace.computer_tools.allow-for-app",
+                "Allow for this app",
+            ),
             mui::Variant::Secondary,
             mui::Size::Md,
             true,
@@ -426,7 +470,7 @@ pub(crate) fn render_computer_ask(
             view_id,
             hover("computer-ask-allow"),
             None,
-            "Allow",
+            &crate::i18n::translate("terminal.approval.allow", "Allow"),
             mui::Variant::Primary,
             mui::Size::Md,
             true,
@@ -434,6 +478,12 @@ pub(crate) fn render_computer_ask(
         ))
         .finish();
     let dismiss = answer(false, false);
+    let title_text = crate::i18n::translate_fmt(
+        "workspace.computer_tools.wants-to-use",
+        "{caller} wants to use {app}",
+        &[("caller", ask.caller.as_str()), ("app", app.as_str())],
+    );
+    let subtitle_text = crate::i18n::translate("settings.computer-use.title", "Computer use");
     let dialog = mui::dialog(
         theme,
         ui,
@@ -444,8 +494,8 @@ pub(crate) fn render_computer_ask(
             theme,
             ui,
             AppIcon::Monitor,
-            &format!("{} wants to use {app}", ask.caller),
-            Some("Computer use"),
+            title_text.as_str(),
+            Some(subtitle_text.as_str()),
         ),
         body.finish(),
         Some(footer),

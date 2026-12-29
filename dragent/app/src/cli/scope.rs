@@ -34,13 +34,19 @@ pub(crate) fn refuse_remote(path: &Path, code: &str, what: &str, next: &str) -> 
         return Ok(());
     }
     let machine = machine_of(path);
+    let machine_path = machine["path"].as_str().unwrap_or_default();
+    let machine_name = machine["name"].as_str().unwrap_or_default();
     Err(dragent_host::outcome::Failure::new(
         dragent_host::outcome::Status::Unsupported,
         code,
-        format!(
-            "{} is on the machine {}: {what}.",
-            machine["path"].as_str().unwrap_or_default(),
-            machine["name"].as_str().unwrap_or_default()
+        crate::i18n::translate_fmt(
+            "cli.scope.path-is-on-the-machine-machine-what",
+            "{path} is on the machine {machine}: {what}.",
+            &[
+                ("path", machine_path),
+                ("machine", machine_name),
+                ("what", what),
+            ],
         ),
     )
     .next(next)
@@ -57,7 +63,11 @@ mod tests {
         let remote = crate::remote_fs::alias("build-box", "/home/dev/app");
         let machine = machine_of(&remote);
         assert_eq!(
-            (machine["kind"].as_str(), machine["id"].as_str(), machine["path"].as_str()),
+            (
+                machine["kind"].as_str(),
+                machine["id"].as_str(),
+                machine["path"].as_str()
+            ),
             (Some("ssh"), Some("build-box"), Some("/home/dev/app"))
         );
         assert!(is_remote(&remote));
@@ -71,11 +81,25 @@ mod tests {
     fn work_for_a_remote_project_is_refused_here_never_done_locally() {
         let remote = crate::remote_fs::alias("build-box", "/home/dev/app");
         let refused = Failure::from_error(
-            &refuse_remote(&remote, "remote_project", "its team has to run there", "Run it there.").unwrap_err(),
+            &refuse_remote(
+                &remote,
+                "remote_project",
+                "its team has to run there",
+                "Run it there.",
+            )
+            .unwrap_err(),
         );
-        assert_eq!((refused.status, refused.code.as_str()), (Status::Unsupported, "remote_project"));
-        assert!(refused.message.starts_with("/home/dev/app is on the machine "), "{}", refused.message);
+        assert_eq!(
+            (refused.status, refused.code.as_str()),
+            (Status::Unsupported, "remote_project")
+        );
+        assert!(
+            refused
+                .message
+                .starts_with("/home/dev/app is on the machine "),
+            "{}",
+            refused.message
+        );
         assert!(refuse_remote(Path::new("/tmp/project"), "remote_project", "x", "y").is_ok());
     }
 }
-

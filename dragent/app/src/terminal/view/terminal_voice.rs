@@ -1,6 +1,7 @@
 //! Terminal voice input methods.
 //!
 //! Blocks here are impl TerminalView: same type, same behavior.
+use crate::workspace::ErrorNotice;
 
 use super::terminal_helpers::*;
 use super::terminal_side_shell::*;
@@ -135,8 +136,14 @@ impl TerminalView {
                 return;
             }
         }
+        if self.voice_ui == VoiceUiState::Finishing {
+            return;
+        }
         if let Some(session) = self.voice_session.take() {
-            session.stop();
+            // Before anything could be said, it is thrown away instead.
+            if self.voice_ui != VoiceUiState::Connecting {
+                session.stop();
+            }
             if self.voice_ui == VoiceUiState::Connecting {
                 // Nothing captured yet — turn off immediately. The engine
                 // thread self-terminates at its next stop check; bumping the
@@ -151,12 +158,12 @@ impl TerminalView {
             // period so the mic can't become unstoppable.
             let gen_at_stop = self.voice_gen;
             ctx.spawn(
-                Timer::after(Duration::from_secs(6)),
+                Timer::after(crate::voice::finish_wait()),
                 move |view, _, mctx| {
                     if view.voice_gen == gen_at_stop && view.voice_ui != VoiceUiState::Idle {
-                        log::warn!("[voice] no Final within 6s of stop — force-clearing session");
+                        log::warn!("[voice] no Final in time after stop — force-clearing session");
                         view.voice_clear_state();
-                        view.input_notice = Some("Voice input stopped.".to_string());
+                        view.input_notice = Some(crate::voice::voice_stopped_notice());
                         mctx.notify();
                     }
                 },
@@ -172,11 +179,11 @@ impl TerminalView {
         self.voice_gen = self.voice_gen.wrapping_add(1);
         let gen = self.voice_gen;
         let (tx, rx) = async_channel::unbounded::<crate::voice::VoiceEvent>();
-        match crate::voice::start(tx) {
+        match crate::voice::start(tx, ctx.view_id()) {
             Ok(session) => {
                 self.voice_session = Some(session);
-                // Connecting, not recording: permissions, token fetch and the
-                // socket handshake are still ahead. VoiceEvent::Live flips it.
+                // Connecting, not recording: the system may still ask for
+                // permission. VoiceEvent::Live flips it.
                 self.voice_ui = crate::voice::VoiceUiState::Connecting;
                 self.input_notice = None;
                 self.voice_spin = 0;
@@ -194,9 +201,7 @@ impl TerminalView {
                 }
                 let editor = self.voice_target_editor(ctx);
                 let existing = editor.read(ctx, |e, _| e.get_text().to_string());
-                self.voice_fold = crate::voice::fold::VoiceFold::start_with_confirmation(
-                    existing, crate::settings::AppSettings::global().voice.confirm_before_insert,
-                );
+                self.voice_fold = crate::voice::new_fold(existing);
                 self.voice_rebase_pending = false;
                 ctx.spawn_stream_local(
                     rx,
@@ -211,21 +216,19 @@ impl TerminalView {
                 // restart. Nothing may hold the mic in a pre-stream state
                 // longer than this.
                 ctx.spawn(
-                    Timer::after(Duration::from_secs(20)),
+                    Timer::after(crate::voice::CONNECT_WAIT),
                     move |view, _, mctx| {
                         if view.voice_gen == gen && view.voice_ui == VoiceUiState::Connecting {
-                            log::warn!("[voice] no Live event within 20s — engine never started");
-                            if let Some(s) = view.voice_session.take() {
-                                s.stop();
-                            }
+                            log::warn!("[voice] no Live event in time — engine never started");
+                            view.voice_session = None;
                             view.voice_clear_state();
-                            view.show_error_notice((
-                                "Dictation failed".to_string(),
-                                "The dictation engine never connected. Check your network, or \
-                             open System Settings → Privacy & Security → Microphone and Speech \
-                             Recognition, then enable Dragent for both."
-                                    .to_string(),
-                            ), mctx);
+                            view.show_error_notice(
+                                (
+                                    ErrorNotice::DictationFailed,
+                                    crate::voice::never_connected_notice(),
+                                ),
+                                mctx,
+                            );
                             mctx.notify();
                         }
                     },
@@ -237,7 +240,7 @@ impl TerminalView {
                 // Voice failures belong in the same dismissible right-side
                 // error popover as commit failures. Keeping permission details
                 // out of the inline composer preserves the input's compact UI.
-                self.show_error_notice(("Dictation failed".to_string(), msg), ctx);
+                self.show_error_notice((ErrorNotice::DictationFailed, msg), ctx);
                 ctx.notify();
             }
         }
@@ -249,7 +252,7 @@ impl TerminalView {
         ctx.spawn(
             Timer::after(Duration::from_millis(80)),
             move |view, _, mctx| {
-                if view.voice_gen != gen || view.voice_ui != crate::voice::VoiceUiState::Connecting
+                if view.voice_gen != gen || !view.voice_ui.waits()
                 {
                     return;
                 }
@@ -260,7 +263,12 @@ impl TerminalView {
         );
     }
 
-    pub(crate) fn voice_apply_snapshot(&mut self, snapshot: &str, is_final: bool, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn voice_apply_snapshot(
+        &mut self,
+        snapshot: &str,
+        is_final: bool,
+        ctx: &mut ViewContext<Self>,
+    ) {
         let editor = self.voice_target_editor(ctx);
         let current = editor.read(ctx, |e, _| e.get_text().to_string());
         let force = std::mem::take(&mut self.voice_rebase_pending);
@@ -272,7 +280,7 @@ impl TerminalView {
         if let Some(full) = full {
             ctx.update_view(&editor, |e, ectx| e.set_text(&full, ectx));
         } else {
-            self.input_notice = Some(format!("Dictating: {snapshot}"));
+            self.input_notice = Some(crate::voice::dictating_notice(snapshot));
             ctx.notify();
         }
     }
@@ -302,11 +310,15 @@ impl TerminalView {
         }
         match ev {
             VoiceEvent::Live => {
-                // Capture is actually running now (mic + engine + socket up).
                 if self.voice_session.is_some() {
                     self.voice_ui = crate::voice::VoiceUiState::Recording;
                     ctx.notify();
                 }
+            }
+            VoiceEvent::Finishing => {
+                self.voice_ui = crate::voice::VoiceUiState::Finishing;
+                self.tick_voice_spinner(gen, ctx);
+                ctx.notify();
             }
             VoiceEvent::Partial(text) => {
                 self.voice_apply_snapshot(&text, false, ctx);
@@ -332,7 +344,7 @@ impl TerminalView {
                 log::warn!("[voice] {msg}");
                 // A real failure, often with a permissions path to follow —
                 // the toast keeps it readable and copyable.
-                self.show_error_notice(("Dictation failed".to_string(), msg), ctx);
+                self.show_error_notice((ErrorNotice::DictationFailed, msg), ctx);
                 self.voice_clear_state();
                 ctx.notify();
             }

@@ -32,7 +32,10 @@ pub fn sync_agents(entries: &[McpServerEntry]) -> SyncReport {
             dragent_host::agent_skills::dragent_launcher().as_deref(),
         ),
         None => SyncReport {
-            problems: vec!["Couldn't find your home folder to update other agents.".into()],
+            problems: vec![crate::i18n::translate(
+                crate::agent::ids::SYNC_NO_HOME,
+                "Couldn't find your home folder to update other agents.",
+            )],
             ..Default::default()
         },
     }

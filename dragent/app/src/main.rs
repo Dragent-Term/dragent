@@ -44,6 +44,11 @@ fn main() -> anyhow::Result<()> {
         dragent_computer::serve();
         return Ok(());
     }
+    // The speech recognizer, started by the app for dictation.
+    #[cfg(not(target_family = "wasm"))]
+    if dragent_speech::run_if_requested() {
+        return Ok(());
+    }
     #[cfg(not(target_family = "wasm"))]
     if let Some(code) = dragent_host::agent_sessions::run_if_requested() {
         std::process::exit(code);
@@ -87,6 +92,12 @@ fn main() -> anyhow::Result<()> {
     if std::env::args().any(|a| a == dragent_host::protocol::PTY_SERVICE_ARG) {
         let _ = env_logger::try_init();
         return dragent_host::pty_service::run_service().map_err(|e| anyhow::anyhow!("{e:#}"));
+    }
+    // The chat service, started by the host the same way.
+    #[cfg(not(target_family = "wasm"))]
+    if std::env::args().any(|a| a == dragent_host::chat_service::wire::CHAT_SERVICE_ARG) {
+        let _ = env_logger::try_init();
+        return dragent_host::chat_service::run_service();
     }
     dragent::run()
 }

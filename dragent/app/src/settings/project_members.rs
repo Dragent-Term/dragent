@@ -28,8 +28,8 @@ pub enum MemberKind {
 impl MemberKind {
     pub fn label(self) -> &'static str {
         match self {
-            Self::GitRepo => "Repository",
-            Self::Folder => "Folder",
+            Self::GitRepo => crate::i18n::intern_label(crate::i18n::translate("settings.project_members.repository", "Repository")),
+            Self::Folder => crate::i18n::intern_label(crate::i18n::translate("settings.project_members.folder", "Folder")),
         }
     }
     pub fn is_git(self) -> bool {

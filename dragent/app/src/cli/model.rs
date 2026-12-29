@@ -29,23 +29,45 @@ fn plain(model: &str) -> bool {
 
 /// Whether `--model` can be used with the agent `key`.
 pub fn check(key: &str, model: &str) -> Result<(), String> {
-    let agent = crate::automations::executor::prompt_agent(key)
-        .ok_or_else(|| format!("unknown agent “{key}”"))?;
+    let agent = crate::automations::executor::prompt_agent(key).ok_or_else(|| {
+        crate::i18n::translate_fmt(
+            "cli.model.unknown-agent-key",
+            "unknown agent “{key}”",
+            &[("key", key)],
+        )
+    })?;
     if flag(agent).is_none() {
-        return Err(format!("{} doesn't take a model from the command line", agent.label()));
+        return Err(crate::i18n::translate_fmt(
+            "cli.model.agent-doesn-t-take-a-model-from-the-command-line",
+            "{agent} doesn't take a model from the command line",
+            &[("agent", agent.label())],
+        ));
     }
     if !plain(model) {
-        return Err(format!("“{model}” isn't a model name"));
+        return Err(crate::i18n::translate_fmt(
+            "cli.model.model-isn-t-a-model-name",
+            "“{model}” isn't a model name",
+            &[("model", model)],
+        ));
     }
     Ok(())
 }
 
 /// `command` with the model option after its first word.
 pub fn apply(command: &str, agent: PromptAgent, model: &str) -> Result<String, String> {
-    let flag = flag(agent)
-        .ok_or_else(|| format!("{} doesn't take a model from the command line", agent.label()))?;
+    let flag = flag(agent).ok_or_else(|| {
+        crate::i18n::translate_fmt(
+            "cli.model.agent-doesn-t-take-a-model-from-the-command-line-2",
+            "{agent} doesn't take a model from the command line",
+            &[("agent", agent.label())],
+        )
+    })?;
     if !plain(model) {
-        return Err(format!("“{model}” isn't a model name"));
+        return Err(crate::i18n::translate_fmt(
+            "cli.model.model-isn-t-a-model-name-2",
+            "“{model}” isn't a model name",
+            &[("model", model)],
+        ));
     }
     let command = command.trim_start();
     Ok(match command.split_once(char::is_whitespace) {
@@ -64,7 +86,10 @@ mod tests {
             apply("gemini -i", PromptAgent::Gemini, "gemini-2.5-pro").unwrap(),
             "gemini --model gemini-2.5-pro -i"
         );
-        assert_eq!(apply("codex", PromptAgent::Codex, "o3").unwrap(), "codex --model o3");
+        assert_eq!(
+            apply("codex", PromptAgent::Codex, "o3").unwrap(),
+            "codex --model o3"
+        );
         assert!(apply("amp", PromptAgent::Amp, "x").is_err());
         assert!(apply("claude", PromptAgent::Claude, "opus; rm -rf /").is_err());
         assert!(check("claude", "anthropic/claude-sonnet-4").is_ok());

@@ -19,6 +19,8 @@ mod login_env;
 #[cfg(unix)]
 mod mio_channel;
 #[cfg(not(target_family = "wasm"))]
+mod quiet;
+#[cfg(not(target_family = "wasm"))]
 mod session;
 #[cfg(not(target_family = "wasm"))]
 mod shell_env;
@@ -55,6 +57,8 @@ pub use async_channel::Receiver;
 pub use messages::{PtyCommand, PtyEvent};
 pub use platform::{LineEnding, SessionPlatform};
 
+#[cfg(not(target_family = "wasm"))]
+pub use quiet::{run_quietly, Quiet, Said};
 #[cfg(not(target_family = "wasm"))]
 pub use event_loop::{
     FeedCallback, PtyFeedStats, SyncBufferLenCallback, WakeupCallback, READ_BUFFER_SIZE,

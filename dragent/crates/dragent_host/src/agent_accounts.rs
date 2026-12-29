@@ -1193,6 +1193,15 @@ fn system_sign_in_file(provider: &str) -> Option<PathBuf> {
             .join("auth.json"),
         "pi" => home.join(".pi").join("agent").join("auth.json"),
         "omp" => home.join(".omp").join("agent").join("auth.json"),
+        "kimi" => return crate::agent_usage_providers::kimi_credentials_file(),
+        // These sign in in other ways too: without the file nothing is known.
+        "gemini" => home.join(".gemini").join("oauth_creds.json"),
+        "qwen" => home.join(".qwen").join("oauth_creds.json"),
+        "kilo" | "mimo" => std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".local").join("share"))
+            .join(if provider == "kilo" { "kilo" } else { "mimocode" })
+            .join("auth.json"),
         _ => return None,
     })
 }
@@ -1698,6 +1707,9 @@ pub(crate) fn sign_in_command_for_profile(
 /// Metadata-only lookup used by the host helper. Git worktrees map back to
 /// their common repository; no tokens or histories are inspected.
 pub fn project_for(cwd: &Path, registry: &Registry) -> Option<PathBuf> {
+    if dragent_paths::in_chats_home(cwd) {
+        return None;
+    }
     let canonical = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
     if let Some(path) = canonical
         .ancestors()
@@ -1951,10 +1963,13 @@ fn generic_identity(binding: &Binding, provider: &str) -> Identity {
         Selection::Profile(id) => sign_in_file(provider, &account_dir_of(id)),
         _ => system_sign_in_file(provider),
     };
+    let signed_in = file.as_deref().is_some_and(non_empty_file);
+    let sure = signed_in || (file.is_some() && crate::provider_accounts::supported(provider));
+    let changed = || newest_change(file.as_slice());
     Identity {
-        signed_in: file.as_deref().is_some_and(non_empty_file),
-        unknown: file.is_none(),
-        credentials_changed_at: credentials_changed_at(binding),
+        signed_in,
+        unknown: !sure,
+        credentials_changed_at: credentials_changed_at(binding).or_else(changed),
         ..Identity::default()
     }
 }
@@ -1987,7 +2002,11 @@ fn credentials_changed_at_dir(provider: &str, dir: &Path) -> Option<u64> {
         "codex" => vec![dir.join("auth.json")],
         other => vec![sign_in_file(other, dir)?],
     };
-    names
+    newest_change(&names)
+}
+
+fn newest_change(files: &[PathBuf]) -> Option<u64> {
+    files
         .iter()
         .filter_map(|path| fs::metadata(path).ok())
         .filter(|meta| meta.is_file())
@@ -2092,7 +2111,7 @@ pub fn identity(binding: &Binding, executable: &Path) -> Result<Identity, String
                 ..Identity::default()
             })
         }
-        provider if crate::provider_accounts::supported(provider) => {
+        provider if crate::provider_accounts::sign_in(provider).is_some() => {
             Ok(generic_identity(binding, provider))
         }
         _ => Err("Native status unavailable".into()),

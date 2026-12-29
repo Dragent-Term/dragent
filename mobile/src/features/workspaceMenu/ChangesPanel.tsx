@@ -1,5 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Platform, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from "react-native";
+import { useLingui } from "@lingui/react";
+import type { I18n } from "@lingui/core";
 import { AppText, Control, EmptyState, Icon } from "../../components";
 import { statusMarkColors, useTheme } from "../../theme";
 import { radii, spacing } from "../../theme/tokens";
@@ -28,10 +30,19 @@ export interface OpenChange {
 const LETTER: Record<GitChangeStatus, string> = {
   modified: "M", added: "A", deleted: "D", renamed: "R", copied: "C", type_changed: "T", untracked: "U", conflicted: "!",
 };
-const WORD: Record<GitChangeStatus, string> = {
-  modified: "Modified", added: "Added", deleted: "Deleted", renamed: "Renamed", copied: "Copied",
-  type_changed: "Type changed", untracked: "New file", conflicted: "Conflict",
-};
+/** Translated git-change status word (shared with SourceControlPanel). */
+export function changeStatusLabel(i18n: I18n, status: GitChangeStatus): string {
+  switch (status) {
+    case "modified": return i18n._({ id: "workspace.change-status.modified", message: "Modified" });
+    case "added": return i18n._({ id: "workspace.change-status.added", message: "Added" });
+    case "deleted": return i18n._({ id: "workspace.change-status.deleted", message: "Deleted" });
+    case "renamed": return i18n._({ id: "workspace.change-status.renamed", message: "Renamed" });
+    case "copied": return i18n._({ id: "workspace.change-status.copied", message: "Copied" });
+    case "type_changed": return i18n._({ id: "workspace.change-status.type-changed", message: "Type changed" });
+    case "untracked": return i18n._({ id: "workspace.change-status.untracked", message: "New file" });
+    case "conflicted": return i18n._({ id: "workspace.change-status.conflicted", message: "Conflict" });
+  }
+}
 
 function messageOf(failure: unknown, fallback: string): string {
   const text = (failure as { message?: unknown } | null)?.message;
@@ -49,13 +60,14 @@ function useStatusColor(): (status: GitChangeStatus) => string {
 
 const ChangeRow = memo(function ChangeRow({ change, onOpen }: { change: GitChange; onOpen: () => void }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const marks = statusMarkColors(theme.colors);
   const color = useStatusColor()(change.status);
   const folder = parentPath(`/${change.path}`).slice(1);
   return (
     <Control
       accessibilityRole="button"
-      accessibilityLabel={`${WORD[change.status]}: ${change.path}`}
+      accessibilityLabel={i18n._({ id: "workspace.changes.row-label", message: "{status}: {path}", values: { status: changeStatusLabel(i18n, change.status), path: change.path } })}
       onPress={onOpen}
       style={({ pressed, hovered }) => [
         styles.row,
@@ -86,6 +98,7 @@ export function ChangesPanel({ rpc, root, onOpen }: {
   onOpen: (open: OpenChange) => void;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const marks = statusMarkColors(theme.colors);
   const [status, setStatus] = useState<GitStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -101,12 +114,12 @@ export function ChangesPanel({ rpc, root, onOpen }: {
         if (request.current === id) setStatus(next);
       })
       .catch((failure: unknown) => {
-        if (request.current === id) setError(messageOf(failure, "The desktop couldn't read this workspace's changes."));
+        if (request.current === id) setError(messageOf(failure, i18n._({ id: "workspace.changes.read-error", message: "The desktop couldn't read this workspace's changes." })));
       })
       .finally(() => {
         if (request.current === id) setRefreshing(false);
       });
-  }, [rpc, root]);
+  }, [rpc, root, i18n]);
 
   useEffect(() => {
     setStatus(null);
@@ -116,19 +129,19 @@ export function ChangesPanel({ rpc, root, onOpen }: {
   const sections = useMemo(() => {
     if (!status) return [];
     return [
-      { key: "staged" as const, title: "Staged", data: status.staged },
-      { key: "unstaged" as const, title: "Changes", data: status.unstaged },
+      { key: "staged" as const, title: i18n._({ id: "workspace.changes.section-staged", message: "Staged" }), data: status.staged },
+      { key: "unstaged" as const, title: i18n._({ id: "workspace.changes.section-changes", message: "Changes" }), data: status.unstaged },
     ].filter((section) => section.data.length > 0);
-  }, [status]);
+  }, [status, i18n]);
 
   if (error && !status) {
-    return <EmptyState title="Can't show changes" message={error} actionLabel="Try again" onAction={() => load(false)} />;
+    return <EmptyState title={i18n._({ id: "workspace.changes.cant-show-title", message: "Can't show changes" })} message={error} actionLabel={i18n._({ id: "workspace.common.try-again", message: "Try again" })} onAction={() => load(false)} />;
   }
   if (!status) {
     return <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View>;
   }
   if (!status.repository) {
-    return <EmptyState title="Not a git repository" message="This workspace's folder isn't under git, so there are no changes to show." />;
+    return <EmptyState title={i18n._({ id: "workspace.changes.not-git-title", message: "Not a git repository" })} message={i18n._({ id: "workspace.changes.not-git-message", message: "This workspace's folder isn't under git, so there are no changes to show." })} />;
   }
 
   const total = status.staged.length + status.unstaged.length;
@@ -145,12 +158,12 @@ export function ChangesPanel({ rpc, root, onOpen }: {
       ListHeaderComponent={
         <View style={[styles.summary, { borderColor: theme.colors.border }]}>
           <Icon name="branch" size={15} tone="textMuted" />
-          <AppText numberOfLines={1} style={[styles.flex, styles.strong]}>{status.branch ?? "Detached HEAD"}</AppText>
+          <AppText numberOfLines={1} style={[styles.flex, styles.strong]}>{status.branch ?? i18n._({ id: "workspace.changes.detached-head", message: "Detached HEAD" })}</AppText>
           {status.ahead > 0 ? <AppText variant="caption" tone="textMuted">↑{status.ahead}</AppText> : null}
           {status.behind > 0 ? <AppText variant="caption" tone="textMuted">↓{status.behind}</AppText> : null}
           {total > 0 ? (
             <>
-              <AppText variant="caption" tone="textMuted">{total} file{total === 1 ? "" : "s"}</AppText>
+              <AppText variant="caption" tone="textMuted">{i18n._({ id: "workspace.changes.file-count", message: "{count, plural, one {# file} other {# files}}", values: { count: total } })}</AppText>
               <AppText variant="caption" style={{ color: marks.success }}>+{added}</AppText>
               <AppText variant="caption" style={{ color: marks.danger }}>−{removed}</AppText>
             </>
@@ -160,7 +173,7 @@ export function ChangesPanel({ rpc, root, onOpen }: {
       renderSectionHeader={({ section }) => (
         <View style={[styles.sectionHead, { backgroundColor: theme.colors.background }]}>
           <AppText variant="caption" tone="textMuted" style={styles.strong}>
-            {section.title} · {section.data.length}
+            {i18n._({ id: "workspace.changes.section-count", message: "{title} · {count}", values: { title: section.title, count: section.data.length } })}
           </AppText>
         </View>
       )}
@@ -168,12 +181,12 @@ export function ChangesPanel({ rpc, root, onOpen }: {
         <ChangeRow change={item} onOpen={() => onOpen({ change: item, side: section.key })} />
       )}
       ListEmptyComponent={
-        <EmptyState title="No changes" message="This workspace matches its last commit. Pull down to check again." />
+        <EmptyState title={i18n._({ id: "workspace.changes.no-changes-title", message: "No changes" })} message={i18n._({ id: "workspace.changes.no-changes-message", message: "This workspace matches its last commit. Pull down to check again." })} />
       }
       ListFooterComponent={
         <View style={styles.footer}>
           {error ? <AppText variant="caption" tone="danger">{error}</AppText> : null}
-          {status.truncated ? <AppText variant="caption" tone="textSubtle">Only the first changes are listed. The rest are on your desktop.</AppText> : null}
+          {status.truncated ? <AppText variant="caption" tone="textSubtle">{i18n._({ id: "workspace.changes.truncated", message: "Only the first changes are listed. The rest are on your desktop." })}</AppText> : null}
         </View>
       }
     />
@@ -187,6 +200,7 @@ const DiffLine = memo(function DiffLine({ row, gutter, commented, onComment }: {
   onComment: ((row: DiffRow) => void) | null;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const marks = statusMarkColors(theme.colors);
   if (row.kind === "hunk") {
     return (
@@ -211,7 +225,7 @@ const DiffLine = memo(function DiffLine({ row, gutter, commented, onComment }: {
     <Pressable
       onPress={() => onComment(row)}
       accessibilityRole="button"
-      accessibilityLabel={`Line ${row.newLine ?? row.oldLine ?? ""}${commented ? ", commented" : ""}. Comment on this line.`}
+      accessibilityLabel={commented ? i18n._({ id: "workspace.diff.line-commented", message: "Line {line}, commented. Comment on this line.", values: { line: row.newLine ?? row.oldLine ?? "" } }) : i18n._({ id: "workspace.diff.line-comment", message: "Line {line}. Comment on this line.", values: { line: row.newLine ?? row.oldLine ?? "" } })}
       style={({ pressed }) => (pressed ? { opacity: 0.6 } : null)}
     >
       {line}
@@ -230,6 +244,7 @@ export function DiffViewer({ rpc, root, open, onComment, commentedLines }: {
   commentedLines?: ReadonlySet<string> | undefined;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const marks = statusMarkColors(theme.colors);
   const [diff, setDiff] = useState<GitFileDiff | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -242,33 +257,41 @@ export function DiffViewer({ rpc, root, open, onComment, commentedLines }: {
     setError(null);
     readGitDiff(rpc, root, change.path, change.status === "untracked" ? "untracked" : side)
       .then((next) => { if (active) setDiff(next); })
-      .catch((failure: unknown) => { if (active) setError(messageOf(failure, "The desktop couldn't produce this diff.")); });
+      .catch((failure: unknown) => { if (active) setError(messageOf(failure, i18n._({ id: "workspace.diff.produce-error", message: "The desktop couldn't produce this diff." }))); });
     return () => { active = false; };
-  }, [rpc, root, change.path, change.status, side, attempt]);
+  }, [rpc, root, change.path, change.status, side, attempt, i18n]);
 
   const parsed = useMemo(() => (diff ? parseUnifiedDiff(diff.diff) : null), [diff]);
   const widest = useMemo(() => (parsed ? parsed.rows.reduce((max, row) => Math.max(max, row.text.length), 0) : 0), [parsed]);
 
   if (error) {
-    return <EmptyState title="Can't show this diff" message={error} actionLabel="Try again" onAction={() => setAttempt((n) => n + 1)} />;
+    return <EmptyState title={i18n._({ id: "workspace.diff.cant-show-title", message: "Can't show this diff" })} message={error} actionLabel={i18n._({ id: "workspace.common.try-again", message: "Try again" })} onAction={() => setAttempt((n) => n + 1)} />;
   }
   if (!diff || !parsed) {
     return <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View>;
   }
   if (diff.binary) {
-    return <EmptyState title="Binary file" message="This file isn't text, so there are no lines to compare." />;
+    return <EmptyState title={i18n._({ id: "workspace.diff.binary-title", message: "Binary file" })} message={i18n._({ id: "workspace.diff.binary-message", message: "This file isn't text, so there are no lines to compare." })} />;
   }
   if (parsed.rows.length === 0) {
-    return <EmptyState title="No line changes" message={change.status === "renamed" ? "The file was renamed without changing its contents." : "Nothing in this file's text changed."} />;
+    return <EmptyState title={i18n._({ id: "workspace.diff.no-lines-title", message: "No line changes" })} message={change.status === "renamed" ? i18n._({ id: "workspace.diff.renamed-message", message: "The file was renamed without changing its contents." }) : i18n._({ id: "workspace.diff.no-change-message", message: "Nothing in this file's text changed." })} />;
   }
   const lastLine = parsed.rows.reduce((max, row) => Math.max(max, row.oldLine ?? 0, row.newLine ?? 0), 0);
   const gutter = Math.max(3, String(lastLine).length) * CHAR_WIDTH + 8;
   const width = gutter * 2 + 16 + widest * CHAR_WIDTH + spacing.lg * 2;
+  const statusText = changeStatusLabel(i18n, change.status);
+  const summaryText = change.oldPath
+    ? side === "staged"
+      ? i18n._({ id: "workspace.diff.summary-staged-was", message: "{status} · staged · was {path}", values: { status: statusText, path: change.oldPath } })
+      : i18n._({ id: "workspace.diff.summary-was", message: "{status} · was {path}", values: { status: statusText, path: change.oldPath } })
+    : side === "staged"
+      ? i18n._({ id: "workspace.diff.summary-staged", message: "{status} · staged", values: { status: statusText } })
+      : statusText;
   return (
     <View style={styles.flex}>
       <View style={[styles.summary, { borderColor: theme.colors.border }]}>
         <AppText variant="caption" tone="textMuted" style={styles.flex} numberOfLines={1}>
-          {WORD[change.status]}{side === "staged" ? " · staged" : ""}{change.oldPath ? ` · was ${change.oldPath}` : ""}
+          {summaryText}
         </AppText>
         <AppText variant="caption" style={{ color: marks.success }}>+{parsed.added}</AppText>
         <AppText variant="caption" style={{ color: marks.danger }}>−{parsed.removed}</AppText>
@@ -293,7 +316,7 @@ export function DiffViewer({ rpc, root, open, onComment, commentedLines }: {
           contentContainerStyle={styles.listContent}
           ListFooterComponent={
             diff.truncated ? (
-              <AppText variant="caption" tone="textSubtle" style={styles.cut}>This diff is long. The rest is on your desktop.</AppText>
+              <AppText variant="caption" tone="textSubtle" style={styles.cut}>{i18n._({ id: "workspace.diff.truncated", message: "This diff is long. The rest is on your desktop." })}</AppText>
             ) : undefined
           }
         />

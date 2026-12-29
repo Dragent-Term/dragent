@@ -32,15 +32,20 @@ use crate::theme::Theme;
 use super::action::{PromptAgent, PromptMenu, WorkspaceAction};
 use super::project_links::{LinkKind, PromptLink};
 
+#[cfg(not(target_family = "wasm"))]
+mod agent_set_up;
+mod agent_switches;
 mod prompt_agents;
 mod prompt_box;
 mod prompt_env;
 mod prompt_menus;
+mod prompt_parts;
 mod prompt_tail;
 pub(crate) use prompt_agents::*;
 pub(crate) use prompt_box::*;
 pub(crate) use prompt_env::*;
 pub(crate) use prompt_menus::*;
+pub(crate) use prompt_parts::*;
 pub(crate) use prompt_tail::*;
 
 /// Device chip label for the context bar: the selected local execution
@@ -61,11 +66,11 @@ pub(crate) fn device_label() -> String {
 /// Windows, "This computer" elsewhere.
 pub(crate) fn this_computer_label() -> &'static str {
     if cfg!(target_os = "macos") {
-        "This Mac"
+        crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.this-mac", "This Mac"))
     } else if cfg!(target_os = "windows") {
-        "This PC"
+        crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.this-windows", "This PC"))
     } else {
-        "This computer"
+        crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.this-computer", "This computer"))
     }
 }
 
@@ -105,7 +110,7 @@ pub(crate) struct ProjectPromptProps<'a> {
     pub local_servers: Vec<super::local_servers::ServerRow>,
     /// Their list is folded away.
     pub servers_collapsed: bool,
-    /// Scroll state of that list (two rows show at once).
+    /// Scroll state of the Environment card, which that list makes tall.
     pub servers_scroll: &'a ClippedScrollStateHandle,
     /// `host/owner/repo` of the project's git remote, when it has one.
     pub repository_label: Option<String>,
@@ -184,41 +189,41 @@ fn machine_banner(
             theme,
             ui,
             Tone::Info,
-            &format!("Connecting to {}…", machine.name),
-            Some("This project's files, Git and terminals are on the machine.".into()),
+            &crate::i18n::translate_fmt("workspace.project_prompt.connecting-to-machine", "Connecting to {machine}…", &[("machine", machine.name.as_str())]),
+            Some(crate::i18n::translate("workspace.project_prompt.this-project-s-files-git-and-terminals-are-on-th", "This project's files, Git and terminals are on the machine.").into()),
             None,
         ),
         MachineStatus::Reconnecting => mui::notice(
             theme,
             ui,
             Tone::Info,
-            &format!("Reconnecting to {}…", machine.name),
-            Some("This machine dropped its connection; Dragent is retrying on its own.".into()),
+            &crate::i18n::translate_fmt("workspace.add_project.reconnecting-to", "Reconnecting to {name}…", &[("name", machine.name.as_str())]),
+            Some(crate::i18n::translate("workspace.add_project.machine-dropped", "This machine dropped its connection; Dragent is retrying on its own.")),
             None,
         ),
         MachineStatus::Error if machine.runtime_down => mui::notice(
             theme,
             ui,
             Tone::Error,
-            &format!("Dragent stopped running on {}", machine.name),
+            &crate::i18n::translate_fmt("workspace.project_prompt.dragent-stopped-on-machine", "Dragent stopped running on {machine}", &[("machine", machine.name.as_str())]),
             machine.error.clone(),
-            Some(connect("Restart")),
+            Some(connect(crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.restart", "Restart")))),
         ),
         MachineStatus::Error => mui::notice(
             theme,
             ui,
             Tone::Error,
-            &format!("Couldn't reach {}", machine.name),
+            &crate::i18n::translate_fmt("workspace.project_prompt.couldnt-reach-machine", "Couldn't reach {machine}", &[("machine", machine.name.as_str())]),
             machine.error.clone(),
-            Some(connect("Try again")),
+            Some(connect(&crate::i18n::translate("reviews.empty.retry", "Try again"))),
         ),
         MachineStatus::Idle => mui::notice(
             theme,
             ui,
             Tone::Neutral,
-            &format!("{} isn't connected", machine.name),
-            Some("Connect to work in this project. Its files stay on the machine.".into()),
-            Some(connect("Connect")),
+            &crate::i18n::translate_fmt("workspace.project_prompt.machine-not-connected", "{name} isn't connected", &[("name", machine.name.as_str())]),
+            Some(crate::i18n::translate("workspace.project_prompt.connect-to-work-in-this-project-its-files-stay-o", "Connect to work in this project. Its files stay on the machine.").into()),
+            Some(connect(crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.connect", "Connect")))),
         ),
     })
 }
@@ -357,6 +362,7 @@ pub(crate) fn render(props: ProjectPromptProps<'_>) -> Box<dyn Element> {
     let card = Container::new(creation_environment_card(&props))
         .with_padding_right(20.0)
         .with_padding_top(12.0)
+        .with_padding_bottom(12.0)
         .finish();
     // One measure at every width (272pt widened by 10%, so folder names
     // and branches in the repository rows get more room): the overlay
@@ -366,7 +372,8 @@ pub(crate) fn render(props: ProjectPromptProps<'_>) -> Box<dyn Element> {
     let card = ConstrainedBox::new(card).with_width(overlay_width).finish();
     if props.available_width >= 980.0 {
         // The prompt stays centred on the whole width; the card floats
-        // at the top-right instead of taking a column of its own.
+        // at the top-right instead of taking a column of its own, no
+        // taller than the screen.
         use warpui::elements::{
             ChildAnchor, OffsetPositioning, ParentAnchor, ParentOffsetBounds, Stack,
         };
@@ -377,7 +384,7 @@ pub(crate) fn render(props: ProjectPromptProps<'_>) -> Box<dyn Element> {
                 card,
                 OffsetPositioning::offset_from_parent(
                     vec2f(0.0, 0.0),
-                    ParentOffsetBounds::WindowByPosition,
+                    ParentOffsetBounds::ParentBySize,
                     ParentAnchor::TopRight,
                     ChildAnchor::TopRight,
                 ),
@@ -385,11 +392,11 @@ pub(crate) fn render(props: ProjectPromptProps<'_>) -> Box<dyn Element> {
             .finish()
     } else {
         // Narrow: the card keeps its place at the top of the screen while
-        // the prompt settles to the bottom, as the width tightens.
+        // the prompt settles to the bottom, as the width tightens. The
+        // card gets the height the prompt leaves.
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_child(Align::new(card).top_right().finish())
-            .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
+            .with_child(Expanded::new(1.0, Align::new(card).top_right().finish()).finish())
             .with_child(
                 Container::new(centered.finish())
                     .with_padding_bottom(24.0)
@@ -445,7 +452,7 @@ fn title_block(theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
         .with_child(Align::new(logo).finish())
         .with_child(
             Text::new(
-                "What are we working on?".to_string(),
+                crate::i18n::translate("workspace.project_prompt.what-are-we-working-on", "What are we working on?").to_string(),
                 ui,
                 crate::theme::type_scale::display(),
             )

@@ -54,7 +54,7 @@ pub(crate) fn render_sidebar_nav(
             workspace_id,
             sidebar_mouse(sidebar_mouse_states, "nav-new"),
             AppIcon::Plus,
-            "New Workspace",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.panel_nav.new-workspace", "New Workspace")),
             true,
             true,
             // Always shows the hover fill, so it reads as the panel's main action.
@@ -126,7 +126,7 @@ pub(crate) fn sidebar_nav_row(
                     .with_height(22.0)
                     .finish(),
             )
-            .with_border(Border::all(1.0).with_border_color(theme_owned.outline()))
+            .with_border(Border::all(1.0).with_border_color(theme_owned.button_border()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
             .finish()
         } else {
@@ -155,7 +155,7 @@ pub(crate) fn sidebar_nav_row(
         if !enabled {
             row = row.with_child(
                 Text::new(
-                    "Soon".to_string(),
+                    crate::i18n::translate("workspace.panel_nav_rows.soon", "Soon"),
                     ui_font,
                     crate::theme::type_scale::caption(),
                 )
@@ -196,6 +196,67 @@ pub(crate) enum SidebarNavClick {
     Workspace(WorkspaceAction),
 }
 
+/// The Chats and Projects headings look alike: their arrow and buttons.
+pub(crate) const SECTION_ARROW: f32 = 12.0;
+pub(crate) const SECTION_ICON: f32 = 15.0;
+
+/// The heading of the Chats or the Projects section. Its hover and its click
+/// take the whole width; `buttons` stand at its end and keep their own.
+pub(crate) fn section_heading(
+    ui_font: FamilyId,
+    theme: &Theme,
+    mouse: MouseStateHandle,
+    label: String,
+    folded: bool,
+    buttons: Flex,
+    toggle: LeftPanelAction,
+) -> Box<dyn Element> {
+    let heading = Hoverable::new(mouse, move |state| {
+        let chevron = if folded {
+            AppIcon::ChevronRight
+        } else {
+            AppIcon::ChevronDown
+        };
+        let word = Text::new(label, ui_font, crate::theme::type_scale::large())
+            .with_color(theme.sub_text())
+            .with_style(Properties::default().weight(Weight::Medium))
+            .soft_wrap(false)
+            .with_clip(ClipConfig::ellipsis())
+            .finish();
+        let row = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_spacing(6.0)
+            .with_child(render_icon(chevron, theme.disabled_text(), SECTION_ARROW))
+            .with_child(Expanded::new(1.0, word).finish())
+            .with_child(buttons.finish());
+        Container::new(row.finish())
+            .with_background_color(if state.is_hovered() {
+                theme.sidebar_row_hover()
+            } else {
+                ColorU::transparent_black()
+            })
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+            .with_padding_left(10.0)
+            .with_padding_right(4.0)
+            .finish()
+    })
+    // A click on a button is not a click on the heading.
+    .with_defer_events_to_children()
+    .with_cursor(Cursor::PointingHand)
+    .on_click(move |event_ctx, _app, _pos| {
+        event_ctx.dispatch_typed_action(toggle.clone());
+    })
+    .finish();
+    // As wide as the rows of the projects.
+    Container::new(heading)
+        .with_padding_left(4.0)
+        .with_padding_right(4.0)
+        .with_padding_top(4.0)
+        .with_padding_bottom(4.0)
+        .finish()
+}
+
 /// Projects section header: collapse toggle, expanding
 /// search, the sort menu, and add-project. Sits between the
 /// top nav and the project groups, replacing the old always-visible search
@@ -212,61 +273,9 @@ pub(crate) fn render_projects_header(
     search_editor: &ViewHandle<crate::workspace::InputEditor>,
     sidebar_mouse_states: &RefCell<HashMap<String, MouseStateHandle>>,
 ) -> Box<dyn Element> {
-    let collapse = Hoverable::new(
-        sidebar_mouse(sidebar_mouse_states, "projects-header"),
-        move |state| {
-            let background = if state.is_hovered() {
-                theme.sidebar_row_hover()
-            } else {
-                ColorU::transparent_black()
-            };
-            Container::new(
-                Flex::row()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_spacing(6.0)
-                    .with_child(render_icon(
-                        if collapsed {
-                            AppIcon::ChevronRight
-                        } else {
-                            AppIcon::ChevronDown
-                        },
-                        theme.disabled_text(),
-                        10.0,
-                    ))
-                    .with_child(
-                        Text::new(
-                            "Projects".to_string(),
-                            ui_font,
-                            crate::theme::type_scale::small(),
-                        )
-                        .with_color(theme.sub_text())
-                        .with_style(Properties::default().weight(Weight::Medium))
-                        .finish(),
-                    )
-                    .finish(),
-            )
-            .with_background_color(background)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
-            .with_padding_left(6.0)
-            .with_padding_right(6.0)
-            .with_padding_top(6.0)
-            .with_padding_bottom(6.0)
-            .finish()
-        },
-    )
-    .with_cursor(Cursor::PointingHand)
-    .on_click(move |event_ctx, _app, _pos| {
-        event_ctx.dispatch_typed_action(LeftPanelAction::ToggleProjects);
-    })
-    .finish();
-
-    let mut row = Flex::row()
+    let buttons = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(2.0)
-        .with_child(collapse)
-        .with_child(Expanded::new(1.0, Empty::new().finish()).finish());
-
-    let row = row
         .with_child(projects_icon_button(
             ui_font,
             theme,
@@ -274,7 +283,7 @@ pub(crate) fn render_projects_header(
             sidebar_mouse(sidebar_mouse_states, "projects-search"),
             AppIcon::Search,
             search_expanded,
-            "Search projects",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.panel_nav_rows.search-projects", "Search projects")),
             ProjectsHeaderClick::Panel(LeftPanelAction::ToggleProjectsSearch),
         ))
         .with_child(
@@ -286,7 +295,7 @@ pub(crate) fn render_projects_header(
                     sidebar_mouse(sidebar_mouse_states, "projects-sort"),
                     AppIcon::Sort,
                     sort_active,
-                    "Sort projects and workspaces",
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.panel_nav_rows.sort-projects-and-workspaces", "Sort projects and workspaces")),
                     ProjectsHeaderClick::Panel(LeftPanelAction::ToggleSortMenu),
                 ),
                 SORT_MENU_ANCHOR,
@@ -302,7 +311,7 @@ pub(crate) fn render_projects_header(
                     sidebar_mouse(sidebar_mouse_states, "projects-add"),
                     AppIcon::FolderPlus,
                     false,
-                    "Add project",
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.add-project", &crate::i18n::translate("workspace.add_project.add-project-title", &crate::i18n::translate("workspace.add_project.add-project", "Add project")))),
                     ProjectsHeaderClick::Workspace(WorkspaceAction::ToggleAddProjectMenu),
                 ),
                 "projects_add_btn",
@@ -312,14 +321,15 @@ pub(crate) fn render_projects_header(
 
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_child(
-            Container::new(row.finish())
-                .with_padding_left(8.0)
-                .with_padding_right(8.0)
-                .with_padding_top(4.0)
-                .with_padding_bottom(4.0)
-                .finish(),
-        );
+        .with_child(section_heading(
+            ui_font,
+            theme,
+            sidebar_mouse(sidebar_mouse_states, "projects-header"),
+            crate::i18n::translate("workspace.panel_nav.projects", "Projects"),
+            collapsed,
+            buttons,
+            LeftPanelAction::ToggleProjects,
+        ));
     if search_expanded {
         let editor = search_editor.clone();
         column = column.with_child(
@@ -365,9 +375,7 @@ pub(crate) fn render_projects_header(
             .finish(),
         );
     }
-    Container::new(column.finish())
-        .with_border(Border::bottom(1.0).with_border_color(theme.border()))
-        .finish()
+    column.finish()
 }
 
 #[derive(Clone)]
@@ -395,7 +403,7 @@ pub(crate) fn projects_icon_button(
         } else {
             theme.disabled_text()
         };
-        let button = Container::new(render_icon(icon, color, 13.0))
+        let button = Container::new(render_icon(icon, color, SECTION_ICON))
             .with_padding_left(6.0)
             .with_padding_right(6.0)
             .with_padding_top(6.0)
@@ -477,18 +485,32 @@ pub(crate) fn menu_item(
     action: WorkspaceAction,
     mouse_state: MouseStateHandle,
 ) -> Box<dyn Element> {
-    let label = label.to_string();
-    let text_color = if danger {
-        theme.ui_red()
+    let (text_color, icon_color) = if danger {
+        (theme.ui_red(), theme.ui_red())
     } else {
-        theme.main_text()
+        (theme.main_text(), theme.disabled_text())
     };
-    let icon_color = if danger {
-        theme.ui_red()
-    } else {
-        theme.disabled_text()
-    };
+    menu_row(
+        theme,
+        Text::new(label.to_string(), ui_font, crate::theme::text_size(FONT_MENU))
+            .with_color(text_color)
+            .finish(),
+        render_icon(icon, icon_color, MENU_ICON_SIZE),
+        danger,
+        mouse_state,
+        move |event_ctx| event_ctx.dispatch_typed_action_for(workspace_id, action.clone()),
+    )
+}
 
+/// A menu's row with any label and icon.
+pub(crate) fn menu_row(
+    theme: &Theme,
+    label: Box<dyn Element>,
+    icon: Box<dyn Element>,
+    danger: bool,
+    mouse_state: MouseStateHandle,
+    mut on_pick: impl FnMut(&mut warpui::EventContext) + 'static,
+) -> Box<dyn Element> {
     Hoverable::new(mouse_state, move |state| {
         let bg = if state.is_hovered() {
             if danger {
@@ -505,16 +527,12 @@ pub(crate) fn menu_item(
                 .with_spacing(9.0)
                 .with_child(
                     ConstrainedBox::new(
-                        Align::new(render_icon(icon, icon_color, MENU_ICON_SIZE)).finish(),
+                        Align::new(icon).finish(),
                     )
                     .with_width(MENU_ICON_SLOT)
                     .finish(),
                 )
-                .with_child(
-                    Text::new(label.clone(), ui_font, crate::theme::text_size(FONT_MENU))
-                        .with_color(text_color)
-                        .finish(),
-                )
+                .with_child(label)
                 .finish(),
         )
         .with_background_color(bg)
@@ -526,9 +544,7 @@ pub(crate) fn menu_item(
         .finish()
     })
     .with_cursor(Cursor::PointingHand)
-    .on_mouse_down(move |event_ctx, _app, _pos| {
-        event_ctx.dispatch_typed_action_for(workspace_id, action.clone());
-    })
+    .on_mouse_down(move |event_ctx, _app, _pos| on_pick(event_ctx))
     .finish()
 }
 

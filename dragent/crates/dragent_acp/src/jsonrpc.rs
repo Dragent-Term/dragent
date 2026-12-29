@@ -113,14 +113,7 @@ impl Peer {
                                 let Some(id) = id.as_u64() else { continue };
                                 let Some(waiter) = pending.lock().ok().and_then(|mut p| p.remove(&id)) else { continue };
                                 let answer = match message.get("error") {
-                                    Some(error) => Err(RpcError {
-                                        code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
-                                        message: error
-                                            .get("message")
-                                            .and_then(Value::as_str)
-                                            .unwrap_or("The agent failed.")
-                                            .to_string(),
-                                    }),
+                                    Some(error) => Err(RpcError::answered(error)),
                                     None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
                                 };
                                 let _ = waiter.send(answer);
@@ -204,13 +197,51 @@ pub(crate) type ErrorTail = Arc<Mutex<std::collections::VecDeque<String>>>;
 /// How many error lines are kept.
 const ERROR_LINES: usize = 20;
 
-/// The kept error lines worth showing (the last few that say something).
+/// The kept error lines worth showing: the one that names the error, else
+/// the last few that say something.
 pub(crate) fn error_text(tail: &ErrorTail) -> Option<String> {
     let lines = tail.lock().ok()?;
-    let useful: Vec<&String> = lines.iter().filter(|l| !l.trim().is_empty()).collect();
-    let start = useful.len().saturating_sub(3);
-    let text = useful[start..].iter().map(|l| l.trim()).collect::<Vec<_>>().join(" ");
+    let useful: Vec<&str> = lines.iter().map(|line| line.trim()).filter(|line| says_something(line)).collect();
+    let text = match useful.iter().rposition(|line| names_error(line)) {
+        Some(at) => useful[at].to_string(),
+        None => useful[useful.len().saturating_sub(3)..].join(" "),
+    };
     (!text.is_empty()).then(|| text.chars().take(400).collect())
+}
+
+/// Not a program's trail to where it failed, nor the rest of its report.
+fn says_something(line: &str) -> bool {
+    let trail = line.starts_with("at ") && (line.contains(':') || line.contains('('));
+    let frame = line.starts_with("File \"") || line.starts_with("Traceback (") || line.starts_with("node:internal/");
+    let rest = line.starts_with("Node.js v") || line.starts_with("requireStack:") || line.starts_with("code: '");
+    !(trail || frame || rest) && line.chars().any(char::is_alphanumeric)
+}
+
+/// "Error: …", "TypeError: …", "fatal: …", "ModuleNotFoundError: …".
+fn names_error(line: &str) -> bool {
+    let Some((name, words)) = line.split_once(": ") else { return false };
+    let name = name.to_ascii_lowercase();
+    let known = name.ends_with("error") || name.ends_with("exception") || name == "fatal";
+    known && !name.contains(' ') && !words.trim().is_empty()
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::*;
+
+    fn text(lines: &str) -> Option<String> {
+        error_text(&Arc::new(Mutex::new(lines.lines().map(str::to_string).collect())))
+    }
+
+    #[test]
+    fn a_crash_report_is_read_to_the_line_that_says_why() {
+        let node = "node:internal/modules/cjs/loader:1404\n  throw err;\n  ^\n\nError: Cannot find module '/work/acp'\n    at Function._load (node:internal/modules/cjs/loader:1211:37)\n    at node:internal/main/run_main_module:36:49 {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: []\n}\n\nNode.js v22.16.0";
+        assert_eq!(text(node).unwrap(), "Error: Cannot find module '/work/acp'");
+        let python = "Traceback (most recent call last):\n  File \"/a.py\", line 1, in <module>\n    import acp\nModuleNotFoundError: No module named 'acp'";
+        assert_eq!(text(python).unwrap(), "ModuleNotFoundError: No module named 'acp'");
+        assert_eq!(text("one\ntwo\nthree\nfour").unwrap(), "two three four");
+        assert_eq!(text("}\n\n").as_deref(), None);
+    }
 }
 
 /// `program args…` in `cwd` with stdin and stdout piped; its error output

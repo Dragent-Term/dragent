@@ -15,110 +15,63 @@ use crate::theme::{Theme, DEFAULT_THEME_ID};
 use super::{ask_app, instance, listing, pretty, requests, text, Flags};
 
 /// The settings the command line can change, with what they mean.
-const KEYS: [(&str, &str); 34] = [
-    ("theme", "Colour theme (`dragent theme list`)"),
-    (
-        "app-icon",
-        "Dock icon while the app runs: default/snow/classic",
-    ),
-    (
-        "interface-font",
-        "Font for the app's interface (\"default\" for the built-in one)",
-    ),
-    (
-        "code-font",
-        "Font for terminals and code (\"default\" for the built-in one)",
-    ),
-    ("font-size", "Terminal and code text size, 10–20"),
-    ("line-height", "Line height in percent, 100–200"),
-    (
-        "default-shell",
-        "Shell new terminals start (a path, or \"default\")",
-    ),
-    ("vim-mode", "Vim keys in the input (on/off)"),
-    (
-        "input-autodetect",
-        "Tell commands from agent prompts as you type (on/off)",
-    ),
-    (
-        "teach-other-agents",
-        "Install Dragent’s focused skill pack for other agents (on/off)",
-    ),
-    (
-        "mac-option-as-alt",
-        "macOS Option as Alt: auto/true/false/left/right",
-    ),
-    (
-        "input-position",
-        "Terminal input position: pin-to-bottom/start-at-top/pin-to-top",
-    ),
-    ("audible-bell", "Ring the system bell on BEL (on/off)"),
-    ("block-spacing", "Padding inside blocks: normal/compact"),
-    (
-        "block-divider",
-        "Hairline at the bottom edge of each block (on/off)",
-    ),
-    ("scroll-speed", "Mouse-wheel scroll multiplier, 0.5–3"),
-    (
-        "right-click",
-        "Right-click in output: context-menu/paste/copy-or-paste",
-    ),
-    ("link-tooltip", "Click hint when hovering links (on/off)"),
-    (
-        "mouse-reporting",
-        "Forward mouse events to full-screen apps (on/off)",
-    ),
-    (
-        "scroll-reporting",
-        "Forward wheel events to full-screen apps (on/off)",
-    ),
-    (
-        "focus-reporting",
-        "Forward focus events to full-screen apps (on/off)",
-    ),
-    ("jis-yen-backslash", "Map JIS Yen key to backslash (on/off)"),
-    (
-        "clipboard-on-select",
-        "Copy terminal selection automatically (on/off)",
-    ),
-    (
-        "copy-trims-gutter",
-        "Strip gutter whitespace on copy (on/off)",
-    ),
-    (
-        "word-separator",
-        "Extra word-break chars (\"default\" for built-in)",
-    ),
-    ("middle-click-paste", "Middle-click pastes (on/off/default)"),
-    ("auto-save", "Save dirty documents automatically (on/off)"),
-    ("auto-save-delay", "Autosave debounce in ms, 100–10000"),
-    ("minimap", "Miniature overview rail in editors (on/off)"),
-    (
-        "editor-font",
-        "Source editor font (\"default\" follows terminal)",
-    ),
-    ("word-wrap", "Soft-wrap long lines (on/off)"),
-    ("spellcheck", "Spellcheck in markdown surfaces (on/off)"),
-    (
-        "markdown-review-tools",
-        "Review affordances on markdown (on/off)",
-    ),
-    (
-        "preview-tabs",
-        "Single-click opens a reusable preview tab (on/off)",
-    ),
-];
+fn keys() -> Vec<(&'static str, String)> {
+    vec![
+        ("theme", crate::i18n::translate("cli.settings.colour-theme-dragent-theme-list", "Colour theme (`dragent theme list`)")),
+        ("app-icon", "Dock icon while the app runs: default/snow/classic".to_string()),
+        ("interface-font", crate::i18n::translate("cli.settings.font-for-the-app-s-interface-default-for-the-built", "Font for the app's interface (\"default\" for the built-in one)")),
+        ("code-font", crate::i18n::translate("cli.settings.font-for-terminals-and-code-default-for-the-built", "Font for terminals and code (\"default\" for the built-in one)")),
+        ("font-size", crate::i18n::translate("cli.settings.terminal-and-code-text-size-10-20", "Terminal and code text size, 10–20")),
+        ("line-height", crate::i18n::translate("cli.settings.line-height-in-percent-100-200", "Line height in percent, 100–200")),
+        ("default-shell", crate::i18n::translate("cli.settings.shell-new-terminals-start-a-path-or-default", "Shell new terminals start (a path, or \"default\")")),
+        ("vim-mode", crate::i18n::translate("cli.settings.vim-keys-in-the-input-on-off", "Vim keys in the input (on/off)")),
+        ("input-autodetect", crate::i18n::translate("cli.settings.tell-commands-from-agent-prompts-as-you-type-on-of", "Tell commands from agent prompts as you type (on/off)")),
+        ("teach-other-agents", crate::i18n::translate("cli.settings.install-dragent-s-focused-skill-pack-for-other-age", "Install Dragent’s focused skill pack for other agents (on/off)")),
+        ("mac-option-as-alt", crate::i18n::translate("cli.settings.macos-option-as-alt-auto-true-false-left-right", "macOS Option as Alt: auto/true/false/left/right")),
+        ("input-position", "Terminal input position: pin-to-bottom/start-at-top/pin-to-top".to_string()),
+        ("audible-bell", "Ring the system bell on BEL (on/off)".to_string()),
+        ("block-spacing", "Padding inside blocks: normal/compact".to_string()),
+        ("block-divider", "Hairline at the bottom edge of each block (on/off)".to_string()),
+        ("scroll-speed", "Mouse-wheel scroll multiplier, 0.5–3".to_string()),
+        ("right-click", "Right-click in output: context-menu/paste/copy-or-paste".to_string()),
+        ("link-tooltip", "Click hint when hovering links (on/off)".to_string()),
+        ("mouse-reporting", "Forward mouse events to full-screen apps (on/off)".to_string()),
+        ("scroll-reporting", "Forward wheel events to full-screen apps (on/off)".to_string()),
+        ("focus-reporting", "Forward focus events to full-screen apps (on/off)".to_string()),
+        ("jis-yen-backslash", crate::i18n::translate("cli.settings.map-jis-yen-key-to-backslash-on-off", "Map JIS Yen key to backslash (on/off)")),
+        ("clipboard-on-select", crate::i18n::translate("cli.settings.copy-terminal-selection-automatically-on-off", "Copy terminal selection automatically (on/off)")),
+        ("copy-trims-gutter", crate::i18n::translate("cli.settings.strip-gutter-whitespace-on-copy-on-off", "Strip gutter whitespace on copy (on/off)")),
+        ("word-separator", crate::i18n::translate("cli.settings.extra-word-break-chars-default-for-built-in", "Extra word-break chars (\"default\" for built-in)")),
+        ("middle-click-paste", crate::i18n::translate("cli.settings.middle-click-pastes-on-off-default", "Middle-click pastes (on/off/default)")),
+        ("auto-save", crate::i18n::translate("cli.settings.save-dirty-documents-automatically-on-off", "Save dirty documents automatically (on/off)")),
+        ("auto-save-delay", crate::i18n::translate("cli.settings.autosave-debounce-in-ms-100-10000", "Autosave debounce in ms, 100–10000")),
+        ("minimap", crate::i18n::translate("cli.settings.miniature-overview-rail-in-editors-on-off", "Miniature overview rail in editors (on/off)")),
+        ("editor-font", crate::i18n::translate("cli.settings.source-editor-font-default-follows-terminal", "Source editor font (\"default\" follows terminal)")),
+        ("word-wrap", crate::i18n::translate("cli.settings.soft-wrap-long-lines-on-off", "Soft-wrap long lines (on/off)")),
+        ("spellcheck", crate::i18n::translate("cli.settings.spellcheck-in-markdown-surfaces-on-off", "Spellcheck in markdown surfaces (on/off)")),
+        ("markdown-review-tools", crate::i18n::translate("cli.settings.review-affordances-on-markdown-on-off", "Review affordances on markdown (on/off)")),
+        ("preview-tabs", crate::i18n::translate("cli.settings.single-click-opens-a-reusable-preview-tab-on-of", "Single-click opens a reusable preview tab (on/off)")),
+    ]
+}
 
 fn known(key: &str) -> Result<(), String> {
-    if KEYS.iter().any(|(name, _)| *name == key) {
+    if keys().iter().any(|(name, _)| *name == key) {
         Ok(())
     } else {
-        Err(format!(
-            "unknown setting “{key}”. Settings: {}",
-            KEYS.iter()
-                .map(|(name, _)| *name)
-                .collect::<Vec<_>>()
-                .join(", ")
+        Err(crate::i18n::translate_fmt(
+            "cli.settings.unknown-setting-key-settings-settings",
+            "unknown setting “{key}”. Settings: {settings}",
+            &[
+                ("key", key),
+                (
+                    "settings",
+                    &keys()
+                        .iter()
+                        .map(|(name, _)| *name)
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ),
+            ],
         ))
     }
 }
@@ -131,7 +84,11 @@ fn parse_bool(value: &str) -> Result<bool, String> {
     match value.to_ascii_lowercase().as_str() {
         "on" | "true" | "yes" | "1" => Ok(true),
         "off" | "false" | "no" | "0" => Ok(false),
-        _ => Err(format!("“{value}” isn't on or off")),
+        _ => Err(crate::i18n::translate_fmt(
+            "cli.settings.value-isn-t-on-or-off",
+            "“{value}” isn't on or off",
+            &[("value", value)],
+        )),
     }
 }
 
@@ -208,8 +165,10 @@ fn normalise(key: &str, value: &str) -> Result<Option<String>, String> {
                 || value == "light"
                 || Theme::all_infos().iter().any(|theme| theme.id == value))
             {
-                return Err(format!(
-                    "no theme called “{value}” (see `dragent theme list`)"
+                return Err(crate::i18n::translate_fmt(
+                    "cli.settings.no-theme-called-value-see-dragent-theme",
+                    "no theme called “{value}” (see `dragent theme list`)",
+                    &[("value", value)],
                 ));
             }
             Some(value.to_string())
@@ -226,13 +185,23 @@ fn normalise(key: &str, value: &str) -> Result<Option<String>, String> {
             } else if std::path::Path::new(value).is_file() {
                 Some(value.to_string())
             } else {
-                return Err(format!("{value} isn't a shell on this computer"));
+                return Err(crate::i18n::translate_fmt(
+                    "cli.settings.value-isn-t-a-shell-on-this-computer",
+                    "{value} isn't a shell on this computer",
+                    &[("value", value)],
+                ));
             }
         }
         "font-size" => {
             let size: f32 = value
                 .parse()
-                .map_err(|_| format!("“{value}” isn't a size"))?;
+                .map_err(|_| {
+                    crate::i18n::translate_fmt(
+                        "cli.settings.value-isn-t-a-size",
+                        "“{value}” isn't a size",
+                        &[("value", value)],
+                    )
+                })?;
             if !(FONT_SIZE_MIN..=FONT_SIZE_MAX).contains(&size) {
                 return Err(format!("the size is {FONT_SIZE_MIN}–{FONT_SIZE_MAX}"));
             }
@@ -242,10 +211,21 @@ fn normalise(key: &str, value: &str) -> Result<Option<String>, String> {
             let height: u32 = value
                 .trim_end_matches('%')
                 .parse()
-                .map_err(|_| format!("“{value}” isn't a percentage"))?;
+                .map_err(|_| {
+                    crate::i18n::translate_fmt(
+                        "cli.settings.value-isn-t-a-percentage",
+                        "“{value}” isn't a percentage",
+                        &[("value", value)],
+                    )
+                })?;
             if !(LINE_HEIGHT_PCT_MIN..=LINE_HEIGHT_PCT_MAX).contains(&height) {
-                return Err(format!(
-                    "the line height is {LINE_HEIGHT_PCT_MIN}–{LINE_HEIGHT_PCT_MAX}%"
+                return Err(crate::i18n::translate_fmt(
+                    "cli.settings.the-line-height-is-min-max",
+                    "the line height is {min}–{max}%",
+                    &[
+                        ("min", &LINE_HEIGHT_PCT_MIN.to_string()),
+                        ("max", &LINE_HEIGHT_PCT_MAX.to_string()),
+                    ],
                 ));
             }
             Some(height.to_string())
@@ -253,7 +233,12 @@ fn normalise(key: &str, value: &str) -> Result<Option<String>, String> {
         "vim-mode" | "input-autodetect" | "teach-other-agents" => Some(on_off(parse_bool(value)?)),
         "mac-option-as-alt" => {
             let mode = MacOptionAsAlt::parse(value)
-                .ok_or_else(|| "use auto, true, false, left or right".to_string())?;
+                .ok_or_else(|| {
+                    crate::i18n::translate(
+                        "cli.settings.use-auto-true-false-left-or-right",
+                        "use auto, true, false, left or right",
+                    )
+                })?;
             Some(mode.as_str().to_string())
         }
         "input-position" => {
@@ -301,15 +286,32 @@ fn normalise(key: &str, value: &str) -> Result<Option<String>, String> {
         "auto-save-delay" => {
             let delay: u32 = value
                 .parse()
-                .map_err(|_| format!("“{value}” isn't milliseconds"))?;
+                .map_err(|_| {
+                    crate::i18n::translate_fmt(
+                        "cli.settings.value-isn-t-milliseconds",
+                        "“{value}” isn't milliseconds",
+                        &[("value", value)],
+                    )
+                })?;
             if !(AUTO_SAVE_DELAY_MIN_MS..=AUTO_SAVE_DELAY_MAX_MS).contains(&delay) {
-                return Err(format!(
-                    "the delay is {AUTO_SAVE_DELAY_MIN_MS}–{AUTO_SAVE_DELAY_MAX_MS}ms"
+                return Err(crate::i18n::translate_fmt(
+                    "cli.settings.the-delay-is-min-max-ms",
+                    "the delay is {min}–{max}ms",
+                    &[
+                        ("min", &AUTO_SAVE_DELAY_MIN_MS.to_string()),
+                        ("max", &AUTO_SAVE_DELAY_MAX_MS.to_string()),
+                    ],
                 ));
             }
             Some(delay.to_string())
         }
-        _ => return Err(format!("unknown setting “{key}”")),
+        _ => {
+            return Err(crate::i18n::translate_fmt(
+                "cli.settings.unknown-setting-key-2",
+                "unknown setting “{key}”",
+                &[("key", key)],
+            ))
+        }
     })
 }
 
@@ -324,7 +326,13 @@ pub fn action_for(
     let number = |value: &str| {
         value
             .parse::<f32>()
-            .map_err(|_| format!("“{value}” isn't a number"))
+            .map_err(|_| {
+                crate::i18n::translate_fmt(
+                    "cli.settings.value-isn-t-a-number",
+                    "“{value}” isn't a number",
+                    &[("value", value)],
+                )
+            })
     };
     Ok(Some(match key {
         "theme" => SettingsAction::SelectTheme(value.unwrap_or(DEFAULT_THEME_ID).to_string()),
@@ -360,7 +368,12 @@ pub fn action_for(
         }
         "mac-option-as-alt" => SettingsAction::SelectMacOptionAsAlt(match value {
             Some(value) => MacOptionAsAlt::parse(value)
-                .ok_or_else(|| "use auto, true, false, left or right".to_string())?,
+                .ok_or_else(|| {
+                    crate::i18n::translate(
+                        "cli.settings.use-auto-true-false-left-or-right-3",
+                        "use auto, true, false, left or right",
+                    )
+                })?,
             None => defaults.terminal.mac_option_as_alt,
         }),
         "input-position" => SettingsAction::SetTerminalInputPosition(match value {
@@ -496,7 +509,7 @@ pub fn action_for(
             SettingsAction::ToggleAutoSave
         }
         "auto-save-delay" => SettingsAction::SetAutoSaveDelay(match value {
-            Some(value) => value.parse().map_err(|_| "not milliseconds".to_string())?,
+            Some(value) => value.parse().map_err(|_| crate::i18n::translate("cli.settings.not-milliseconds", "not milliseconds").to_string())?,
             None => defaults.editor.auto_save_delay_ms,
         }),
         "minimap" => {
@@ -550,7 +563,13 @@ pub fn action_for(
             }
             SettingsAction::TogglePreviewTabs
         }
-        _ => return Err(format!("unknown setting “{key}”")),
+        _ => {
+            return Err(crate::i18n::translate_fmt(
+                "cli.settings.unknown-setting-key-3",
+                "unknown setting “{key}”",
+                &[("key", key)],
+            ))
+        }
     }))
 }
 
@@ -582,7 +601,7 @@ fn save_directly(key: &str, value: Option<&str>) -> Result<(), String> {
         "default-shell" => editor.terminal.default_shell = owned,
         "font-size" => {
             editor.terminal.font_size = match value {
-                Some(value) => value.parse().map_err(|_| "not a number".to_string())?,
+                Some(value) => value.parse().map_err(|_| crate::i18n::translate("cli.settings.not-a-number", "not a number").to_string())?,
                 None => defaults.terminal.font_size,
             }
         }
@@ -709,7 +728,7 @@ fn save_directly(key: &str, value: Option<&str>) -> Result<(), String> {
         }
         "auto-save-delay" => {
             editor.editor.auto_save_delay_ms = match value {
-                Some(v) => v.parse().map_err(|_| "not milliseconds".to_string())?,
+                Some(v) => v.parse().map_err(|_| crate::i18n::translate("cli.settings.not-milliseconds-2", "not milliseconds").to_string())?,
                 None => defaults.editor.auto_save_delay_ms,
             }
             .clamp(AUTO_SAVE_DELAY_MIN_MS, AUTO_SAVE_DELAY_MAX_MS);
@@ -745,7 +764,13 @@ fn save_directly(key: &str, value: Option<&str>) -> Result<(), String> {
                 .transpose()?
                 .unwrap_or(defaults.editor.preview_tabs)
         }
-        _ => return Err(format!("unknown setting “{key}”")),
+        _ => {
+            return Err(crate::i18n::translate_fmt(
+                "cli.settings.unknown-setting-key-4",
+                "unknown setting “{key}”",
+                &[("key", key)],
+            ))
+        }
     }
     editor.save();
     Ok(())
@@ -780,7 +805,7 @@ pub(super) fn run(args: &[String]) -> Result<String, String> {
     let flags = Flags::parse(args)?;
     match flags.subcommand() {
         "list" => {
-            let rows = KEYS
+            let rows = keys()
                 .iter()
                 .map(|(key, about)| serde_json::json!({ "key": key, "value": current(key), "about": about }))
                 .collect();
@@ -800,7 +825,10 @@ pub(super) fn run(args: &[String]) -> Result<String, String> {
             ))
         }
         "get" => {
-            let key = flags.argument(0).ok_or("usage: dragent settings get KEY")?;
+            let key = flags.argument(0).ok_or(crate::i18n::translate(
+                "cli.settings.usage-dragent-settings-get-key",
+                "usage: dragent settings get KEY",
+            ))?;
             known(key)?;
             let value = current(key);
             Ok(if flags.json {
@@ -812,7 +840,10 @@ pub(super) fn run(args: &[String]) -> Result<String, String> {
         "set" => {
             let key = flags
                 .argument(0)
-                .ok_or("usage: dragent settings set KEY VALUE")?;
+                .ok_or(crate::i18n::translate(
+                    "cli.settings.usage-dragent-settings-set-key-value",
+                    "usage: dragent settings set KEY VALUE",
+                ))?;
             known(key)?;
             let value = flags.positional[2..].join(" ");
             if value.is_empty() {
@@ -824,24 +855,37 @@ pub(super) fn run(args: &[String]) -> Result<String, String> {
             Ok(if flags.json {
                 pretty(serde_json::json!({ "key": key, "value": now }))
             } else {
-                format!("{key} is now {now}")
+                crate::i18n::translate_fmt(
+                    "cli.settings.key-is-now-now",
+                    "{key} is now {now}",
+                    &[("key", key), ("now", &now)],
+                )
             })
         }
         "reset" => {
             let key = flags
                 .argument(0)
-                .ok_or("usage: dragent settings reset KEY")?;
+                .ok_or(crate::i18n::translate(
+                "cli.settings.usage-dragent-settings-reset-key",
+                "usage: dragent settings reset KEY",
+            ))?;
             known(key)?;
             change(key, None)?;
             let now = current(key);
             Ok(if flags.json {
                 pretty(serde_json::json!({ "key": key, "value": now }))
             } else {
-                format!("{key} is back to {now}")
+                crate::i18n::translate_fmt(
+                    "cli.settings.key-is-back-to-now",
+                    "{key} is back to {now}",
+                    &[("key", key), ("now", &now)],
+                )
             })
         }
-        other => Err(format!(
-            "unknown settings command “{other}” (use list, get, set or reset)"
+        other => Err(crate::i18n::translate_fmt(
+            "cli.settings.unknown-settings-command-other-use-list-ge",
+            "unknown settings command “{other}” (use list, get, set or reset)",
+            &[("other", other)],
         )),
     }
 }
@@ -883,15 +927,26 @@ pub(super) fn theme(args: &[String]) -> Result<String, String> {
         "set" | "use" => {
             let id = flags
                 .argument(0)
-                .ok_or("usage: dragent theme set ID (see `dragent theme list`)")?;
+                .ok_or(crate::i18n::translate(
+                "cli.settings.usage-dragent-theme-set-id-see-dragent-th",
+                "usage: dragent theme set ID (see `dragent theme list`)",
+            ))?;
             change("theme", normalise("theme", id)?)?;
             Ok(if flags.json {
                 pretty(serde_json::json!({ "theme": id }))
             } else {
-                format!("Theme is now {id}")
+                crate::i18n::translate_fmt(
+                    "cli.settings.theme-is-now-id",
+                    "Theme is now {id}",
+                    &[("id", id)],
+                )
             })
         }
-        other => Err(format!("unknown theme command “{other}” (use list or set)")),
+        other => Err(crate::i18n::translate_fmt(
+            "cli.settings.unknown-theme-command-other-use-list-or-s",
+            "unknown theme command “{other}” (use list or set)",
+            &[("other", other)],
+        )),
     }
 }
 

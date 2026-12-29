@@ -131,28 +131,17 @@ impl super::core::AgentController {
         let tg_id = self.next_block_id;
         self.next_block_id += 1;
         let turn_started_ms = unix_now_ms();
-        self.blocks.push(AgentBlock::new(
-            tg_id,
-            conv_id,
-            AgentBlockKind::TurnGroup {
-                children: Vec::new(),
-                expanded: true,
-                started_at_ms: turn_started_ms,
-                duration_ms: None,
-                status_note: None,
-            },
-        ));
-        self.save_block_in_db(
-            tg_id,
-            AgentBlockKind::TurnGroup {
-                children: Vec::new(),
-                expanded: true,
-                started_at_ms: turn_started_ms,
-                duration_ms: None,
-                status_note: None,
-            },
-            conv_id,
-        );
+        let group = AgentBlockKind::TurnGroup {
+            children: Vec::new(),
+            expanded: true,
+            started_at_ms: turn_started_ms,
+            duration_ms: None,
+            status_note: None,
+            agent: self.turn_agent.clone(),
+        };
+        self.blocks
+            .push(AgentBlock::new(tg_id, conv_id, group.clone()));
+        self.save_block_in_db(tg_id, group, conv_id);
         let loading_id = self.push_block(
             AgentBlockKind::Loading {
                 message: "Working…".to_string(),

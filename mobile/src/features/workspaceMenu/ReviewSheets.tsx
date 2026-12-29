@@ -1,12 +1,14 @@
 import { ThemedStatusBar } from "../../components/ThemedStatusBar";
 import { useEffect, useMemo, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Modal, Platform, StyleSheet, Text, View } from "react-native";
+import { useLingui } from "@lingui/react";
+import type { I18n } from "@lingui/core";
 import { AgentMark, AppText, Button, Control, Icon, IconButton } from "../../components";
 import { FieldInput } from "../../components/FieldInput";
 import { useTheme } from "../../theme";
 import { radii, spacing } from "../../theme/tokens";
 import type { RelayRpcClient } from "../../transport/relayRpcClient";
-import { isDragentTab, type RelayTab } from "../../transport/relayCatalog";
+import { isDragentTab, type RelayTab, shownAgent } from "../../transport/relayCatalog";
 import { sendAgentPrompt, sendTabText } from "../../transport/relayRpcMethods";
 import {
   addReviewComment, clearReview, removeReviewComment, reviewMessage, useReview, type ReviewComment,
@@ -33,6 +35,7 @@ export function commentedLines(comments: readonly ReviewComment[], file: string)
 /** Write one comment on a diff line. */
 export function CommentSheet({ root, target, onClose }: { root: string; target: CommentTarget | null; onClose: () => void }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const [text, setText] = useState("");
   useEffect(() => { if (target) setText(""); }, [target]);
   if (!target) return null;
@@ -48,23 +51,23 @@ export function CommentSheet({ root, target, onClose }: { root: string; target: 
       <ThemedStatusBar />
       <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={[styles.sheet, { backgroundColor: theme.colors.background, borderColor: theme.colors.border }]}>
-          <AppText style={styles.title}>Comment on line {line ?? ""}</AppText>
-          <AppText variant="caption" tone="textMuted" numberOfLines={1}>{file}{side === "old" ? " · removed line" : ""}</AppText>
+          <AppText style={styles.title}>{i18n._({ id: "workspace.review.comment-title", message: "Comment on line {line}", values: { line: line ?? "" } })}</AppText>
+          <AppText variant="caption" tone="textMuted" numberOfLines={1}>{side === "old" ? i18n._({ id: "workspace.review.comment-file-removed", message: "{file} · removed line", values: { file } }) : i18n._({ id: "workspace.review.comment-file", message: "{file}", values: { file } })}</AppText>
           <View style={[styles.quote, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
             <Text style={[styles.code, { color: theme.colors.text }]} numberOfLines={3}>{row.text.trim() || " "}</Text>
           </View>
           <FieldInput
             value={text}
             onChangeText={setText}
-            placeholder="What should change here?"
-            accessibilityLabel="Review comment"
+            placeholder={i18n._({ id: "workspace.review.comment-placeholder", message: "What should change here?" })}
+            accessibilityLabel={i18n._({ id: "workspace.review.comment-label", message: "Review comment" })}
             multiline
             autoFocus
             style={styles.input}
           />
           <View style={styles.actions}>
-            <Button label="Cancel" variant="ghost" onPress={onClose} />
-            <Button label="Add to review" disabled={text.trim() === ""} onPress={add} />
+            <Button label={i18n._({ id: "workspace.common.cancel", message: "Cancel" })} variant="ghost" onPress={onClose} />
+            <Button label={i18n._({ id: "workspace.review.add-to-review", message: "Add to review" })} disabled={text.trim() === ""} onPress={add} />
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -72,10 +75,10 @@ export function CommentSheet({ root, target, onClose }: { root: string; target: 
   );
 }
 
-function agentLabel(tab: RelayTab): string {
-  if (isDragentTab(tab)) return "Dragent";
-  const kind = tab.agent_kind ?? "";
-  return tab.title || kind || "Agent";
+function agentLabel(i18n: I18n, tab: RelayTab): string {
+  if (isDragentTab(tab) && !tab.chat_agent) return "Dragent";
+  const kind = shownAgent(tab) ?? "";
+  return tab.title || kind || i18n._({ id: "workspace.review.agent-fallback", message: "Agent" });
 }
 
 /**
@@ -85,6 +88,7 @@ function agentLabel(tab: RelayTab): string {
  */
 export function ReviewBar({ rpc, root, agents }: { rpc: RelayRpcClient; root: string; agents: readonly RelayTab[] }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const comments = useReview(root);
   const [open, setOpen] = useState(false);
   const [summary, setSummary] = useState("");
@@ -111,11 +115,11 @@ export function ReviewBar({ rpc, root, agents }: { rpc: RelayRpcClient; root: st
       await (isDragentTab(chosen) ? sendAgentPrompt(rpc, chosen.id, message) : sendTabText(rpc, chosen.id, message));
       clearReview(root);
       setSummary("");
-      setResult({ ok: true, text: `Sent to ${agentLabel(chosen)}.` });
+      setResult({ ok: true, text: i18n._({ id: "workspace.review.sent", message: "Sent to {agent}.", values: { agent: agentLabel(i18n, chosen) } }) });
       setOpen(false);
     } catch (failure) {
       const text = (failure as { message?: unknown } | null)?.message;
-      setResult({ ok: false, text: typeof text === "string" && text ? text : "The desktop couldn't deliver the review." });
+      setResult({ ok: false, text: typeof text === "string" && text ? text : i18n._({ id: "workspace.review.send-error", message: "The desktop couldn't deliver the review." }) });
     } finally {
       setSending(false);
     }
@@ -126,15 +130,15 @@ export function ReviewBar({ rpc, root, agents }: { rpc: RelayRpcClient; root: st
       {comments.length > 0 ? (
         <Control
           accessibilityRole="button"
-          accessibilityLabel={`Review, ${comments.length} comment${comments.length === 1 ? "" : "s"}. Open to send it to an agent.`}
+          accessibilityLabel={i18n._({ id: "workspace.review.bar-label", message: "{count, plural, one {Review, # comment. Open to send it to an agent.} other {Review, # comments. Open to send it to an agent.}}", values: { count: comments.length } })}
           onPress={() => setOpen(true)}
           style={({ pressed }) => [styles.bar, { backgroundColor: pressed ? theme.colors.surfaceRaised : theme.colors.accent }]}
         >
           <Icon name="message" size={16} tone="onAccent" />
           <AppText style={[styles.barText, { color: theme.colors.onAccent }]}>
-            Review · {comments.length} comment{comments.length === 1 ? "" : "s"}
+            {i18n._({ id: "workspace.review.bar-text", message: "{count, plural, one {Review · # comment} other {Review · # comments}}", values: { count: comments.length } })}
           </AppText>
-          <AppText variant="caption" style={{ color: theme.colors.onAccent }}>Send to agent</AppText>
+          <AppText variant="caption" style={{ color: theme.colors.onAccent }}>{i18n._({ id: "workspace.review.send-to-agent", message: "Send to agent" })}</AppText>
           <Icon name="chevron-right" size={16} tone="onAccent" />
         </Control>
       ) : null}
@@ -145,7 +149,7 @@ export function ReviewBar({ rpc, root, agents }: { rpc: RelayRpcClient; root: st
         <ThemedStatusBar />
         <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           <View style={[styles.sheet, styles.tall, { backgroundColor: theme.colors.background, borderColor: theme.colors.border }]}>
-            <AppText style={styles.title}>Review</AppText>
+            <AppText style={styles.title}>{i18n._({ id: "workspace.review.title", message: "Review" })}</AppText>
             <FlatList
               data={[...comments]}
               keyExtractor={(comment) => comment.id}
@@ -158,15 +162,15 @@ export function ReviewBar({ rpc, root, agents }: { rpc: RelayRpcClient; root: st
                     </AppText>
                     <AppText>{item.text}</AppText>
                   </View>
-                  <IconButton name="close" label="Remove this comment" size="sm" onPress={() => removeReviewComment(root, item.id)} />
+                  <IconButton name="close" label={i18n._({ id: "workspace.review.remove-comment", message: "Remove this comment" })} size="sm" onPress={() => removeReviewComment(root, item.id)} />
                 </View>
               )}
-              ListEmptyComponent={<AppText variant="caption" tone="textMuted">No comments. Tap a line in a diff to add one.</AppText>}
+              ListEmptyComponent={<AppText variant="caption" tone="textMuted">{i18n._({ id: "workspace.review.no-comments", message: "No comments. Tap a line in a diff to add one." })}</AppText>}
             />
-            <FieldInput value={summary} onChangeText={setSummary} placeholder="Anything else for the agent? (optional)" accessibilityLabel="Review note" multiline style={styles.input} />
-            <AppText variant="caption" tone="textMuted">Send to</AppText>
+            <FieldInput value={summary} onChangeText={setSummary} placeholder={i18n._({ id: "workspace.review.note-placeholder", message: "Anything else for the agent? (optional)" })} accessibilityLabel={i18n._({ id: "workspace.review.note-label", message: "Review note" })} multiline style={styles.input} />
+            <AppText variant="caption" tone="textMuted">{i18n._({ id: "workspace.review.send-to", message: "Send to" })}</AppText>
             {agents.length === 0 ? (
-              <AppText variant="caption" tone="danger">No agent is open in this workspace. Start one from the workspace menu, then send.</AppText>
+              <AppText variant="caption" tone="danger">{i18n._({ id: "workspace.review.no-agent", message: "No agent is open in this workspace. Start one from the workspace menu, then send." })}</AppText>
             ) : (
               <View style={styles.agents}>
                 {agents.map((tab) => {
@@ -176,12 +180,12 @@ export function ReviewBar({ rpc, root, agents }: { rpc: RelayRpcClient; root: st
                       key={tab.id}
                       accessibilityRole="radio"
                       accessibilityState={{ selected }}
-                      accessibilityLabel={agentLabel(tab)}
+                      accessibilityLabel={agentLabel(i18n, tab)}
                       onPress={() => setTarget(tab.id)}
                       style={[styles.agent, { borderColor: selected ? theme.colors.accent : theme.colors.border, backgroundColor: selected ? theme.colors.surfaceRaised : theme.colors.surface }]}
                     >
-                      {tab.agent_kind ? <AgentMark agent={isDragentTab(tab) ? "dragent" : tab.agent_kind} size={16} /> : <Icon name="terminal" size={14} />}
-                      <AppText numberOfLines={1} style={styles.agentName}>{agentLabel(tab)}</AppText>
+                      {tab.agent_kind ? <AgentMark agent={shownAgent(tab)!} size={16} /> : <Icon name="terminal" size={14} />}
+                      <AppText numberOfLines={1} style={styles.agentName}>{agentLabel(i18n, tab)}</AppText>
                     </Control>
                   );
                 })}
@@ -189,8 +193,8 @@ export function ReviewBar({ rpc, root, agents }: { rpc: RelayRpcClient; root: st
             )}
             {result && !result.ok ? <AppText variant="caption" tone="danger">{result.text}</AppText> : null}
             <View style={styles.actions}>
-              <Button label="Close" variant="ghost" onPress={() => setOpen(false)} />
-              <Button label="Send review" loading={sending} disabled={!chosen || comments.length === 0} onPress={() => void send()} />
+              <Button label={i18n._({ id: "workspace.common.close", message: "Close" })} variant="ghost" onPress={() => setOpen(false)} />
+              <Button label={i18n._({ id: "workspace.review.send-review", message: "Send review" })} loading={sending} disabled={!chosen || comments.length === 0} onPress={() => void send()} />
             </View>
           </View>
         </KeyboardAvoidingView>

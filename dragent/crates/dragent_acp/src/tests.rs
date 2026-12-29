@@ -241,9 +241,41 @@ fn an_agent_that_exits_fails_its_waiting_requests() {
 }
 
 #[test]
+fn odd_stdout_lines_are_skipped() {
+    let (to_agent_tx, to_agent_rx) = mpsc::channel::<Vec<u8>>();
+    let (to_client_tx, to_client_rx) = mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut pending = Vec::new();
+        while let Ok(bytes) = to_agent_rx.recv() {
+            pending.extend(bytes);
+            while let Some(end) = pending.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = pending.drain(..=end).collect();
+                let message: Value = serde_json::from_slice(&line).unwrap();
+                let id = message["id"].clone();
+                let raw = match message["method"].as_str() {
+                    // Banner noise and blank lines around the answer.
+                    Some("initialize") => format!("starting up...\n\n{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"protocolVersion\":1}}}}\n"),
+                    Some("session/new") => format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"sessionId\":\"s1\"}}}}\n"),
+                    _ => String::new(),
+                };
+                if to_client_tx.send(raw.into_bytes()).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    let agent = Agent::over(
+        BufReader::new(ChannelReader { rx: to_client_rx, buffer: Vec::new() }),
+        ChannelWriter(to_agent_tx),
+    );
+    agent.initialize().unwrap();
+    assert_eq!(agent.new_session(std::path::Path::new("/tmp")).unwrap().id, "s1");
+}
+
+#[test]
 fn agents_that_speak_acp_themselves_have_a_launch_command() {
     assert_eq!(launch("opencode"), Some(("opencode", &["acp"][..])));
-    assert_eq!(launch("gemini").unwrap().1, &["--acp"]);
+    assert_eq!(launch("gemini").unwrap().1, &["--acp", "--approval-mode", "default"]);
     assert!(launch("claude").is_none());
 }
 

@@ -1,16 +1,25 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { useLingui } from "@lingui/react";
 import { AppText, Button, Control, IconButton } from "../../components";
 import { useTheme } from "../../theme";
 import { spacing } from "../../theme/tokens";
 import { dueDay, dueOn, monthGrid } from "../../tasks/types";
 
-const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+const WEEKDAYS = [
+  { id: "machines.due.weekday.mo", message: "Mo" },
+  { id: "machines.due.weekday.tu", message: "Tu" },
+  { id: "machines.due.weekday.we", message: "We" },
+  { id: "machines.due.weekday.th", message: "Th" },
+  { id: "machines.due.weekday.fr", message: "Fr" },
+  { id: "machines.due.weekday.sa", message: "Sa" },
+  { id: "machines.due.weekday.su", message: "Su" },
+] as const;
 const PRESETS = [
-  { days: 0, label: "Today" },
-  { days: 1, label: "Tomorrow" },
-  { days: 7, label: "Next week" },
-  { days: 30, label: "Next month" },
+  { days: 0, id: "machines.due.today", message: "Today" },
+  { days: 1, id: "machines.due.tomorrow", message: "Tomorrow" },
+  { days: 7, id: "machines.due.next-week", message: "Next week" },
+  { days: 30, id: "machines.due.next-month", message: "Next month" },
 ] as const;
 
 /**
@@ -28,6 +37,9 @@ export function DueDatePicker({
   disabled?: boolean;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const start = new Date(value ?? Date.now());
   const [month, setMonth] = useState({ year: start.getFullYear(), month: start.getMonth() });
   const today = new Date();
@@ -44,19 +56,19 @@ export function DueDatePicker({
   return (
     <View style={[styles.frame, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
       <View style={styles.presets}>
-        <Button label="No due date" size="sm" variant="ghost" disabled={disabled} onPress={() => onPick(null)} />
+        <Button label={t("machines.due.none", "No due date")} size="sm" variant="ghost" disabled={disabled} onPress={() => onPick(null)} />
         {PRESETS.map((preset) => (
-          <Button key={preset.label} label={preset.label} size="sm" variant="ghost" disabled={disabled} onPress={() => onPick(dueOn(preset.days))} />
+          <Button key={preset.id} label={t(preset.id, preset.message)} size="sm" variant="ghost" disabled={disabled} onPress={() => onPick(dueOn(preset.days))} />
         ))}
       </View>
       <View style={styles.header}>
-        <IconButton name="arrow-left" label="Previous month" onPress={() => shift(-1)} />
+        <IconButton name="arrow-left" label={t("machines.due.previous-month", "Previous month")} onPress={() => shift(-1)} />
         <AppText style={styles.title} accessibilityRole="header">{title}</AppText>
-        <IconButton name="arrow-right" label="Next month" onPress={() => shift(1)} />
+        <IconButton name="arrow-right" label={t("machines.due.next-month", "Next month")} onPress={() => shift(1)} />
       </View>
       <View style={styles.week}>
-        {WEEKDAYS.map((name) => (
-          <AppText key={name} variant="caption" tone="textMuted" style={styles.weekday}>{name}</AppText>
+        {WEEKDAYS.map((day) => (
+          <AppText key={day.id} variant="caption" tone="textMuted" style={styles.weekday}>{t(day.id, day.message)}</AppText>
         ))}
       </View>
       {monthGrid(month.year, month.month).map((week, row) => (

@@ -35,6 +35,7 @@ use warpui_core::ui_components::tool_tip::Tooltip;
 
 use super::action::{PromptAgent, WorkspaceAction};
 use super::panel_nav::SidebarNavActive;
+use super::usage_ring::{ring_mark, usage_rings_memo, RailUsage, UsageRing, UsageRings};
 use crate::icons::{render_icon, AppIcon};
 use crate::theme::Theme;
 
@@ -46,9 +47,6 @@ pub(crate) const RAIL_WIDTH: f32 = 51.0;
 const BUTTON_SIZE: f32 = 36.0;
 const BUTTON_RADIUS: f32 = 10.0;
 const GLYPH_SIZE: f32 = 20.0;
-/// The agents whose usage rings the rail shows, in order; every other
-/// agent's usage is in the Usage popover.
-pub(crate) const RAIL_USAGE_AGENTS: [PromptAgent; 2] = [PromptAgent::Codex, PromptAgent::Claude];
 /// Saved position of the rail's Usage button (the Usage popover opens
 /// beside it).
 pub(crate) const RAIL_USAGE_TAG: &str = "rail-usage";
@@ -65,71 +63,8 @@ const RAIL_PADDING_Y: f32 = 10.0;
 /// Space between a button and the tooltip or menu beside it.
 pub(crate) const SIDE_OFFSET: f32 = 6.0;
 
-/// Usage ring sizes: one reading, or two concentric ones.
-const RING_SINGLE: f32 = 28.0;
-const RING_SINGLE_STROKE: f32 = 2.5;
-const RING_SINGLE_GLYPH: f32 = 14.0;
-const RING_DOUBLE: f32 = 34.0;
-const RING_DOUBLE_STROKE: f32 = 2.25;
-const RING_DOUBLE_GLYPH: f32 = 12.0;
-/// How much smaller each inner ring's radius is.
-const RING_SPACING: f32 = 4.5;
-/// The dot marking an account that isn't the agent's default.
-const ACCOUNT_DOT: f32 = 6.0;
 /// Organisation badge inside its button.
 const ORG_BADGE_SIZE: f32 = 26.0;
-
-/// One usage ring: an agent account, what is left of its Weekly (outer)
-/// and 5-hour (inner) windows, and what its hover card lists.
-#[derive(Clone, Debug)]
-pub(crate) struct RailUsage {
-    pub agent: PromptAgent,
-    /// "system" or the account profile's id.
-    pub account: String,
-    /// "Claude", or "Claude · Work" when the agent has several accounts.
-    pub label: String,
-    /// The plan the provider reported ("pro", "plus"…).
-    pub plan: Option<String>,
-    /// Share left (0..1) per ring, outermost first.
-    pub rings: Vec<f32>,
-    /// The window label behind each ring.
-    pub ring_labels: Vec<String>,
-    /// Every window that hasn't reset yet, for the card.
-    pub windows: Vec<dragent_host::agent_usage::Window>,
-    /// Not the agent's default account (it has several): marked with a dot.
-    pub alternate: bool,
-    /// No reading could be had: an empty track and a faded glyph.
-    pub failed: bool,
-    /// The live check's word on the reading (stale, sign in, can't report).
-    pub note: Option<String>,
-    /// Extra lines the provider reported ("Credits", "Extra usage").
-    pub lines: Vec<dragent_host::agent_usage::UsageLine>,
-}
-
-impl RailUsage {
-    /// SavePosition tag of this ring; its hover card anchors to it.
-    pub(crate) fn tag(&self) -> String {
-        format!(
-            "app_rail_usage_{}_{}",
-            self.agent.command_key(),
-            self.account
-        )
-    }
-
-    fn double(&self) -> bool {
-        self.rings.len() > 1
-    }
-}
-
-/// How far the ring sits inside its square button, on each side.
-pub(crate) fn ring_inset(ring: &RailUsage) -> f32 {
-    let diameter = if ring.double() {
-        RING_DOUBLE
-    } else {
-        RING_SINGLE
-    };
-    (BOTTOM_BUTTON_SIZE - diameter) / 2.0
-}
 
 /// What the organisation button shows.
 pub(crate) struct RailOrg {
@@ -152,7 +87,7 @@ pub(crate) struct RailProps<'a> {
     /// An Agent Coordination team has a task running: the rail's
     /// Coordination button shows its working loader.
     pub teams_working: bool,
-    pub usage: std::rc::Rc<Vec<RailUsage>>,
+    pub usage: std::rc::Rc<UsageRings>,
     /// Tag of the ring whose card shows.
     pub usage_open: Option<String>,
     /// The Usage popover is open.
@@ -246,7 +181,7 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
         .with_child(screen(
             "rail-home",
             AppIcon::Asset("icons/house.svg"),
-            "Home",
+            &crate::i18n::translate("workspace.app_rail.home", "Home"),
             WorkspaceAction::GoHome,
             active == SidebarNavActive::Home,
             0,
@@ -254,7 +189,7 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
         .with_child(screen(
             "rail-tasks",
             AppIcon::TaskList,
-            "Tasks",
+            &crate::i18n::translate("tasks.page.title", "Tasks"),
             WorkspaceAction::OpenTasks,
             active == SidebarNavActive::Tasks,
             0,
@@ -262,7 +197,7 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
         .with_child(screen(
             "rail-pull-requests",
             AppIcon::PullRequest,
-            "Code reviews",
+            &crate::i18n::translate("reviews.page.title", "Code reviews"),
             WorkspaceAction::OpenPullRequests,
             active == SidebarNavActive::PullRequests,
             0,
@@ -270,7 +205,7 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
         .with_child(screen(
             "rail-automations",
             AppIcon::Clock,
-            "Automations",
+            &crate::i18n::translate("automations.page.title", "Automations"),
             WorkspaceAction::OpenAutomations,
             active == SidebarNavActive::Automations,
             automation_failures,
@@ -304,9 +239,9 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
                 mouse(states, "rail-teams"),
                 glyph,
                 if teams_working {
-                    "Agent Coordination · working".to_string()
+                    crate::i18n::translate("workspace.app_rail.coordination-working", "Agent Coordination · working")
                 } else {
-                    "Agent Coordination".to_string()
+                    crate::i18n::translate("teams.list.title", "Agent Coordination").to_string()
                 },
                 active == SidebarNavActive::Teams,
                 enabled.then_some(WorkspaceAction::OpenTeams { team: None }),
@@ -318,17 +253,15 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
     let mut bottom = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(BOTTOM_GAP);
-    for agent in RAIL_USAGE_AGENTS {
-        if let Some(ring) = usage.iter().find(|ring| ring.agent == agent) {
-            bottom = bottom.with_child(usage_button(
-                theme,
-                ui,
-                workspace_id,
-                states,
-                ring,
-                usage_open.as_deref(),
-            ));
-        }
+    for ring in &usage.rail {
+        bottom = bottom.with_child(usage_button(
+            theme,
+            ui,
+            workspace_id,
+            states,
+            ring,
+            usage_open.as_deref(),
+        ));
     }
     bottom = bottom.with_child(
         SavePosition::new(
@@ -344,7 +277,7 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
                         BOTTOM_GLYPH_SIZE,
                     )
                 }),
-                "Usage".to_string(),
+                crate::i18n::translate("workspace.header_usage.usage", "Usage"),
                 usage_menu_open,
                 Some(WorkspaceAction::ToggleUsageMenu),
                 0,
@@ -368,7 +301,7 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
                         BOTTOM_GLYPH_SIZE,
                     )
                 }),
-                "Help".to_string(),
+                crate::i18n::translate("workspace.app_rail.help", "Help"),
                 help_menu_open,
                 Some(WorkspaceAction::ToggleHelpMenu),
                 0,
@@ -382,7 +315,7 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
         bottom = bottom.with_child(button);
     }
     let org_label = if org.switching {
-        "Switching…".to_string()
+        crate::i18n::translate("workspace.org_menu.switching", "Switching…")
     } else {
         org.name.clone()
     };
@@ -598,71 +531,9 @@ fn usage_button(
 ) -> Box<dyn Element> {
     let tag = ring.tag();
     let open = open_tag == Some(tag.as_str());
-    let theme_owned = *theme;
-    let double = ring.double();
-    let remaining: Vec<f32> = ring.rings.iter().take(2).copied().collect();
-    let (agent, failed, alternate) = (ring.agent, ring.failed, ring.alternate);
-    let glyph: Box<dyn Fn(ColorU) -> Box<dyn Element>> = Box::new(move |_| {
-        let (diameter, stroke, glyph_size) = if double {
-            (RING_DOUBLE, RING_DOUBLE_STROKE, RING_DOUBLE_GLYPH)
-        } else {
-            (RING_SINGLE, RING_SINGLE_STROKE, RING_SINGLE_GLYPH)
-        };
-        let image = super::project_prompt::agent_image(
-            agent,
-            &theme_owned,
-            glyph_size,
-            if failed { 0.5 } else { 1.0 },
-        );
-        let image = if alternate {
-            let mut stack = Stack::new().with_child(image);
-            stack.add_positioned_overlay_child(
-                ConstrainedBox::new(
-                    Container::new(Empty::new().finish())
-                        .with_background_color(theme_owned.accent)
-                        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
-                            ACCOUNT_DOT / 2.0,
-                        )))
-                        .finish(),
-                )
-                .with_width(ACCOUNT_DOT)
-                .with_height(ACCOUNT_DOT)
-                .finish(),
-                OffsetPositioning::offset_from_parent(
-                    vec2f(0.0, 0.0),
-                    ParentOffsetBounds::Unbounded,
-                    ParentAnchor::TopRight,
-                    ChildAnchor::Center,
-                ),
-            );
-            stack.finish()
-        } else {
-            image
-        };
-        let mark = ConstrainedBox::new(Align::new(image).finish())
-            .with_width(diameter)
-            .with_height(diameter)
-            .finish();
-        // Each ring shows what is LEFT of its window, in traffic-light
-        // steps; a failed reading shows the bare track.
-        let rings = if failed {
-            vec![(0.0, theme_owned.app_rail_ring_track())]
-        } else {
-            remaining
-                .iter()
-                .map(|left| (*left, remaining_color(&theme_owned, *left)))
-                .collect()
-        };
-        Box::new(UsageRing {
-            child: mark,
-            rings,
-            track: theme_owned.app_rail_ring_track(),
-            stroke,
-            start: 0.0,
-            origin: None,
-            size: None,
-        })
-    });
+    let (theme_owned, ring) = (*theme, ring.clone());
+    let glyph: Box<dyn Fn(ColorU) -> Box<dyn Element>> =
+        Box::new(move |_| ring_mark(&ring, &theme_owned, 1.0));
     let hover_tag = tag.clone();
     let button = rail_button_with(
         theme,
@@ -861,20 +732,6 @@ fn update_button(
 /// SavePosition tag of the rail's update control.
 pub(crate) const UPDATE_TAG: &str = "app_rail_update";
 
-/// Ring colour by the share of a limit window still left: healthy above
-/// half, then fair, low and critical.
-pub(crate) fn remaining_color(theme: &Theme, remaining: f32) -> ColorU {
-    if remaining > 0.5 {
-        theme.ui_green()
-    } else if remaining > 0.25 {
-        theme.ui_yellow()
-    } else if remaining > 0.10 {
-        theme.ui_orange()
-    } else {
-        theme.ui_red()
-    }
-}
-
 /// The rail's tooltip card on its own, for showing beside a saved
 /// position (previews draw one without a hover).
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
@@ -956,152 +813,6 @@ pub(crate) fn beside_rail_button(tag: impl Into<String>) -> OffsetPositioning {
     )
 }
 
-/// The name a usage card leads with.
-fn agent_name(agent: PromptAgent) -> &'static str {
-    match agent {
-        PromptAgent::Claude => "Claude",
-        other => other.label(),
-    }
-}
-
-/// The rings for every account with a reading or a note from the live
-/// check (an error shows as a failed ring), default accounts first, plus a
-/// failed ring for an installed agent's default account that has neither. Outer ring = Weekly, inner = 5-hour; one ring when only one of
-/// them (or neither, then the first window) is reported.
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
-/// What [`usage_rings`] was computed from: the rings stay the same until the
-/// accounts or installed agents change, or a shown limit window resets.
-#[derive(Clone, PartialEq)]
-struct UsageRingsInputs {
-    accounts: Vec<dragent_host::agent_usage::AccountUsage>,
-    installed: u64,
-}
-
-struct UsageRingsMemo {
-    inputs: UsageRingsInputs,
-    /// The earliest window reset after the rings were computed.
-    valid_until: Option<i64>,
-    rings: std::rc::Rc<Vec<RailUsage>>,
-}
-
-thread_local! {
-    static USAGE_RINGS: std::cell::RefCell<std::collections::HashMap<warpui::EntityId, UsageRingsMemo>> =
-        Default::default();
-}
-
-/// [`usage_rings`], reused across frames: the rail is rebuilt on every
-/// workspace frame, the rings only change when usage is re-read.
-pub(crate) fn usage_rings_memo(
-    workspace: warpui::EntityId,
-    accounts: &[dragent_host::agent_usage::AccountUsage],
-    installed: &std::collections::HashSet<PromptAgent>,
-    now: i64,
-) -> std::rc::Rc<Vec<RailUsage>> {
-    let installed_bits = PromptAgent::ALL
-        .into_iter()
-        .enumerate()
-        .filter(|(_, agent)| installed.contains(agent))
-        .fold(0u64, |bits, (index, _)| bits | (1u64 << (index % 64)));
-    let hit = USAGE_RINGS.with(|memo| {
-        memo.borrow().get(&workspace).and_then(|memo| {
-            let fresh = memo.inputs.installed == installed_bits
-                && memo.valid_until.is_none_or(|until| now < until)
-                && memo.inputs.accounts == accounts;
-            fresh.then(|| memo.rings.clone())
-        })
-    });
-    if let Some(rings) = hit {
-        return rings;
-    }
-    let rings = std::rc::Rc::new(usage_rings(accounts, installed, now));
-    let valid_until = accounts
-        .iter()
-        .flat_map(|account| account.usage.iter())
-        .flat_map(|usage| usage.windows.iter())
-        .filter_map(|window| window.resets_at)
-        .filter(|at| *at > now)
-        .min();
-    USAGE_RINGS.with(|memo| {
-        memo.borrow_mut().insert(
-            workspace,
-            UsageRingsMemo {
-                inputs: UsageRingsInputs {
-                    accounts: accounts.to_vec(),
-                    installed: installed_bits,
-                },
-                valid_until,
-                rings: rings.clone(),
-            },
-        );
-    });
-    rings
-}
-
-pub(crate) fn usage_rings(
-    accounts: &[dragent_host::agent_usage::AccountUsage],
-    installed: &std::collections::HashSet<PromptAgent>,
-    now: i64,
-) -> Vec<RailUsage> {
-    let mut ordered: Vec<_> = accounts.iter().collect();
-    ordered.sort_by_key(|account| !account.default);
-    ordered
-        .into_iter()
-        .filter_map(|account| {
-            let agent = PromptAgent::ALL
-                .into_iter()
-                .find(|agent| agent.command_key() == account.provider)?;
-            let several = accounts
-                .iter()
-                .filter(|other| other.provider == account.provider)
-                .count()
-                > 1;
-            let windows: Vec<_> = account
-                .usage
-                .iter()
-                .flat_map(|usage| usage.windows.iter())
-                .filter(|window| window.resets_at.is_none_or(|at| at > now))
-                .cloned()
-                .collect();
-            let failed = windows.is_empty();
-            let note = account.usage.as_ref().and_then(|usage| usage.note.clone());
-            if failed && note.is_none() && !(account.default && installed.contains(&agent)) {
-                return None;
-            }
-            let find = |label: &str| windows.iter().find(|window| window.label == label);
-            let shown: Vec<_> = match (find("Weekly"), find("5-hour")) {
-                (Some(weekly), Some(hours)) => vec![weekly, hours],
-                (Some(one), None) | (None, Some(one)) => vec![one],
-                (None, None) => windows.first().into_iter().collect(),
-            };
-            let label = if several && !account.label.is_empty() {
-                format!("{} · {}", agent_name(agent), account.label)
-            } else {
-                agent_name(agent).to_string()
-            };
-            Some(RailUsage {
-                agent,
-                account: account.account.clone(),
-                label,
-                plan: account.usage.as_ref().and_then(|usage| usage.plan.clone()),
-                rings: shown
-                    .iter()
-                    .map(|window| ((100.0 - window.used_percent) / 100.0).clamp(0.0, 1.0) as f32)
-                    .collect(),
-                ring_labels: shown.iter().map(|window| window.label.clone()).collect(),
-                alternate: several && !account.default,
-                failed,
-                windows,
-                note,
-                lines: account
-                    .usage
-                    .as_ref()
-                    .map(|usage| usage.lines.clone())
-                    .unwrap_or_default(),
-            })
-        })
-        .collect()
-}
-
 impl super::view::WorkspaceView {
     /// The screen that owns the centre, for the rail's active tile: Home
     /// for the workspace, none for Settings.
@@ -1132,7 +843,7 @@ impl super::view::WorkspaceView {
             super::rail_usage_card::now(),
         );
         #[cfg(target_family = "wasm")]
-        let usage = std::rc::Rc::new(Vec::new());
+        let usage = std::rc::Rc::new(UsageRings::default());
         render_app_rail(RailProps {
             theme: &self.theme,
             ui: self.ui_font,
@@ -1145,8 +856,8 @@ impl super::view::WorkspaceView {
                 panel.coordination.iter().any(|group| {
                     matches!(
                         group.state,
-                        super::panel_coordination::CoordinationState::Working
-                            | super::panel_coordination::CoordinationState::Planning
+                        super::coordination_row::CoordinationState::Working
+                            | super::coordination_row::CoordinationState::Planning
                     )
                 })
             }),
@@ -1299,88 +1010,6 @@ impl Element for WorkingArc {
     }
 }
 
-/// Concentric usage rings painted around a child: a faint full track, then
-/// the remaining share in its band colour, clockwise from the top.
-struct UsageRing {
-    child: Box<dyn Element>,
-    /// (remaining fraction, colour), outermost first.
-    rings: Vec<(f32, ColorU)>,
-    track: ColorU,
-    stroke: f32,
-    /// Where the filled part starts, in turns clockwise from the top.
-    start: f32,
-    origin: Option<Point>,
-    size: Option<Vector2F>,
-}
-
-impl Element for UsageRing {
-    fn layout(
-        &mut self,
-        constraint: SizeConstraint,
-        ctx: &mut LayoutContext,
-        app: &AppContext,
-    ) -> Vector2F {
-        let size = self.child.layout(constraint, ctx, app);
-        self.size = Some(size);
-        size
-    }
-
-    fn after_layout(&mut self, ctx: &mut AfterLayoutContext, app: &AppContext) {
-        self.child.after_layout(ctx, app);
-    }
-
-    fn paint(&mut self, origin: Vector2F, ctx: &mut PaintContext, app: &AppContext) {
-        self.origin = Some(Point::from_vec2f(origin, ctx.scene.z_index()));
-        if let Some(size) = self.size {
-            let centre = origin + size * 0.5;
-            let stroke = self.stroke;
-            for (index, (fraction, color)) in self.rings.iter().enumerate() {
-                let radius =
-                    size.x().min(size.y()) / 2.0 - stroke / 2.0 - index as f32 * RING_SPACING;
-                if radius <= stroke {
-                    continue;
-                }
-                // Dots close enough together to read as one smooth line.
-                let samples = ((TAU * radius) / 0.35).ceil() as usize;
-                let filled = (fraction.clamp(0.0, 1.0) * samples as f32).round() as usize;
-                for step in 0..samples {
-                    let angle = -FRAC_PI_2 + TAU * (self.start + step as f32 / samples as f32);
-                    let at = centre + vec2f(radius * angle.cos(), radius * angle.sin());
-                    let tone = if step < filled { *color } else { self.track };
-                    if tone.a == 0 {
-                        continue;
-                    }
-                    ctx.scene
-                        .draw_rect_without_hit_recording(RectF::new(
-                            at - vec2f(stroke / 2.0, stroke / 2.0),
-                            vec2f(stroke, stroke),
-                        ))
-                        .with_background(tone)
-                        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(stroke / 2.0)));
-                }
-            }
-        }
-        self.child.paint(origin, ctx, app);
-    }
-
-    fn dispatch_event(
-        &mut self,
-        event: &DispatchedEvent,
-        ctx: &mut EventContext,
-        app: &AppContext,
-    ) -> bool {
-        self.child.dispatch_event(event, ctx, app)
-    }
-
-    fn size(&self) -> Option<Vector2F> {
-        self.size
-    }
-
-    fn origin(&self) -> Option<Point> {
-        self.origin
-    }
-}
-
 /// Which menu the rail preview shows open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
@@ -1432,9 +1061,7 @@ pub(crate) fn app_rail_preview_with(
         automation_failures: 2,
         teams_needing_you: 1,
         teams_working: true,
-        usage: std::rc::Rc::new(super::rail_usage_card::sample_rings(
-            super::rail_usage_card::now(),
-        )),
+        usage: std::rc::Rc::new(UsageRings::sample(super::rail_usage_card::now())),
         usage_open: None,
         usage_menu_open: false,
         org: RailOrg {
@@ -1571,9 +1198,7 @@ pub(crate) fn window_screens_preview(
         automation_failures: 0,
         teams_needing_you: 1,
         teams_working: false,
-        usage: std::rc::Rc::new(super::rail_usage_card::sample_rings(
-            super::rail_usage_card::now(),
-        )),
+        usage: std::rc::Rc::new(UsageRings::sample(super::rail_usage_card::now())),
         usage_open: None,
         usage_menu_open: false,
         org: RailOrg {

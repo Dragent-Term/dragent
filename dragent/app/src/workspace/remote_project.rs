@@ -3,6 +3,8 @@
 //! so the sidebar, project screen, workspace tabs, panes, Files, Source
 //! Control and editor are exactly the components a local project uses; only
 //! their I/O is served by the machine.
+use super::installs::What;
+use crate::workspace::ErrorNotice;
 use super::view::WorkspaceView;
 use super::{ProjectFolderIntent, WorkspaceAction};
 use crate::settings::machines_store::{MachineStatus, MachinesStore};
@@ -12,8 +14,8 @@ use dragent_host::development::{DevelopmentRequest as Request, DevelopmentRespon
 use std::path::PathBuf;
 use warpui::{ReadView, SingletonEntity, TypedActionView, UpdateModel, UpdateView, ViewContext};
 
-/// An install, update or uninstall running in the install sheet on a
-/// machine, from Settings → Machines.
+/// An install, update or uninstall of tools on a machine, from Settings →
+/// Machines.
 #[derive(Clone, Debug)]
 pub struct RemoteToolJob {
     pub machine_id: String,
@@ -49,7 +51,7 @@ impl MachineAgents {
         super::PromptAgent::ALL
             .into_iter()
             .filter(|agent| {
-                *agent == super::PromptAgent::Dragent
+                crate::agent_offer::is_own(*agent)
                     || agent.cli().is_some_and(|cli| self.has(cli))
             })
             .collect()
@@ -57,10 +59,18 @@ impl MachineAgents {
 
     /// `line` (an agent launch) running the copy chosen on the machine.
     pub fn launch_line(&self, line: &str) -> String {
-        let trimmed = line.trim_start();
+        // After any `NAME=value`, whose values hold no space.
+        let mut trimmed = line.trim_start();
+        while let Some((word, rest)) = trimmed.split_once(' ') {
+            if !word.contains('=') || word.starts_with('-') {
+                break;
+            }
+            trimmed = rest.trim_start();
+        }
+        let set = &line.trim_start()[..line.trim_start().len() - trimmed.len()];
         let executable = trimmed.split_whitespace().next().unwrap_or_default();
         match self.chosen.get(executable) {
-            Some(replacement) => format!("{replacement}{}", &trimmed[executable.len()..]),
+            Some(replacement) => format!("{set}{replacement}{}", &trimmed[executable.len()..]),
             None => line.to_string(),
         }
     }
@@ -157,7 +167,7 @@ impl WorkspaceView {
                         let title = format!("SSH {}", machine.name());
                         self.open_plain_ssh_terminal(&title, &command, ctx);
                     }
-                    Err(error) => self.show_error_notice("SSH terminal", error, ctx),
+                    Err(error) => self.show_error_notice(ErrorNotice::SshTerminal, error, ctx),
                 }
             }
             RemoteAction::Attach {
@@ -272,16 +282,10 @@ impl WorkspaceView {
         if !machine.checked {
             let id = machine.machine_id.clone();
             self.ensure_machine(&id, ctx);
-            return Some(format!(
-                "{} isn't connected. Dragent is connecting it; try again in a moment.",
-                machine.machine
-            ));
+            return Some(crate::i18n::translate_fmt("workspace.remote_project.isnt-connected-connecting", "{machine} isn't connected. Dragent is connecting it; try again in a moment.", &[("machine", machine.machine.as_str())]));
         }
         (!machine.has(executable)).then(|| {
-            format!(
-                "{label} isn't installed on {}. Choose it in the agent menu to install it there.",
-                machine.machine
-            )
+            crate::i18n::translate_fmt("workspace.remote_project.not-installed-on-machine", "{label} isn't installed on {machine}. Choose it in the agent menu to install it there.", &[("label", label), ("machine", machine.machine.as_str())])
         })
     }
 
@@ -301,11 +305,7 @@ impl WorkspaceView {
             s.connection(&machine.machine_id).map(|c| c.os())
         });
         let Some(method) = os.and_then(|os| tool_catalog::recommended(cli, os)) else {
-            self.project_start_error = Some(format!(
-                "Dragent can't install {} on {} automatically.",
-                agent.label(),
-                machine.machine
-            ));
+            self.project_start_error = Some(crate::i18n::translate_fmt("workspace.remote_project.cant-install-automatically", "Dragent can't install {label} on {machine} automatically.", &[("label", agent.label()), ("machine", machine.machine.as_str())]));
             ctx.notify();
             return;
         };
@@ -336,7 +336,7 @@ impl WorkspaceView {
     }
 
     /// Connect a machine unless it is connected or connecting already.
-    fn ensure_machine(&mut self, machine_id: &str, ctx: &mut ViewContext<Self>) {
+    pub(super) fn ensure_machine(&mut self, machine_id: &str, ctx: &mut ViewContext<Self>) {
         let store = MachinesStore::handle(ctx);
         let status = store.read(ctx, |s, _| s.status(machine_id));
         if matches!(status, MachineStatus::Idle | MachineStatus::Error) {
@@ -472,9 +472,9 @@ impl WorkspaceView {
         self.open_page_command_terminal(title, Some(alias), command, ctx);
     }
 
-    /// Settings → Machines: install, update or remove tools in the install
-    /// sheet, a terminal on the machine shown over Settings, so prompts such
-    /// as a sudo password are answered in place.
+    /// Settings → Machines: install, update or remove tools in the
+    /// background, in a terminal on the machine. It comes up over Settings
+    /// when it asks something, such as a sudo password.
     fn run_remote_tool_job(&mut self, machine_id: &str, job: ToolJob, ctx: &mut ViewContext<Self>) {
         if crate::remote_fs::client(machine_id).is_err() {
             self.ensure_machine(machine_id, ctx);
@@ -506,74 +506,18 @@ impl WorkspaceView {
     ) {
         let home = crate::remote_fs::alias(&job.machine_id, home);
         crate::remote_fs::ensure_stand_in(&home);
-        let (terminal, generation) =
-            self.create_installer_terminal(Some(home), &job.job.command, ctx);
-        // Set after the helper: it closes any previous installer, which
-        // clears the subject being replaced.
-        self.remote_tool_install = Some(job);
-        let model = terminal.read(ctx, |view, _| view.terminal_model());
-        ctx.subscribe_to_model(&model, move |view, _, event, ctx| {
-            if view.prompt_install_generation != generation {
-                return;
-            }
-            let TerminalEvent::BlockCompleted { context } = event else {
-                return;
-            };
-            // No exit status means it ended while the machine was out of
-            // reach; the machine's tools say whether it worked.
-            if context.success() || context.exit_code.is_none() {
-                view.check_remote_tool_install(ctx);
-                return;
-            }
-            let denied = tool_catalog::permission_denied(&context.output_text);
-            let Some(job) = view.remote_tool_install.as_mut() else {
-                return;
-            };
-            job.can_retry = denied && job.job.may_elevate && !job.job.command.starts_with("sudo ");
-            view.prompt_install_error = Some(if job.can_retry {
-                "It stopped for lack of permission. Retry with administrator rights, or fix the problem and choose Check again.".into()
-            } else {
-                "It stopped with an error. The output is above; fix the problem, then choose Check again.".into()
-            });
-            ctx.notify();
-        });
-        // Installers ask questions (sudo, confirmations): type straight in.
-        ctx.focus(&terminal);
-        ctx.notify();
+        let command = job.job.command.clone();
+        self.begin_install(What::Machine(job), command, Some(home), false, ctx);
     }
 
-    /// The install sheet's "Retry with administrator rights".
-    pub(super) fn retry_remote_tool_job_elevated(&mut self, ctx: &mut ViewContext<Self>) {
-        let Some(mut job) = self.remote_tool_install.clone().filter(|job| job.can_retry) else {
-            return;
-        };
-        let Some(home) = crate::remote_fs::home(&job.machine_id) else {
-            return;
-        };
-        job.job.command = tool_catalog::elevated(&job.job.command);
-        job.can_retry = false;
-        self.start_remote_tool_job(job, &home, ctx);
-    }
-
-    /// The job finished, or "Check again": ask the machine about its tools
-    /// now. Settings → Machines follows, and the sheet closes once the job
-    /// shows its effect.
-    pub(super) fn check_remote_tool_install(&mut self, ctx: &mut ViewContext<Self>) {
-        let Some(job) = self.remote_tool_install.clone() else {
-            return;
-        };
+    /// The job finished: ask the machine about its tools now. Settings →
+    /// Machines follows. It worked once the job shows its effect.
+    pub(super) fn check_machine_install(&mut self, id: u64, job: RemoteToolJob, ctx: &mut ViewContext<Self>) {
         let Ok(client) = crate::remote_fs::client(&job.machine_id) else {
-            self.prompt_install_error = Some(format!(
-                "{} is disconnected. Connect it, then choose Check again.",
-                job.machine
-            ));
-            ctx.notify();
+            let why = crate::i18n::translate_fmt("workspace.remote_project.machine-disconnected", "{machine} is disconnected. Connect it, then choose Check again.", &[("machine", job.machine.as_str())]);
+            self.end_install(id, Err(why), ctx);
             return;
         };
-        let generation = self.prompt_install_generation;
-        self.remote_tool_checking = true;
-        self.prompt_install_error = None;
-        ctx.notify();
         let names = job.job.tools.clone();
         ctx.spawn(
             async move {
@@ -582,30 +526,25 @@ impl WorkspaceView {
                     // A runtime that predates `Which`: its Environment's tools.
                     return match client.development(Request::Environment)? {
                         Response::Environment { tools, .. } => Ok((tools, None)),
-                        _ => Err("The machine returned an invalid environment.".to_string()),
+                        _ => Err(crate::i18n::translate("workspace.remote_project.the-machine-returned-an-invalid-environment", "The machine returned an invalid environment.")),
                     };
                 }
                 Ok((tools, report))
             },
             move |view, result, ctx| {
-                if view.prompt_install_generation != generation {
-                    return;
-                }
-                view.remote_tool_checking = false;
                 let (tools, report) = match result {
                     Ok(found) => found,
                     Err(error) => {
-                        view.prompt_install_error = Some(error);
-                        ctx.notify();
+                        view.end_install(id, Err(error), ctx);
                         return;
                     }
                 };
                 let installed = |tool: &String| tools.iter().any(|(name, found)| name == tool && *found);
                 let store = MachinesStore::handle(ctx);
-                let id = job.machine_id.clone();
+                let machine_id = job.machine_id.clone();
                 match report.clone() {
-                    Some(report) => ctx.update_model(&store, |s, c| s.apply_tools_report(&id, report, c)),
-                    None => ctx.update_model(&store, |s, c| s.set_tools(&id, tools.clone(), c)),
+                    Some(report) => ctx.update_model(&store, |s, c| s.apply_tools_report(&machine_id, report, c)),
+                    None => ctx.update_model(&store, |s, c| s.set_tools(&machine_id, tools.clone(), c)),
                 }
                 let pending: Vec<String> = match job.job.kind {
                     JobKind::Install | JobKind::Update => {
@@ -614,27 +553,24 @@ impl WorkspaceView {
                     JobKind::Uninstall => job.job.tools.iter().filter(|tool| installed(tool)).cloned().collect(),
                 };
                 if pending.is_empty() {
-                    view.close_prompt_agent_install(ctx);
+                    view.end_install(id, Ok(()), ctx);
                     return;
                 }
                 let names = pending.iter().map(|tool| tool_catalog::label(tool)).collect::<Vec<_>>().join(", ");
-                view.prompt_install_error = Some(match job.job.kind {
+                let why = match job.job.kind {
                     JobKind::Uninstall => {
                         let other = report
                             .as_ref()
                             .and_then(|report| report.tools.iter().find(|tool| pending.contains(&tool.name)))
                             .and_then(|tool| tool.resolved.clone());
                         match other {
-                            Some(path) => format!("{names} is still installed at {path}. That copy was installed another way; remove it the way it was installed."),
-                            None => format!("{names} is still installed. If it's still being removed, wait for it to finish, then choose Check again."),
+                            Some(path) => crate::i18n::translate_fmt("workspace.remote_project.still-installed-at-path", "{names} is still installed at {path}. That copy was installed another way; remove it the way it was installed.", &[("names", names.as_str()), ("path", path.as_str())]),
+                            None => crate::i18n::translate_fmt("workspace.remote_project.still-installed-wait", "{names} is still installed. If it's still being removed, wait for it to finish, then choose Check again.", &[("names", names.as_str())]),
                         }
                     }
-                    _ => format!(
-                        "{names} isn't on {}'s PATH yet. If it's still installing, wait for it to finish, then choose Check again.",
-                        job.machine
-                    ),
-                });
-                ctx.notify();
+                    _ => crate::i18n::translate_fmt("workspace.remote_project.not-on-path-yet", "{names} isn't on {machine}'s PATH yet. If it's still installing, wait for it to finish, then choose Check again.", &[("names", names.as_str()), ("machine", job.machine.as_str())]),
+                };
+                view.end_install(id, Err(why), ctx);
             },
         );
     }
@@ -717,7 +653,7 @@ impl WorkspaceView {
                     && self.document_tab_id == Some(self.active_tab_id)
             }) {
                 let root = self.document_index_root.clone();
-                self.open_document_path_at_root(root, path, false, ctx);
+                self.restore_saved_document(root, path, ctx);
             }
         }
         // The project screen's branch and worktree chips read git, which
@@ -784,7 +720,7 @@ mod machine_agent_tests {
         assert!(machine.has("codex") && !machine.has("gemini"));
         let agents = machine.agents();
         assert!(agents.contains(&crate::workspace::PromptAgent::Claude));
-        assert!(agents.contains(&crate::workspace::PromptAgent::Dragent));
+        assert_eq!(agents.contains(&crate::workspace::PromptAgent::Dragent), dragent_agent::autonomy::DRAGENT_OFFERED);
         assert!(!agents.contains(&crate::workspace::PromptAgent::Gemini));
     }
 }

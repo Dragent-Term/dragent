@@ -15,6 +15,8 @@ pub enum SidebarFocus {
     None,
     Search,
     Rename(usize),
+    /// Inline rename of a row in the Chats section.
+    RenameChat(dragent_host::conversations::ConversationKey),
     /// Inline rename of a subgroup (folder) heading.
     RenameGroup {
         root: String,

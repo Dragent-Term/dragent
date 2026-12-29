@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
+import { useLingui } from "@lingui/react";
 import { AppText, Button, DragentMark, Icon } from "../../components";
 import { useTheme } from "../../theme";
 import { radii, spacing } from "../../theme/tokens";
@@ -17,6 +18,9 @@ type Phase = "connecting" | "sending" | "done" | "refused" | "failed";
  */
 export function MachineAnswerScreen({ deviceId, pane, choice }: { deviceId: string; pane: string; choice: string }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const machine = useMachine();
   const [phase, setPhase] = useState<Phase>("connecting");
   const [reason, setReason] = useState<string | null>(null);
@@ -48,24 +52,24 @@ export function MachineAnswerScreen({ deviceId, pane, choice }: { deviceId: stri
 
   const allow = choice === "allow";
   const title = !valid
-    ? "This answer can't be sent"
+    ? t("machines.answer.invalid", "This answer can't be sent")
     : phase === "connecting"
-      ? "Connecting to your desktop…"
+      ? t("machines.answer.connecting", "Connecting to your desktop…")
       : phase === "sending"
-        ? allow ? "Allowing…" : "Denying…"
+        ? allow ? t("machines.answer.allowing", "Allowing…") : t("machines.answer.denying", "Denying…")
         : phase === "done"
-          ? allow ? "Allowed" : "Denied"
+          ? allow ? t("machines.answer.allowed", "Allowed") : t("machines.answer.denied", "Denied")
           : phase === "refused"
-            ? "Not answered"
-            : "The desktop didn't answer";
+            ? t("machines.answer.refused", "Not answered")
+            : t("machines.answer.no-answer", "The desktop didn't answer");
   const detail = !valid
-    ? "Open the agent and answer it there."
+    ? t("machines.answer.invalid-detail", "Open the agent and answer it there.")
     : phase === "done"
-      ? allow ? "The agent carries on." : "The agent was told no and waits for you."
+      ? allow ? t("machines.answer.allowed-detail", "The agent carries on.") : t("machines.answer.denied-detail", "The agent was told no and waits for you.")
       : phase === "refused"
         ? reason
         : phase === "failed"
-          ? "Check your desktop is online, then open the agent to answer it."
+          ? t("machines.answer.failed-detail", "Check your desktop is online, then open the agent to answer it.")
           : null;
   const icon = phase === "done" ? (allow ? "check" : "close") : phase === "refused" || phase === "failed" || !valid ? "message" : null;
 
@@ -82,8 +86,8 @@ export function MachineAnswerScreen({ deviceId, pane, choice }: { deviceId: stri
       <AppText style={styles.title} accessibilityLiveRegion="polite">{title}</AppText>
       {detail ? <AppText tone="textMuted" style={styles.detail}>{detail}</AppText> : null}
       <View style={styles.actions}>
-        <Button label="Open the agent's desktop" onPress={() => router.replace(machinePath(deviceId))} />
-        <Button label="Done" variant="ghost" onPress={() => router.replace("/")} />
+        <Button label={t("machines.answer.open-desktop", "Open the agent's desktop")} onPress={() => router.replace(machinePath(deviceId))} />
+        <Button label={t("machines.common.done", "Done")} variant="ghost" onPress={() => router.replace("/")} />
       </View>
     </View>
   );

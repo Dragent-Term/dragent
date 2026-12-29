@@ -134,6 +134,9 @@ pub(crate) struct DocumentTerminalTab {
     /// Directory identity of the editor surface that owns this dock group.
     /// Terminal `cd` events must not mutate this value or the explorer root.
     pub(crate) owner_root: PathBuf,
+    /// The name an agent opened it under.
+    pub(crate) label: Option<String>,
+    pub(crate) by_agent: bool,
 }
 
 /// Runtime values are intentionally absent from the serializable layout tree.

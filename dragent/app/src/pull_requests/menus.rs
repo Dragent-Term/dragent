@@ -28,12 +28,12 @@ pub(super) fn tag(picker: Picker) -> &'static str {
 pub(super) fn trigger(
     v: &PullRequestsView,
     picker: Picker,
-    title: &str,
+    title: impl Into<String>,
     icon: AppIcon,
 ) -> Box<dyn Element> {
     let theme = v.theme;
     let ui = v.ui;
-    let title = title.to_string();
+    let title: String = title.into();
     let active = v.picker == Some(picker);
     let id = v.id;
     let button = Hoverable::new(v.mouse(tag(picker)), move |mouse| {
@@ -78,7 +78,7 @@ fn menu(v: &PullRequestsView, picker: Picker) -> Box<dyn Element> {
         Picker::Project | Picker::FormProject => {
             if picker == Picker::Project {
                 entries.push((
-                    "All projects".into(),
+                    crate::i18n::translate("reviews.menus.all_projects", "All projects"),
                     AppIcon::Layers,
                     v.project.is_none(),
                     Action::Project(None),
@@ -93,7 +93,7 @@ fn menu(v: &PullRequestsView, picker: Picker) -> Box<dyn Element> {
                     Action::Project(Some(i)),
                 )
             }));
-            "PROJECTS"
+            crate::i18n::translate("reviews.menus.caption_projects", "PROJECTS")
         }
         Picker::Base => {
             // The default branch first, as the usual place to merge into.
@@ -106,12 +106,12 @@ fn menu(v: &PullRequestsView, picker: Picker) -> Box<dyn Element> {
                     Action::Base(b.clone()),
                 ));
                 hints.push(if *b == v.form_default {
-                    "default".into()
+                    crate::i18n::translate("reviews.menus.hint_default", "default")
                 } else {
                     String::new()
                 });
             }
-            "MERGE INTO"
+            crate::i18n::translate("reviews.menus.caption_merge_into", "MERGE INTO")
         }
         Picker::Source => {
             for b in source_branches(v) {
@@ -123,7 +123,7 @@ fn menu(v: &PullRequestsView, picker: Picker) -> Box<dyn Element> {
                     Action::Source(b),
                 ));
             }
-            "CHANGES FROM"
+            crate::i18n::translate("reviews.menus.caption_changes_from", "CHANGES FROM")
         }
         Picker::Template => {
             for (i, template) in v.templates.iter().enumerate() {
@@ -134,88 +134,123 @@ fn menu(v: &PullRequestsView, picker: Picker) -> Box<dyn Element> {
                     Action::Template(Some(i)),
                 ));
                 hints.push(if template.source == "organisation" {
-                    "organisation".into()
+                    crate::i18n::translate("reviews.menus.hint_organisation", "organisation")
                 } else {
-                    "repository".into()
+                    crate::i18n::translate("reviews.menus.hint_repository", "repository")
                 });
             }
             entries.push((
-                "No template".into(),
+                crate::i18n::translate("reviews.menus.no_template", "No template"),
                 AppIcon::XClose,
                 v.template.is_none(),
                 Action::Template(None),
             ));
             hints.push(String::new());
-            "DESCRIPTION TEMPLATE"
+            crate::i18n::translate("reviews.menus.caption_template", "DESCRIPTION TEMPLATE")
         }
         Picker::State => {
             entries.extend(
                 [
-                    ("open", "Open", AppIcon::PullRequest),
-                    ("merged", "Merged", AppIcon::GitCompare),
-                    ("closed", "Closed", AppIcon::CircleX),
-                    ("all", "All states", AppIcon::Layers),
+                    (
+                        crate::i18n::translate("tasks.link.state-open", "open"),
+                        crate::i18n::translate("reviews.menus.state_open", "Open"),
+                        AppIcon::PullRequest,
+                    ),
+                    (
+                        crate::i18n::translate("tasks.link.state-merged", "merged"),
+                        crate::i18n::translate("reviews.menus.state_merged", &crate::i18n::translate("reviews.status.merged", "Merged")),
+                        AppIcon::GitCompare,
+                    ),
+                    (
+                        crate::i18n::translate("tasks.link.state-closed", "closed"),
+                        crate::i18n::translate("reviews.menus.state_closed", &crate::i18n::translate("reviews.status.closed", "Closed")),
+                        AppIcon::CircleX,
+                    ),
+                    (
+                        "all".to_string(),
+                        crate::i18n::translate("reviews.menus.state_all", "All states"),
+                        AppIcon::Layers,
+                    ),
                 ]
                 .into_iter()
-                .map(|(key, title, icon)| {
-                    (
-                        title.into(),
-                        icon,
-                        v.state == key,
-                        Action::State(key.into()),
-                    )
-                }),
+                .map(|(key, title, icon)| (title, icon, v.state == key, Action::State(key.into()))),
             );
-            "REVIEW STATE"
+            crate::i18n::translate("reviews.menus.caption_state", "REVIEW STATE")
         }
         Picker::Scope => {
             entries.extend(
                 [
-                    (Filter::All, "All reviews", AppIcon::Inbox),
-                    (Filter::Mine, "Created by me", AppIcon::User),
+                    (
+                        Filter::All,
+                        crate::i18n::translate("reviews.filter.all", "All reviews"),
+                        AppIcon::Inbox,
+                    ),
+                    (
+                        Filter::Mine,
+                        crate::i18n::translate("reviews.filter.mine", "Created by me"),
+                        AppIcon::User,
+                    ),
                     (
                         Filter::ReviewRequested,
-                        "Review requested",
+                        crate::i18n::translate(
+                            "reviews.filter.review_requested",
+                            "Review requested",
+                        ),
                         AppIcon::MessageSquare,
                     ),
-                    (Filter::Attention, "Needs attention", AppIcon::Activity),
-                    (Filter::Ready, "Ready to merge", AppIcon::CircleCheck),
+                    (
+                        Filter::Attention,
+                        crate::i18n::translate("reviews.filter.attention", "Needs attention"),
+                        AppIcon::Activity,
+                    ),
+                    (
+                        Filter::Ready,
+                        crate::i18n::translate("reviews.filter.ready", &crate::i18n::translate("reviews.status.ready", "Ready to merge")),
+                        AppIcon::CircleCheck,
+                    ),
                 ]
                 .into_iter()
                 .map(|(filter, title, icon)| {
-                    (
-                        title.into(),
-                        icon,
-                        v.filter == filter,
-                        Action::Filter(filter),
-                    )
+                    (title, icon, v.filter == filter, Action::Filter(filter))
                 }),
             );
-            "SHOW REVIEWS"
+            crate::i18n::translate("reviews.menus.caption_scope", "SHOW REVIEWS")
         }
         Picker::Merge => {
             for (method, title) in [
-                (MergeMethod::Squash, "Squash and merge"),
+                (
+                    MergeMethod::Squash,
+                    crate::i18n::translate("reviews.menus.merge_squash", "Squash and merge"),
+                ),
                 (
                     MergeMethod::Merge,
                     if v.detail.as_ref().is_some_and(|p| is_gitlab(&p.data)) {
-                        "Project merge method"
+                        crate::i18n::translate(
+                            "reviews.menus.merge_project_method",
+                            "Project merge method",
+                        )
                     } else {
-                        "Create a merge commit"
+                        crate::i18n::translate(
+                            "reviews.menus.merge_commit",
+                            "Create a merge commit",
+                        )
                     },
                 ),
-                (MergeMethod::Rebase, "Rebase and merge"),
+                (
+                    MergeMethod::Rebase,
+                    crate::i18n::translate("reviews.menus.merge_rebase", "Rebase and merge"),
+                ),
             ] {
                 if merge_allowed(&v.repository, method) {
                     entries.push((
-                        title.into(),
+                        title,
                         AppIcon::GitCompare,
                         v.merge_method == method,
                         Action::MergeMethod(method),
                     ));
                 }
             }
-            "MERGE METHOD"
+            crate::i18n::translate("reviews.menus.caption_merge", "MERGE METHOD")
         }
     };
     let query = v.base_query.trim().to_lowercase();
@@ -255,13 +290,13 @@ fn menu(v: &PullRequestsView, picker: Picker) -> Box<dyn Element> {
         rows = rows.with_child(picker_caption(
             &v.theme,
             v.ui,
-            if matches!(picker, Picker::Base | Picker::Source)
+            &if matches!(picker, Picker::Base | Picker::Source)
                 && v.branches.is_empty()
                 && v.local_branches.is_empty()
             {
-                "Loading branches…"
+                crate::i18n::translate("reviews.menus.loading_branches", &crate::i18n::translate("workspace.project_prompt.loading-branches", &crate::i18n::translate("reviews.menus.loading_branches", "Loading branches…")))
             } else {
-                "No matches"
+                crate::i18n::translate("reviews.menus.no_matches", &crate::i18n::translate("workspace.add_project.no-matches", &crate::i18n::translate("reviews.menus.no_matches", "No matches")))
             },
         ));
     }
@@ -278,7 +313,7 @@ fn menu(v: &PullRequestsView, picker: Picker) -> Box<dyn Element> {
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_child(search)
-            .with_child(picker_caption(&v.theme, v.ui, caption))
+            .with_child(picker_caption(&v.theme, v.ui, &caption))
             .with_child(picker_list(
                 &v.theme,
                 &v.picker_scroll,
@@ -340,13 +375,31 @@ fn source_branches(v: &PullRequestsView) -> Vec<String> {
 pub(super) fn source_hint(v: &PullRequestsView, name: &str) -> String {
     let mut parts: Vec<String> = vec![];
     if name == v.form_current {
-        parts.push("checked out".into());
+        parts.push(crate::i18n::translate(
+            "reviews.menus.hint_checked_out",
+            "checked out",
+        ));
     }
     if let Some(local) = v.local_branches.iter().find(|b| b.name == name) {
         if !v.branches.iter().any(|b| b == name) {
-            parts.push("not pushed".into());
+            parts.push(crate::i18n::translate(
+                "reviews.menus.hint_not_pushed",
+                "not pushed",
+            ));
         } else if local.unpushed > 0 {
-            parts.push(format!("{} to push", local.unpushed));
+            if local.unpushed == 1 {
+                parts.push(crate::i18n::translate_fmt(
+                    "reviews.menus.to_push-one",
+                    "{count} to push",
+                    &[("count", &local.unpushed.to_string())],
+                ));
+            } else {
+                parts.push(crate::i18n::translate_fmt(
+                    "reviews.menus.to_push-other",
+                    "{count} to push",
+                    &[("count", &local.unpushed.to_string())],
+                ));
+            }
         }
     }
     parts.join(" · ")

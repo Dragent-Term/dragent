@@ -32,7 +32,7 @@ pub(crate) fn handle_connection(stream: Stream, shared: Arc<Shared>) {
     }
     let envelope: RequestEnvelope = match super::protocol::decode_message(&payload) {
         Ok(envelope) => envelope,
-        Err(_) => return,
+        Err(_) => return super::server::refuse_unknown(&stream, &shared, &payload),
     };
     if !super::protocol::tokens_equal(&envelope.token, &shared.token) {
         reply(&stream, Err("unauthorized".to_string()));
@@ -91,6 +91,10 @@ pub(crate) fn handle_connection(stream: Stream, shared: Arc<Shared>) {
         }
         #[cfg(target_family = "wasm")]
         Request::Team(_) => reply(&stream, Err("teams unavailable on wasm".into())),
+        #[cfg(not(target_family = "wasm"))]
+        Request::Chat(request) => shared.chats.serve(&stream, request),
+        #[cfg(target_family = "wasm")]
+        Request::Chat(_) => reply(&stream, Err("chats unavailable on wasm".into())),
         Request::Coordination {
             tool,
             arguments,
@@ -781,7 +785,7 @@ pub(crate) fn handle_connection(stream: Stream, shared: Arc<Shared>) {
                 return;
             }
             // Someone may be typing: the team courier waits for a pause.
-            super::team_courier::note_input(&session_id);
+            super::team_courier::note_input(&session_id, &data);
             super::agent_quiet::note_input(
                 &session_id,
                 &data,

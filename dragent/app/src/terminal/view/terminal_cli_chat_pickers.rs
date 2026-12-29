@@ -1,4 +1,4 @@
-use super::terminal_cli_chat::{instant_choices, known_efforts};
+use super::terminal_cli_chat::{instant_choices, known_efforts, usual_choice};
 use super::terminal_view::TerminalView;
 use std::time::Duration;
 use warpui::elements::Element;
@@ -30,7 +30,7 @@ impl TerminalView {
                         .as_deref()
                         .map(|m| claude_choice_for(&choices, m))
                 })
-                .unwrap_or_else(|| "default".into());
+                .unwrap_or_else(|| usual_choice(&provider));
             return Some(dragent_acp::Picker {
                 current,
                 choices,
@@ -48,7 +48,7 @@ impl TerminalView {
             .cli_chat_model_pick
             .clone()
             .or(launched)
-            .unwrap_or_else(|| "default".into());
+            .unwrap_or_else(|| usual_choice(&provider));
         Some(dragent_acp::Picker {
             current,
             choices,
@@ -90,7 +90,10 @@ impl TerminalView {
         ctx: &mut ViewContext<Self>,
     ) {
         if self.cli_chat_busy(ctx) {
-            self.show_chat_notice("Wait until it finishes, then pick again.".into(), ctx);
+            self.show_chat_notice(crate::i18n::translate(
+                    crate::terminal::ids::CHAT_WAIT_FINISH,
+                    "Wait until it finishes, then pick again.",
+                ).into(), ctx);
             return;
         }
         self.cli_chat_model_pick = Some(id.clone());
@@ -120,7 +123,10 @@ impl TerminalView {
             }
             if tries == 0 {
                 view.show_chat_notice(
-                    "OpenCode didn't open its model list; nothing was changed.".into(),
+                    crate::i18n::translate(
+                        crate::terminal::ids::CHAT_OPENCODE_NO_LIST,
+                        "OpenCode didn't open its model list; nothing was changed.",
+                    ).into(),
                     ctx,
                 );
                 return;
@@ -160,7 +166,10 @@ impl TerminalView {
             if screen.contains("Select model") || screen.contains("Select variant") {
                 view.manager.writer().write(b"\x1b");
                 view.show_chat_notice(
-                    "OpenCode's list didn't take the pick; it was closed. Try again.".into(),
+                    crate::i18n::translate(
+                        crate::terminal::ids::CHAT_OPENCODE_PICK_FAILED,
+                        "OpenCode's list didn't take the pick; it was closed. Try again.",
+                    ).into(),
                     ctx,
                 );
             }
@@ -178,7 +187,7 @@ impl TerminalView {
     /// closed, so the prompt always takes input again.
     pub(crate) fn switch_opencode_variant(&mut self, level: String, ctx: &mut ViewContext<Self>) {
         if self.cli_chat_busy(ctx) {
-            self.show_chat_notice("Wait until it finishes, then pick again.".into(), ctx);
+            self.show_chat_notice(crate::i18n::translate("terminal.chat.wait-finish", "Wait until it finishes, then pick again."), ctx);
             return;
         }
         self.cli_chat_effort_pick = Some(level.clone());
@@ -206,8 +215,10 @@ impl TerminalView {
                         if view.agent_screen_text(ctx).contains("Select variant") {
                             view.manager.writer().write(b"\x1b");
                             view.show_chat_notice(
-                                "OpenCode's list didn't take the pick; it was closed. Try again."
-                                    .into(),
+                                crate::i18n::translate(
+                                    crate::terminal::ids::CHAT_OPENCODE_PICK_FAILED,
+                                    "OpenCode's list didn't take the pick; it was closed. Try again.",
+                                ),
                                 ctx,
                             );
                         }
@@ -218,7 +229,10 @@ impl TerminalView {
             if tries == 0 {
                 view.cli_chat_effort_pick = None;
                 view.show_chat_notice(
-                    "OpenCode didn't open its variant list; nothing was changed.".into(),
+                    crate::i18n::translate(
+                        crate::terminal::ids::CHAT_OPENCODE_NO_VARIANTS,
+                        "OpenCode didn't open its variant list; nothing was changed.",
+                    ).into(),
                     ctx,
                 );
                 return;
@@ -336,43 +350,29 @@ impl TerminalView {
     ) -> Option<dragent_acp::Picker> {
         let models = self.cli_model_picker(ctx)?;
         let provider = self.cli_chat_provider(ctx)?;
-        let choice = |id: &str| dragent_acp::Choice {
-            id: id.into(),
-            name: id.into(),
-            description: None,
+        if !matches!(provider.as_str(), "claude" | "opencode" | "codex" | "copilot") {
+            return None;
+        }
+        let levels = crate::teams::efforts::levels(&provider, Some(&models.current));
+        if levels.is_empty() {
+            return None;
+        }
+        // Picked here, else what it was started with, else what it does by
+        // itself; blank when that isn't known.
+        let launched = || {
+            let options = self.cli_launch_options()?;
+            super::agent_launch_choices::current_effort(&provider, &options)
         };
-        let (choices, current) = match provider.as_str() {
-            "claude" => (
-                known_efforts("claude")?,
-                self.cli_chat_effort_pick.clone().unwrap_or_default(),
-            ),
-            "opencode" => {
-                let variants = crate::teams::live_models::variants("opencode", &models.current)?;
-                let mut choices = vec![choice("default")];
-                choices.extend(variants.iter().map(|v| choice(v)));
-                (
-                    choices,
-                    self.cli_chat_effort_pick
-                        .clone()
-                        .unwrap_or_else(|| "default".into()),
-                )
-            }
-            "codex" | "copilot" => {
-                let levels = super::agent_launch_choices::effort_levels(&provider)?;
-                let launched = self.cli_launch_options().and_then(|options| {
-                    super::agent_launch_choices::current_effort(&provider, &options)
-                });
-                let mut choices = vec![choice("default")];
-                choices.extend(levels.iter().map(|level| choice(level)));
-                let current = self
-                    .cli_chat_effort_pick
-                    .clone()
-                    .or(launched)
-                    .unwrap_or_else(|| "default".into());
-                (choices, current)
-            }
-            _ => return None,
-        };
+        let current = self
+            .cli_chat_effort_pick
+            .clone()
+            .or_else(launched)
+            .or_else(|| crate::teams::efforts::usual(&provider, Some(&models.current)))
+            .unwrap_or_default();
+        let choices = levels
+            .into_iter()
+            .map(|level| dragent_acp::Choice { id: level.clone(), name: level, description: None })
+            .collect();
         Some(dragent_acp::Picker {
             current,
             choices,
@@ -406,7 +406,6 @@ impl TerminalView {
                 Some(_) => {
                     // Codex, Copilot: started again with the effort flag.
                     self.cli_chat_effort_pick = Some(level.clone());
-                    self.model_menu_open = false;
                     ctx.dispatch_typed_action_deferred(
                         crate::workspace::WorkspaceAction::RelaunchAgentWith {
                             pane_uuid: self.pane_uuid,

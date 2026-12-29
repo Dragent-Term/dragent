@@ -164,6 +164,9 @@ pub struct LocalTab {
     /// instead of a blank idle tab. `None` when there is nothing to show;
     /// the phone falls back to PTY bytes.
     pub agent_activity: Option<Vec<LocalAgentActivity>>,
+    /// The agent of a chat ("claude"). `agent_kind` stays `dragent` for one:
+    /// that is what makes a phone show a conversation, not a terminal.
+    pub chat_agent: Option<String>,
 }
 
 /// A project root opened directly that currently owns no worktree workspace.
@@ -343,6 +346,9 @@ pub struct CatalogTab {
     pub agent_step: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_activity: Option<Vec<CatalogAgentActivity>>,
+    /// The agent of a chat; phones from before chats take it for Dragent's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_agent: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -547,6 +553,7 @@ pub fn aggregate(items: &[IndexedContribution<'_>]) -> CatalogPayload {
                         })
                         .collect()
                 }),
+                chat_agent: tab.chat_agent.clone(),
             });
         }
     }
@@ -747,7 +754,8 @@ pub fn validate_for_publish(payload: &CatalogPayload) -> Result<(), CatalogError
                 || tab.attention.is_some()
                 || tab.agent_work.is_some()
                 || tab.agent_step.is_some()
-                || tab.agent_activity.is_some())
+                || tab.agent_activity.is_some()
+                || tab.chat_agent.is_some())
         {
             return Err(CatalogError::AgentFieldsOnNonAgent(tab.id));
         }
@@ -1023,6 +1031,7 @@ mod tests {
             agent_work: None,
             agent_step: None,
             agent_activity: None,
+            chat_agent: None,
         }
     }
 
@@ -1335,6 +1344,7 @@ mod tests {
             agent_work: None,
             agent_step: None,
             agent_activity: None,
+            chat_agent: None,
         };
         let payload = CatalogPayload {
             device_id: "d".into(),
@@ -1423,6 +1433,7 @@ mod tests {
                 agent_work: None,
                 agent_step: None,
                 agent_activity: None,
+                chat_agent: None,
             })
             .collect();
         let c = contribution(

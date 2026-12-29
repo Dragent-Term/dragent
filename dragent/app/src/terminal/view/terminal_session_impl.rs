@@ -1,4 +1,5 @@
 //! Second `TerminalView` impl block (restore, input plumbing); split from `terminal_session`.
+use crate::workspace::ErrorNotice;
 
 use super::actions::TerminalAction;
 use super::terminal_helpers::*;
@@ -162,6 +163,7 @@ impl TerminalView {
         crate::terminal::output_activity::rebind(self.pane_uuid, pane_uuid);
         crate::realtime::phone_agent::rebind(self.pane_uuid, pane_uuid);
         self.pane_uuid = pane_uuid;
+        self.load_blocks(ctx);
         if self.manager.writer().is_host() {
             // Running state comes exclusively from the daemon checkpoint. A
             // persisted Running block cannot prove that a process survived.
@@ -311,8 +313,7 @@ impl TerminalView {
         self.host_wait = None;
         if self.host_error_notice.as_ref() != Some(&notice) {
             self.show_error_notice(
-                ("Terminal connection failed".to_string(), notice.clone()),
-                ctx,
+                (ErrorNotice::TerminalConnectionFailed, notice.clone()),                ctx,
             );
             self.host_error_notice = Some(notice);
         }
@@ -329,15 +330,21 @@ impl TerminalView {
         match self.model.read(ctx, |m, _| m.host_shell_starting()) {
             Some(shell) if !self.shell_starting_notice => {
                 let name = shell_display_name(&shell);
-                self.set_host_notice(Some(format!("Starting {name}…")), ctx);
+                self.set_host_notice(Some(crate::i18n::translate_fmt(
+                        crate::terminal::ids::HOST_STARTING,
+                        "Starting {name}…",
+                        &[("name", name.as_str())],
+                    )), ctx);
                 self.shell_starting_notice = true;
                 ctx.spawn(
                     warpui::r#async::Timer::after(Duration::from_secs(10)),
                     move |view, _, ctx| {
                         let still = view.model.read(ctx, |m, _| m.host_shell_starting().is_some());
                         if view.shell_starting_notice && still {
-                            view.input_notice = Some(format!(
-                                "Starting {name}… it is slow to start on this machine. Input is held until it's ready."
+                            view.input_notice = Some(crate::i18n::translate_fmt(
+                                crate::terminal::ids::HOST_STARTING_DETAIL,
+                                "Starting {name}… it is slow to start on this machine. Input is held until it's ready.",
+                                &[("name", name.as_str())],
                             ));
                             ctx.notify();
                         }
@@ -616,6 +623,9 @@ impl TerminalView {
         });
         ctx.update_view(&self.question_editor, |editor, ectx| {
             editor.set_theme(theme, ectx)
+        });
+        ctx.update_view(&self.agent_box, |agent_box, ctx| {
+            agent_box.set_theme(theme, ctx)
         });
         ctx.update_view(&self.block_filter_editor, |editor, ectx| {
             editor.set_theme(theme, ectx)

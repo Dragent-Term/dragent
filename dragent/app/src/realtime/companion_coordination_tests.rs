@@ -22,6 +22,7 @@ fn summary(id: &str, project: &str, status: TeamStatus, updated: i64) -> TeamSum
         worker_panes: Vec::new(),
         dragent_lead: None,
         lead_model: None,
+        lead_pane: None,
     }
 }
 
@@ -36,6 +37,7 @@ fn task(id: &str, status: TaskStatus) -> Task {
         owns: Vec::new(),
         base: None,
         integrated: None,
+        earlier: Vec::new(),
         depends_on: vec!["t0".to_string()],
         agent: Some("claude".to_string()),
         model: Some("sonnet".to_string()),

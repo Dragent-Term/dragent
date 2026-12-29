@@ -228,6 +228,13 @@ impl SessionCore {
         }
     }
 
+    /// Viewer: the secret used to join, updated when the link was rekeyed.
+    pub fn set_viewer_secret(&mut self, secret: &str) {
+        if let Side::Viewer { secret: held, .. } = &mut self.side {
+            *held = proto::SessionSecret::new(secret);
+        }
+    }
+
     /// Viewer: true when it authenticated as the host's own account (may drive the
     /// host's terminal size). Always false for a host or before `Joined`.
     pub fn viewer_is_host_account(&self) -> bool {

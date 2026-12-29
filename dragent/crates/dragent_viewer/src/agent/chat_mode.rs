@@ -37,22 +37,22 @@ impl ChatMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            ChatMode::Agent => "Agent",
-            ChatMode::Plan => "Plan",
-            ChatMode::Debug => "Debug",
-            ChatMode::Multitask => "Multitask",
-            ChatMode::Ask => "Ask",
+            ChatMode::Agent => dragent_i18n::translate_static("viewer.chat-mode.label.agent", "Agent"),
+            ChatMode::Plan => dragent_i18n::translate_static("viewer.chat-mode.label.plan", "Plan"),
+            ChatMode::Debug => dragent_i18n::translate_static("viewer.chat-mode.label.debug", "Debug"),
+            ChatMode::Multitask => dragent_i18n::translate_static("viewer.chat-mode.label.multitask", "Multitask"),
+            ChatMode::Ask => dragent_i18n::translate_static("viewer.chat-mode.label.ask", "Ask"),
         }
     }
 
     /// One-line description shown in the dropdown.
     pub fn subtitle(self) -> &'static str {
         match self {
-            ChatMode::Agent => "Autonomous multi-step execution",
-            ChatMode::Plan => "Research and a reviewable plan first",
-            ChatMode::Debug => "Reproduce, instrument, and root-cause bugs",
-            ChatMode::Multitask => "Fan out parallel sub-agents",
-            ChatMode::Ask => "Read-only questions and answers",
+            ChatMode::Agent => dragent_i18n::translate_static("viewer.chat-mode.subtitle.autonomous-multi-step-execution", "Autonomous multi-step execution"),
+            ChatMode::Plan => dragent_i18n::translate_static("viewer.chat-mode.subtitle.research-and-a-reviewable-plan-first", "Research and a reviewable plan first"),
+            ChatMode::Debug => dragent_i18n::translate_static("viewer.chat-mode.subtitle.reproduce-instrument-and-root-cause-bugs", "Reproduce, instrument, and root-cause bugs"),
+            ChatMode::Multitask => dragent_i18n::translate_static("viewer.chat-mode.subtitle.fan-out-parallel-sub-agents", "Fan out parallel sub-agents"),
+            ChatMode::Ask => dragent_i18n::translate_static("viewer.chat-mode.subtitle.read-only-questions-and-answers", "Read-only questions and answers"),
         }
     }
 

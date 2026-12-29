@@ -1,4 +1,5 @@
 import { StyleSheet, View } from "react-native";
+import { useLingui } from "@lingui/react";
 import { AgentStateDot } from "../../components/AgentStateDot";
 import { CompanionHeader, type CompanionHeaderProps } from "../../components/CompanionHeader";
 
@@ -12,12 +13,16 @@ export interface MachineHeaderProps extends Omit<CompanionHeaderProps, "status">
  * catalog loads there's no dot.
  */
 export function MachineHeader({ online, actions, ...props }: MachineHeaderProps) {
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
+
   const dot =
     online === null ? null : (
       <View
         accessible
         accessibilityRole="text"
-        accessibilityLabel={online ? "Desktop online" : "Desktop offline"}
+        accessibilityLabel={online ? t("machines.header.online", "Desktop online") : t("machines.header.offline", "Desktop offline")}
         style={styles.dot}
       >
         <AgentStateDot state={online ? "online" : "idle"} />

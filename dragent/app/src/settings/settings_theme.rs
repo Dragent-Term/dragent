@@ -2,12 +2,11 @@ use super::action::SettingsAction;
 use super::settings_view::SettingsView;
 use crate::settings::SettingsEvent;
 use crate::setup::UiSettings;
+use crate::workspace::InputEditor;
 use warpui::UpdateView;
 use warpui::ViewContext;
 
 impl SettingsView {
-    /// Re-theme every cached editor (editors cache their colours at
-    /// construction; missing one keeps the old theme's colours).
     /// Another window (or this one) changed the theme: show it here too.
     /// The theme editor's live draft is not a theme to follow.
     pub(crate) fn follow_theme(&mut self, theme_id: &str, ctx: &mut ViewContext<Self>) {
@@ -18,49 +17,16 @@ impl SettingsView {
         ctx.notify();
     }
 
+    /// Every field in Settings takes the theme on show. Fields keep the
+    /// colours they were made with, so they are found by asking the window
+    /// for them: a list kept by hand forgets new ones, and a forgotten field
+    /// shows dark text on a dark page.
     pub(crate) fn retheme_settings_editors(&mut self, ctx: &mut ViewContext<Self>) {
-        let new_theme = self.theme();
-        for editor in [
-            &self.search_editor,
-            &self.projects_search_editor,
-            &self.mcp_search_editor,
-            &self.skill_search_editor,
-            &self.shortcut_search_editor,
-            &self.theme_search_editor,
-            &self.index_search_editor,
-            &self.agent_command_editor,
-            &self.agent_base_editor,
-            &self.agent_suffix_editor,
-            &self.command_agent_search_editor,
-            &self.shortcut_binding_editor,
-            &self.computer_app_editor,
-            &self.agent_menu_search_editor,
-        ] {
-            ctx.update_view(editor, |e, ectx| e.set_theme(new_theme, ectx));
-        }
-        // Editors made on demand (they still keep the theme they were made in).
-        for editor in [
-            &self.ignore_patterns_editor,
-            &self.git_prefix_custom_editor,
-            &self.workspace_dir_editor,
-            &self.commit_ai_agent_editor,
-            &self.pr_bot_draft_editor,
-            &self.open_in_draft_editor,
-            &self.repo_hook_draft_editor,
-            &self.repo_symlink_draft_editor,
-            &self.quick_label_editor,
-        ]
-        .into_iter()
-        .flatten()
-        .chain(self.repo_editors.values())
-        {
-            ctx.update_view(editor, |e, ectx| e.set_theme(new_theme, ectx));
-        }
-        for editor in self.provider_key_editors.values() {
-            ctx.update_view(editor, |e, ectx| e.set_theme(new_theme, ectx));
-        }
-        for editor in self.agent_accounts.editors.all() {
-            ctx.update_view(editor, |e, ectx| e.set_theme(new_theme, ectx));
+        let theme = self.theme();
+        let window = ctx.window_id();
+        let settings = ctx.view_id();
+        for field in ctx.child_views_of_type::<InputEditor>(window, settings) {
+            ctx.update_view(&field, |field, field_ctx| field.set_theme(theme, field_ctx));
         }
     }
 
@@ -212,6 +178,26 @@ impl SettingsView {
             SettingsAction::SelectPromptFont(family) => {
                 self.editor_settings.typography.prompt_family = family.clone();
                 self.open_picker = None;
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::SelectChatFont(family) => {
+                self.editor_settings.typography.chat_family = family.clone();
+                self.open_picker = None;
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::SetChatFontSize(size) => {
+                use crate::console::editor_settings::{
+                    CHAT_FONT_SIZE_MAX, INTERFACE_FONT_SIZE_MIN,
+                };
+                self.editor_settings.typography.chat_size =
+                    Some(size.round().clamp(INTERFACE_FONT_SIZE_MIN, CHAT_FONT_SIZE_MAX));
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::SelectChatWidth(width) => {
+                self.editor_settings.typography.chat_width = *width;
                 self.editor_settings.save();
                 ctx.emit(SettingsEvent::EditorSettingsChanged);
             }

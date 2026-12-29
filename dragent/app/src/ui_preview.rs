@@ -4,7 +4,28 @@
 //!
 //! `cargo run -p dragent --example ui_preview -- <folder>`
 
+mod agent_setup;
+mod changes_repositories;
+mod chat_composer;
+mod chat_list;
+mod chat_media;
+mod chat_rows;
+#[cfg(unix)]
+mod chat_speed;
+mod chat_transcript;
+mod chat_tab;
+mod chat_work;
+mod line_comments;
+mod lang_preview;
 mod demo;
+mod environment_card;
+mod file_preview;
+mod replies;
+mod search_page;
+mod start_screen;
+mod suggestions;
+mod terminal_turns;
+mod tour;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -33,6 +54,66 @@ use crate::workspace::{RailPreviewMenu, WindowPreviewScreen};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Scene {
+    /// A look at an attached file.
+    FilePreview {
+        kind: &'static str,
+        dark: bool,
+    },
+    /// An agent chat's message box in one state.
+    ChatComposer {
+        scene: &'static str,
+        dark: bool,
+    },
+    /// Past sessions with a snoozed chat under its own caption.
+    PastSessions {
+        dark: bool,
+    },
+    /// An agent chat's rows in one state.
+    ChatRows {
+        state: &'static str,
+        dark: bool,
+    },
+    /// The virtualized chat transcript, `streamed` bytes into a reply.
+    ChatTranscript {
+        dark: bool,
+        streamed: usize,
+    },
+    /// A file in the editor with a comment being written on its lines.
+    LineComment {
+        state: &'static str,
+        dark: bool,
+    },
+    /// The Agent chat tab in one state.
+    ChatTab {
+        state: &'static str,
+        dark: bool,
+    },
+    /// The Changes column of a workspace holding several repositories.
+    ChangesRepositories {
+        state: &'static str,
+        dark: bool,
+    },
+    /// The Chats section of the left sidebar in one state.
+    ChatList {
+        state: &'static str,
+        dark: bool,
+    },
+    /// The workspace's Environment card at one length or window height.
+    EnvironmentCard {
+        state: &'static str,
+    },
+    /// The start screen before any project is open.
+    Welcome { dark: bool },
+    StartScreen {
+        dark: bool,
+        narrow: bool,
+    },
+    /// A surface drawn in another language, light or dark.
+    Lang {
+        surface: lang_preview::LangSurface,
+        locale: &'static str,
+        dark: bool,
+    },
     /// The navbar's notification badge and popover.
     NotificationBell {
         all_read: bool,
@@ -114,6 +195,11 @@ enum Scene {
     HoverCard {
         dark: bool,
     },
+    /// An agent reply's link cards: a pull request a turn opened, a pull
+    /// request hover card, and a web page card.
+    LinkCards {
+        dark: bool,
+    },
     /// Project/workspace menus and the Pinned section (0, 1, 2).
     ProjectMenus {
         dark: bool,
@@ -121,9 +207,34 @@ enum Scene {
     },
     /// The header usage popover on one agent's tab (0 Claude, 1 Codex, 2 OpenCode).
     UsagePopover(usize),
+    Suggestion { state: suggestions::State, dark: bool, narrow: bool },
+    TerminalTurns {
+        look: terminal_turns::Look,
+        dark: bool,
+    },
     AgentTranscript {
         narrow: bool,
         dark: bool,
+    },
+    /// One long agent reply using every Markdown feature.
+    Replies {
+        dark: bool,
+    },
+    /// Every `dragent` reply block, wide or at a 300px reply width.
+    Cards {
+        dark: bool,
+        narrow: bool,
+    },
+    /// The lower half of the `dragent` blocks (the viewport shows one
+    /// screenful), wide or narrow.
+    CardsLower {
+        dark: bool,
+        narrow: bool,
+    },
+    /// The last of the `dragent` blocks: table, calculator, broken block.
+    CardsTail {
+        dark: bool,
+        narrow: bool,
     },
     PullRequests(usize),
     CommandTerminal {
@@ -162,6 +273,10 @@ enum Scene {
         tracker: bool,
     },
     TeamsActivity,
+    /// The bar over a worker's own tab.
+    TeamWorkerBar {
+        dark: bool,
+    },
     /// The coordination's Board; `adding` opens the new-task form.
     TeamsBoard {
         dark: bool,
@@ -185,10 +300,31 @@ enum Scene {
     AgentPicker {
         dark: bool,
     },
+    /// Setting an agent up: in the welcome screens or over the window.
+    AgentSetup {
+        state: &'static str,
+        dark: bool,
+    },
+    /// The guided tour's card on the screen that starts a workspace.
+    Tour {
+        step: &'static str,
+        dark: bool,
+    },
     LeadModelMenu,
     TaskModelMenu,
     /// The dev-only performance overlay card over a plain backdrop.
     PerfOverlay {
+        dark: bool,
+    },
+    /// Chat images: tiles, a screenshot row, the web permission box, viewer.
+    ChatMedia {
+        dark: bool,
+        scene: chat_media::ChatMediaScene,
+    },
+    /// The search results page over a file that is one giant line.
+    SearchPage,
+    /// A live page block in a reply, with its picture.
+    PageBlock {
         dark: bool,
     },
     Demo(demo::DemoScene),
@@ -204,6 +340,518 @@ enum Scene {
 }
 
 const SCENES: &[(&str, Scene)] = &[
+    (
+        "chat_composer_signed_out_menu",
+        Scene::ChatComposer {
+            scene: "signed_out_menu",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_signed_out_menu",
+        Scene::ChatComposer {
+            scene: "signed_out_menu",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_light_no_effort_menu",
+        Scene::ChatComposer {
+            scene: "no_effort_menu",
+            dark: false,
+        },
+    ),
+    (
+        "file_preview_dark_code",
+        Scene::FilePreview {
+            kind: "code",
+            dark: true,
+        },
+    ),
+    (
+        "file_preview_light_code",
+        Scene::FilePreview {
+            kind: "code",
+            dark: false,
+        },
+    ),
+    (
+        "file_preview_dark_markdown",
+        Scene::FilePreview {
+            kind: "markdown",
+            dark: true,
+        },
+    ),
+    (
+        "file_preview_light_markdown",
+        Scene::FilePreview {
+            kind: "markdown",
+            dark: false,
+        },
+    ),
+    (
+        "file_preview_dark_table",
+        Scene::FilePreview {
+            kind: "table",
+            dark: true,
+        },
+    ),
+    (
+        "file_preview_light_table",
+        Scene::FilePreview {
+            kind: "table",
+            dark: false,
+        },
+    ),
+    (
+        "file_preview_dark_json",
+        Scene::FilePreview {
+            kind: "json",
+            dark: true,
+        },
+    ),
+    (
+        "file_preview_dark_archive",
+        Scene::FilePreview {
+            kind: "archive",
+            dark: true,
+        },
+    ),
+    (
+        "file_preview_light_archive",
+        Scene::FilePreview {
+            kind: "archive",
+            dark: false,
+        },
+    ),
+    (
+        "file_preview_light_pdf",
+        Scene::FilePreview {
+            kind: "pdf",
+            dark: false,
+        },
+    ),
+    (
+        "file_preview_dark_pdf",
+        Scene::FilePreview {
+            kind: "pdf",
+            dark: true,
+        },
+    ),
+    (
+        "file_preview_dark_audio",
+        Scene::FilePreview {
+            kind: "audio",
+            dark: true,
+        },
+    ),
+    (
+        "file_preview_light_audio",
+        Scene::FilePreview {
+            kind: "audio",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_quote_comment",
+        Scene::ChatComposer {
+            scene: "quote_comment",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_quote_comment",
+        Scene::ChatComposer {
+            scene: "quote_comment",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_skills",
+        Scene::ChatComposer {
+            scene: "skills",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_skills",
+        Scene::ChatComposer {
+            scene: "skills",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_pulls",
+        Scene::ChatComposer {
+            scene: "pulls",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_pulls",
+        Scene::ChatComposer {
+            scene: "pulls",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_others",
+        Scene::ChatComposer {
+            scene: "others",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_others",
+        Scene::ChatComposer {
+            scene: "others",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_formatted",
+        Scene::ChatComposer {
+            scene: "formatted",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_formatted",
+        Scene::ChatComposer {
+            scene: "formatted",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_put_aside",
+        Scene::ChatComposer {
+            scene: "put_aside",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_put_aside",
+        Scene::ChatComposer {
+            scene: "put_aside",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_empty",
+        Scene::ChatComposer {
+            scene: "empty",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_empty",
+        Scene::ChatComposer {
+            scene: "empty",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_typing",
+        Scene::ChatComposer {
+            scene: "typing",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_typing",
+        Scene::ChatComposer {
+            scene: "typing",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_full",
+        Scene::ChatComposer {
+            scene: "full",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_full",
+        Scene::ChatComposer {
+            scene: "full",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_attachments",
+        Scene::ChatComposer {
+            scene: "attachments",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_attachments",
+        Scene::ChatComposer {
+            scene: "attachments",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_working",
+        Scene::ChatComposer {
+            scene: "working",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_working_typed",
+        Scene::ChatComposer {
+            scene: "working_typed",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_working_typed",
+        Scene::ChatComposer {
+            scene: "working_typed",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_waiting",
+        Scene::ChatComposer {
+            scene: "waiting",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_waiting",
+        Scene::ChatComposer {
+            scene: "waiting",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_waiting_files",
+        Scene::ChatComposer {
+            scene: "waiting_files",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_editing",
+        Scene::ChatComposer {
+            scene: "editing",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_paused",
+        Scene::ChatComposer {
+            scene: "paused",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_paused",
+        Scene::ChatComposer {
+            scene: "paused",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_agent_menu",
+        Scene::ChatComposer {
+            scene: "agent_menu",
+            dark: true,
+        },
+    ),
+    (
+        "chat_picker_dark",
+        Scene::ChatComposer {
+            scene: "agent_picker",
+            dark: true,
+        },
+    ),
+    (
+        "chat_picker_light",
+        Scene::ChatComposer {
+            scene: "agent_picker",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_fast_menu",
+        Scene::ChatComposer {
+            scene: "fast_menu",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_fast_menu",
+        Scene::ChatComposer {
+            scene: "fast_menu",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_fast_on",
+        Scene::ChatComposer {
+            scene: "fast_on",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_fast_on",
+        Scene::ChatComposer {
+            scene: "fast_on",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_snooze_menu",
+        Scene::ChatComposer {
+            scene: "snooze_menu",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_snooze_menu",
+        Scene::ChatComposer {
+            scene: "snooze_menu",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_project_menu",
+        Scene::ChatComposer {
+            scene: "project_menu",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_project_menu",
+        Scene::ChatComposer {
+            scene: "project_menu",
+            dark: false,
+        },
+    ),
+    (
+        "past_sessions_snoozed",
+        Scene::PastSessions { dark: true },
+    ),
+    (
+        "past_sessions_light_snoozed",
+        Scene::PastSessions { dark: false },
+    ),
+    (
+        "chat_composer_tiny",
+        Scene::ChatComposer {
+            scene: "tiny",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_tiny_working",
+        Scene::ChatComposer {
+            scene: "tiny_working",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_access_menu",
+        Scene::ChatComposer {
+            scene: "access_menu",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_access_menu",
+        Scene::ChatComposer {
+            scene: "access_menu",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_model_menu",
+        Scene::ChatComposer {
+            scene: "model_menu",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_model_filter",
+        Scene::ChatComposer {
+            scene: "model_filter",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_effort_menu",
+        Scene::ChatComposer {
+            scene: "effort_menu",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_effort_menu",
+        Scene::ChatComposer {
+            scene: "effort_menu",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_mention",
+        Scene::ChatComposer {
+            scene: "mention",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_slash",
+        Scene::ChatComposer {
+            scene: "slash",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_slash",
+        Scene::ChatComposer {
+            scene: "slash",
+            dark: false,
+        },
+    ),
+    (
+        "chat_composer_context",
+        Scene::ChatComposer {
+            scene: "context",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_keyboard",
+        Scene::ChatComposer {
+            scene: "keyboard",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_narrow",
+        Scene::ChatComposer {
+            scene: "narrow",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_narrow_working",
+        Scene::ChatComposer {
+            scene: "narrow_working",
+            dark: true,
+        },
+    ),
+    (
+        "chat_composer_light_narrow_working",
+        Scene::ChatComposer {
+            scene: "narrow_working",
+            dark: false,
+        },
+    ),
     (
         "workspace_activity_dark",
         Scene::WorkspaceActivity { dark: true },
@@ -819,11 +1467,32 @@ const SCENES: &[(&str, Scene)] = &[
         "environment_panel_light",
         Scene::EnvironmentPanel { dark: false },
     ),
+    (
+        "environment_card_short",
+        Scene::EnvironmentCard { state: "short" },
+    ),
+    (
+        "environment_card_tall",
+        Scene::EnvironmentCard { state: "tall" },
+    ),
+    (
+        "environment_card_scrolled",
+        Scene::EnvironmentCard { state: "scrolled" },
+    ),
+    (
+        "environment_card_low_window",
+        Scene::EnvironmentCard { state: "low_window" },
+    ),
+    ("start_screen_dark", Scene::StartScreen { dark: true, narrow: false }),
+    ("start_screen_light", Scene::StartScreen { dark: false, narrow: false }),
+    ("start_screen_narrow", Scene::StartScreen { dark: true, narrow: true }),
     ("usage_popover_claude", Scene::UsagePopover(0)),
     ("usage_popover_codex", Scene::UsagePopover(1)),
     ("usage_popover_opencode", Scene::UsagePopover(2)),
     ("hover_card_dark", Scene::HoverCard { dark: true }),
     ("hover_card_light", Scene::HoverCard { dark: false }),
+    ("link_card_dark", Scene::LinkCards { dark: true }),
+    ("link_card_light", Scene::LinkCards { dark: false }),
     (
         "project_menu_dark",
         Scene::ProjectMenus {
@@ -888,6 +1557,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("reviews_loading", Scene::PullRequests(19)),
     ("reviews_connection_error", Scene::PullRequests(20)),
     ("reviews_background_refresh", Scene::PullRequests(21)),
+    ("setup_welcome_dark", Scene::Welcome { dark: true }),
+    ("setup_welcome_light", Scene::Welcome { dark: false }),
     (
         "setup_github",
         Scene::GitSetup {
@@ -1023,6 +1694,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("teams_dark", Scene::Teams { dark: true }),
     ("teams_light", Scene::Teams { dark: false }),
     ("teams_activity", Scene::TeamsActivity),
+    ("team_worker_bar_dark", Scene::TeamWorkerBar { dark: true }),
+    ("team_worker_bar_light", Scene::TeamWorkerBar { dark: false }),
     (
         "teams_board_dark",
         Scene::TeamsBoard {
@@ -1058,6 +1731,21 @@ const SCENES: &[(&str, Scene)] = &[
     ("prompt_team_menu", Scene::TeamMenu),
     ("agent_picker_dark", Scene::AgentPicker { dark: true }),
     ("agent_picker_light", Scene::AgentPicker { dark: false }),
+    ("agent_setup_start_dark", Scene::AgentSetup { state: "start", dark: true }),
+    ("agent_setup_working_dark", Scene::AgentSetup { state: "working", dark: true }),
+    ("agent_setup_projects_dark", Scene::AgentSetup { state: "projects", dark: true }),
+    ("agent_setup_code_dark", Scene::AgentSetup { state: "code", dark: true }),
+    ("agent_setup_code_light", Scene::AgentSetup { state: "code", dark: false }),
+    ("agent_setup_failed_dark", Scene::AgentSetup { state: "failed", dark: true }),
+    ("agent_setup_failed_light", Scene::AgentSetup { state: "failed", dark: false }),
+    ("agent_setup_projects_window_light", Scene::AgentSetup { state: "projects-window", dark: false }),
+    ("tour_mode_dark", Scene::Tour { step: "chat-or-terminal", dark: true }),
+    ("tour_mode_light", Scene::Tour { step: "chat-or-terminal", dark: false }),
+    ("tour_access_dark", Scene::Tour { step: "access", dark: true }),
+    ("tour_access_light", Scene::Tour { step: "access", dark: false }),
+    ("tour_chats_light", Scene::Tour { step: "chats", dark: false }),
+    ("tour_chat_project_dark", Scene::Tour { step: "chat-project", dark: true }),
+    ("tour_chat_project_light", Scene::Tour { step: "chat-project", dark: false }),
     ("coordination_lead_model", Scene::LeadModelMenu),
     ("coordination_task_model", Scene::TaskModelMenu),
     (
@@ -1141,6 +1829,856 @@ const SCENES: &[(&str, Scene)] = &[
     ),
     ("demo_appearance", Scene::Demo(demo::DemoScene::Appearance)),
     ("demo_privacy", Scene::Demo(demo::DemoScene::Privacy)),
+    ("chat_list_dark", Scene::ChatList { state: "rows", dark: true }),
+    ("chat_list_light", Scene::ChatList { state: "rows", dark: false }),
+    ("chat_list_narrow", Scene::ChatList { state: "narrow", dark: true }),
+    ("chat_list_empty", Scene::ChatList { state: "empty", dark: true }),
+    ("chat_list_folded", Scene::ChatList { state: "folded", dark: true }),
+    ("chat_list_done", Scene::ChatList { state: "done", dark: true }),
+    ("chat_list_menu", Scene::ChatList { state: "menu", dark: true }),
+    ("chat_list_menu_light", Scene::ChatList { state: "menu", dark: false }),
+    ("chat_list_projects", Scene::ChatList { state: "projects", dark: true }),
+    ("chat_list_rename", Scene::ChatList { state: "rename", dark: true }),
+    ("chat_list_marks", Scene::ChatList { state: "marks", dark: true }),
+    ("chat_list_marks_light", Scene::ChatList { state: "marks", dark: false }),
+    ("chat_list_about", Scene::ChatList { state: "about", dark: true }),
+    ("chat_list_search", Scene::ChatList { state: "search", dark: true }),
+    ("line_comment_dark", Scene::LineComment { state: "file", dark: true }),
+    ("line_comment_light", Scene::LineComment { state: "file", dark: false }),
+    ("line_comment_menu", Scene::LineComment { state: "menu", dark: true }),
+    ("line_comment_new", Scene::LineComment { state: "new", dark: true }),
+    ("editor_caret_dark", Scene::LineComment { state: "caret", dark: true }),
+    ("editor_caret_light", Scene::LineComment { state: "caret", dark: false }),
+    ("editor_with_files_dark", Scene::LineComment { state: "files", dark: true }),
+    ("editor_with_files_light", Scene::LineComment { state: "files", dark: false }),
+    ("line_comment_narrow", Scene::LineComment { state: "narrow", dark: true }),
+    ("chat_tab_dictate_listening_dark", Scene::ChatTab { state: "dictate_listening", dark: true }),
+    ("chat_tab_dictate_listening_light", Scene::ChatTab { state: "dictate_listening", dark: false }),
+    ("chat_tab_dictate_review_dark", Scene::ChatTab { state: "dictate_review", dark: true }),
+    ("chat_tab_dictate_download_dark", Scene::ChatTab { state: "dictate_download", dark: true }),
+    ("chat_tab_dictate_finishing_light", Scene::ChatTab { state: "dictate_finishing", dark: false }),
+    ("chat_tab_dictate_failed_dark", Scene::ChatTab { state: "dictate_failed", dark: true }),
+    ("chat_tab_dictate_failed_light", Scene::ChatTab { state: "dictate_failed", dark: false }),
+    ("chat_tab_comment_dark", Scene::ChatTab { state: "comment", dark: true }),
+    ("chat_tab_comment_light", Scene::ChatTab { state: "comment", dark: false }),
+    ("chat_tab_commented_dark", Scene::ChatTab { state: "commented", dark: true }),
+    ("chat_tab_commented_light", Scene::ChatTab { state: "commented", dark: false }),
+    (
+        "changes_repos_dark",
+        Scene::ChangesRepositories { state: "several", dark: true },
+    ),
+    (
+        "changes_repos_clean",
+        Scene::ChangesRepositories { state: "clean", dark: true },
+    ),
+    (
+        "changes_repos_light",
+        Scene::ChangesRepositories { state: "several", dark: false },
+    ),
+    (
+        "changes_repos_narrow",
+        Scene::ChangesRepositories { state: "narrow", dark: true },
+    ),
+    (
+        "changes_repos_filter",
+        Scene::ChangesRepositories { state: "filter", dark: true },
+    ),
+    (
+        "changes_repos_scrolled",
+        Scene::ChangesRepositories { state: "scrolled", dark: true },
+    ),
+    (
+        "chat_tab_welcome_dark",
+        Scene::ChatTab {
+            state: "welcome",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_welcome_light",
+        Scene::ChatTab {
+            state: "welcome",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_conversation_dark",
+        Scene::ChatTab {
+            state: "conversation",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_conversation_light",
+        Scene::ChatTab {
+            state: "conversation",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_highlight_dark",
+        Scene::ChatTab { state: "highlight", dark: true },
+    ),
+    (
+        "chat_tab_highlight_light",
+        Scene::ChatTab { state: "highlight", dark: false },
+    ),
+    (
+        "chat_tab_side_dark",
+        Scene::ChatTab {
+            state: "side",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_side_light",
+        Scene::ChatTab {
+            state: "side",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_find_dark",
+        Scene::ChatTab {
+            state: "find",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_find_light",
+        Scene::ChatTab {
+            state: "find",
+            dark: false,
+        },
+    ),
+    ("chat_tab_menu_dark", Scene::ChatTab { state: "menu", dark: true }),
+    ("chat_tab_reply_menu_dark", Scene::ChatTab { state: "reply_menu", dark: true }),
+    ("chat_tab_reply_menu_light", Scene::ChatTab { state: "reply_menu", dark: false }),
+    ("chat_tab_jobs_dark", Scene::ChatTab { state: "jobs", dark: true }),
+    ("chat_tab_jobs_light", Scene::ChatTab { state: "jobs", dark: false }),
+    ("chat_tab_turn_diff_dark", Scene::ChatTab { state: "turn_diff", dark: true }),
+    ("chat_tab_turn_diff_light", Scene::ChatTab { state: "turn_diff", dark: false }),
+    ("chat_tab_menu_light", Scene::ChatTab { state: "menu", dark: false }),
+    ("chat_tab_reading_dark", Scene::ChatTab { state: "reading", dark: true }),
+    ("chat_tab_reading_light", Scene::ChatTab { state: "reading", dark: false }),
+    ("chat_tab_work_done_dark", Scene::ChatTab { state: "work_done", dark: true }),
+    ("chat_tab_work_done_light", Scene::ChatTab { state: "work_done", dark: false }),
+    ("chat_tab_work_answers_dark", Scene::ChatTab { state: "work_answers", dark: true }),
+    ("chat_tab_work_answers_light", Scene::ChatTab { state: "work_answers", dark: false }),
+    (
+        "chat_tab_go_back_dark",
+        Scene::ChatTab {
+            state: "go_back",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_go_back_light",
+        Scene::ChatTab {
+            state: "go_back",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_undo_question_dark",
+        Scene::ChatTab {
+            state: "undo_question",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_undo_question_light",
+        Scene::ChatTab {
+            state: "undo_question",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_undo_card_dark",
+        Scene::ChatTab {
+            state: "undo_card",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_undo_card_light",
+        Scene::ChatTab {
+            state: "undo_card",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_approval_dark",
+        Scene::ChatTab {
+            state: "approval",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_approval_light",
+        Scene::ChatTab {
+            state: "approval",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_form_dark",
+        Scene::ChatTab { state: "form", dark: true },
+    ),
+    (
+        "chat_tab_form_light",
+        Scene::ChatTab { state: "form", dark: false },
+    ),
+    (
+        "chat_tab_plan_dark",
+        Scene::ChatTab { state: "plan", dark: true },
+    ),
+    (
+        "chat_tab_plan_light",
+        Scene::ChatTab { state: "plan", dark: false },
+    ),
+    (
+        "chat_tab_agents_dark",
+        Scene::ChatTab { state: "agents", dark: true },
+    ),
+    (
+        "chat_tab_agents_light",
+        Scene::ChatTab { state: "agents", dark: false },
+    ),
+    (
+        "chat_tab_inside_dark",
+        Scene::ChatTab { state: "inside", dark: true },
+    ),
+    (
+        "chat_tab_inside_light",
+        Scene::ChatTab { state: "inside", dark: false },
+    ),
+    (
+        "chat_tab_crew_dark",
+        Scene::ChatTab { state: "crew", dark: true },
+    ),
+    (
+        "chat_tab_crew_light",
+        Scene::ChatTab { state: "crew", dark: false },
+    ),
+    (
+        "chat_tab_crew_over_dark",
+        Scene::ChatTab { state: "crew_over", dark: true },
+    ),
+    (
+        "chat_tab_crew_over_light",
+        Scene::ChatTab { state: "crew_over", dark: false },
+    ),
+    (
+        "chat_tab_workflow_dark",
+        Scene::ChatTab { state: "workflow", dark: true },
+    ),
+    (
+        "chat_tab_waiting_dark",
+        Scene::ChatTab {
+            state: "waiting",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_waiting_light",
+        Scene::ChatTab {
+            state: "waiting",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_not_installed_dark",
+        Scene::ChatTab {
+            state: "not_installed",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_not_installed_light",
+        Scene::ChatTab {
+            state: "not_installed",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_sign_in_dark",
+        Scene::ChatTab {
+            state: "sign_in",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_sign_in_light",
+        Scene::ChatTab {
+            state: "sign_in",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_close_dark",
+        Scene::ChatTab {
+            state: "close",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_close_light",
+        Scene::ChatTab {
+            state: "close",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_goal_active_dark",
+        Scene::ChatTab { state: "goal_active", dark: true },
+    ),
+    (
+        "chat_tab_goal_active_light",
+        Scene::ChatTab { state: "goal_active", dark: false },
+    ),
+    (
+        "chat_tab_goal_paused_dark",
+        Scene::ChatTab { state: "goal_paused", dark: true },
+    ),
+    (
+        "chat_tab_goal_paused_light",
+        Scene::ChatTab { state: "goal_paused", dark: false },
+    ),
+    (
+        "chat_tab_goal_reached_dark",
+        Scene::ChatTab { state: "goal_reached", dark: true },
+    ),
+    (
+        "chat_tab_goal_reached_light",
+        Scene::ChatTab { state: "goal_reached", dark: false },
+    ),
+    (
+        "chat_tab_goal_stuck_dark",
+        Scene::ChatTab { state: "goal_stuck", dark: true },
+    ),
+    (
+        "chat_tab_goal_stuck_light",
+        Scene::ChatTab { state: "goal_stuck", dark: false },
+    ),
+    (
+        "chat_tab_goal_narrow_dark",
+        Scene::ChatTab { state: "goal_narrow", dark: true },
+    ),
+    (
+        "chat_tab_goal_narrow_light",
+        Scene::ChatTab { state: "goal_narrow", dark: false },
+    ),
+    (
+        "lang_de_settings_dark",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::Settings,
+            locale: "de",
+            dark: true,
+        },
+    ),
+    (
+        "lang_de_settings_light",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::Settings,
+            locale: "de",
+            dark: false,
+        },
+    ),
+    (
+        "lang_de_chat_dark",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::ChatTab,
+            locale: "de",
+            dark: true,
+        },
+    ),
+    (
+        "lang_de_chat_light",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::ChatTab,
+            locale: "de",
+            dark: false,
+        },
+    ),
+    (
+        "usage_card_long_en",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::UsageCard,
+            locale: "en",
+            dark: true,
+        },
+    ),
+    (
+        "usage_card_long_zh",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::UsageCard,
+            locale: "zh-CN",
+            dark: true,
+        },
+    ),
+    (
+        "usage_card_long_de",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::UsageCard,
+            locale: "de",
+            dark: true,
+        },
+    ),
+    (
+        "usage_card_long_ru",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::UsageCard,
+            locale: "ru",
+            dark: true,
+        },
+    ),
+    (
+        "lang_de_sidebar_dark",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::Sidebar,
+            locale: "de",
+            dark: true,
+        },
+    ),
+    (
+        "lang_de_sidebar_light",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::Sidebar,
+            locale: "de",
+            dark: false,
+        },
+    ),
+    (
+        "lang_ja_settings_dark",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::Settings,
+            locale: "ja",
+            dark: true,
+        },
+    ),
+    (
+        "lang_ja_settings_light",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::Settings,
+            locale: "ja",
+            dark: false,
+        },
+    ),
+    (
+        "lang_ja_chat_dark",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::ChatTab,
+            locale: "ja",
+            dark: true,
+        },
+    ),
+    (
+        "lang_ja_chat_light",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::ChatTab,
+            locale: "ja",
+            dark: false,
+        },
+    ),
+    (
+        "lang_ja_sidebar_dark",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::Sidebar,
+            locale: "ja",
+            dark: true,
+        },
+    ),
+    (
+        "lang_ja_sidebar_light",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::Sidebar,
+            locale: "ja",
+            dark: false,
+        },
+    ),
+    (
+        "lang_ru_settings_dark",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::Settings,
+            locale: "ru",
+            dark: true,
+        },
+    ),
+    (
+        "lang_ru_settings_light",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::Settings,
+            locale: "ru",
+            dark: false,
+        },
+    ),
+    (
+        "lang_ru_chat_dark",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::ChatTab,
+            locale: "ru",
+            dark: true,
+        },
+    ),
+    (
+        "lang_ru_chat_light",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::ChatTab,
+            locale: "ru",
+            dark: false,
+        },
+    ),
+    (
+        "lang_ru_sidebar_dark",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::Sidebar,
+            locale: "ru",
+            dark: true,
+        },
+    ),
+    (
+        "lang_ru_sidebar_light",
+        Scene::Lang {
+            surface: lang_preview::LangSurface::Sidebar,
+            locale: "ru",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_narrow_dark",
+        Scene::ChatTab {
+            state: "narrow",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_hand_over_dark",
+        Scene::ChatTab { state: "hand_over", dark: true },
+    ),
+    (
+        "chat_tab_hand_over_light",
+        Scene::ChatTab { state: "hand_over", dark: false },
+    ),
+    (
+        "chat_tab_hand_over_limit_dark",
+        Scene::ChatTab { state: "hand_over_limit", dark: true },
+    ),
+    (
+        "chat_tab_hand_over_limit_light",
+        Scene::ChatTab { state: "hand_over_limit", dark: false },
+    ),
+    (
+        "chat_tab_handed_over_dark",
+        Scene::ChatTab { state: "handed_over", dark: true },
+    ),
+    (
+        "chat_tab_handed_over_light",
+        Scene::ChatTab { state: "handed_over", dark: false },
+    ),
+    (
+        "chat_tab_handed_over_open_dark",
+        Scene::ChatTab { state: "handed_over_open", dark: true },
+    ),
+    (
+        "chat_tab_handed_over_open_light",
+        Scene::ChatTab { state: "handed_over_open", dark: false },
+    ),
+    (
+        "chat_tab_compact_first_dark",
+        Scene::ChatTab { state: "compact_first", dark: true },
+    ),
+    (
+        "chat_tab_compact_first_light",
+        Scene::ChatTab { state: "compact_first", dark: false },
+    ),
+    (
+        "chat_tab_share_panel_dark",
+        Scene::ChatTab {
+            state: "share_panel",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_share_panel_light",
+        Scene::ChatTab {
+            state: "share_panel",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_share_shared_dark",
+        Scene::ChatTab {
+            state: "share_shared",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_share_shared_light",
+        Scene::ChatTab {
+            state: "share_shared",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_share_guest_dark",
+        Scene::ChatTab {
+            state: "share_guest",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_share_guest_light",
+        Scene::ChatTab {
+            state: "share_guest",
+            dark: false,
+        },
+    ),
+    (
+        "chat_tab_share_guest_write_dark",
+        Scene::ChatTab {
+            state: "share_guest_write",
+            dark: true,
+        },
+    ),
+    (
+        "chat_tab_share_guest_write_light",
+        Scene::ChatTab {
+            state: "share_guest_write",
+            dark: false,
+        },
+    ),
+    (
+        "chat_rows_finished_dark",
+        Scene::ChatRows {
+            state: "finished",
+            dark: true,
+        },
+    ),
+    (
+        "chat_rows_finished_light",
+        Scene::ChatRows {
+            state: "finished",
+            dark: false,
+        },
+    ),
+    (
+        "chat_rows_open_dark",
+        Scene::ChatRows {
+            state: "open",
+            dark: true,
+        },
+    ),
+    (
+        "chat_rows_open_light",
+        Scene::ChatRows {
+            state: "open",
+            dark: false,
+        },
+    ),
+    (
+        "chat_rows_running_dark",
+        Scene::ChatRows {
+            state: "running",
+            dark: true,
+        },
+    ),
+    (
+        "chat_rows_running_light",
+        Scene::ChatRows {
+            state: "running",
+            dark: false,
+        },
+    ),
+    (
+        "chat_rows_failed_dark",
+        Scene::ChatRows {
+            state: "failed",
+            dark: true,
+        },
+    ),
+    (
+        "chat_rows_failed_light",
+        Scene::ChatRows {
+            state: "failed",
+            dark: false,
+        },
+    ),
+    (
+        "chat_rows_approval_dark",
+        Scene::ChatRows {
+            state: "approval",
+            dark: true,
+        },
+    ),
+    (
+        "chat_rows_approval_light",
+        Scene::ChatRows {
+            state: "approval",
+            dark: false,
+        },
+    ),
+    (
+        "chat_rows_edit_approval_dark",
+        Scene::ChatRows {
+            state: "edit_approval",
+            dark: true,
+        },
+    ),
+    (
+        "chat_rows_edit_approval_light",
+        Scene::ChatRows {
+            state: "edit_approval",
+            dark: false,
+        },
+    ),
+    (
+        "chat_rows_answered_dark",
+        Scene::ChatRows {
+            state: "answered",
+            dark: true,
+        },
+    ),
+    (
+        "chat_rows_answered_light",
+        Scene::ChatRows {
+            state: "answered",
+            dark: false,
+        },
+    ),
+    (
+        "chat_rows_messages_dark",
+        Scene::ChatRows {
+            state: "messages",
+            dark: true,
+        },
+    ),
+    (
+        "chat_rows_messages_light",
+        Scene::ChatRows {
+            state: "messages",
+            dark: false,
+        },
+    ),
+    (
+        "chat_rows_quick_dark",
+        Scene::ChatRows {
+            state: "quick",
+            dark: true,
+        },
+    ),
+    (
+        "chat_rows_quick_light",
+        Scene::ChatRows {
+            state: "quick",
+            dark: false,
+        },
+    ),
+    (
+        "chat_transcript",
+        Scene::ChatTranscript {
+            dark: true,
+            streamed: 420,
+        },
+    ),
+    (
+        "chat_transcript_following",
+        Scene::ChatTranscript {
+            dark: true,
+            streamed: usize::MAX,
+        },
+    ),
+    (
+        "chat_transcript_light",
+        Scene::ChatTranscript {
+            dark: false,
+            streamed: usize::MAX,
+        },
+    ),
+    ("account_terminal_dark", Scene::Suggestion { state: suggestions::State::Account, dark: true, narrow: false }),
+    ("account_terminal_light", Scene::Suggestion { state: suggestions::State::Account, dark: false, narrow: false }),
+    ("account_terminal_narrow", Scene::Suggestion { state: suggestions::State::Account, dark: true, narrow: true }),
+    ("account_chat_dark", Scene::ChatTab { state: "account", dark: true }),
+    ("account_chat_light", Scene::ChatTab { state: "account", dark: false }),
+    ("suggest_failed", Scene::Suggestion { state: suggestions::State::Failed, dark: true, narrow: false }),
+    ("suggest_looking", Scene::Suggestion { state: suggestions::State::Looking, dark: true, narrow: false }),
+    ("suggest_command", Scene::Suggestion { state: suggestions::State::Command, dark: true, narrow: false }),
+    ("suggest_risky", Scene::Suggestion { state: suggestions::State::Risky, dark: true, narrow: false }),
+    ("suggest_change", Scene::Suggestion { state: suggestions::State::Change, dark: true, narrow: false }),
+    ("suggest_whole", Scene::Suggestion { state: suggestions::State::Whole, dark: true, narrow: false }),
+    ("suggest_written", Scene::Suggestion { state: suggestions::State::Written, dark: true, narrow: false }),
+    ("suggest_words", Scene::Suggestion { state: suggestions::State::Words, dark: true, narrow: false }),
+    ("suggest_trouble", Scene::Suggestion { state: suggestions::State::Trouble, dark: true, narrow: false }),
+    ("suggest_asking", Scene::Suggestion { state: suggestions::State::Asking, dark: true, narrow: false }),
+    ("suggest_thinking", Scene::Suggestion { state: suggestions::State::Thinking, dark: true, narrow: false }),
+    ("suggest_small", Scene::Suggestion { state: suggestions::State::Small, dark: true, narrow: false }),
+    ("suggest_working", Scene::Suggestion { state: suggestions::State::Working, dark: true, narrow: false }),
+    ("suggest_steps", Scene::Suggestion { state: suggestions::State::Steps, dark: true, narrow: false }),
+    ("suggest_wants_run", Scene::Suggestion { state: suggestions::State::WantsRun, dark: true, narrow: false }),
+    ("suggest_wants_risky", Scene::Suggestion { state: suggestions::State::WantsRisky, dark: true, narrow: false }),
+    ("suggest_wants_change", Scene::Suggestion { state: suggestions::State::WantsChange, dark: true, narrow: false }),
+    ("suggest_question", Scene::Suggestion { state: suggestions::State::Question, dark: true, narrow: false }),
+    ("suggest_fixed", Scene::Suggestion { state: suggestions::State::Fixed, dark: true, narrow: false }),
+    ("suggest_still_fails", Scene::Suggestion { state: suggestions::State::StillFails, dark: true, narrow: false }),
+    ("suggest_background", Scene::Suggestion { state: suggestions::State::Background, dark: true, narrow: false }),
+    ("suggest_team", Scene::Suggestion { state: suggestions::State::Team, dark: true, narrow: false }),
+    ("suggest_team_light", Scene::Suggestion { state: suggestions::State::Team, dark: false, narrow: false }),
+    ("suggest_team_narrow", Scene::Suggestion { state: suggestions::State::Team, dark: true, narrow: true }),
+    ("suggest_team_done", Scene::Suggestion { state: suggestions::State::TeamDone, dark: true, narrow: false }),
+    ("suggest_team_done_light", Scene::Suggestion { state: suggestions::State::TeamDone, dark: false, narrow: false }),
+    ("suggest_made", Scene::Suggestion { state: suggestions::State::Made, dark: true, narrow: false }),
+    ("suggest_long", Scene::Suggestion { state: suggestions::State::Long, dark: true, narrow: false }),
+    ("suggest_long_light", Scene::Suggestion { state: suggestions::State::Long, dark: false, narrow: false }),
+    ("suggest_long_narrow", Scene::Suggestion { state: suggestions::State::Long, dark: true, narrow: true }),
+    ("suggest_writes", Scene::Suggestion { state: suggestions::State::Writes, dark: true, narrow: false }),
+    ("suggest_pictures", Scene::Suggestion { state: suggestions::State::Pictures, dark: true, narrow: false }),
+    ("suggest_pictures_light", Scene::Suggestion { state: suggestions::State::Pictures, dark: false, narrow: false }),
+    ("suggest_pictures_narrow", Scene::Suggestion { state: suggestions::State::Pictures, dark: true, narrow: true }),
+    ("suggest_opened", Scene::Suggestion { state: suggestions::State::Opened, dark: true, narrow: false }),
+    ("suggest_going_back", Scene::Suggestion { state: suggestions::State::GoingBack, dark: true, narrow: false }),
+    ("suggest_going_back_light", Scene::Suggestion { state: suggestions::State::GoingBack, dark: false, narrow: false }),
+    ("suggest_going_back_narrow", Scene::Suggestion { state: suggestions::State::GoingBack, dark: true, narrow: true }),
+    ("suggest_starts_fresh", Scene::Suggestion { state: suggestions::State::StartsFresh, dark: true, narrow: false }),
+    ("suggest_while_it_works", Scene::Suggestion { state: suggestions::State::WhileItWorks, dark: true, narrow: false }),
+    ("suggest_taken_back", Scene::Suggestion { state: suggestions::State::TakenBack, dark: true, narrow: false }),
+    ("suggest_taken_back_light", Scene::Suggestion { state: suggestions::State::TakenBack, dark: false, narrow: false }),
+    ("suggest_stopped", Scene::Suggestion { state: suggestions::State::Stopped, dark: true, narrow: false }),
+    ("suggest_undone", Scene::Suggestion { state: suggestions::State::Undone, dark: true, narrow: false }),
+    ("suggest_wants_run_light", Scene::Suggestion { state: suggestions::State::WantsRun, dark: false, narrow: false }),
+    ("suggest_fixed_light", Scene::Suggestion { state: suggestions::State::Fixed, dark: false, narrow: false }),
+    ("suggest_wants_run_narrow", Scene::Suggestion { state: suggestions::State::WantsRun, dark: true, narrow: true }),
+    ("suggest_fixed_narrow", Scene::Suggestion { state: suggestions::State::Fixed, dark: true, narrow: true }),
+    ("suggest_command_light", Scene::Suggestion { state: suggestions::State::Command, dark: false, narrow: false }),
+    ("suggest_change_light", Scene::Suggestion { state: suggestions::State::Change, dark: false, narrow: false }),
+    ("suggest_asking_light", Scene::Suggestion { state: suggestions::State::Asking, dark: false, narrow: false }),
+    ("suggest_with", Scene::Suggestion { state: suggestions::State::With, dark: true, narrow: false }),
+    ("suggest_with_light", Scene::Suggestion { state: suggestions::State::With, dark: false, narrow: false }),
+    ("suggest_with_narrow", Scene::Suggestion { state: suggestions::State::With, dark: true, narrow: true }),
+    ("suggest_waits", Scene::Suggestion { state: suggestions::State::Waits, dark: true, narrow: false }),
+    ("suggest_waits_light", Scene::Suggestion { state: suggestions::State::Waits, dark: false, narrow: false }),
+    ("suggest_waits_narrow", Scene::Suggestion { state: suggestions::State::Waits, dark: true, narrow: true }),
+    ("suggest_slash", Scene::Suggestion { state: suggestions::State::Slash, dark: true, narrow: false }),
+    ("suggest_slash_light", Scene::Suggestion { state: suggestions::State::Slash, dark: false, narrow: false }),
+    ("suggest_slash_narrow", Scene::Suggestion { state: suggestions::State::Slash, dark: true, narrow: true }),
+    ("suggest_nobody", Scene::Suggestion { state: suggestions::State::Nobody, dark: true, narrow: false }),
+    ("suggest_nobody_light", Scene::Suggestion { state: suggestions::State::Nobody, dark: false, narrow: false }),
+    ("suggest_nobody_narrow", Scene::Suggestion { state: suggestions::State::Nobody, dark: true, narrow: true }),
+    ("suggest_asking_narrow", Scene::Suggestion { state: suggestions::State::Asking, dark: true, narrow: true }),
+    ("suggest_command_narrow", Scene::Suggestion { state: suggestions::State::Command, dark: true, narrow: true }),
+    ("suggest_change_narrow", Scene::Suggestion { state: suggestions::State::Change, dark: true, narrow: true }),
+    ("suggest_small_narrow", Scene::Suggestion { state: suggestions::State::Small, dark: true, narrow: true }),
+    (
+        "terminal_turn_working",
+        Scene::TerminalTurns { look: terminal_turns::Look::Working, dark: true },
+    ),
+    (
+        "terminal_turn_done",
+        Scene::TerminalTurns { look: terminal_turns::Look::Done, dark: true },
+    ),
+    (
+        "terminal_turn_open",
+        Scene::TerminalTurns { look: terminal_turns::Look::Open, dark: true },
+    ),
     (
         "agent_transcript",
         Scene::AgentTranscript {
@@ -1160,6 +2698,70 @@ const SCENES: &[(&str, Scene)] = &[
         Scene::AgentTranscript {
             narrow: false,
             dark: false,
+        },
+    ),
+    (
+        "reply_features_dark",
+        Scene::Replies { dark: true },
+    ),
+    (
+        "reply_features_light",
+        Scene::Replies { dark: false },
+    ),
+    (
+        "cards_wide_dark",
+        Scene::Cards {
+            dark: true,
+            narrow: false,
+        },
+    ),
+    (
+        "cards_wide_light",
+        Scene::Cards {
+            dark: false,
+            narrow: false,
+        },
+    ),
+    (
+        "cards_narrow_dark",
+        Scene::Cards {
+            dark: true,
+            narrow: true,
+        },
+    ),
+    (
+        "cards_narrow_light",
+        Scene::Cards {
+            dark: false,
+            narrow: true,
+        },
+    ),
+    (
+        "cards_lower_dark",
+        Scene::CardsLower {
+            dark: true,
+            narrow: false,
+        },
+    ),
+    (
+        "cards_lower_narrow_light",
+        Scene::CardsLower {
+            dark: false,
+            narrow: true,
+        },
+    ),
+    (
+        "cards_tail_dark",
+        Scene::CardsTail {
+            dark: true,
+            narrow: false,
+        },
+    ),
+    (
+        "cards_tail_narrow_light",
+        Scene::CardsTail {
+            dark: false,
+            narrow: true,
         },
     ),
     ("settings_account", settings(SettingsSection::Account)),
@@ -1202,6 +2804,14 @@ const SCENES: &[(&str, Scene)] = &[
         settings_after(SettingsSection::VersionControl, "custom_prefix"),
     ),
     (
+        "settings_version_control_writer",
+        settings_after(SettingsSection::VersionControl, "writer_menu"),
+    ),
+    (
+        "settings_version_control_writer_picked",
+        settings_after(SettingsSection::VersionControl, "writer_picked"),
+    ),
+    (
         "settings_keyboard",
         settings(SettingsSection::KeyboardShortcuts),
     ),
@@ -1216,6 +2826,14 @@ const SCENES: &[(&str, Scene)] = &[
     (
         "settings_agent_general_agents",
         settings_after(SettingsSection::AgentGeneral, "behavior_agents"),
+    ),
+    (
+        "settings_agent_general_helper",
+        settings_after(SettingsSection::AgentGeneral, "behavior_helper"),
+    ),
+    (
+        "settings_agent_general_helper_light",
+        settings_after(SettingsSection::AgentGeneral, "behavior_closed_light"),
     ),
     (
         "settings_agent_general_picker",
@@ -1460,16 +3078,16 @@ const SCENES: &[(&str, Scene)] = &[
     ),
     ("settings_voice", settings(SettingsSection::Voice)),
     (
-        "settings_voice_engine_picker",
-        settings_after(SettingsSection::Voice, "voice_engine"),
+        "settings_voice_press_picker",
+        settings_after(SettingsSection::Voice, "voice_press"),
     ),
     (
         "settings_voice_language_picker",
         settings_after(SettingsSection::Voice, "voice_lang"),
     ),
     (
-        "settings_voice_legacy_model",
-        settings_after(SettingsSection::Voice, "voice_legacy"),
+        "settings_voice_words",
+        settings_after(SettingsSection::Voice, "voice_words"),
     ),
     (
         "settings_voice_system",
@@ -1545,6 +3163,79 @@ const SCENES: &[(&str, Scene)] = &[
     ("settings_about", settings(SettingsSection::About)),
     ("perf_overlay_dark", Scene::PerfOverlay { dark: true }),
     ("perf_overlay_light", Scene::PerfOverlay { dark: false }),
+    ("chat_page_block_dark", Scene::PageBlock { dark: true }),
+    ("chat_page_block_light", Scene::PageBlock { dark: false }),
+    (
+        "chat_media_tiles_dark",
+        Scene::ChatMedia {
+            dark: true,
+            scene: chat_media::ChatMediaScene::Tiles,
+        },
+    ),
+    (
+        "chat_media_tiles_light",
+        Scene::ChatMedia {
+            dark: false,
+            scene: chat_media::ChatMediaScene::Tiles,
+        },
+    ),
+    (
+        "chat_media_row_dark",
+        Scene::ChatMedia {
+            dark: true,
+            scene: chat_media::ChatMediaScene::Row,
+        },
+    ),
+    (
+        "chat_media_row_light",
+        Scene::ChatMedia {
+            dark: false,
+            scene: chat_media::ChatMediaScene::Row,
+        },
+    ),
+    (
+        "chat_media_permission_dark",
+        Scene::ChatMedia {
+            dark: true,
+            scene: chat_media::ChatMediaScene::Permission,
+        },
+    ),
+    (
+        "chat_media_permission_light",
+        Scene::ChatMedia {
+            dark: false,
+            scene: chat_media::ChatMediaScene::Permission,
+        },
+    ),
+    (
+        "chat_media_viewer_dark",
+        Scene::ChatMedia {
+            dark: true,
+            scene: chat_media::ChatMediaScene::Viewer,
+        },
+    ),
+    (
+        "chat_media_viewer_marking",
+        Scene::ChatMedia {
+            dark: false,
+            scene: chat_media::ChatMediaScene::ViewerMarking,
+        },
+    ),
+    (
+        "chat_media_viewer_zoomed",
+        Scene::ChatMedia {
+            dark: true,
+            scene: chat_media::ChatMediaScene::ViewerZoomed,
+        },
+    ),
+    (
+        "chat_media_viewer_light",
+        Scene::ChatMedia {
+            dark: false,
+            scene: chat_media::ChatMediaScene::Viewer,
+        },
+    ),
+    ("search_page_giant_line", Scene::SearchPage),
 ];
 
 /// Which update control state an `AppUpdate` scene shows (fixtures only:
@@ -1702,15 +3393,21 @@ struct Preview {
     /// The Environment card's Servers list.
     servers_scroll: ClippedScrollStateHandle,
     search: ViewHandle<InputEditor>,
+    chat_composer: Option<ViewHandle<crate::chat::composer::ChatComposer>>,
     /// The sign-in dialog's code field, per theme.
     paste_code: [ViewHandle<InputEditor>; 2],
     palette: ViewHandle<InputEditor>,
     teams: ViewHandle<crate::teams::TeamsView>,
     tasks: ViewHandle<crate::tasks_page::TasksView>,
     demo: demo::DemoViews,
+    agent_setup: Option<warpui::ViewHandle<crate::agent_setup::AgentSetupView>>,
     prs: ViewHandle<crate::pull_requests::PullRequestsView>,
     review_editor: ViewHandle<InputEditor>,
     review_setup: Option<crate::pull_requests::ReviewSetup>,
+    chat_tab: Option<ViewHandle<crate::chat::tab::ChatTabView>>,
+    dictation_pill: Option<ViewHandle<crate::voice::pill::DictationPill>>,
+    changes_repositories: Option<ViewHandle<crate::workspace::project_sidebar::ProjectSidebarView>>,
+    chat_list: Option<ViewHandle<crate::workspace::left_panel::LeftPanelView>>,
 }
 
 fn editor(
@@ -1738,6 +3435,11 @@ fn editor(
 
 impl Preview {
     /// The search field's text and colours for a search window scene.
+    fn prepare_past_sessions(&mut self, dark: bool, ctx: &mut ViewContext<Self>) {
+        let theme = if dark { Theme::dark() } else { Theme::light() };
+        ctx.update_view(&self.search, |editor, editor_ctx| editor.set_theme(theme, editor_ctx));
+    }
+
     fn prepare_palette(&mut self, dark: bool, query: &str, ctx: &mut ViewContext<Self>) {
         let theme = if dark { Theme::dark() } else { Theme::light() };
         let query = query.to_string();
@@ -1881,10 +3583,16 @@ impl Preview {
             palette,
             teams,
             tasks,
+            agent_setup: None,
             demo,
             prs,
             review_editor,
             review_setup: None,
+            chat_composer: None,
+            chat_tab: None,
+            dictation_pill: None,
+            changes_repositories: None,
+            chat_list: None,
         };
         if std::env::var_os("DRAGENT_PREVIEW_INTERACTIVE").is_some() {
             // Hold a sample-data window for recording actual native interactions.
@@ -1921,6 +3629,45 @@ impl Preview {
             }
             if let Scene::ThemedWindow { theme, screen } = SCENES[initial_scene].1 {
                 preview.demo.prepare_themed_window(screen, theme, ctx);
+            }
+            if let Scene::ChatComposer { scene, dark } = SCENES[initial_scene].1 {
+                preview.prepare_chat_composer(scene, dark, ctx);
+            }
+            if let Scene::Suggestion { state, dark, narrow } = SCENES[initial_scene].1 {
+                preview.prepare_suggestion(state, dark, narrow, ctx);
+            }
+            if let Scene::PastSessions { dark } = SCENES[initial_scene].1 {
+                preview.prepare_past_sessions(dark, ctx);
+            }
+            if let Scene::ChatTab { state, dark } = SCENES[initial_scene].1 {
+                preview.prepare_chat_tab(state, dark, ctx);
+            }
+            if let Scene::LineComment { state, dark } = SCENES[initial_scene].1 {
+                preview.prepare_line_comment(state, dark, ctx);
+            }
+            if let Scene::ChangesRepositories { state, dark } = SCENES[initial_scene].1 {
+                preview.prepare_changes_repositories(state, dark, ctx);
+            }
+            if let Scene::AgentSetup { state, dark } = SCENES[initial_scene].1 {
+                preview.prepare_agent_setup(state, dark, ctx);
+            }
+            if let Scene::Tour { step, dark } = SCENES[initial_scene].1 {
+                preview.prepare_tour(step, dark, ctx);
+            }
+            if let Scene::ChatList { state, dark } = SCENES[initial_scene].1 {
+                preview.prepare_chat_list(state, dark, ctx);
+            }
+            if let Scene::Lang { surface, locale, dark } = SCENES[initial_scene].1 {
+                preview.prepare_lang(surface, locale, dark, ctx);
+            }
+            #[cfg(unix)]
+            if let Some(speed) = std::env::var_os("DRAGENT_PREVIEW_SPEED") {
+                if speed == "still" {
+                    preview.begin_still_speed(ctx);
+                } else {
+                    preview.begin_speed(ctx);
+                }
+                return preview;
             }
             preview.schedule_capture(ctx);
         }
@@ -2011,6 +3758,15 @@ impl Preview {
     }
 
     fn schedule_capture(&self, ctx: &mut ViewContext<Self>) {
+        // More frames, for what is placed by the positions of the first.
+        for wait in [200, 400, 600] {
+            ctx.spawn(
+                async move {
+                    warpui::r#async::Timer::after(std::time::Duration::from_millis(wait)).await
+                },
+                |_, _, ctx| ctx.notify(),
+            );
+        }
         ctx.spawn(
             async { warpui::r#async::Timer::after(std::time::Duration::from_millis(900)).await },
             |view, _, ctx| view.capture(ctx),
@@ -2061,9 +3817,19 @@ impl Preview {
                     let scene = SCENES[view.scene].1;
                     if let Scene::PullRequests(scene)=scene { let prs=view.prs.clone();ctx.update_view(&prs,|p,c|crate::pull_requests::preview::seed(p,scene,c)); }
                     if let Scene::Demo(scene) = scene { view.demo.prepare(scene, ctx); }
+                    if let Scene::ChatComposer { scene, dark } = scene { view.prepare_chat_composer(scene, dark, ctx); }
+                    if let Scene::Suggestion { state, dark, narrow } = scene { view.prepare_suggestion(state, dark, narrow, ctx); }
+                    if let Scene::PastSessions { dark } = scene { view.prepare_past_sessions(dark, ctx); }
                     if let Scene::WindowScreens { dark, screen } = scene { view.demo.prepare_window_screen(screen, dark, ctx); }
                     if let Scene::SearchPalette { dark, query } = scene { view.prepare_palette(dark, query, ctx); }
                     if let Scene::ThemedWindow { theme, screen } = scene { view.demo.prepare_themed_window(screen, theme, ctx); }
+                    if let Scene::ChatTab { state, dark } = scene { view.prepare_chat_tab(state, dark, ctx); }
+                    if let Scene::LineComment { state, dark } = scene { view.prepare_line_comment(state, dark, ctx); }
+                    if let Scene::ChangesRepositories { state, dark } = scene { view.prepare_changes_repositories(state, dark, ctx); }
+                    if let Scene::AgentSetup { state, dark } = scene { view.prepare_agent_setup(state, dark, ctx); }
+                    if let Scene::Tour { step, dark } = scene { view.prepare_tour(step, dark, ctx); }
+                    if let Scene::ChatList { state, dark } = scene { view.prepare_chat_list(state, dark, ctx); }
+                    if let Scene::Lang { surface, locale, dark } = scene { view.prepare_lang(surface, locale, dark, ctx); }
                     if let Scene::Tasks { dark, board, tracker } = scene {
                         let tasks = view.tasks.clone();
                         ctx.update_view(&tasks, |page, page_ctx| {
@@ -2087,10 +3853,12 @@ impl Preview {
                                 page.set_theme(Theme::default(), page_ctx);
                                 sample_teams(page);
                                 page.model_task = Some("t2".into());
-                                page.model_tab = crate::teams::models::ModelTab::Agent(PromptAgent::Claude);
-                                page.model_query = "opus".into();
+                                crate::workspace::remember_installed_agents(
+                                    &[PromptAgent::Claude, PromptAgent::Codex, PromptAgent::OpenCode, PromptAgent::Gemini].into(),
+                                );
                                 let editor = page.model_editor.clone();
-                                page_ctx.update_view(&editor, |editor, ctx| editor.set_text("opus", ctx));
+                                page_ctx.update_view(&editor, |editor, ctx| editor.set_text("o", ctx));
+                                page.model_tab = crate::teams::models::ModelTab::Agent(PromptAgent::Claude);
                             }
                             Scene::TeamsMessage | Scene::TeamsScrolled => {
                                 page.set_theme(Theme::default(),page_ctx);
@@ -2551,10 +4319,32 @@ impl View for Preview {
             | Scene::Page { dark: false }
             | Scene::NewTabMenu { dark: false }
             | Scene::DevBadge { dark: false }
+            | Scene::ChatMedia { dark: false, .. }
+            | Scene::PageBlock { dark: false }
             | Scene::PhoneCover { dark: false, .. }
             | Scene::Teams { dark: false }
             | Scene::AgentPicker { dark: false }
+            | Scene::Tour { dark: false, .. }
+            | Scene::AgentSetup { dark: false, .. }
             | Scene::AgentTranscript { dark: false, .. }
+            | Scene::Suggestion { dark: false, .. }
+            | Scene::TerminalTurns { dark: false, .. }
+            | Scene::ChatRows { dark: false, .. }
+            | Scene::Replies { dark: false }
+            | Scene::Cards { dark: false, .. }
+            | Scene::CardsLower { dark: false, .. }
+            | Scene::CardsTail { dark: false, .. }
+            | Scene::ChatTranscript { dark: false, .. }
+            | Scene::ChatComposer { dark: false, .. }
+            | Scene::FilePreview { dark: false, .. }
+            | Scene::PastSessions { dark: false }
+            | Scene::ChatTab { dark: false, .. }
+            | Scene::ChangesRepositories { dark: false, .. }
+            | Scene::LineComment { dark: false, .. }
+            | Scene::ChatList { dark: false, .. }
+            | Scene::Lang { dark: false, .. }
+            | Scene::StartScreen { dark: false, .. }
+            | Scene::Welcome { dark: false }
             | Scene::Demo(demo::DemoScene::MachinesLight)
             | Scene::Demo(demo::DemoScene::MachineSystemLight)
             | Scene::Demo(demo::DemoScene::SettingsAfter(SettingsSection::Mobile, "live_light")) => {
@@ -2707,6 +4497,18 @@ impl View for Preview {
                 let theme = if dark { Theme::dark() } else { Theme::light() };
                 crate::workspace::environment_panel_preview(self.ui, &theme, self.view_id)
             }
+            Scene::EnvironmentCard { state } => self.environment_card_preview(state),
+            Scene::Welcome { .. } => crate::setup::intro_slide::render_intro_slide(
+                &theme,
+                self.ui,
+                self.view_id,
+                self.hover("next"),
+            ),
+            Scene::StartScreen { narrow, .. } => self.start_screen_preview(&theme, narrow),
+            Scene::TeamWorkerBar { dark } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                crate::workspace::team_place::preview(&theme, self.ui)
+            }
             Scene::CoordinationSidebar { dark } => {
                 let theme = if dark { Theme::dark() } else { Theme::light() };
                 crate::workspace::panel_coordination_preview(self.ui, &theme, self.view_id)
@@ -2795,6 +4597,86 @@ impl View for Preview {
                 let theme = if dark { Theme::dark() } else { Theme::light() };
                 account_usage_preview(self.ui, &theme, ok)
             }
+            Scene::ChatComposer { scene, dark } => self.chat_composer_preview(scene, dark),
+            Scene::FilePreview { kind, dark } => self.file_preview_scene(kind, dark, (1100.0, 760.0)),
+            Scene::PastSessions { dark } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                let now = crate::chat::snooze::now();
+                let back = |when: crate::chat::snooze::When| {
+                    when.at(now).map(|at| at.timestamp_millis())
+                };
+                let secs = |ms: i64| ms / 1000;
+                let session = |provider: &str,
+                               id: String,
+                               title: &str,
+                               updated_at: i64,
+                               snoozed_until_ms: Option<i64>| {
+                    dragent_host::agent_history::PastSession {
+                        provider: provider.into(),
+                        id,
+                        title: title.into(),
+                        cwd: "/work/app".into(),
+                        updated_at,
+                        account: "system".into(),
+                        account_label: String::new(),
+                        files: Vec::new(),
+                        size: Some(2048),
+                        snoozed_until_ms,
+                    }
+                };
+                let sessions = vec![
+                    session(
+                        "claude",
+                        format!("chat:{}", uuid::Uuid::from_u128(41)),
+                        "Fix the sign-in loop",
+                        secs(now.timestamp_millis()) - 120,
+                        back(crate::chat::snooze::When::ThisEvening)
+                            .or_else(|| back(crate::chat::snooze::When::TomorrowMorning)),
+                    ),
+                    session(
+                        "codex",
+                        format!("chat:{}", uuid::Uuid::from_u128(42)),
+                        "Plan the release notes",
+                        secs(now.timestamp_millis()) - 3_600,
+                        back(crate::chat::snooze::When::NextWeek),
+                    ),
+                    session(
+                        "claude",
+                        format!("chat:{}", uuid::Uuid::from_u128(43)),
+                        "Tidy the tour steps",
+                        secs(now.timestamp_millis()) - 7_200,
+                        None,
+                    ),
+                    session("codex", "019c-terminal".into(), "Rename the fixtures", secs(now.timestamp_millis()) - 90_000, None),
+                ];
+                crate::workspace::past_sessions::past_sessions_overlay(
+                    crate::workspace::past_sessions::PastSessionsProps {
+                        sessions: &sessions,
+                        loading: false,
+                        theme: &theme,
+                        ui: self.ui,
+                        view_id: self.view_id,
+                        states: &self.hovers,
+                        scroll: &self.scroll,
+                        search_editor: &self.search,
+                        search: "",
+                        confirm: None,
+                        snoozing: None,
+                        busy: None,
+                        note: None,
+                        reclaimable: &[],
+                    },
+                )
+            }
+            Scene::ChatMedia { dark, scene } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                chat_media::preview(scene, &theme, self.ui)
+            }
+            Scene::SearchPage => search_page::preview(&Theme::dark(), self.ui),
+            Scene::PageBlock { dark } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                crate::chat::pages::element::preview_block(&theme, self.ui)
+            }
             Scene::EffortSlider { dark } => {
                 let theme = if dark { Theme::dark() } else { Theme::light() };
                 crate::terminal::view::effort_slider_preview(self.ui, &theme)
@@ -2817,11 +4699,36 @@ impl View for Preview {
                 let theme = if dark { Theme::dark() } else { Theme::light() };
                 crate::workspace::hover_card_preview(self.ui, &theme, self.view_id)
             }
+            Scene::LinkCards { dark } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                Container::new(crate::chat::link_cards::card::previews(&theme, self.ui, self.code))
+                    .with_background_color(theme.pane_surface())
+                    .with_padding_left(16.0)
+                    .with_padding_right(16.0)
+                    .with_padding_top(16.0)
+                    .with_padding_bottom(16.0)
+                    .finish()
+            }
             Scene::ProjectMenus { dark, kind } => {
                 let theme = if dark { Theme::dark() } else { Theme::light() };
                 crate::workspace::project_menus_preview(self.ui, &theme, self.view_id, kind)
             }
+            Scene::Suggestion { state, dark, narrow } => self.suggestion_preview(state, dark, narrow),
+            Scene::TerminalTurns { look, dark } => self.terminal_turns_preview(look, dark),
             Scene::AgentTranscript { narrow, dark } => self.agent_transcript_preview(narrow, dark),
+            Scene::ChatRows { state, dark } => self.chat_rows_preview(state, dark),
+            Scene::Replies { dark } => self.replies_preview(dark),
+            Scene::Cards { dark, narrow } => self.cards_preview(dark, narrow, 0),
+            Scene::CardsLower { dark, narrow } => self.cards_preview(dark, narrow, 1),
+            Scene::CardsTail { dark, narrow } => self.cards_preview(dark, narrow, 2),
+            Scene::ChatTranscript { dark, streamed } => {
+                chat_transcript::render(self.ui, self.code, dark, streamed)
+            }
+            Scene::ChatTab { state, dark } => self.chat_tab_preview(state, dark, app),
+            Scene::LineComment { state, dark } => self.line_comment_preview(state, dark, app),
+            Scene::ChangesRepositories { state, .. } => self.changes_repositories_preview(state),
+            Scene::ChatList { state, .. } => self.chat_list_preview(state, app),
+            Scene::Lang { surface, dark, .. } => self.lang_preview(surface, dark, app),
             Scene::ComputerAsk { .. } => crate::workspace::render_computer_preview(
                 &theme,
                 self.ui,
@@ -3065,6 +4972,7 @@ impl View for Preview {
                     false,
                     false,
                     None,
+                    None,
                 );
                 let mut stack =
                     Stack::new().with_child(warpui::elements::ChildView::new(&self.prs).finish());
@@ -3130,105 +5038,10 @@ impl View for Preview {
                 .with_padding_top(60.0)
                 .finish()
             }
+            Scene::AgentSetup { state, .. } => self.agent_setup_preview(state),
+            Scene::Tour { step, .. } => self.tour_preview(step, &theme, app),
             Scene::AgentPicker { .. } => {
-                use dragent_host::agent_accounts::Selection;
-                let installed: HashSet<PromptAgent> = [
-                    PromptAgent::Claude,
-                    PromptAgent::Codex,
-                    PromptAgent::Gemini,
-                    PromptAgent::OpenCode,
-                    PromptAgent::Copilot,
-                ]
-                .into();
-                let work = Selection::Profile(uuid::Uuid::from_u128(2));
-                let accounts = vec![
-                    crate::workspace::PickerAccount {
-                        label: "Personal".into(),
-                        short: "Personal".into(),
-                        selection: Selection::Profile(uuid::Uuid::from_u128(1)),
-                        accent: Some(theme.ansi_normal[2]),
-                    },
-                    crate::workspace::PickerAccount {
-                        label: "Work".into(),
-                        short: "Work".into(),
-                        selection: work.clone(),
-                        accent: Some(theme.ansi_normal[4]),
-                    },
-                    crate::workspace::PickerAccount {
-                        label: "System login".into(),
-                        short: "System".into(),
-                        selection: Selection::System,
-                        accent: None,
-                    },
-                ];
-                let models: Vec<(Option<String>, String)> = vec![
-                    (None, "Default".into()),
-                    (Some("opus".into()), "Opus 5.5".into()),
-                    (Some("sonnet".into()), "Sonnet 5.5".into()),
-                    (Some("fable".into()), "Fable 5.2".into()),
-                    (Some("haiku".into()), "Haiku 5.5".into()),
-                ];
-                let stops: Vec<String> = ["low", "medium", "high", "xhigh", "max"]
-                    .iter()
-                    .map(|s| s.to_string())
-                    .collect();
-                let strip_scroll = warpui::elements::ClippedScrollStateHandle::new();
-                let menu = crate::workspace::render_prompt_menu(
-                    self.view_id,
-                    &theme,
-                    self.ui,
-                    &self.hovers,
-                    &self.scroll,
-                    &strip_scroll,
-                    PromptMenu::Agent,
-                    PromptAgent::Claude,
-                    (false, &[], dragent_host::team::Cost::Balanced),
-                    &[],
-                    None,
-                    None,
-                    &installed,
-                    false,
-                    "This Mac",
-                    false,
-                    &[],
-                    &[],
-                    None,
-                    None,
-                    &[],
-                    &Default::default(),
-                    None,
-                    &self.search,
-                    "",
-                    &self.search,
-                    "",
-                    &self.search,
-                    &[],
-                    &[],
-                    false,
-                    None,
-                    false,
-                    &[],
-                    &accounts,
-                    &work,
-                    &models,
-                    Some("opus"),
-                    Some("high"),
-                    &stops,
-                    None,
-                    false,
-                    None,
-                    crate::workspace::CreationReposMenu {
-                        expanded: None,
-                        statuses: &Default::default(),
-                        pinned: &[],
-                        notice: None,
-                        member_bases: &Default::default(),
-                        member_branches: None,
-                        workspace_repos: &[],
-                        batch_excluded: &Default::default(),
-                        batch_busy: None,
-                    },
-                );
+                let menu = self.agent_menu(&theme);
                 Container::new(Align::new(menu).top_left().finish())
                     .with_padding_left(40.0)
                     .with_padding_top(40.0)
@@ -3290,6 +5103,8 @@ impl View for Preview {
                         None,
                         None,
                         &[],
+                        false,
+                        &Default::default(),
                         None,
                         false,
                         None,
@@ -3512,6 +5327,8 @@ impl View for Preview {
                     None,
                     None,
                     &[],
+                    false,
+                    &Default::default(),
                     None,
                     false,
                     None,
@@ -3573,7 +5390,7 @@ impl Preview {
         };
         let blocks = vec![
             make(1, Kind::UserQuery { text: "Fix the checkout redirect and verify the payment flow.".into(), author: None, attached_blocks: Vec::new(), attachments: Vec::new(), checkpoint: None }),
-            make(2, Kind::TurnGroup { expanded: true, started_at_ms: 0, duration_ms: Some(12400), status_note: None, children: vec![
+            make(2, Kind::TurnGroup { expanded: true, started_at_ms: 0, duration_ms: Some(12400), status_note: None, agent: None, children: vec![
                 make(3, Kind::AgentMessage { text: "I found the redirect happens before the payment result is saved. I’ll check the handler, then run the focused tests.".into(), is_streaming: false }),
                 tool(4, "Read File", "src/checkout/payment.ts", "Read 148 lines", false),
                 tool(13, "Search Files", "pattern=redirectAfterPayment", "src/checkout/payment.ts:42: redirectAfterPayment(order)", false),
@@ -3581,7 +5398,7 @@ impl Preview {
                 make(6, Kind::AgentMessage { text: "The payment is now saved before navigation. Both checkout tests pass.\n\n**Changed:** `src/checkout/payment.ts`\n\nThe failed-payment path still keeps the user on checkout.\n\n- `src/checkout/redirect.ts:12-30`: the old redirect helper is now unused.".into(), is_streaming: false }),
             ]}),
             make(8, Kind::UserQuery { text: "hello".into(), author: None, attached_blocks: Vec::new(), attachments: Vec::new(), checkpoint: None }),
-            make(9, Kind::TurnGroup { expanded: true, started_at_ms: 0, duration_ms: Some(6000), status_note: None, children: vec![
+            make(9, Kind::TurnGroup { expanded: true, started_at_ms: 0, duration_ms: Some(6000), status_note: None, agent: Some("claude".into()), children: vec![
                 make(10, Kind::AgentMessage { text: "Hello! How can I help?".into(), is_streaming: false }),
             ]}),
             make(11, Kind::Empty),
@@ -3609,6 +5426,7 @@ impl Preview {
             block_filter_match_index: 0,
             block_divider_enabled: true,
             copied_key: None,
+            fixing: None,
         };
         // Laid out as `render_agent_transcript` lays out the real conversation.
         use crate::terminal::render::agent_transcript::{renders_nothing, MESSAGE_GAP};
@@ -3866,6 +5684,7 @@ fn provider_sign_in_preview(
             command: String::new(),
             baseline: None,
             close_when_connected: false,
+            chat: (state == SignInPreview::Interactive).then(uuid::Uuid::nil),
         },
         attempt,
         output: String::new(),

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { useLingui } from "@lingui/react";
 import { router } from "expo-router";
 import { AgentMark, AppText, Button, ConfirmationPanel, Control, EmptyState, Icon, LoadingState, SearchField } from "../../components";
 import { getAgentLabel, normalizeAgentKind } from "../../components/agentArtwork";
@@ -27,6 +28,9 @@ export function agentName(provider: string): string {
  */
 export function MachinePastSessionsScreen({ deviceId, folder, title }: { deviceId: string; folder: string; title: string }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const { gutter } = useResponsiveLayout();
   const machine = useMachine();
   const rpc = machine.rpc;
@@ -46,11 +50,11 @@ export function MachinePastSessionsScreen({ deviceId, folder, title }: { deviceI
       setSessions(await listPastSessions(rpc, folder));
       setError(null);
     } catch {
-      setError("The conversations couldn't be read. Check the desktop is online, then pull to refresh.");
+      setError(i18n._({ id: "machines.past-sessions.load-error", message: "The conversations couldn't be read. Check the desktop is online, then pull to refresh." }));
     } finally {
       setLoading(false);
     }
-  }, [rpc, folder]);
+  }, [rpc, folder, i18n]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -75,10 +79,10 @@ export function MachinePastSessionsScreen({ deviceId, folder, title }: { deviceI
       const result = await continuePastSession(rpc, folder, session);
       if (result.started) {
         close();
-        setNote(`“${session.title}” is continuing in a new tab on the desktop.`);
-      } else setError(result.reason ?? "The desktop didn't continue it.");
+        setNote(t("machines.past-sessions.continuing", "“{title}” is continuing in a new tab on the desktop.", { title: session.title }));
+      } else setError(result.reason ?? t("machines.past-sessions.not-continued", "The desktop didn't continue it."));
     } catch {
-      setError("The desktop didn't answer. Check it's online, then try again.");
+      setError(t("machines.common.no-answer-error", "The desktop didn't answer. Check it's online, then try again."));
     } finally {
       setBusy(null);
     }
@@ -98,13 +102,13 @@ export function MachinePastSessionsScreen({ deviceId, folder, title }: { deviceI
       close();
       setNote(
         result.freed > 0
-          ? `Deleted. ${bytesLabel(result.freed)} freed.`
+          ? t("machines.past-sessions.deleted-freed", "Deleted. {size} freed.", { size: bytesLabel(result.freed) })
           : result.reusable > 0
-            ? `Deleted. ${bytesLabel(result.reusable)} is free inside ${agentName(session.provider)}'s database; Free up space on the desktop gives it back to your disk.`
-            : "Deleted.",
+            ? t("machines.past-sessions.deleted-reusable", "Deleted. {size} is free inside {agent}'s database; Free up space on the desktop gives it back to your disk.", { size: bytesLabel(result.reusable), agent: agentName(session.provider) })
+            : t("machines.past-sessions.deleted", "Deleted."),
       );
     } catch {
-      setError("The desktop didn't answer. Check it's online, then try again.");
+      setError(t("machines.common.no-answer-error", "The desktop didn't answer. Check it's online, then try again."));
     } finally {
       setBusy(null);
     }
@@ -113,22 +117,22 @@ export function MachinePastSessionsScreen({ deviceId, folder, title }: { deviceI
   const now = Date.now();
   return (
     <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
-      <MachineHeader title="Past sessions" subtitle={title} onBack={leave} backLabel="Back" online={machine.catalog.status === "live" ? machine.catalog.machine.online : null} />
+      <MachineHeader title={t("machines.past-sessions.title", "Past sessions")} subtitle={title} onBack={leave} backLabel={t("machines.common.back", "Back")} online={machine.catalog.status === "live" ? machine.catalog.machine.online : null} />
       {sessions === null && loading ? (
-        <LoadingState label="Reading earlier conversations on your desktop…" />
+        <LoadingState label={t("machines.past-sessions.loading", "Reading earlier conversations on your desktop…")} />
       ) : (
         <ScrollView
           contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}
           keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} />}
         >
-          <SearchField label="Search past sessions" value={query} onChangeText={setQuery} placeholder="Search title, agent or account…" />
+          <SearchField label={t("machines.past-sessions.search-label", "Search past sessions")} value={query} onChangeText={setQuery} placeholder={t("machines.past-sessions.search-placeholder", "Search title, agent or account…")} />
           <Feedback message={error} />
           {note ? <AppText variant="caption" tone="textMuted">{note}</AppText> : null}
           {sessions !== null && groups.length === 0 ? (
             <EmptyState
-              title={query ? "No matching sessions" : "No earlier conversations"}
-              message={query ? "Try other words." : "Agents haven't been run in this folder yet, or their history isn't one the desktop reads."}
+              title={query ? t("machines.past-sessions.no-matching", "No matching sessions") : t("machines.past-sessions.empty", "No earlier conversations")}
+              message={query ? t("machines.past-sessions.no-matching-message", "Try other words.") : t("machines.past-sessions.empty-message", "Agents haven't been run in this folder yet, or their history isn't one the desktop reads.")}
             />
           ) : null}
           {groups.map((group) => (
@@ -144,7 +148,7 @@ export function MachinePastSessionsScreen({ deviceId, folder, title }: { deviceI
                   >
                     <Control
                       accessibilityRole="button"
-                      accessibilityLabel={`${session.title}, ${detail}`}
+                      accessibilityLabel={t("machines.past-sessions.session-accessibility", "{title}, {detail}", { title: session.title, detail })}
                       accessibilityState={{ expanded: selected }}
                       onPress={() => {
                         setOpen(selected ? null : session);
@@ -163,16 +167,16 @@ export function MachinePastSessionsScreen({ deviceId, folder, title }: { deviceI
                     {selected ? (
                       confirming ? (
                         <ConfirmationPanel
-                          title={`Delete “${session.title}”?`}
-                          message={`${session.size ? `Frees ${bytesLabel(session.size)}. ` : ""}It can't be undone or continued again.`}
-                          actionLabel={busy === "delete" ? "Deleting…" : "Delete"}
+                          title={t("machines.past-sessions.delete-title", "Delete “{title}”?", { title: session.title })}
+                          message={t("machines.past-sessions.delete-message", "{frees}It can't be undone or continued again.", { frees: session.size ? t("machines.past-sessions.delete-frees", "Frees {size}. ", { size: bytesLabel(session.size) }) : "" })}
+                          actionLabel={busy === "delete" ? t("machines.past-sessions.deleting", "Deleting…") : t("machines.common.delete", "Delete")}
                           onCancel={() => setConfirming(false)}
                           onConfirm={() => void remove(session)}
                         />
                       ) : (
                         <View style={styles.actions}>
-                          <Button label="Delete" size="sm" variant="ghost" disabled={busy !== null} onPress={() => setConfirming(true)} />
-                          <Button label="Continue on the desktop" size="sm" loading={busy === "continue"} disabled={busy !== null} onPress={() => void resume(session)} />
+                          <Button label={t("machines.common.delete", "Delete")} size="sm" variant="ghost" disabled={busy !== null} onPress={() => setConfirming(true)} />
+                          <Button label={t("machines.past-sessions.continue", "Continue on the desktop")} size="sm" loading={busy === "continue"} disabled={busy !== null} onPress={() => void resume(session)} />
                         </View>
                       )
                     ) : null}

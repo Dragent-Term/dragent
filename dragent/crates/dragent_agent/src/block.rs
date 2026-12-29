@@ -373,6 +373,9 @@ pub enum AgentBlockKind {
         /// keeps claiming "Working…".
         #[serde(default)]
         status_note: Option<String>,
+        /// The agent that did the work, by CLI name. `None`: Dragent's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
     },
 }
 

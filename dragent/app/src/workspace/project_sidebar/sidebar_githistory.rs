@@ -59,10 +59,14 @@ use web_time::Instant;
 use super::sidebar_explorer::buffer_search_tooltip;
 pub(crate) use super::sidebar_githistory_fetch::*;
 use super::sidebar_gitstatus::{
-    git_changes_sticky_group, render_git_file_row, render_git_group_header, render_git_history,
-    render_git_sticky_group_header,
+    git_changes_sticky_group, render_git_history, render_git_sticky_group_header,
 };
 use super::sidebar_panels::{panel_section, section_title_inline, with_alpha};
+use super::sidebar_repositories::{
+    discard_armed, render_changes_summary, render_no_files_match, render_repository_list,
+    render_working_tree_clean, ChangeGroupRows, ChangeGroups, RepositoryListProps,
+    RepositorySections,
+};
 use super::view::{
     GitCommitAvatar, GitHistoryEntry, GitHistoryState, GitLabAvatarAsset, GitPanelMode,
     ProjectSidebarView, SidebarAction,
@@ -136,7 +140,7 @@ pub(crate) fn render_sidebar_tab_row(
     const CHIP_WIDTH: f32 = crate::workspace::ide_chrome::IdeMetrics::TAB_WIDTH;
     let describe = |tab: super::SidebarTab| -> (
         &'static str,
-        &'static str,
+        String,
         AppIcon,
         super::SidebarTab,
         Option<u32>,
@@ -300,7 +304,7 @@ pub(crate) fn render_sidebar_tab_row(
             };
             ConstrainedBox::new(chip.finish())
                 .with_width(CHIP_WIDTH)
-                .with_height(IdeMetrics::TAB_CHIP_HEIGHT.min(height))
+                .with_height(IdeMetrics::TAB_CHIP_HEIGHT.min(height - 2.0 * IdeMetrics::TAB_CHIP_INSET_Y))
                 .finish()
         })
         .with_cursor(Cursor::PointingHand)
@@ -381,6 +385,7 @@ pub(crate) fn render_git_panel_view(
     show_diff_stats: bool,
     staged_collapsed: bool,
     changes_collapsed: bool,
+    repository_sections: &RepositorySections,
     history: &GitHistoryState,
     commit_generating: bool,
     _commit_generation_error: Option<&str>,
@@ -389,21 +394,23 @@ pub(crate) fn render_git_panel_view(
     theme: &Theme,
     app: &AppContext,
 ) -> Box<dyn Element> {
-    let Some((status, operation, operation_error)) = state.git_model.as_ref().and_then(|model| {
-        model.read(app, |m, _| {
-            m.status
-                .clone()
-                .map(|status| (status, m.operation, m.operation_error.clone()))
-        })
-    }) else {
+    // Several repositories: the list has one section for each, and the commit
+    // box works on the active one, `state.git_model`.
+    let stacked = !state.repositories.is_empty();
+    let model = state.git_model.as_ref().map(|model| model.as_ref(app));
+    let unread = crate::console::git_status::GitStatus::default();
+    let Some(status) = model
+        .and_then(|model| model.status.as_ref())
+        .or(stacked.then_some(&unread))
+    else {
         return panel_section(
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                 .with_spacing(6.0)
-                .with_child(section_title_inline("Changes", ui, theme))
+                .with_child(section_title_inline(&crate::i18n::translate("workspace.project_sidebar.tab-changes", "Changes"), ui, theme))
                 .with_child(
                     Text::new(
-                        "No Git repository detected in this workspace.".to_string(),
+                        crate::i18n::translate("workspace.project_sidebar.sidebar_githistory.no-git-repository-detected-in-this-workspace", "No Git repository detected in this workspace.").to_string(),
                         ui,
                         crate::theme::text_size(META_SIZE),
                     )
@@ -414,84 +421,24 @@ pub(crate) fn render_git_panel_view(
             None,
         );
     };
+    let operation = model.map(|model| model.operation).unwrap_or_default();
     let terminal_id = state.terminal_view_id;
     // Two-click discard arms without a terminal: armed if the stored key is
     // fresh (6s). Expired arms render unarmed; the next click re-arms.
-    let armed_fresh = |key: &str| {
-        state
-            .armed_discard
-            .as_ref()
-            .is_some_and(|(armed_key, armed_at)| {
-                armed_key == key && armed_at.elapsed() < std::time::Duration::from_secs(6)
-            })
-    };
+    let armed_fresh = |key: &str| discard_armed(state, key);
 
-    let staged_entries: Vec<&crate::console::git_status::GitStatusEntry> = status
-        .entries
-        .iter()
-        .filter(|e| e.index != ' ' && e.index != '?')
-        .collect();
-    let change_entries: Vec<&crate::console::git_status::GitStatusEntry> =
-        status.entries.iter().filter(|e| e.work != ' ').collect();
-    let has_staged = !staged_entries.is_empty();
-    let has_changes = !change_entries.is_empty();
+    // Path-substring filter. The unfiltered flags keep driving commit
+    // enablement and the clean-tree empty state; only rows and header
+    // counts use the filtered views.
+    let filter = git_filter_text.trim().to_lowercase();
+    let groups = ChangeGroups::new(status, &filter);
+    let has_staged = groups.has_staged;
+    let has_changes = groups.has_changes;
     let total_added = status.added;
     let total_deleted = status.deleted;
-    // Path-substring filter. Unfiltered flags
-    // above keep driving commit enablement and the clean-tree empty state;
-    // only rows and header counts below use the filtered views.
-    let filter = git_filter_text.trim().to_lowercase();
-    let matches_filter =
-        |rel_path: &str| filter.is_empty() || rel_path.to_lowercase().contains(&filter);
-    // Source-control view mode + group order from Version Control.
-    // List keeps status grouping; Tree sorts by path. Group order selects the sort key.
-    fn sort_entries<'a>(
-        mut list: Vec<&'a crate::console::git_status::GitStatusEntry>,
-    ) -> Vec<&'a crate::console::git_status::GitStatusEntry> {
-        match crate::settings::git_consumers::sc_group_order() {
-            crate::settings::ScGroupOrder::Path => {
-                list.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
-            }
-            crate::settings::ScGroupOrder::FileType => {
-                list.sort_by(|a, b| {
-                    let ext = |p: &str| p.rsplit('.').next().unwrap_or("").to_lowercase();
-                    ext(&a.rel_path)
-                        .cmp(&ext(&b.rel_path))
-                        .then_with(|| a.rel_path.cmp(&b.rel_path))
-                });
-            }
-            crate::settings::ScGroupOrder::Status => {
-                if matches!(
-                    crate::settings::git_consumers::sc_view_mode(),
-                    crate::settings::ScViewMode::Tree
-                ) {
-                    list.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
-                } else {
-                    list.sort_by(|a, b| {
-                        (a.index, a.work, &a.rel_path).cmp(&(b.index, b.work, &b.rel_path))
-                    });
-                }
-            }
-        }
-        list
-    }
-    let staged_visible: Vec<_> = sort_entries(
-        staged_entries
-            .iter()
-            .copied()
-            .filter(|entry| matches_filter(&entry.rel_path))
-            .collect(),
-    );
-    let changes_visible: Vec<_> = sort_entries(
-        change_entries
-            .iter()
-            .copied()
-            .filter(|entry| matches_filter(&entry.rel_path))
-            .collect(),
-    );
     // Standard panel modes: history is a sibling of the live changes list,
     // not a branch-menu side effect or a separate application surface.
-    let mode_tab = |key: &str, label: &'static str, mode: GitPanelMode, active: bool| {
+    let mode_tab = |key: &str, label: String, mode: GitPanelMode, active: bool| {
         let mouse = mouse_states
             .borrow_mut()
             .entry(key.to_string())
@@ -514,7 +461,7 @@ pub(crate) fn render_git_panel_view(
                                     .with_child(
                                         Container::new(
                                             Text::new(
-                                                label.to_string(),
+                                                label.clone(),
                                                 ui,
                                                 crate::theme::type_scale::body(),
                                             )
@@ -581,7 +528,7 @@ pub(crate) fn render_git_panel_view(
                     1.0,
                     mode_tab(
                         "git_mode_changes",
-                        "Changes",
+                        crate::i18n::translate("workspace.project_sidebar.mode-changes", "Changes"),
                         GitPanelMode::Changes,
                         panel_mode == GitPanelMode::Changes,
                     ),
@@ -593,7 +540,7 @@ pub(crate) fn render_git_panel_view(
                     1.0,
                     mode_tab(
                         "git_mode_history",
-                        "History",
+                        crate::i18n::translate("workspace.project_sidebar.mode-history", "History"),
                         GitPanelMode::History,
                         panel_mode == GitPanelMode::History,
                     ),
@@ -607,6 +554,7 @@ pub(crate) fn render_git_panel_view(
         crate::theme::PANEL_HEADER_HEIGHT,
     );
 
+    let open_repo = state.cwd.clone();
     let diff_mouse = mouse_states
         .borrow_mut()
         .entry("git_view_aggregate_diff".to_string())
@@ -626,7 +574,7 @@ pub(crate) fn render_git_panel_view(
                 crate::theme::scaled(12.0),
             ))
             .with_child(
-                Text::new("View".to_string(), ui, crate::theme::type_scale::small())
+                Text::new(crate::i18n::translate("workspace.project_sidebar.sidebar_githistory.view", "View").to_string(), ui, crate::theme::type_scale::small())
                     .with_color(if state.is_hovered() {
                         theme.main_text()
                     } else {
@@ -673,7 +621,10 @@ pub(crate) fn render_git_panel_view(
     })
     .with_cursor(Cursor::PointingHand)
     .on_click(move |ctx, _app, _pos| {
-        ctx.dispatch_typed_action_for(workspace_view_id, WorkspaceAction::OpenGitWorktreeDiff);
+        ctx.dispatch_typed_action_for(workspace_view_id, WorkspaceAction::OpenGitWorktreeDiff {
+                repo: open_repo.clone(),
+            },
+        );
     })
     .finish();
 
@@ -704,7 +655,7 @@ pub(crate) fn render_git_panel_view(
             crate::theme::scaled(5.0),
         )))
         .finish();
-        buffer_search_tooltip(button, state.is_hovered(), "Search files", theme, ui)
+        buffer_search_tooltip(button, state.is_hovered(), &crate::i18n::translate("workspace.project_sidebar.search-files", "Search files"), theme, ui)
     })
     .with_cursor(Cursor::PointingHand)
     .on_click(move |ctx, _app, _pos| {
@@ -716,7 +667,17 @@ pub(crate) fn render_git_panel_view(
         Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_child(Expanded::new(1.0, diff_button).finish())
+            .with_child(
+                Expanded::new(
+                    1.0,
+                    if stacked {
+                        render_changes_summary(state, show_diff_stats, ui, mono, theme, app)
+                    } else {
+                        diff_button
+                    },
+                )
+                .finish(),
+            )
             .with_child(search_button)
             .finish(),
     )
@@ -740,7 +701,7 @@ pub(crate) fn render_git_panel_view(
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_child(
                         Text::new(
-                            "Show Diff Statistics".to_string(),
+                            crate::i18n::translate("workspace.project_sidebar.sidebar_githistory.show-diff-statistics", "Show Diff Statistics").to_string(),
                             ui,
                             crate::theme::type_scale::small(),
                         )
@@ -806,118 +767,91 @@ pub(crate) fn render_git_panel_view(
     let repo_header = repo_header_stack.finish();
 
     // ── Changes list (SCROLL OWNER) ───────────────────────────────────
-    let sticky_group = git_changes_sticky_group(
-        changes_scroll.scroll_start().as_f32(),
-        staged_visible.len(),
-        staged_collapsed,
-        changes_visible.len(),
-        changes_collapsed,
-    );
-    let mut list = Flex::column()
-        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_main_axis_size(MainAxisSize::Min);
-    if has_staged {
-        list = list.with_child(render_git_group_header(
-            "Staged",
-            staged_visible.len(),
-            theme,
-            ui,
+    let scroll_top = changes_scroll.scroll_start().as_f32();
+    let (scroll_content, pinned_header) = if !stacked {
+        let mut list = ChangeGroupRows {
+            groups: &groups,
+            diff_files: &status.diff_files,
+            git_root: state.cwd.as_deref(),
+            stacked: false,
+            staged_folded: staged_collapsed,
+            changes_folded: changes_collapsed,
+            armed: &armed_fresh,
             mouse_states,
+            show_diff_stats,
             terminal_id,
             view_id,
             workspace_view_id,
-            true,
+            ui,
+            mono,
+            theme,
+        }
+        .add_to(
+            Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_main_axis_size(MainAxisSize::Min),
+        );
+        if !filter.is_empty() && groups.staged.is_empty() && groups.changes.is_empty() {
+            list = list.with_child(render_no_files_match(&filter, ui, theme));
+        }
+        if !has_staged && !has_changes {
+            list = list.with_child(render_working_tree_clean(ui, theme));
+        }
+        let pinned = git_changes_sticky_group(
+            scroll_top,
+            groups.staged.len(),
             staged_collapsed,
-            armed_fresh("all:staged"),
-        ));
-        if !staged_collapsed {
-            for entry in &staged_visible {
-                let arm_key = format!("file:{}", entry.rel_path);
-                list = list.with_child(render_git_file_row(
-                    entry,
-                    true,
-                    &status.diff_files,
-                    state.cwd.as_deref(),
-                    terminal_id,
-                    workspace_view_id,
-                    mouse_states,
-                    show_diff_stats,
-                    armed_fresh(&arm_key),
-                    ui,
-                    mono,
-                    theme,
-                ));
-            }
-        }
-    }
-    if has_changes {
-        list = list.with_child(render_git_group_header(
-            "Unstaged",
-            changes_visible.len(),
-            theme,
-            ui,
-            mouse_states,
-            terminal_id,
-            view_id,
-            workspace_view_id,
-            false,
+            groups.changes.len(),
             changes_collapsed,
-            armed_fresh("all:unstaged"),
-        ));
-        if !changes_collapsed {
-            for entry in &changes_visible {
-                let arm_key = format!("file:{}", entry.rel_path);
-                list = list.with_child(render_git_file_row(
-                    entry,
-                    false,
-                    &status.diff_files,
-                    state.cwd.as_deref(),
-                    terminal_id,
-                    workspace_view_id,
-                    mouse_states,
-                    show_diff_stats,
-                    armed_fresh(&arm_key),
-                    ui,
-                    mono,
-                    theme,
-                ));
-            }
-        }
-    }
-    if !filter.is_empty() && staged_visible.is_empty() && changes_visible.is_empty() {
-        list = list.with_child(
-            Container::new(
-                Text::new(
-                    format!("No files match “{filter}”"),
-                    ui,
-                    crate::theme::text_size(META_SIZE),
+        )
+        .map(|staged| {
+            let (title, count, collapsed) = if staged {
+                (
+                    crate::i18n::translate("workspace.project_sidebar.staged", "Staged"),
+                    groups.staged.len(),
+                    staged_collapsed,
                 )
-                .with_color(theme.sub_text())
-                .finish(),
-            )
-            .with_padding_left(12.0)
-            .with_padding_top(10.0)
-            .with_padding_bottom(10.0)
-            .finish(),
-        );
-    }
-    if !has_staged && !has_changes {
-        list = list.with_child(
-            Container::new(
-                Text::new(
-                    "Working tree clean".to_string(),
-                    ui,
-                    crate::theme::text_size(META_SIZE),
+            } else {
+                (
+                    crate::i18n::translate("workspace.project_sidebar.unstaged", "Unstaged"),
+                    groups.changes.len(),
+                    changes_collapsed,
                 )
-                .with_color(theme.sub_text())
-                .finish(),
+            };
+            render_git_sticky_group_header(
+                &title,
+                count,
+                theme,
+                ui,
+                mouse_states,
+                terminal_id,
+                view_id,
+                workspace_view_id,
+                staged,
+                collapsed,
+                armed_fresh(if staged { "all:staged" } else { "all:unstaged" }),
             )
-            .with_padding_left(12.0)
-            .with_padding_top(10.0)
-            .with_padding_bottom(10.0)
-            .finish(),
-        );
-    }
+        });
+        (list.finish(), pinned)
+    } else if panel_mode == GitPanelMode::Changes {
+        render_repository_list(
+            &RepositoryListProps {
+                state,
+                sections: repository_sections,
+                filter: &filter,
+                scroll_top,
+                show_diff_stats,
+                view_id,
+                workspace_view_id,
+                ui,
+                mono,
+                theme,
+            },
+            app,
+        )
+    } else {
+        (Empty::new().finish(), None)
+    };
 
     // ── Commit composer (FIXED) ───────────────────────────────────────
     let commit_message =
@@ -934,14 +868,14 @@ pub(crate) fn render_git_panel_view(
     let can_commit_and_push = !composer_busy
         && ((has_staged && !commit_message.is_empty()) || (!has_staged && effective_ahead > 0));
     let commit_label = if operation == crate::git_status::GitOperation::Committing {
-        "Committing…"
+        crate::i18n::translate("workspace.project_sidebar.committing", "Committing…")
     } else {
-        "Commit"
+        crate::i18n::translate("workspace.project_sidebar.commit", "Commit")
     };
     let push_label = if operation == crate::git_status::GitOperation::Pushing {
-        "Commit & Push…"
+        crate::i18n::translate("workspace.project_sidebar.commit-push", "Commit & Push…")
     } else {
-        "Commit & Push"
+        crate::i18n::translate("workspace.project_sidebar.commit-push-label", "Commit & Push")
     };
 
     let commit_mouse = mouse_states
@@ -1075,6 +1009,15 @@ pub(crate) fn render_git_panel_view(
     let can_generate = (has_staged || has_changes)
         && !composer_busy
         && crate::settings::git_consumers::commit_ai_enabled();
+    let writer = crate::git_status::commit_message::writer_in(state.cwd.as_deref());
+    let written_by = match writer {
+        Some(agent) => crate::i18n::translate_fmt(
+            "workspace.project_sidebar.written-by",
+            "{agent} writes the message from all changes",
+            &[("agent", agent.label())],
+        ),
+        None => crate::i18n::translate("workspace.project_sidebar.generate-from-changes", "Generate from all Git changes"),
+    };
     let generate_btn = Hoverable::new(generate_mouse, move |state| {
         let tint = if commit_generating {
             theme.accent
@@ -1091,15 +1034,22 @@ pub(crate) fn render_git_panel_view(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(5.0)
-                .with_child(render_icon(AppIcon::Agent, tint, 12.0))
+                .with_child(match writer {
+                    Some(agent) => crate::workspace::prompt_agent_image(
+                        agent,
+                        theme,
+                        13.0,
+                        if can_generate || commit_generating { 1.0 } else { 0.45 },
+                    ),
+                    None => render_icon(AppIcon::Agent, tint, 12.0),
+                })
                 .with_child(
                     Text::new(
                         if commit_generating {
-                            "Generating…"
+                            crate::i18n::translate("workspace.project_sidebar.generating", "Generating…").to_string()
                         } else {
-                            "AI"
-                        }
-                        .to_string(),
+                            crate::i18n::translate(crate::terminal::ids::GIT_GENERATE, "Generate")
+                        },
                         ui,
                         crate::theme::type_scale::caption(),
                     )
@@ -1123,7 +1073,7 @@ pub(crate) fn render_git_panel_view(
         buffer_search_tooltip(
             button,
             state.is_hovered(),
-            "Generate from all Git changes",
+            &written_by,
             theme,
             ui,
         )
@@ -1143,6 +1093,29 @@ pub(crate) fn render_git_panel_view(
     })
     .finish();
 
+    // Which repository the box commits to, when there are several.
+    let committed_to: Box<dyn Element> = match state
+        .repositories
+        .iter()
+        .find(|repository| state.cwd.as_ref() == Some(&repository.root))
+    {
+        Some(repository) => Container::new(
+            Text::new(
+                repository.name.clone(),
+                ui,
+                crate::theme::text_size(META_SIZE),
+            )
+            .with_clip(ClipConfig::ellipsis())
+            .with_color(theme.main_text())
+            .with_style(Properties::default().weight(Weight::Medium))
+            .soft_wrap(false)
+            .finish(),
+        )
+        .with_padding_left(crate::theme::scaled(6.0))
+        .with_padding_right(crate::theme::scaled(6.0))
+        .finish(),
+        None => Empty::new().finish(),
+    };
     let mut composer_content = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(6.0)
@@ -1151,14 +1124,14 @@ pub(crate) fn render_git_panel_view(
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_child(
                     Text::new(
-                        "Commit message".to_string(),
+                        crate::i18n::translate("workspace.project_sidebar.sidebar_githistory.commit-message", "Commit message").to_string(),
                         ui,
                         crate::theme::text_size(META_SIZE),
                     )
                     .with_color(theme.sub_text())
                     .finish(),
                 )
-                .with_child(Box::new(Expanded::new(1.0, Empty::new().finish())))
+                .with_child(Box::new(Expanded::new(1.0, committed_to)))
                 .with_child(generate_btn)
                 .finish(),
         )
@@ -1173,24 +1146,24 @@ pub(crate) fn render_git_panel_view(
         );
     if operation_busy {
         let message = match operation {
-            crate::git_status::GitOperation::Committing => "Committing staged changes…",
-            crate::git_status::GitOperation::Pushing => "Committing and pushing to origin…",
-            crate::git_status::GitOperation::Pulling => "Pulling from origin…",
-            crate::git_status::GitOperation::Idle => "",
+            crate::git_status::GitOperation::Committing => crate::i18n::translate("workspace.project_sidebar.committing-staged", "Committing staged changes…"),
+            crate::git_status::GitOperation::Pushing => crate::i18n::translate("workspace.project_sidebar.committing-and-pushing", "Committing and pushing to origin…"),
+            crate::git_status::GitOperation::Pulling => crate::i18n::translate("workspace.project_sidebar.pulling-from-origin", "Pulling from origin…"),
+            crate::git_status::GitOperation::Idle => String::new(),
         };
         composer_content = composer_content.with_child(
             Text::new(message.to_string(), ui, crate::theme::type_scale::caption())
-                .with_color(theme.accent)
+                .with_color(theme.accent_ink())
                 .finish(),
         );
     } else if commit_generating {
         composer_content = composer_content.with_child(
             Text::new(
-                "Reading the complete change set and drafting a message…".to_string(),
+                crate::i18n::translate("workspace.project_sidebar.sidebar_githistory.reading-the-complete-change-set-and-drafting-a-m", "Reading the complete change set and drafting a message…").to_string(),
                 ui,
                 crate::theme::type_scale::caption(),
             )
-            .with_color(theme.accent)
+            .with_color(theme.accent_ink())
             .finish(),
         );
     }
@@ -1206,7 +1179,6 @@ pub(crate) fn render_git_panel_view(
     // Keep the scroll gutter inside the file rows. The list itself must remain
     // full-width so row hover surfaces and section borders reach the scrollbar
     // edge rather than stopping at the content inset.
-    let scroll_content = list.finish();
     let changes_scrollable = ClippedScrollable::vertical(
         changes_scroll,
         scroll_content,
@@ -1217,29 +1189,11 @@ pub(crate) fn render_git_panel_view(
     )
     .with_overlayed_scrollbar()
     .finish();
-    let changes_surface: Box<dyn Element> = if let Some(staged) = sticky_group {
-        let (title, count, collapsed) = if staged {
-            ("Staged", staged_visible.len(), staged_collapsed)
-        } else {
-            ("Unstaged", changes_visible.len(), changes_collapsed)
-        };
-        let sticky_header = render_git_sticky_group_header(
-            title,
-            count,
-            theme,
-            ui,
-            mouse_states,
-            terminal_id,
-            view_id,
-            workspace_view_id,
-            staged,
-            collapsed,
-            armed_fresh(if staged { "all:staged" } else { "all:unstaged" }),
-        );
+    let changes_surface: Box<dyn Element> = if let Some(pinned_header) = pinned_header {
         Stack::new()
             .with_child(changes_scrollable)
             .with_positioned_child(
-                sticky_header,
+                pinned_header,
                 OffsetPositioning::offset_from_parent(
                     vec2f(0.0, 0.0),
                     ParentOffsetBounds::ParentBySize,
@@ -1254,6 +1208,7 @@ pub(crate) fn render_git_panel_view(
     let changes_body = Expanded::new(1.0, changes_surface).finish();
     let history_body = render_git_history(
         history,
+        state.cwd.as_deref(),
         history_scroll,
         workspace_view_id,
         mouse_states,
@@ -1333,7 +1288,7 @@ pub(crate) fn render_git_panel_view(
                             .with_child(render_icon(AppIcon::GitBranch, theme.sub_text(), 12.0))
                             .with_child(
                                 Text::new(
-                                    "Worktrees".to_string(),
+                                    crate::i18n::translate("workspace.project_sidebar.sidebar_githistory.worktrees", "Worktrees").to_string(),
                                     ui,
                                     crate::theme::type_scale::caption(),
                                 )
@@ -1353,11 +1308,11 @@ pub(crate) fn render_git_panel_view(
                 panel = panel.with_child(
                     Container::new(
                         Text::new(
-                            "Open in multi-diff editor".to_string(),
+                            crate::i18n::translate("workspace.project_sidebar.sidebar_githistory.open-in-multi-diff-editor", "Open in multi-diff editor").to_string(),
                             ui,
                             crate::theme::type_scale::caption(),
                         )
-                        .with_color(theme.accent)
+                        .with_color(theme.accent_ink())
                         .finish(),
                     )
                     .with_padding_left(10.0)
@@ -1372,7 +1327,7 @@ pub(crate) fn render_git_panel_view(
             if crate::git_features::graph_history_enabled() {
                 panel = panel.with_child(
                     Container::new(
-                        Text::new("Graph".to_string(), ui, crate::theme::type_scale::caption())
+                        Text::new(crate::i18n::translate("workspace.project_sidebar.sidebar_githistory.graph", "Graph").to_string(), ui, crate::theme::type_scale::caption())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -1399,119 +1354,5 @@ pub(crate) const GIT_GROUP_HEADER_HEIGHT: f32 = 31.0;
 pub(crate) const GIT_FILE_ROW_HEIGHT: f32 = 37.0;
 
 #[cfg(test)]
-mod tab_row_tests {
-    use std::collections::HashSet;
-
-    use warpui::elements::{
-        ConstrainedBox, Empty, Expanded, Flex, MainAxisSize, ParentElement, SavePosition,
-        Shrinkable,
-    };
-    use warpui::fonts::FamilyId;
-    use warpui::geometry::vector::Vector2F;
-    use warpui::{AppContext, Element, Entity, View};
-    use warpui_core::platform::WindowStyle;
-    use warpui_core::{App, Presenter, WindowInvalidation};
-
-    /// The tab row placed the way the sidebar's top bar places it: in a row,
-    /// at least as wide as the explorer, offered unbounded width.
-    struct Harness {
-        states: std::cell::RefCell<
-            std::collections::HashMap<String, warpui::elements::MouseStateHandle>,
-        >,
-        scroll: warpui::elements::ClippedScrollStateHandle,
-    }
-
-    impl Entity for Harness {
-        type Event = ();
-    }
-
-    impl View for Harness {
-        fn ui_name() -> &'static str {
-            "SidebarTabRowHarness"
-        }
-
-        fn render(&self, _app: &AppContext) -> Box<dyn Element> {
-            let tabs = super::render_sidebar_tab_row(
-                &super::super::SidebarTab::ALL,
-                Some(super::super::SidebarTab::SourceControl),
-                12,
-                warpui::EntityId::new(),
-                FamilyId(0),
-                &crate::theme::Theme::dark(),
-                &self.states,
-                &std::cell::RefCell::new(std::collections::HashMap::new()),
-                40.0,
-            );
-            let clear = warpui::color::ColorU::new(0, 0, 0, 0);
-            let tabs = warpui::elements::ClippedScrollable::horizontal(
-                self.scroll.clone(),
-                tabs,
-                warpui::elements::ScrollbarWidth::None,
-                clear.into(),
-                clear.into(),
-                clear.into(),
-            )
-            .with_overlayed_scrollbar()
-            .finish();
-            // Narrower than the four tabs: they scroll, the buttons stay.
-            ConstrainedBox::new(
-                Flex::row()
-                    .with_main_axis_size(MainAxisSize::Max)
-                    .with_child(
-                        Expanded::new(
-                            1.0,
-                            Flex::row()
-                                .with_main_axis_size(MainAxisSize::Max)
-                                .with_child(Shrinkable::new(1.0, tabs).finish())
-                                .finish(),
-                        )
-                        .finish(),
-                    )
-                    .with_child(
-                        SavePosition::new(
-                            ConstrainedBox::new(Empty::new().finish())
-                                .with_width(60.0)
-                                .with_height(20.0)
-                                .finish(),
-                            "dock_buttons",
-                        )
-                        .finish(),
-                    )
-                    .finish(),
-            )
-            .with_width(300.0)
-            .finish()
-        }
-    }
-
-    impl warpui_core::TypedActionView for Harness {
-        type Action = ();
-    }
-
-    #[test]
-    fn all_four_tabs_paint_in_the_top_bar() {
-        App::test((), |mut app| async move {
-            let app = &mut app;
-            let (window_id, _harness) = app.add_window(WindowStyle::NotStealFocus, |_| Harness {
-                states: Default::default(),
-                scroll: Default::default(),
-            });
-            let mut presenter = Presenter::new(window_id);
-            let invalidation = WindowInvalidation {
-                updated: HashSet::from([app.root_view_id(window_id).unwrap()]),
-                ..Default::default()
-            };
-            app.update(move |ctx| {
-                presenter.invalidate(invalidation, ctx);
-                presenter.build_scene(Vector2F::new(800.0, 600.0), 1.0, None, ctx);
-            });
-            let buttons = app
-                .read(|ctx| ctx.element_position_by_id_at_last_frame(window_id, "dock_buttons"))
-                .expect("buttons painted");
-            assert!(
-                buttons.max_x() <= 300.5,
-                "buttons pushed out of view: {buttons:?}"
-            );
-        });
-    }
-}
+#[path = "sidebar_tab_row_tests.rs"]
+mod tab_row_tests;

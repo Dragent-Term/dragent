@@ -60,6 +60,9 @@ pub struct GitRepoStatusModel {
     /// throttle holds). Drained into the next fetch's scope so bursts
     /// coalesce instead of piling up subprocesses.
     pending_paths: Vec<PathBuf>,
+    /// A full fetch was asked for mid-fetch: paths reported meanwhile must not
+    /// narrow the trailing one.
+    pending_full: bool,
     /// A snapshot withheld from display pending verification (see below).
     suspect_snapshot: Option<GitStatusMetadata>,
     /// The next full fetch may reuse another model's answer for the same
@@ -83,6 +86,7 @@ impl GitRepoStatusModel {
             in_flight: false,
             pending: false,
             pending_paths: Vec::new(),
+            pending_full: false,
             suspect_snapshot: None,
             share_next: true,
         };
@@ -128,6 +132,7 @@ impl GitRepoStatusModel {
         self.pending_paths.extend(paths);
         if self.pending_paths.len() > 2000 {
             self.pending_paths.clear();
+            self.pending_full = true;
         }
     }
 
@@ -166,14 +171,16 @@ impl GitRepoStatusModel {
         let share = std::mem::take(&mut self.share_next);
         if self.in_flight {
             self.pending = true;
+            self.pending_full |= paths.is_empty();
             self.stash_paths(paths);
             return;
         }
         self.stash_paths(paths);
         let drained: Vec<PathBuf> = std::mem::take(&mut self.pending_paths);
+        let full = std::mem::take(&mut self.pending_full);
         // Without a baseline there is nothing to merge into: a scoped first
         // fetch would display a partial tree, so fall back to full.
-        let scope = if self.status.is_none() {
+        let scope = if full || self.status.is_none() {
             FetchScope::Full
         } else {
             scope_for_fetch(&cwd, &drained)
@@ -245,6 +252,7 @@ impl GitRepoStatusModel {
             self.last_refresh = Some(SystemTime::now());
             ctx.notify();
             self.pending = true;
+            self.pending_full = true;
         } else {
             if let Some(new) = result.as_ref() {
                 let staged = new
@@ -784,6 +792,24 @@ fn parse_tracking_number(text: &str, keyword: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_waiting_full_fetch_is_not_narrowed_by_later_paths() {
+        warpui::App::test((), |mut app| async move {
+            let folder = tempfile::tempdir().unwrap();
+            let root = folder.path().to_path_buf();
+            // Its first fetch is under way from the start.
+            let model = app.add_model(|ctx| GitRepoStatusModel::new(root.clone(), ctx));
+            model.update(&mut app, |model, ctx| {
+                assert!(model.in_flight);
+                model.refresh_scoped(root.clone(), vec![root.join("a")], ctx);
+                assert!(!model.pending_full);
+                model.refresh_bypass_throttle(root.clone(), ctx);
+                model.refresh_scoped(root.clone(), vec![root.join("b")], ctx);
+                assert!(model.pending && model.pending_full);
+            });
+        });
+    }
 
     fn nul_fixture(parts: &[&str]) -> Vec<u8> {
         let mut out = Vec::new();

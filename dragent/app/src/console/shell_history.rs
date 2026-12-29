@@ -27,7 +27,9 @@ pub fn load_in_background() {
         return;
     }
     crate::bg::detach(|| {
-        let from_file = dedupe(read_history_file());
+        let commands = read_history_file();
+        super::next_command::learn(&commands);
+        let from_file = dedupe(commands);
         let mut history = HISTORY.write().unwrap_or_else(|p| p.into_inner());
         // Commands run before the file finished reading are newer than it.
         let session = std::mem::replace(&mut *history, from_file);
@@ -51,6 +53,16 @@ pub fn record(command: &str) {
 pub fn find_newest<T>(mut f: impl FnMut(&str) -> Option<T>) -> Option<T> {
     let history = HISTORY.read().unwrap_or_else(|p| p.into_inner());
     history.iter().rev().find_map(|command| f(command))
+}
+
+/// A command saved without its password, as the person typed it when that is
+/// still known.
+pub fn as_typed(saved: String) -> String {
+    let Some((start, _)) = saved.split_once("[hidden ") else {
+        return saved;
+    };
+    let same = |command: &str| command.starts_with(start) && crate::workspace::persistence::saved_command(command) == saved;
+    find_newest(|command| same(command).then(|| command.to_string())).unwrap_or(saved)
 }
 
 fn push(history: &mut Vec<String>, command: String) {

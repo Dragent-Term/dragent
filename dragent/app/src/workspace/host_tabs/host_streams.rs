@@ -11,7 +11,7 @@ fn patient_snapshot<T>(
     cancelled: impl Fn() -> bool,
     mut fetch: impl FnMut(Duration) -> Result<T, String>,
 ) -> Result<T, String> {
-    let mut last = "cancelled".to_string();
+    let mut last = crate::i18n::translate("automations.run-state.cancelled", "cancelled").to_string();
     for attempt in 0..SNAPSHOT_TRIES {
         if cancelled() {
             return Err("cancelled".into());

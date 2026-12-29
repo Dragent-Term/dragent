@@ -28,7 +28,7 @@ pub enum GraphCell {
 }
 
 pub fn fetch_graph(_cwd: &Path, _limit: usize) -> Result<Vec<GraphRow>, String> {
-    Err("git-graph-history not yet implemented (scaffold)".into())
+    Err(crate::i18n::translate("workspace.git_graph.not-implemented", "git-graph-history not yet implemented (scaffold)"))
 }
 
 pub fn parse_graph_line(_line: &str) -> Option<GraphRow> {

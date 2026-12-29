@@ -1,12 +1,15 @@
 pub(crate) mod detect;
+mod document_tools;
 mod model;
 mod sidebar_actions;
 mod sidebar_construct;
 pub(crate) mod sidebar_diff_comments;
+mod sidebar_line_comments;
 mod sidebar_document;
 mod sidebar_documents;
 mod sidebar_empty;
 mod sidebar_explorer;
+mod sidebar_find;
 #[cfg(test)]
 pub(crate) use sidebar_explorer::render_documents_section;
 mod sidebar_gitdiff_file;
@@ -17,11 +20,14 @@ pub(crate) use sidebar_githistory::{render_sidebar_tab_header, render_sidebar_ta
 mod sidebar_gitstatus;
 pub(crate) mod sidebar_open_tabs;
 mod sidebar_panels;
+mod sidebar_repositories;
 mod sidebar_review;
 mod sidebar_search;
+pub(crate) use sidebar_search::render_project_search_multi;
 mod sidebar_search_panel;
 mod view;
 
+pub use document_tools::DocumentAction;
 pub use crate::console::git_status::GitStatus;
 pub(crate) use detect::find_git_root;
 pub use model::{
@@ -99,6 +105,14 @@ pub(crate) fn move_sidebar_tab(
     order
 }
 
+/// One git repository of a workspace that holds several.
+#[derive(Clone)]
+pub struct GitPanelRepository {
+    pub name: String,
+    pub root: std::path::PathBuf,
+    pub model: warpui::ModelHandle<crate::git_status::GitRepoStatusModel>,
+}
+
 /// Live wiring for the sidebar's source-control panel. The git status model
 /// is owned by the active terminal session (single source of truth), falling
 /// back to a workspace-owned model in folder-only state; the panel reads it
@@ -115,6 +129,9 @@ pub struct GitPanelState {
     /// Two-click discard confirm without a terminal: armed path (or group
     /// key) plus arming time. Rendered as "click again to confirm".
     pub armed_discard: Option<(String, std::time::Instant)>,
+    /// The workspace's git repositories in project order when it holds two
+    /// or more, else empty. The fields above are then the active one's.
+    pub repositories: Vec<GitPanelRepository>,
 }
 
 #[cfg(test)]

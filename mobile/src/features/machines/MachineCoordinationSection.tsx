@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useLingui } from "@lingui/react";
 import { FlatList, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { AppText, Button, EmptyState, Icon, LoadingState, TabStrip } from "../../components";
@@ -26,6 +27,9 @@ import {
  */
 export function MachineCoordinationSection({ deviceId }: { deviceId: string }) {
   const machine = useMachine();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const layout = useResponsiveLayout();
   const live = useLiveCoordinationList();
   const [filter, setFilter] = useState<CoordinationFilter>("all");
@@ -38,7 +42,7 @@ export function MachineCoordinationSection({ deviceId }: { deviceId: string }) {
   }, [live.state, filter]);
 
   if (live.state.status === "loading") {
-    return <LoadingState label="Loading live coordination…" />;
+    return <LoadingState label={t("machines.coordination.loading", "Loading live coordination…")} />;
   }
 
   if (live.state.status === "unavailable" && items === null) {
@@ -47,7 +51,7 @@ export function MachineCoordinationSection({ deviceId }: { deviceId: string }) {
       <View style={styles.padded}>
         <Feedback message={live.state.reason} />
         <Button
-          label={ended ? "Start new session" : "Retry"}
+          label={ended ? t("machines.common.start-new-session", "Start new session") : t("machines.common.retry", "Retry")}
           size="sm"
           variant="ghost"
           onPress={ended ? live.reconnect : live.retry}
@@ -57,33 +61,37 @@ export function MachineCoordinationSection({ deviceId }: { deviceId: string }) {
   }
 
   if (items === null) {
-    return <LoadingState label="Loading live coordination…" />;
+    return <LoadingState label={t("machines.coordination.loading", "Loading live coordination…")} />;
   }
 
   const truncated = live.state.status === "live" && live.state.result.truncated;
   const all = live.state.status === "live" ? live.state.result.items : [];
   const active = all.filter((item) => item.status === "planning" || item.status === "running").length;
   const waiting = all.filter((item) => item.needs_user).length;
-  const counts = [`${active} active`, ...(waiting > 0 ? [`${waiting} need${waiting === 1 ? "s" : ""} you`] : [])].join(" · ");
+  const counts = [t("machines.coordination.active-count", "{count} active", { count: active }), ...(waiting > 0 ? [t("machines.coordination.need-you-count", "{count, plural, one {# needs you} other {# need you}}", { count: waiting })] : [])].join(" · ");
   const gutter = { paddingHorizontal: layout.gutter };
   return (
     <View style={styles.frame}>
       <View style={[styles.toolbar, gutter]}>
         <View style={styles.grow}>
-          <AppText style={styles.heading}>Agent coordination</AppText>
+          <AppText style={styles.heading}>{t("machines.coordination.heading", "Agent coordination")}</AppText>
           <AppText variant="caption" tone="textMuted" numberOfLines={1}>{counts}</AppText>
         </View>
         <Button
-          label="New"
+          label={t("machines.coordination.new", "New")}
           size="sm"
           leading={<Icon name="plus" size={16} />}
-          accessibilityLabel="New coordination"
+          accessibilityLabel={t("machines.coordination.new-coordination", "New coordination")}
           onPress={() => router.push(machineNewCoordinationPath(deviceId))}
         />
       </View>
       <TabStrip
-        label="Coordination filter"
-        options={COORDINATION_FILTER_OPTIONS}
+        label={t("machines.coordination.filter-label", "Coordination filter")}
+        options={COORDINATION_FILTER_OPTIONS.map((entry) => entry.id === "all"
+          ? { ...entry, label: t("machines.coordination.filter.all", "All"), hint: t("machines.coordination.filter.all-hint", "All coordinations") }
+          : entry.id === "active"
+            ? { ...entry, label: t("machines.coordination.filter.active", "Active"), hint: t("machines.coordination.filter.active-hint", "Planning or running coordinations") }
+            : { ...entry, label: t("machines.coordination.filter.finished", "Finished"), hint: t("machines.coordination.filter.finished-hint", "Done or stopped coordinations") })}
         value={filter}
         onChange={setFilter}
       />
@@ -106,9 +114,9 @@ export function MachineCoordinationSection({ deviceId }: { deviceId: string }) {
               title: item.title,
               goal: projectLabelForPath(machine.catalog.status === "live" ? machine.catalog.catalog : null, item.project_path),
               meta: [
-                ...(item.running_count > 0 ? [`${item.running_count} running`] : []),
-                ...(item.blocked_count > 0 ? [`${item.blocked_count} blocked`] : []),
-                `updated ${ago(item.updated_at)}`,
+                ...(item.running_count > 0 ? [t("machines.coordination.running-count", "{count} running", { count: item.running_count })] : []),
+                ...(item.blocked_count > 0 ? [t("machines.coordination.blocked-count", "{count} blocked", { count: item.blocked_count })] : []),
+                t("machines.coordination.updated", "updated {ago}", { ago: ago(t, item.updated_at) }),
               ].join(" · "),
               doneCount: item.done_count,
               totalCount: item.task_count,
@@ -123,16 +131,16 @@ export function MachineCoordinationSection({ deviceId }: { deviceId: string }) {
         ListEmptyComponent={
           filter === "all" ? (
             <EmptyState
-              title="No coordination yet"
-              message="Start one here: a lead agent plans your goal and hands the parts to worker agents on the desktop."
-              actionLabel="New coordination"
+              title={t("machines.coordination.empty-title", "No coordination yet")}
+              message={t("machines.coordination.empty-message", "Start one here: a lead agent plans your goal and hands the parts to worker agents on the desktop.")}
+              actionLabel={t("machines.coordination.new-coordination", "New coordination")}
               onAction={() => router.push(machineNewCoordinationPath(deviceId))}
             />
           ) : (
             <EmptyState
-              title={`No ${filter === "active" ? "active" : "finished"} coordination`}
-              message="Try another filter."
-              actionLabel="Show all"
+              title={t("machines.coordination.no-filtered", "No {kind} coordination", { kind: filter === "active" ? t("machines.coordination.active-lower", "active") : t("machines.coordination.finished-lower", "finished") })}
+              message={t("machines.coordination.no-filtered-message", "Try another filter.")}
+              actionLabel={t("machines.coordination.show-all", "Show all")}
               onAction={() => setFilter("all")}
             />
           )
@@ -146,13 +154,15 @@ function Separator() {
   return <View style={styles.separator} />;
 }
 
+type TFn = (id: string, message: string, values?: Record<string, string | number>) => string;
+
 /** "just now", "5 min ago", "3 h ago", "2 d ago". */
-export function ago(ms: number): string {
+export function ago(t: TFn, ms: number): string {
   const seconds = Math.max(0, (Date.now() - ms) / 1000);
-  if (seconds < 60) return "just now";
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
-  if (seconds < 86_400) return `${Math.floor(seconds / 3600)} h ago`;
-  return `${Math.floor(seconds / 86_400)} d ago`;
+  if (seconds < 60) return t("machines.coordination.ago-now", "just now");
+  if (seconds < 3600) return t("machines.coordination.ago-minutes", "{count} min ago", { count: Math.floor(seconds / 60) });
+  if (seconds < 86_400) return t("machines.coordination.ago-hours", "{count} h ago", { count: Math.floor(seconds / 3600) });
+  return t("machines.coordination.ago-days", "{count} d ago", { count: Math.floor(seconds / 86_400) });
 }
 
 const styles = StyleSheet.create({

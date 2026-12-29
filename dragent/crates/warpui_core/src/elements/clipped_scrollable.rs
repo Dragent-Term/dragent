@@ -7,7 +7,7 @@ use pathfinder_geometry::vector::Vector2F;
 use super::new_scrollable::util::scroll_delta_for_axis;
 use super::{
     Axis, F32Ext, Fill, Point, ScrollData, ScrollStateHandle, Scrollable, ScrollableElement,
-    ScrollbarWidth, Selection, Vector2FExt,
+    ScrollbarWidth, SelectableElement, Selection, Vector2FExt,
 };
 use crate::event::DispatchedEvent;
 use crate::scene::ClipBounds;
@@ -464,6 +464,15 @@ impl Element for ClippedScrollable {
 
     fn size(&self) -> Option<Vector2F> {
         self.size
+    }
+
+    /// Sideways scrolling only: what is scrolled away up or down would lie
+    /// over the text around it, and be taken along with that.
+    fn as_selectable_element(&self) -> Option<&dyn SelectableElement> {
+        match self.axis {
+            Axis::Horizontal => self.child.as_selectable_element(),
+            Axis::Vertical => None,
+        }
     }
 
     fn origin(&self) -> Option<Point> {

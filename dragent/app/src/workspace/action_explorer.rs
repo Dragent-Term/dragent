@@ -150,7 +150,7 @@ impl WorkspaceView {
             WorkspaceAction::ExplorerCutEntry { relative_path } => {
                 if self.explorer_path_has_unsaved_changes(relative_path, ctx) {
                     self.show_explorer_error(
-                        "Save or close unsaved files before moving this entry.",
+                        &crate::i18n::translate("workspace.action_explorer.save-or-close-before-moving", "Save or close unsaved files before moving this entry."),
                         ctx,
                     );
                 } else {
@@ -163,14 +163,14 @@ impl WorkspaceView {
             }
             WorkspaceAction::ExplorerPasteInto { relative_directory } => {
                 let Some(clipboard) = self.explorer_clipboard.clone() else {
-                    self.show_explorer_error("Nothing has been copied or cut.", ctx);
+                    self.show_explorer_error(crate::i18n::translate("workspace.action_explorer.nothing-copied-or-cut", "Nothing has been copied or cut."), ctx);
                     return;
                 };
                 if clipboard.mode == ExplorerClipboardMode::Cut
                     && self.explorer_path_has_unsaved_changes(&clipboard.relative_path, ctx)
                 {
                     self.show_explorer_error(
-                        "Save or close unsaved files before moving this entry.",
+                        &crate::i18n::translate("workspace.action_explorer.save-or-close-before-moving", "Save or close unsaved files before moving this entry."),
                         ctx,
                     );
                     return;
@@ -229,7 +229,7 @@ impl WorkspaceView {
             WorkspaceAction::ExplorerStartRename { relative_path } => {
                 if self.explorer_path_has_unsaved_changes(relative_path, ctx) {
                     self.show_explorer_error(
-                        "Save or close unsaved files before renaming this entry.",
+                        &crate::i18n::translate("workspace.action_explorer.save-or-close-before-renaming", "Save or close unsaved files before renaming this entry."),
                         ctx,
                     );
                     return;
@@ -262,7 +262,10 @@ impl WorkspaceView {
                     .explorer_prompt_editor
                     .read(ctx, |editor, _| editor.get_text().trim().to_string());
                 if name.is_empty() {
-                    self.explorer_operation_error = Some("Enter a name.".to_string());
+                    self.explorer_operation_error = Some(crate::i18n::translate(
+                        "workspace.action_explorer.enter-a-name",
+                        "Enter a name.",
+                    ));
                     self.sync_inline_explorer_creation(ctx);
                     ctx.notify();
                     return;
@@ -453,7 +456,7 @@ impl WorkspaceView {
             } => {
                 if self.explorer_path_has_unsaved_changes(relative_path, ctx) {
                     self.show_explorer_error(
-                        "Save or close unsaved files before deleting this entry.",
+                        &crate::i18n::translate("workspace.action_explorer.save-or-close-before-deleting", "Save or close unsaved files before deleting this entry."),
                         ctx,
                     );
                 } else {

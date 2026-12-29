@@ -23,9 +23,25 @@ impl FindResult {
             return None;
         }
         Some(match self.total {
-            0 => "No results".to_string(),
-            total if total >= MAX_MATCHES => format!("{} of {MAX_MATCHES}+", self.current),
-            total => format!("{} of {total}", self.current),
+            0 => crate::i18n::translate(super::ids::FIND_NO_RESULTS, "No results"),
+            total if total >= MAX_MATCHES => {
+                let current_s = self.current.to_string();
+                let max_s = MAX_MATCHES.to_string();
+                crate::i18n::translate_fmt(
+                    super::ids::FIND_CAPPED,
+                    "{current} of {max}+",
+                    &[("current", current_s.as_str()), ("max", max_s.as_str())],
+                )
+            }
+            total => {
+                let current_s = self.current.to_string();
+                let total_s = total.to_string();
+                crate::i18n::translate_fmt(
+                    super::ids::FIND_COUNT,
+                    "{current} of {total}",
+                    &[("current", current_s.as_str()), ("total", total_s.as_str())],
+                )
+            }
         })
     }
 }
@@ -136,7 +152,10 @@ mod tests {
     fn reads_the_page_answer_in_either_encoding() {
         let plain = parse(r#"{"current":3,"total":12}"#);
         let wrapped = parse(r#""{\"current\":3,\"total\":12}""#);
-        let expected = Some(FindResult { current: 3, total: 12 });
+        let expected = Some(FindResult {
+            current: 3,
+            total: 12,
+        });
         assert_eq!(plain, expected);
         assert_eq!(wrapped, expected);
         assert_eq!(parse("null"), None);
@@ -145,10 +164,26 @@ mod tests {
     #[test]
     fn labels_like_a_desktop_browser() {
         assert_eq!(FindResult::default().label(""), None);
-        assert_eq!(FindResult::default().label("x").as_deref(), Some("No results"));
-        assert_eq!(FindResult { current: 3, total: 12 }.label("x").as_deref(), Some("3 of 12"));
         assert_eq!(
-            FindResult { current: 1, total: MAX_MATCHES }.label("e").as_deref(),
+            FindResult::default().label("x").as_deref(),
+            Some("No results")
+        );
+        assert_eq!(
+            FindResult {
+                current: 3,
+                total: 12
+            }
+            .label("x")
+            .as_deref(),
+            Some("3 of 12")
+        );
+        assert_eq!(
+            FindResult {
+                current: 1,
+                total: MAX_MATCHES
+            }
+            .label("e")
+            .as_deref(),
             Some("1 of 1000+")
         );
     }

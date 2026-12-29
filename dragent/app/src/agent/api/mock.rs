@@ -364,7 +364,7 @@ mod tests {
                 crate::agent::api::types::AgentActionKind::RunCommand { .. } => {
                     "RunCommand".to_string()
                 }
-                crate::agent::api::types::AgentActionKind::Done => "Done".to_string(),
+                crate::agent::api::types::AgentActionKind::Done => crate::i18n::translate(crate::terminal::ids::APPROVAL_DONE, "Done").to_string(),
                 crate::agent::api::types::AgentActionKind::ReadFiles { .. } => {
                     "ReadFiles".to_string()
                 }

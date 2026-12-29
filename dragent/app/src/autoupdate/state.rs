@@ -265,17 +265,17 @@ pub fn tooltip(state: &UpdateState) -> String {
     match state {
         UpdateState::Idle | UpdateState::Checking => String::new(),
         UpdateState::Downloading { version, .. } if !version.is_empty() => {
-            format!("Downloading v{}", short_version(version))
+            crate::i18n::translate_fmt("autoupdate.state.downloading-version", "Downloading v{version}", &[("version", &short_version(version))])
         }
-        UpdateState::Downloading { .. } => "Downloading update".to_string(),
+        UpdateState::Downloading { .. } => crate::i18n::translate("autoupdate.state.downloading", "Downloading update"),
         UpdateState::Ready(version) => {
-            format!("Install v{}. Sessions keep running", short_version(version))
+            crate::i18n::translate_fmt("autoupdate.state.install-version", "Install v{version}. Sessions keep running", &[("version", &short_version(version))])
         }
-        UpdateState::Installing(_) => "Installing update…".to_string(),
-        UpdateState::Updated(version) => format!("Updated to v{}", short_version(version)),
+        UpdateState::Installing(_) => crate::i18n::translate("autoupdate.state.installing", "Installing update…"),
+        UpdateState::Updated(version) => crate::i18n::translate_fmt("autoupdate.state.updated-to", "Updated to v{version}", &[("version", &short_version(version))]),
         UpdateState::Error(message) => {
             let message = message.trim().trim_end_matches('.');
-            format!("{message}. Click to retry")
+            crate::i18n::translate_fmt("autoupdate.state.error-retry", "{message}. Click to retry", &[("message", message)])
         }
     }
 }
@@ -439,7 +439,20 @@ mod tests {
     }
 
     #[test]
+    fn tooltips_use_the_active_language() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("de");
+        let ready = tooltip(&UpdateState::Ready("1.2.0".into()));
+        let error = tooltip(&UpdateState::Error("Bad signature".into()));
+        crate::i18n::set_main_ui_language("en");
+        assert_eq!(ready, "v1.2.0 installieren. Sitzungen laufen weiter");
+        assert!(error.starts_with("Bad signature") && !error.contains("Click"), "{error}");
+    }
+
+    #[test]
     fn tooltips_and_short_versions() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("en");
         assert_eq!(
             tooltip(&UpdateState::Ready("0.3.0".into())),
             "Install v0.3.0. Sessions keep running"

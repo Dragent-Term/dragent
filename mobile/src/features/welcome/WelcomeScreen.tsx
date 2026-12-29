@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, useWindowDimensions, View, type NativeScrollEve
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useLingui } from "@lingui/react";
 import { AppText, Button, DragentMark, Icon, type IconName } from "../../components";
 import { useTheme } from "../../theme";
 import { radii, spacing } from "../../theme/tokens";
@@ -10,37 +11,45 @@ import { radii, spacing } from "../../theme/tokens";
 export const WELCOME_SEEN_KEY = "dragent.welcome.seen.v1";
 
 interface Page {
-  readonly title: string;
-  readonly lead: string;
-  readonly points: readonly { icon: IconName; text: string }[];
+  readonly titleId: string;
+  readonly titleDefault: string;
+  readonly leadId: string;
+  readonly leadDefault: string;
+  readonly points: readonly { icon: IconName; id: string; defaultText: string }[];
 }
 
 const PAGES: readonly Page[] = [
   {
-    title: "Your agents, wherever you are",
-    lead: "Dragent on your phone follows the agents working on your desktop.",
+    titleId: "welcome.p1.title",
+    titleDefault: "Your agents, wherever you are",
+    leadId: "welcome.p1.lead",
+    leadDefault: "Dragent on your phone follows the agents working on your desktop.",
     points: [
-      { icon: "agent", text: "See every agent and what it's doing, in chat or terminal." },
-      { icon: "message", text: "Answer them, approve what they ask, and start new work." },
-      { icon: "bell", text: "Get told the moment one needs you or finishes." },
+      { icon: "agent", id: "welcome.p1.a", defaultText: "See every agent and what it's doing, in chat or terminal." },
+      { icon: "message", id: "welcome.p1.b", defaultText: "Answer them, approve what they ask, and start new work." },
+      { icon: "bell", id: "welcome.p1.c", defaultText: "Get told the moment one needs you or finishes." },
     ],
   },
   {
-    title: "Pair with your desktop",
-    lead: "Your phone connects to the Dragent app on your computer.",
+    titleId: "welcome.p2.title",
+    titleDefault: "Pair with your desktop",
+    leadId: "welcome.p2.lead",
+    leadDefault: "Your phone connects to the Dragent app on your computer.",
     points: [
-      { icon: "monitor", text: "Open Dragent on your computer." },
-      { icon: "settings", text: "Go to Settings → Mobile and choose Show QR code." },
-      { icon: "scan", text: "Scan it here. That's it." },
+      { icon: "monitor", id: "welcome.p2.a", defaultText: "Open Dragent on your computer." },
+      { icon: "settings", id: "welcome.p2.b", defaultText: "Go to Settings → Mobile and choose Show QR code." },
+      { icon: "scan", id: "welcome.p2.c", defaultText: "Scan it here. That's it." },
     ],
   },
   {
-    title: "Private by design",
-    lead: "What passes between your phone and your desktop is end-to-end encrypted.",
+    titleId: "welcome.p3.title",
+    titleDefault: "Private by design",
+    leadId: "welcome.p3.lead",
+    leadDefault: "What passes between your phone and your desktop is end-to-end encrypted.",
     points: [
-      { icon: "shield", text: "Our server only passes it along. It can't read it." },
-      { icon: "monitor", text: "Your code and keys stay on your own machines." },
-      { icon: "close", text: "Unpair a phone from either side at any time." },
+      { icon: "shield", id: "welcome.p3.a", defaultText: "Our server only passes it along. It can't read it." },
+      { icon: "monitor", id: "welcome.p3.b", defaultText: "Your code and keys stay on your own machines." },
+      { icon: "close", id: "welcome.p3.c", defaultText: "Unpair a phone from either side at any time." },
     ],
   },
 ];
@@ -48,6 +57,7 @@ const PAGES: readonly Page[] = [
 /** Shown once, before the first pairing: what the app does, how to pair, and that it's private. */
 export function WelcomeScreen() {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const pager = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -70,7 +80,7 @@ export function WelcomeScreen() {
   return (
     <View style={[styles.frame, { backgroundColor: theme.colors.background, paddingTop: insets.top, paddingBottom: insets.bottom + spacing.md }]}>
       <View style={styles.topBar}>
-        {!last ? <Button label="Skip" size="sm" variant="ghost" onPress={() => goTo(PAGES.length - 1)} /> : <View />}
+        {!last ? <Button label={i18n._({ id: "welcome.skip", message: "Skip" })} size="sm" variant="ghost" onPress={() => goTo(PAGES.length - 1)} /> : <View />}
       </View>
       <ScrollView
         ref={pager}
@@ -81,15 +91,15 @@ export function WelcomeScreen() {
         style={styles.pager}
       >
         {PAGES.map((entry, index) => (
-          <View key={entry.title} style={[styles.page, { width }]}>
+          <View key={entry.titleId} style={[styles.page, { width }]}>
             <View style={[styles.hero, { backgroundColor: theme.colors.surfaceRaised, borderColor: theme.colors.border }]}>
               {index === 0 ? <DragentMark size={56} /> : <Icon name={index === 1 ? "scan" : "shield"} size={40} tone="accent" />}
             </View>
-            <AppText style={styles.title}>{entry.title}</AppText>
-            <AppText tone="textMuted" style={styles.lead}>{entry.lead}</AppText>
+            <AppText style={styles.title}>{i18n._({ id: entry.titleId, message: entry.titleDefault })}</AppText>
+            <AppText tone="textMuted" style={styles.lead}>{i18n._({ id: entry.leadId, message: entry.leadDefault })}</AppText>
             <View style={styles.points}>
               {entry.points.map((point, step) => (
-                <View key={point.text} style={styles.point}>
+                <View key={point.id} style={styles.point}>
                   <View style={[styles.pointIcon, { backgroundColor: theme.colors.surfaceRaised }]}>
                     {index === 1 ? (
                       <AppText style={[styles.step, { color: theme.colors.accent }]}>{step + 1}</AppText>
@@ -97,26 +107,26 @@ export function WelcomeScreen() {
                       <Icon name={point.icon} size={16} tone="text" />
                     )}
                   </View>
-                  <AppText style={styles.pointText}>{point.text}</AppText>
+                  <AppText style={styles.pointText}>{i18n._({ id: point.id, message: point.defaultText })}</AppText>
                 </View>
               ))}
             </View>
           </View>
         ))}
       </ScrollView>
-      <View style={styles.dots} accessibilityLabel={`Page ${page + 1} of ${PAGES.length}`}>
+      <View style={styles.dots} accessibilityLabel={i18n._({ id: "welcome.page-counter", message: "Page {current} of {total}", values: { current: page + 1, total: PAGES.length } })}>
         {PAGES.map((entry, index) => (
-          <View key={entry.title} style={[styles.dot, { backgroundColor: index === page ? theme.colors.accent : theme.colors.border, width: index === page ? 18 : 6 }]} />
+          <View key={entry.titleId} style={[styles.dot, { backgroundColor: index === page ? theme.colors.accent : theme.colors.border, width: index === page ? 18 : 6 }]} />
         ))}
       </View>
       <View style={styles.actions}>
         {last ? (
           <>
-            <Button label="Scan the QR code" onPress={() => finish(true)} />
-            <Button label="Not now" variant="ghost" onPress={() => finish(false)} />
+            <Button label={i18n._({ id: "welcome.scan-qr", message: "Scan the QR code" })} onPress={() => finish(true)} />
+            <Button label={i18n._({ id: "welcome.not-now", message: "Not now" })} variant="ghost" onPress={() => finish(false)} />
           </>
         ) : (
-          <Button label="Next" onPress={() => goTo(page + 1)} />
+          <Button label={i18n._({ id: "welcome.next", message: "Next" })} onPress={() => goTo(page + 1)} />
         )}
       </View>
     </View>

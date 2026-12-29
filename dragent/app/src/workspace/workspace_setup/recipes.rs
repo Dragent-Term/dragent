@@ -55,11 +55,7 @@ pub(crate) fn run_recipe_mode_gated(
         return None;
     }
     if crate::remote_fs::is_remote(worktree) {
-        let warning = format!(
-            "Environment recipe \"{}\" {} was not run automatically: this workspace is on another machine — run setup from its card to run it in a terminal there",
-            recipe.name,
-            mode.as_str()
-        );
+        let warning = crate::i18n::translate_fmt("workspace.workspace_setup.recipe-not-run-remote", "Environment recipe \"{name}\" {mode} was not run automatically: this workspace is on another machine — run setup from its card to run it in a terminal there", &[("name", recipe.name.as_str()), ("mode", mode.as_str())]);
         log::warn!("[workspace-setup] {warning} ({})", worktree.display());
         return Some(warning);
     }
@@ -95,8 +91,5 @@ pub(super) fn recipe_create_failure(worktree: &Path, config: &WorkspaceConfig) -
     if record.config_hash.as_deref() != Some(hash.as_str()) {
         return None;
     }
-    Some(format!(
-        "Environment recipe \"{}\" create failed",
-        recipe.name
-    ))
+    Some(crate::i18n::translate_fmt("workspace.workspace_setup.recipe-create-failed", "Environment recipe \"{name}\" create failed", &[("name", recipe.name.as_str())]))
 }

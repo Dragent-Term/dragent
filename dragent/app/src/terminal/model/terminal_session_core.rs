@@ -796,6 +796,25 @@ mod tests {
         assert!(!text.contains("PS>"), "prompt leaked into block: {text:?}");
     }
 
+    #[test]
+    fn a_misspelt_cd_leaves_the_folder_as_it_was() {
+        let size = crate::terminal::model::size::SizeInfo {
+            cols: 80,
+            rows: 24,
+            cell_width: 8.0,
+            cell_height: 14.0,
+            viewport_width_px: 640.0,
+            viewport_height_px: 336.0,
+        };
+        let top = tempfile::tempdir().unwrap();
+        std::fs::create_dir(top.path().join("server")).unwrap();
+        let mut core = super::TerminalSessionCore::new(top.path().to_path_buf(), size, false);
+        core.on_preexec("cd seever".to_string());
+        assert_eq!(core.cwd(), top.path());
+        core.on_preexec("cd server".to_string());
+        assert!(core.cwd().ends_with("server"));
+    }
+
     /// Fast commands (`cd`) deliver precmd AND the fence in one chunk, before
     /// any drain state exists. The fence scan must run for the ACTIVE block
     /// too, split there, and finalise without the 160ms timer — and without

@@ -50,14 +50,29 @@ pub const DEFAULT_THEME_ID: &str = "dark";
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+mod contrast;
+mod house;
+use contrast::{QUIET_TEXT_CONTRAST, SECONDARY_TEXT_CONTRAST};
+
 /// The interface size every interface step is measured from.
 pub const INTERFACE_BASE: f32 = 13.0;
+
+/// Corners of a card on a page.
+pub const CARD_RADIUS: f32 = 16.0;
+/// Corners of a button: fully round, whatever its height.
+pub const PILL: warpui_core::scene::Radius = warpui_core::scene::Radius::Percentage(50.0);
 
 static MONO_FONT_SIZE_BITS: AtomicU32 = AtomicU32::new(0);
 static LINE_HEIGHT_RATIO_BITS: AtomicU32 = AtomicU32::new(0);
 static INTERFACE_SIZE_BITS: AtomicU32 = AtomicU32::new(0);
 static PROMPT_SIZE_BITS: AtomicU32 = AtomicU32::new(0);
 static CODE_SIZE_BITS: AtomicU32 = AtomicU32::new(0);
+static CHAT_SIZE_BITS: AtomicU32 = AtomicU32::new(0);
+static CHAT_LANE_BITS: AtomicU32 = AtomicU32::new(0);
+
+/// The widest an agent chat's conversation gets, unless the person chose
+/// another width.
+pub const CHAT_LANE: f32 = 736.0;
 
 fn read_size(bits: &AtomicU32, default: f32) -> f32 {
     match bits.load(Ordering::Relaxed) {
@@ -95,6 +110,17 @@ pub fn code_font_size() -> f32 {
 /// font size: terminal output and the surfaces drawn in its grid.
 pub fn scaled_mono(px_at_default: f32) -> f32 {
     px_at_default * (mono_font_size() / MONO_FONT_SIZE)
+}
+
+/// The size of the messages in an agent chat: the person's choice, or one
+/// step up from the interface size.
+pub fn chat_font_size() -> f32 {
+    read_size(&CHAT_SIZE_BITS, type_scale::large())
+}
+
+/// The widest an agent chat's conversation gets.
+pub fn chat_lane() -> f32 {
+    read_size(&CHAT_LANE_BITS, CHAT_LANE)
 }
 
 /// Scale an interface measurement designed at the 13 px base by the
@@ -206,6 +232,10 @@ pub struct TextSizes {
     pub code: f32,
     pub terminal: f32,
     pub terminal_line_height: f32,
+    /// An agent chat's messages; `None` follows the interface size.
+    pub chat: Option<f32>,
+    /// The widest an agent chat's conversation gets.
+    pub chat_lane: f32,
 }
 
 /// Publish the person's text sizes for every render path. The line height
@@ -219,6 +249,9 @@ pub fn set_typography(sizes: TextSizes) {
         (&INTERFACE_SIZE_BITS, sizes.interface.max(1.0)),
         (&PROMPT_SIZE_BITS, sizes.prompt.max(1.0)),
         (&CODE_SIZE_BITS, sizes.code.max(1.0)),
+        (&CHAT_LANE_BITS, sizes.chat_lane.max(1.0)),
+        // 0 reads as "not chosen".
+        (&CHAT_SIZE_BITS, sizes.chat.map_or(0.0, |size| size.max(1.0))),
     ] {
         let value = value.to_bits();
         changed |= bits.swap(value, Ordering::Relaxed) != value;
@@ -446,31 +479,31 @@ impl Theme {
     pub fn light() -> Self {
         Self {
             id: "light",
-            // The reference light seed: pure white surface, near-black
+            // The reference light seed: pure white surface, warm near-black
             // ink, burnt-orange accent, at zero contrast.
             background: c(0xff, 0xff, 0xff),
-            foreground: c(0x0d, 0x0d, 0x0d),
-            accent: c(0xc7, 0x46, 0x14),
+            foreground: house::LIGHT_INK,
+            accent: c(0xb4, 0x53, 0x1c),
             is_dark: false,
             contrast_value: 0.0,
             ansi_normal: [
-                c(0x0d, 0x0d, 0x0d),
-                c(0xe0, 0x2e, 0x2a),
-                c(0x00, 0x85, 0x34),
-                c(0xd9, 0x77, 0x06),
-                c(0xc7, 0x46, 0x14),
+                house::LIGHT_INK,
+                c(0xb3, 0x35, 0x2c),
+                c(0x26, 0x79, 0x4a),
+                c(0x94, 0x69, 0x0a),
+                c(0xb4, 0x53, 0x1c),
                 c(0x75, 0x1e, 0xd9),
-                c(0xc7, 0x46, 0x14),
+                c(0xb4, 0x53, 0x1c),
                 c(0xd0, 0xd0, 0xd0),
             ],
             ansi_bright: [
                 c(110, 110, 110),
-                c(0xe0, 0x2e, 0x2a),
-                c(0x00, 0x85, 0x34),
-                c(0xd9, 0x77, 0x06),
-                c(0xc7, 0x46, 0x14),
+                c(0xb3, 0x35, 0x2c),
+                c(0x26, 0x79, 0x4a),
+                c(0x94, 0x69, 0x0a),
+                c(0xb4, 0x53, 0x1c),
                 c(0x75, 0x1e, 0xd9),
-                c(0xc7, 0x46, 0x14),
+                c(0xb4, 0x53, 0x1c),
                 c(0xff, 0xff, 0xff),
             ],
             sidebar_only_glass: false,
@@ -592,8 +625,10 @@ impl Theme {
     // ("surface"), the foreground ("ink") and the accent, plus a contrast
     // value. Dark and light themes use different recipes: dark themes push
     // the window body and the sidebar TOWARD BLACK and lift raised surfaces
-    // only a little toward the ink; light themes darken the body a touch
-    // toward the ink and lift raised surfaces toward white. Pure black and
+    // only a little toward the ink; light themes darken the body and
+    // the raised surfaces toward the ink: on a white background nothing can
+    // be lifted toward white. Only what floats (menus, popovers) stays white,
+    // set off by its border and shadow. Pure black and
     // white are the only fixed colours, and only as mix anchors.
     //
     // `s` is the contrast strength ([`Theme::contrast_strength`]): 0.60 for
@@ -608,16 +643,16 @@ impl Theme {
     // | app_rail_edge             | rail inset border            | rail → white 9 %                   | rail → black 10 %                      |
     // | app_rail_icon             | icon tertiary                | ink α 0.45 + 0.10 s                | ink α 0.45 + 0.10 s                    |
     // | app_rail_button_fill      | button tertiary hover        | rail → ink 0.05 + 0.03 s           | rail → ink 0.08 + 0.04 s               |
-    // | panel_background, block_background | panel / card        | surface → ink 0.03 + 0.03 s        | surface → white 0.18 + 0.008 s         |
+    // | panel_background, block_background | panel / card        | surface → ink 0.03 + 0.03 s        | surface → ink 2.5 %                    |
     // | surface_1, fg_overlay_1   | elevated secondary           | surface → ink 0.04 + 0.05 s        | surface → ink 4 %                      |
-    // | surface_2                 | dark: elevated primary; light: tertiary hover | surface → ink 0.08 + 0.08 s | surface → ink 0.08 + 0.04 s |
-    // | surface_3                 | tertiary active on surface_2 / surface | surface_2 → ink 0.07 + 0.05 s | surface → ink 0.16 + 0.08 s     |
+    // | surface_2                 | dark: elevated primary; light: tertiary hover | surface → ink 0.08 + 0.08 s | surface → ink 6 %           |
+    // | surface_3                 | tertiary active on surface_2 / surface | surface_2 → ink 0.07 + 0.05 s | surface → ink 9.5 %            |
     // | sidebar_menu_background   | popover (elevated primary)   | surface → ink 0.08 + 0.08 s        | surface → white 0.16 + 0.12 s          |
     // | sidebar_menu_hover        | button tertiary hover on it  | menu → ink 0.05 + 0.03 s           | menu → ink 0.08 + 0.04 s               |
-    // | sidebar_row_hover         | sidebar accent (secondary hover) | sidebar → ink 0.06 + 0.03 s    | sidebar → ink 3 %                      |
-    // | sidebar_row_active        | sidebar selected (secondary) | sidebar → ink 0.04 + 0.02 s        | sidebar → ink 3 %                      |
-    // | outline                   | border, composited           | surface → ink 0.10 + 0.04 s        | surface → ink 0.09 + 0.04 s            |
-    // | border                    | border heavy, composited     | surface → ink 0.16 + 0.06 s        | surface → ink 0.09 + 0.06 s            |
+    // | sidebar_row_hover         | sidebar accent (secondary hover) | sidebar → ink 0.06 + 0.03 s    | sidebar → ink 5 %                      |
+    // | sidebar_row_active        | sidebar selected (secondary) | sidebar → ink 0.04 + 0.02 s        | sidebar → ink 7 %                      |
+    // | outline                   | border, composited           | surface → ink 0.10 + 0.04 s        | surface → ink 0.14 + 0.04 s            |
+    // | border                    | border heavy, composited     | surface → ink 0.16 + 0.06 s        | surface → ink 0.17 + 0.06 s            |
     // | usage_bar_track           | border over the menu         | menu → ink 0.10 + 0.04 s           | menu → ink 0.09 + 0.04 s               |
     // | surface_overlay           | button tertiary hover (α)    | ink α 0.05 + 0.03 s                | ink α 0.08 + 0.04 s                    |
     // | main_text                 | text foreground              | ink                                | ink                                    |
@@ -686,7 +721,7 @@ impl Theme {
         if self.is_dark {
             blend(self.surface(), BLACK, 0.16 + offset * 0.0015)
         } else {
-            blend(self.surface(), self.ink(), 0.04 + offset * 0.0012)
+            blend(self.surface(), self.shade(), 0.04 + offset * 0.0012)
         }
     }
 
@@ -774,18 +809,23 @@ impl Theme {
 
     /// Subtle raised fill (inputs, chips, code wells).
     pub fn surface_1(&self) -> ColorU {
+        blend(self.surface(), self.shade(), self.by_kind((0.06, 0.05), (if self.house_light() { 0.05 } else { 0.04 }, 0.0)))
+    }
+
+    /// Fill of a settings card: a breath above the page, so a card reads as
+    /// one piece without looking raised.
+    pub fn settings_card(&self) -> ColorU {
+        with_alpha(self.shade(), self.by_kind((0.03, 0.02), (if self.house_light() { 0.05 } else { 0.04 }, 0.0)))
+    }
+
+    /// Fill of what floats over the page with a border and a shadow (pickers,
+    /// small panels): the raised tone in dark themes, the page's own colour
+    /// in light ones, where a shadow does the lifting.
+    pub fn float_surface(&self) -> ColorU {
         if self.is_dark {
-            blend(
-                self.surface(),
-                self.ink(),
-                self.by_kind((0.06, 0.05), (0.0, 0.0)),
-            )
+            self.surface_1()
         } else {
-            blend(
-                self.surface(),
-                WHITE,
-                self.by_kind((0.0, 0.0), (0.09, 0.04)),
-            )
+            self.solid_bg()
         }
     }
 
@@ -794,35 +834,23 @@ impl Theme {
         if self.is_dark {
             self.elevated_primary()
         } else {
-            blend(
-                self.surface(),
-                WHITE,
-                self.by_kind((0.0, 0.0), (0.08, 0.08)),
-            )
+            blend(self.surface(), self.shade(), if self.house_light() { 0.072 } else { 0.06 })
         }
     }
 
     /// Pressed / strongest raised fill.
     pub fn surface_3(&self) -> ColorU {
         if self.is_dark {
-            blend(
-                self.surface_2(),
-                self.ink(),
-                self.by_kind((0.07, 0.05), (0.0, 0.0)),
-            )
+            blend(self.surface_2(), self.shade(), 0.07 + 0.05 * self.contrast_strength())
         } else {
-            blend(
-                self.surface(),
-                WHITE,
-                self.by_kind((0.0, 0.0), (0.16, 0.12)),
-            )
+            blend(self.surface(), self.shade(), 0.095)
         }
     }
 
     /// Track of a switch that is off: the ink at 20 % over the surface,
     /// so it reads in light themes as well as dark ones.
     pub fn switch_track_off(&self) -> ColorU {
-        blend(self.surface(), self.ink(), 0.20)
+        blend(self.surface(), self.shade(), 0.20)
     }
 
     /// The round knob of switches and slider thumbs: white in every theme,
@@ -834,16 +862,12 @@ impl Theme {
     /// A pane inside a menu card (the agent picker's model list and its
     /// options): a faint ink wash over the card, visible in light and dark.
     pub fn menu_pane(&self) -> ColorU {
-        blend(
-            self.surface_1(),
-            self.ink(),
-            if self.is_dark { 0.05 } else { 0.035 },
-        )
+        blend(self.surface_1(), self.shade(), if self.is_dark { 0.05 } else { 0.0 })
     }
 
     /// Unfilled slider track: the ink at 14 % over the surface.
     pub fn slider_track(&self) -> ColorU {
-        blend(self.surface(), self.ink(), 0.14)
+        blend(self.surface(), self.shade(), 0.14)
     }
 
     /// Hairline border. OPAQUE (the border composited onto the surface, not
@@ -852,8 +876,8 @@ impl Theme {
     pub fn outline(&self) -> ColorU {
         blend(
             self.surface(),
-            self.ink(),
-            self.by_kind((0.10, 0.04), (0.09, 0.04)),
+            self.shade(),
+            self.by_kind((0.10, 0.04), (0.14, 0.04)),
         )
     }
 
@@ -862,8 +886,8 @@ impl Theme {
     pub fn border(&self) -> ColorU {
         blend(
             self.surface(),
-            self.ink(),
-            self.by_kind((0.16, 0.06), (0.09, 0.06)),
+            self.shade(),
+            self.by_kind((0.16, 0.06), (0.17, 0.06)),
         )
     }
 
@@ -882,7 +906,7 @@ impl Theme {
             let c = self.surface_1();
             ColorU::new(c.r, c.g, c.b, 255)
         } else {
-            self.surface_1()
+            self.solid_bg()
         }
     }
 
@@ -1051,13 +1075,13 @@ impl Theme {
             blend(
                 self.app_rail_tone(),
                 self.ink(),
-                self.by_kind((0.04, 0.02), (0.03, 0.0)),
+                self.by_kind((0.04, 0.02), (0.07, 0.0)),
             )
         } else {
             blend(
                 self.app_rail_tone(),
                 self.ink(),
-                self.by_kind((0.06, 0.03), (0.03, 0.0)),
+                self.by_kind((0.06, 0.03), (0.05, 0.0)),
             )
         }
     }
@@ -1066,11 +1090,11 @@ impl Theme {
     /// stronger), composited over whatever sits beneath.
     pub fn button_secondary_background(&self, hovered: bool) -> ColorU {
         let amount = if hovered {
-            self.by_kind((0.06, 0.03), (0.03, 0.0))
+            self.by_kind((0.06, 0.03), (0.08, 0.0))
         } else {
-            self.by_kind((0.04, 0.02), (0.03, 0.0))
+            self.by_kind((0.04, 0.02), (0.05, 0.0))
         };
-        with_alpha(self.foreground, amount)
+        with_alpha(self.shade(), amount)
     }
 
     /// Focus ring colour: the accent, brightened toward white in dark
@@ -1083,22 +1107,11 @@ impl Theme {
         }
     }
 
-    /// Unfilled track of a usage ring: the rail's idle ink at 15 %, made
-    /// opaque (the ring is painted as overlapping dots, which would stack a
-    /// translucent colour).
-    pub fn app_rail_ring_track(&self) -> ColorU {
-        blend(
-            self.surface_under(),
-            self.ink(),
-            self.rail_icon_alpha() * 0.15,
-        )
-    }
-
     /// Track of a usage bar on a raised menu surface: the border tone over
     /// that surface.
     pub fn usage_bar_track(&self) -> ColorU {
         let amount = self.by_kind((0.02, 0.02), (0.04, 0.0));
-        blend(self.sidebar_menu_background(), self.ink(), amount)
+        blend(self.sidebar_menu_background(), self.shade(), amount)
     }
 
     /// Soft drop shadow under raised popovers and hover cards: the theme's
@@ -1135,21 +1148,9 @@ impl Theme {
     }
 
     /// Panel / card tone: dark themes lift it a little toward the ink,
-    /// light ones toward white.
+    /// light ones less.
     fn panel(&self) -> ColorU {
-        if self.is_dark {
-            blend(
-                self.surface(),
-                self.ink(),
-                self.by_kind((0.03, 0.03), (0.0, 0.0)),
-            )
-        } else {
-            blend(
-                self.surface(),
-                WHITE,
-                self.by_kind((0.0, 0.0), (0.18, 0.008)),
-            )
-        }
+        blend(self.surface(), self.shade(), self.by_kind((0.03, 0.03), (0.025, 0.0)))
     }
 
     pub fn panel_background(&self) -> ColorU {
@@ -1160,7 +1161,7 @@ impl Theme {
         blend(
             self.sidebar_tone(),
             self.ink(),
-            self.by_kind((0.04, 0.02), (0.03, 0.0)),
+            self.by_kind((0.04, 0.02), (0.07, 0.0)),
         )
     }
 
@@ -1168,7 +1169,7 @@ impl Theme {
         blend(
             self.sidebar_tone(),
             self.ink(),
-            self.by_kind((0.06, 0.03), (0.03, 0.0)),
+            self.by_kind((0.06, 0.03), (0.05, 0.0)),
         )
     }
 
@@ -1201,11 +1202,11 @@ impl Theme {
         if self.is_dark {
             blend(
                 self.surface(),
-                self.ink(),
+                self.shade(),
                 self.by_kind((0.02, 0.02), (0.0, 0.0)),
             )
         } else {
-            blend(self.surface(), self.ink(), 0.04)
+            blend(self.surface(), self.shade(), 0.04)
         }
     }
 
@@ -1220,8 +1221,8 @@ impl Theme {
     pub fn sidebar_menu_hover(&self) -> ColorU {
         blend(
             self.sidebar_menu_background(),
-            self.ink(),
-            self.by_kind((0.06, 0.03), (0.03, 0.0)),
+            self.shade(),
+            self.by_kind((0.06, 0.03), (0.05, 0.0)),
         )
     }
 
@@ -1268,16 +1269,16 @@ impl Theme {
     }
 
     pub fn solid_button_hover(&self) -> ColorU {
-        blend(self.ink(), self.background, 0.10)
+        blend(self.ink(), self.surface(), 0.10)
     }
 
     /// Label on `solid_button_background`.
     pub fn solid_button_text(&self) -> ColorU {
-        self.background
+        self.surface()
     }
 
     pub fn sub_text(&self) -> ColorU {
-        with_alpha(self.foreground, self.by_kind((0.65, 0.10), (0.65, 0.10)))
+        self.readable_ink(self.by_kind((0.65, 0.10), (0.65, 0.10)), SECONDARY_TEXT_CONTRAST)
     }
 
     pub fn disabled_text(&self) -> ColorU {
@@ -1289,7 +1290,7 @@ impl Theme {
                     .contrast_strength()
                     .max(CONTRAST_BASELINE_LIGHT / 100.0)
         };
-        with_alpha(self.foreground, alpha)
+        self.readable_ink(alpha, QUIET_TEXT_CONTRAST)
     }
 
     /// ANSI palette color by 0–15 index (0–7 normal, 8–15 bright). Used by the
@@ -1303,17 +1304,19 @@ impl Theme {
     }
 
     // UI-semantic colors map to the theme's own palette (error=red, ok=green,
-    // warn=yellow), so every theme drives them consistently.
+    // warn=yellow), so every theme drives them consistently; they colour
+    // words too, so one that fades into the theme's own cards is moved until
+    // it shows. The terminal keeps the plain palette (`ansi_*`).
     pub fn ui_green(&self) -> ColorU {
-        self.ansi_normal[2]
+        self.readable_hue(self.ansi_normal[2])
     }
 
     pub fn ui_red(&self) -> ColorU {
-        self.ansi_normal[1]
+        self.readable_hue(self.ansi_normal[1])
     }
 
     pub fn ui_yellow(&self) -> ColorU {
-        self.ansi_normal[3]
+        self.readable_hue(self.ansi_normal[3])
     }
 
     pub fn ansi_green(&self) -> ColorU {
@@ -1328,8 +1331,18 @@ impl Theme {
         self.ansi_normal[4]
     }
 
+    /// Web links in text: blue in every theme, so they are known as links.
     pub fn link(&self) -> ColorU {
-        self.focus_ring()
+        self.readable_hue(if self.is_dark {
+            ColorU::new(0x51, 0xa2, 0xff, 255)
+        } else {
+            ColorU::new(0x14, 0x47, 0xe6, 255)
+        })
+    }
+
+    /// Names of files in text.
+    pub fn file_link(&self) -> ColorU {
+        self.readable_hue(ColorU::new(0x00, 0x96, 0xaf, 255))
     }
 
     pub fn link_surface(&self) -> ColorU {
@@ -1469,37 +1482,53 @@ impl Theme {
         with_alpha(color, if self.is_dark { 0.16 } else { 0.08 })
     }
 
-    /// The aurora curtains behind the start screens, brightest first: the
-    /// accent, the link colour, and the two mixed. Dark themes show them
-    /// as light; light themes as ink, so they're pulled toward black.
-    pub fn ambient_aurora(&self) -> [ColorU; 3] {
-        let mixed = blend(self.accent, self.link(), 0.5);
-        let curtains = [self.accent, self.link(), mixed];
+    /// The word written over the start screens: it sweeps from the accent to
+    /// the link colour. Light themes pull both toward black, or every small
+    /// dot vanishes on a pale page.
+    pub fn ambient_word(&self) -> [ColorU; 2] {
+        let second = self.readable_hue(self.focus_ring());
+        let word = [self.accent, second];
         if self.is_dark {
-            curtains
+            word
         } else {
-            // Pale accents vanish on a pale page: pull them well toward
-            // the ink so every dot reads.
-            curtains.map(|color| blend(color, BLACK, 0.4))
+            word.map(|color| blend(color, BLACK, 0.4))
         }
+    }
+
+    /// The prompt marks behind the start and set-up screens: in the dark,
+    /// and where they are lit.
+    pub fn prompt_marks(&self) -> [ColorU; 2] {
+        [blend(self.surface(), self.ink(), if self.is_dark { 0.42 } else { 0.36 }), self.accent]
+    }
+
+    /// The threads of the large mark on the set-up screens, in pairs from
+    /// where each stretch begins to where it ends: coming in, turning back,
+    /// and leaving in the accent.
+    pub fn mark_threads(&self) -> [[ColorU; 2]; 3] {
+        let tone = |amount: f32| blend(self.surface(), self.ink(), amount);
+        let warm = blend(self.accent, WHITE, 0.3);
+        if self.is_dark {
+            [[tone(0.55), tone(1.0)], [tone(0.66), tone(0.16)], [self.accent, warm]]
+        } else {
+            [[tone(0.4), tone(0.86)], [tone(0.52), tone(0.2)], [self.accent, warm]]
+        }
+    }
+
+    /// The glow around the large mark's turn.
+    pub fn mark_glow(&self) -> ColorU {
+        with_alpha(self.accent, if self.is_dark { 0.34 } else { 0.16 })
     }
 
     /// The stars over the start screens: the ink, a touch toward the link
     /// colour so they're not a flat grey.
     pub fn ambient_stars(&self) -> ColorU {
-        blend(self.foreground, self.link(), 0.15)
+        blend(self.foreground, self.readable_hue(self.focus_ring()), 0.15)
     }
 
-    /// How strongly the sky shows: a full curtain dot's alpha, the
-    /// brightest star's, and the soft glow under the curtains. Light themes
-    /// get full-strength dots and a stronger glow, since ink on a pale page
-    /// reads weaker than light in the dark.
-    pub fn ambient_sky_strength(&self) -> (f32, f32, f32) {
-        if self.is_dark {
-            (1.0, 0.95, 0.12)
-        } else {
-            (1.0, 0.85, 0.12)
-        }
+    /// How strongly the sky shows: the brightest star's alpha, and the soft
+    /// glow under the written word.
+    pub fn ambient_sky_strength(&self) -> (f32, f32) {
+        (if self.is_dark { 0.95 } else { 0.85 }, 0.12)
     }
 
     /// Top of the start screens' wash: the accent, faint, fading to
@@ -2360,8 +2389,8 @@ mod theme_tests {
         assert_eq!(Theme::from_id("missing-theme").id, DEFAULT_THEME_ID);
         assert_eq!(Theme::from_id("light").id, "light");
         assert_eq!(Theme::light().background, c(0xff, 0xff, 0xff));
-        assert_eq!(Theme::light().foreground, c(0x0d, 0x0d, 0x0d));
-        assert_eq!(Theme::light().accent, c(0xc7, 0x46, 0x14));
+        assert_eq!(Theme::light().foreground, house::LIGHT_INK);
+        assert_eq!(Theme::light().accent, c(0xb4, 0x53, 0x1c));
     }
 
     #[test]
@@ -2477,12 +2506,34 @@ mod theme_tests {
     }
 
     #[test]
-    fn light_tones_lift_raised_surfaces_toward_white() {
+    fn raised_surfaces_show_on_the_page_in_every_theme() {
+        for info in Theme::all_infos() {
+            let theme = info.theme;
+            let page = theme.solid_bg();
+            for (name, tone) in [
+                ("outline", theme.outline()),
+                ("border", theme.border()),
+            ] {
+                assert!(contrast_ratio(page, tone) > 1.15, "{}: {name}", info.id);
+            }
+            if !theme.is_dark {
+                let steps = [page, theme.surface_1(), theme.surface_2(), theme.surface_3()];
+                for (at, pair) in steps.windows(2).enumerate() {
+                    assert!(contrast_ratio(pair[0], pair[1]) > 1.02, "{}: surface_{}", info.id, at + 1);
+                }
+                assert!(contrast_ratio(page, theme.surface_1()) > 1.05, "{}: cards", info.id);
+                assert!(theme.surface_1() != theme.panel_background(), "{}", info.id);
+            }
+        }
+    }
+
+    #[test]
+    fn light_menus_stay_white_and_their_rows_darken() {
         let theme = Theme::light();
         // At zero contrast on a white surface the under-tone lands on the
         // surface itself (the mix amount clamps at 0), never lighter.
         assert!(theme.window_background().r <= theme.background.r);
-        assert!(theme.panel_background().r >= theme.background.r);
+        assert_eq!(theme.sidebar_menu_background(), theme.solid_bg());
         assert!(theme.sidebar_menu_hover().r < theme.sidebar_menu_background().r);
     }
 

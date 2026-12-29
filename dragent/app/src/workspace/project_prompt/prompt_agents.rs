@@ -3,47 +3,19 @@ use super::*;
 /// The agent menu: a search field over the installed agents (Dragent is
 /// always there), then the catalog the user can install.
 /// The effort slider at the agent menu's foot: centred accent level
-/// name, reset-to-default arrow, and a stepped pill track.
+/// name and a stepped pill track.
 pub(super) fn prompt_effort_slider(
     theme: &Theme,
     ui: FamilyId,
     states: &RefCell<HashMap<String, MouseStateHandle>>,
-    view_id: EntityId,
+    act: AgentMenuTell,
     stops: &[String],
     current: Option<&str>,
 ) -> Box<dyn Element> {
     use warpui::elements::Stack;
-    let theme_owned = *theme;
-    let want = current.unwrap_or("");
-    let at = stops.iter().position(|level| level == want).unwrap_or(0);
+    let at = current.and_then(|now| stops.iter().position(|level| level == now)).unwrap_or(0);
     let label = crate::workspace::agent_launch_picker::effort_stop_label(&stops[at]);
     let count = stops.len();
-    let can_reset = current.is_some();
-
-    let reset = Hoverable::new(mouse_state(states, "prompt_effort_reset"), move |state| {
-        Container::new(render_icon(
-            AppIcon::RotateCcw,
-            if !can_reset {
-                theme_owned.disabled_text()
-            } else if state.is_hovered() {
-                theme_owned.main_text()
-            } else {
-                theme_owned.sub_text()
-            },
-            13.0,
-        ))
-        .with_padding_left(5.0)
-        .with_padding_right(5.0)
-        .with_padding_top(5.0)
-        .with_padding_bottom(5.0)
-        .finish()
-    })
-    .with_cursor(Cursor::PointingHand)
-    .on_click(move |event_ctx, _app, _pos| {
-        event_ctx.dispatch_typed_action_for(view_id, WorkspaceAction::ResetPromptEffort);
-    })
-    .finish();
-
     const TRACK_H: f32 = 28.0;
     let corner = |left: bool, right: bool| {
         let mut corners =
@@ -134,10 +106,7 @@ pub(super) fn prompt_effort_slider(
     let pointer = move |event_ctx: &mut EventContext,
                         _: &warpui::AppContext,
                         position: warpui::geometry::vector::Vector2F| {
-        event_ctx.dispatch_typed_action_for(
-            view_id,
-            WorkspaceAction::PromptEffortPointer { x: position.x() },
-        );
+        act(event_ctx, AgentMenuAct::EffortAt(position.x()));
         DispatchEventResult::StopPropagation
     };
     let track = EventHandler::new(track)
@@ -149,30 +118,17 @@ pub(super) fn prompt_effort_slider(
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_child(
-                Flex::row()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_main_axis_size(MainAxisSize::Max)
-                    .with_child(
-                        ConstrainedBox::new(warpui::elements::Empty::new().finish())
-                            .with_width(26.0)
-                            .with_height(26.0)
+                ConstrainedBox::new(
+                    Align::new(
+                        Text::new(label, ui, crate::theme::type_scale::heading())
+                            .with_color(theme.accent_ink())
+                            .with_style(Properties::default().weight(Weight::Semibold))
                             .finish(),
                     )
-                    .with_child(
-                        Expanded::new(
-                            1.0,
-                            Align::new(
-                                Text::new(label, ui, crate::theme::type_scale::heading())
-                                    .with_color(theme.accent)
-                                    .with_style(Properties::default().weight(Weight::Semibold))
-                                    .finish(),
-                            )
-                            .finish(),
-                        )
-                        .finish(),
-                    )
-                    .with_child(reset)
                     .finish(),
+                )
+                .with_height(26.0)
+                .finish(),
             )
             .with_child(
                 Container::new(track)
@@ -189,6 +145,11 @@ pub(super) fn prompt_effort_slider(
 }
 
 pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
+    render_agent_menu_with(props, None)
+}
+
+/// The agent menu with a section of the caller's own under the effort.
+pub(crate) fn render_agent_menu_with(props: AgentMenuProps<'_>, own: Option<Box<dyn Element>>) -> Box<dyn Element> {
     let AgentMenuProps {
         theme,
         ui,
@@ -200,7 +161,10 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
         installed,
         checking,
         installed_only,
+        signed_out,
+        not_installed_from,
         with_dragent,
+        can_set_up,
         pick,
         clear_search,
         view_id,
@@ -212,37 +176,65 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
         favorites,
         effort_stops,
         current_effort,
+        no_effort,
+        fast,
+        ultracode,
         mode_chat,
         strip_scroll,
-        close_on_model,
+        act,
+        highlight,
     } = props;
     let query = search.trim().to_lowercase();
-    let matches_query =
+    let named =
         |listed: PromptAgent| query.is_empty() || listed.label().to_lowercase().contains(&query);
-    // Disabled agents (Settings → Agent → General) stay out of the menu.
-    let autonomy = crate::settings::AppSettings::global().agent.clone();
-    let enabled = |listed: PromptAgent| !autonomy.is_agent_disabled(listed.command_key());
+    // Only agents that are switched on and signed in are in sight; a search
+    // by name finds the others too.
+    let ready = |listed: PromptAgent| {
+        if !crate::agent_offer::is_on(listed.command_key()) {
+            Ready::Off
+        } else if signed_out.contains(&listed) {
+            Ready::SignedOut
+        } else {
+            Ready::Yes
+        }
+    };
+    let shown = |listed: PromptAgent| {
+        Some(listed) == selected
+            || ready(listed) == Ready::Yes
+            || (!query.is_empty() && listed.label().to_lowercase().contains(&query))
+    };
     let installed_rows: Vec<PromptAgent> = PromptAgent::ALL
         .into_iter()
         .filter(|listed| {
             (if *listed == PromptAgent::Dragent {
-                with_dragent
+                with_dragent && crate::agent_offer::is_own(*listed)
             } else {
                 installed.contains(listed)
-            }) && enabled(*listed)
-                && matches_query(*listed)
+            }) && shown(*listed)
         })
         .collect();
-    let missing_rows: Vec<PromptAgent> = PromptAgent::ALL
+    // Words that name a model rather than an agent leave the strip alone.
+    let for_models = !models.is_empty() && !installed_rows.iter().any(|listed| named(*listed));
+    let installed_rows: Vec<PromptAgent> = installed_rows
         .into_iter()
-        .filter(|listed| {
-            !installed_only
-                && *listed != PromptAgent::Dragent
-                && !installed.contains(listed)
-                && enabled(*listed)
-                && matches_query(*listed)
-        })
+        .filter(|listed| for_models || named(*listed))
         .collect();
+    let missing_rows: Vec<PromptAgent> = match not_installed_from {
+        Some(from) => from
+            .iter()
+            .copied()
+            .filter(|listed| !installed.contains(listed) && named(*listed))
+            .collect(),
+        None => PromptAgent::ALL
+            .into_iter()
+            .filter(|listed| {
+                !installed_only
+                    && *listed != PromptAgent::Dragent
+                    && !installed.contains(listed)
+                    && named(*listed)
+            })
+            .collect(),
+    };
     // Left pane: the agents as a strip of icon tiles (installed first, the
     // catalog dimmed below a rule). Middle pane: the picked agent's models.
     let mut agent_strip = Flex::column()
@@ -256,7 +248,7 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
             states,
             listed,
             Some(listed) == selected,
-            true,
+            ready(listed),
             pick.clone(),
         ));
     }
@@ -282,19 +274,32 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
                 states,
                 listed,
                 false,
-                false,
+                Ready::NotInstalled,
                 pick.clone(),
             ));
         }
     }
-    let _ = checking;
+    #[cfg(not(target_family = "wasm"))]
+    if can_set_up {
+        agent_strip = agent_strip.with_child(super::agent_set_up::plus(theme, ui, states, act.clone()));
+    }
+    #[cfg(target_family = "wasm")]
+    let _ = can_set_up;
     let mut col = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(2.0);
+    #[cfg(not(target_family = "wasm"))]
+    if let Some(agent) = selected.filter(|_| can_set_up && !checking && query.is_empty()) {
+        let missing = agent != PromptAgent::Dragent && !installed.contains(&agent);
+        if missing || signed_out.contains(&agent) {
+            let note = super::agent_set_up::not_ready(theme, ui, states, act.clone(), agent, missing);
+            col = col.with_child(note);
+        }
+    }
     if !any_agents {
-        col = col.with_child(menu_caption(theme, ui, "No matching agents"));
+        col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.no-matching-agents", "No matching agents")));
     } else if models.is_empty() {
-        col = col.with_child(menu_caption(theme, ui, "This agent picks its own model"));
+        col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.agent-picks-own-model", "This agent picks its own model")));
     }
 
     // Models for the picked agent: default first, then its catalog,
@@ -325,6 +330,8 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
                 )
             });
             let row_mouse = mouse_state(states, &format!("prompt_model_{index}"));
+            let lit = highlight == Some(index) && !is_selected;
+            let (star_act, row_act) = (act.clone(), act.clone());
             col = col.with_child(
                 Hoverable::new(row_mouse, move |state| {
                     let theme = theme_owned;
@@ -411,12 +418,7 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
                             .finish(),
                         )
                         .on_left_mouse_down(move |event_ctx, _app, _pos| {
-                            event_ctx.dispatch_typed_action_for(
-                                view_id,
-                                WorkspaceAction::TogglePromptModelFavorite {
-                                    favorite: favorite.clone(),
-                                },
-                            );
+                            star_act(event_ctx, AgentMenuAct::Favorite(favorite.clone()));
                             DispatchEventResult::StopPropagation
                         })
                         .finish();
@@ -432,32 +434,29 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
                         .finish(),
                     );
                     Container::new(line.finish())
-                        .with_padding_left(10.0)
-                        .with_padding_right(6.0)
-                        .with_padding_top(5.0)
-                        .with_padding_bottom(5.0)
+                        .with_padding_left(9.0)
+                        .with_padding_right(5.0)
+                        .with_padding_top(4.0)
+                        .with_padding_bottom(4.0)
                         .with_background_color(if is_selected {
                             theme.surface_2()
-                        } else if state.is_hovered() {
+                        } else if state.is_hovered() || lit {
                             theme.surface_1()
                         } else {
                             ColorU::transparent_black()
                         })
+                        // The row the arrow keys are on.
+                        .with_border(Border::all(1.0).with_border_color(if lit {
+                            theme.accent
+                        } else {
+                            ColorU::transparent_black()
+                        }))
                         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
                         .finish()
                 })
                 .with_cursor(Cursor::PointingHand)
                 .on_click(move |event_ctx, _app, _pos| {
-                    event_ctx.dispatch_typed_action_for(
-                        view_id,
-                        WorkspaceAction::SetPromptModel {
-                            model: id_owned.clone(),
-                        },
-                    );
-                    if close_on_model {
-                        event_ctx
-                            .dispatch_typed_action_for(view_id, WorkspaceAction::ClosePromptMenus);
-                    }
+                    row_act(event_ctx, AgentMenuAct::Model(id_owned.clone()));
                 })
                 .finish(),
             );
@@ -484,7 +483,7 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
                 theme,
                 ui,
                 states,
-                view_id,
+                act.clone(),
                 &account.label,
                 account.accent,
                 account.selection.clone(),
@@ -495,13 +494,13 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
     });
 
     // Mode row: how the prompt starts — in the agent's chat or terminal.
-    let mode_row: Box<dyn Element> = Container::new(
-        Flex::row()
+    let mode_row = mode_chat.map(|mode_chat| {
+        let choice = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_main_axis_size(MainAxisSize::Max)
             .with_spacing(10.0)
             .with_child(
-                Text::new("Mode", ui, crate::theme::type_scale::body())
+                Text::new(crate::i18n::translate("workspace.project_prompt.mode", "Mode"), ui, crate::theme::type_scale::body())
                     .with_color(theme.sub_text())
                     .with_style(Properties::default().weight(Weight::Medium))
                     .finish(),
@@ -515,27 +514,47 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
                     crate::machine_ui::Segment {
                         hover: mouse_state(states, "prompt_mode_terminal"),
                         icon: None,
-                        label: "Terminal".to_string(),
+                        label: crate::i18n::translate("workspace.render_picker.terminal", "Terminal"),
                         selected: !mode_chat,
                         action: WorkspaceAction::SetPromptModeChat { chat: false },
                     },
                     crate::machine_ui::Segment {
                         hover: mouse_state(states, "prompt_mode_chat"),
                         icon: None,
-                        label: "Chat".to_string(),
+                        label: crate::i18n::translate("workspace.project_prompt.mode-chat", "Chat"),
                         selected: mode_chat,
                         action: WorkspaceAction::SetPromptModeChat { chat: true },
                     },
                 ],
                 false,
             ))
-            .finish(),
-    )
-    .with_padding_left(10.0)
-    .with_padding_right(10.0)
-    .with_padding_top(8.0)
-    .with_padding_bottom(8.0)
-    .finish();
+            .finish();
+        let about = if mode_chat {
+            crate::workspace::tour::steps::about_chat()
+        } else {
+            crate::workspace::tour::steps::about_terminal()
+        };
+        let row = Container::new(
+            Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_spacing(6.0)
+                .with_child(choice)
+                .with_child(
+                    Text::new(about, ui, crate::theme::type_scale::small())
+                        .with_color(theme.sub_text())
+                        .finish(),
+                )
+                .finish(),
+        )
+        .with_padding_left(10.0)
+        .with_padding_right(10.0)
+        .with_padding_top(8.0)
+        .with_padding_bottom(8.0)
+        .finish();
+        SavePosition::new(row, crate::workspace::tour::steps::MODE_ROW)
+            .for_single_frame()
+            .finish()
+    });
 
     let mut right = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -544,7 +563,7 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
     if let Some(accounts) = accounts_section {
         sections.push(accounts);
     }
-    if effort_stops.len() > 1 {
+    if !effort_stops.is_empty() {
         sections.push(
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -553,14 +572,36 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
                     theme,
                     ui,
                     states,
-                    view_id,
+                    act.clone(),
                     effort_stops,
                     current_effort,
                 ))
                 .finish(),
         );
+    } else if no_effort {
+        sections.push(
+            Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_child(menu_caption(theme, ui, "EFFORT"))
+                .with_child(
+                    Container::new(no_effort_note(theme, ui))
+                        .with_padding_left(10.0)
+                        .with_padding_right(10.0)
+                        .with_padding_top(4.0)
+                        .with_padding_bottom(8.0)
+                        .finish(),
+                )
+                .finish(),
+        );
     }
-    sections.push(mode_row);
+    sections.extend(own);
+    if let Some(on) = fast {
+        sections.push(super::agent_switches::fast(theme, ui, states, act.clone(), on));
+    }
+    if let Some(on) = ultracode {
+        sections.push(super::agent_switches::ultracode(theme, ui, states, act, on));
+    }
+    sections.extend(mode_row);
     let count = sections.len();
     for (index, section) in sections.into_iter().enumerate() {
         right = right.with_child(section);
@@ -580,7 +621,7 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
             .with_uniform_padding(4.0)
             .finish()
     };
-    let body = Flex::row()
+    let mut body = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_spacing(6.0)
         .with_child(
@@ -590,13 +631,15 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
         )
         .with_child(
             Expanded::new(1.0, pane(menu_list(theme, scroll, col.finish(), 300.0))).finish(),
-        )
-        .with_child(
+        );
+    if count > 0 {
+        body = body.with_child(
             ConstrainedBox::new(pane(right.finish()))
                 .with_width(236.0)
                 .finish(),
-        )
-        .finish();
+        );
+    }
+    let body = body.finish();
 
     let search = agent_search_field(theme, states, search_editor, search, clear_search);
     let contents = Flex::column()
@@ -608,8 +651,27 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
     menu_card(theme, contents, 640.0)
 }
 
+/// Said where the effort is picked, for a model without levels.
+pub(crate) fn no_effort_note(theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
+    let words = crate::i18n::translate(
+        "workspace.project_prompt.no-effort-levels",
+        "This model has no effort levels. Pick another model to choose one.",
+    );
+    Text::new(words, ui, crate::theme::type_scale::small()).with_color(theme.sub_text()).soft_wrap(true).finish()
+}
+
+/// Whether an agent can be picked as it is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ready {
+    Yes,
+    /// Installed, not switched on: picking it does that.
+    Off,
+    NotInstalled,
+    SignedOut,
+}
+
 /// One agent in the picker's left strip: its artwork on a rounded tile,
-/// lifted when chosen or hovered, dimmed when not installed; the name
+/// lifted when chosen or hovered, dimmed when it isn't ready; the name
 /// shows as a tooltip.
 pub(super) fn agent_tile(
     theme: &Theme,
@@ -617,7 +679,7 @@ pub(super) fn agent_tile(
     states: &RefCell<HashMap<String, MouseStateHandle>>,
     agent: PromptAgent,
     checked: bool,
-    installed: bool,
+    ready: Ready,
     pick: AgentPick,
 ) -> Box<dyn Element> {
     let key = format!("prompt_agent_tile_{agent:?}");
@@ -632,7 +694,7 @@ pub(super) fn agent_tile(
                     agent,
                     &theme,
                     20.0,
-                    if installed { 1.0 } else { 0.45 },
+                    if ready == Ready::Yes { 1.0 } else { 0.45 },
                 ))
                 .finish(),
             )
@@ -654,12 +716,18 @@ pub(super) fn agent_tile(
         .finish()
     })
     .with_cursor(Cursor::PointingHand)
-    .on_click(move |event_ctx, _app, _pos| pick(event_ctx, agent, installed))
+    .on_click(move |event_ctx, _app, _pos| {
+        if ready == Ready::Off {
+            crate::agent_offer::switch(agent.command_key(), true);
+        }
+        pick(event_ctx, agent, ready != Ready::NotInstalled)
+    })
     .finish();
-    let label = if installed {
-        agent.label().to_string()
-    } else {
-        format!("{} · not installed", agent.label())
+    let label = match ready {
+        Ready::Yes => agent.label().to_string(),
+        Ready::Off => crate::i18n::translate_fmt("workspace.project_prompt.off-label", "{agent} · switched off. Click to switch on.", &[("agent", agent.label())]),
+        Ready::NotInstalled => crate::i18n::translate_fmt("workspace.project_prompt.not-installed-label", "{agent} · not installed", &[("agent", agent.label())]),
+        Ready::SignedOut => crate::i18n::translate_fmt("workspace.project_prompt.signed-out-label", "{agent} · not signed in. Click to sign in.", &[("agent", agent.label())]),
     };
     crate::machine_ui::with_tooltip(theme, ui, tile, hovered, &label)
 }
@@ -671,7 +739,7 @@ pub(super) fn account_row(
     theme: &Theme,
     ui: FamilyId,
     states: &RefCell<HashMap<String, MouseStateHandle>>,
-    view_id: EntityId,
+    act: AgentMenuTell,
     label: &str,
     accent: Option<ColorU>,
     selection: dragent_host::agent_accounts::Selection,
@@ -738,12 +806,7 @@ pub(super) fn account_row(
     )
     .with_cursor(Cursor::PointingHand)
     .on_click(move |event_ctx, _app, _pos| {
-        event_ctx.dispatch_typed_action_for(
-            view_id,
-            WorkspaceAction::SetPromptAgentAccount {
-                account: selection.clone(),
-            },
-        );
+        act(event_ctx, AgentMenuAct::Account(selection.clone()));
     })
     .finish()
 }
@@ -844,7 +907,7 @@ pub(crate) fn render_team_menu(props: TeamMenuProps<'_>) -> Box<dyn Element> {
             states,
             "prompt_team_on",
             AppIcon::Layers,
-            "Coordinate agents",
+            &crate::i18n::translate("workspace.project_prompt.coordinate-agents", "Coordinate agents"),
             on,
             WorkspaceAction::TogglePromptTeam,
         ));
@@ -852,19 +915,22 @@ pub(crate) fn render_team_menu(props: TeamMenuProps<'_>) -> Box<dyn Element> {
     let mut workers: Vec<PromptAgent> = PromptAgent::ALL
         .into_iter()
         .filter(|candidate| crate::workspace::team_prompt::can_work(*candidate))
-        .filter(|candidate| *candidate == lead || installed.contains(candidate))
+        .filter(|candidate| {
+            let offered = crate::agent_offer::offered(candidate.command_key());
+            *candidate == lead || (installed.contains(candidate) && (offered || helpers.contains(candidate)))
+        })
         .filter(|candidate| query.is_empty() || candidate.label().to_lowercase().contains(&query))
         .collect();
     workers.sort_by_key(|candidate| *candidate != lead);
-    col = col.with_child(menu_caption(theme, ui, "AGENTS IT CAN USE"));
+    col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.agents-it-can-use", "AGENTS IT CAN USE")));
     if workers.is_empty() {
         col = col.with_child(menu_caption(
             theme,
             ui,
             if checking {
-                "Looking for agents on this computer…"
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.looking-for-agents-on-this-computer", "Looking for agents on this computer…"))
             } else {
-                "No matching agents"
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.no-matching-agents", "No matching agents"))
             },
         ));
     }
@@ -908,16 +974,16 @@ pub(crate) fn render_team_menu(props: TeamMenuProps<'_>) -> Box<dyn Element> {
         ));
     }
     if query.is_empty() {
-        col = col.with_child(menu_caption(theme, ui, "MODELS"));
+        col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.models", "MODELS")));
         for (choice, key, icon, text) in [
             (
                 Cost::Cheapest,
                 "cheapest",
                 AppIcon::Bolt,
-                "Cheapest that can do it",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.cheapest-that-can-do-it", "Cheapest that can do it")),
             ),
-            (Cost::Balanced, "balanced", AppIcon::Sliders, "Balanced"),
-            (Cost::Best, "best", AppIcon::Sparkle, "Strongest"),
+            (Cost::Balanced, "balanced", AppIcon::Sliders, crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.balanced", "Balanced"))),
+            (Cost::Best, "best", AppIcon::Sparkle, crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.strongest", "Strongest"))),
         ] {
             col = col.with_child(menu_row(
                 view_id,

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use super::terminal_cli_chat_pickers::last_claude_model;
 use super::terminal_view::TerminalView;
+use dragent_host::agent_sessions::AgentSession;
 use dragent_host::agent_transcript::{self, Row};
 use uuid::Uuid;
 use warpui::elements::{Container, Element};
@@ -140,7 +141,7 @@ enum Place {
 /// `None` for a pane on this computer.
 fn remote_place(
     ask: &ChatAsk,
-    record: Option<&dragent_host::agent_sessions::AgentSession>,
+    record: Option<&AgentSession>,
 ) -> Option<Place> {
     use dragent_host::agent_accounts::Selection;
     use dragent_host::remote_transcript::{view, Target, View};
@@ -218,7 +219,7 @@ fn read_chat(ask: ChatAsk) -> Option<ChatRead> {
             .or_else(|| agent_transcript::latest_source(&ask.provider, &ask.cwd))
         {
             Some(source) => Place::At(source),
-            None if agent_transcript::reads_latest(&ask.provider) => Place::Nowhere,
+            None if may_come(&ask.provider) => Place::Nowhere,
             None => Place::Unreadable,
         }
     });
@@ -259,34 +260,43 @@ fn read_chat(ask: ChatAsk) -> Option<ChatRead> {
     })
 }
 
+/// Whether a conversation of `provider` that isn't found may still turn up:
+/// nothing has been said yet, or the agent hasn't reported which it is.
+fn may_come(provider: &str) -> bool {
+    agent_transcript::reads_latest(provider)
+        || dragent_host::agent_recovery::builtin(provider).is_some()
+}
+
+/// The agent whose conversation a terminal shows as a chat. `tool` is what
+/// runs in it as its screen tells, `tab` what it was opened as. A tab opened
+/// for one agent may run another by now: the one running counts, and when
+/// its conversation can't be read there is no chat, never another agent's.
+fn shown_agent(record: Option<&AgentSession>, tool: Option<&str>, tab: Option<&str>) -> Option<String> {
+    let running = record.filter(|record| record.active).map(|record| record.provider.as_str());
+    let agent = running.or(tool).or(tab)?;
+    // Which conversation is its: found by its folder, said in its record, or
+    // about to be, for one Dragent starts.
+    let known = agent_transcript::reads_latest(agent)
+        || record.is_some_and(|record| record.provider == agent)
+        || (tab == Some(agent) && may_come(agent));
+    (agent_transcript::supported(agent) && known).then(|| agent.to_string())
+}
+
 impl TerminalView {
-    /// The terminal agent in this tab whose conversation can be shown as a
-    /// chat: the one its session record says is running, else the one the tab
-    /// was started as, else the one detected running.
+    /// The terminal agent in this tab, when its conversation can be shown as
+    /// a chat (see [`shown_agent`]).
     pub(crate) fn cli_chat_provider<C: warpui::ReadModel>(&self, ctx: &C) -> Option<String> {
-        use dragent_host::agent_transcript::supported;
         if self.is_builtin_agent_tab() {
             return None;
         }
-        // A tab opened for one agent may run another by now (left, and a
-        // different one started in its shell): messages go to the one
-        // running, so its conversation is the one to show.
-        if let Some(record) = dragent_host::agent_sessions::load_cached(self.pane_uuid) {
-            if record.active && supported(&record.provider) {
-                return Some(record.provider);
-            }
-        }
-        if let Some(id) = self.agent_id.as_deref().filter(|id| supported(id)) {
-            return Some(id.to_string());
-        }
+        let record = dragent_host::agent_sessions::load_cached(self.pane_uuid);
+        let tool = self.active_ai_tool(ctx).map(|tool| tool.cli());
         let now = web_time::Instant::now();
-        if let Some(cli) = self
-            .active_ai_tool(ctx)
-            .map(|tool| tool.cli())
-            .filter(|cli| supported(cli))
-        {
-            self.cli_chat_seen.set(Some((cli, now)));
-            return Some(cli.to_string());
+        if record.as_ref().is_some_and(|record| record.active) || tool.is_some() || self.agent_id.is_some() {
+            let shown = shown_agent(record.as_ref(), tool, self.agent_id.as_deref());
+            self.cli_chat_seen
+                .set(tool.filter(|tool| shown.as_deref() == Some(*tool)).map(|tool| (tool, now)));
+            return shown;
         }
         // No agent running this instant (a pick restarting or redrawing it):
         // still its chat for a few seconds, or until a restart is over.
@@ -659,11 +669,11 @@ pub(crate) fn composer_send(
     ))
 }
 
-pub(crate) fn composer_round_button(
+pub(crate) fn composer_round_button<A: warpui::Action + Clone>(
     glyph: Box<dyn Element>,
     fill: Option<warpui::color::ColorU>,
     ring: Option<warpui::color::ColorU>,
-    action: crate::terminal::view::actions::TerminalAction,
+    action: A,
 ) -> Box<dyn Element> {
     use warpui::elements::{Align, ConstrainedBox, DispatchEventResult, EventHandler};
     use warpui_core::scene::{Border, CornerRadius, Radius};
@@ -688,25 +698,19 @@ pub(crate) fn composer_round_button(
         .finish()
 }
 
-/// An agent's models as picker choices, without waiting for the agent: its
-/// default first, then its own list (or the catalog).
+/// An agent's models as picker choices, without waiting for the agent: its own
+/// list (or the catalog), the one it uses by itself first.
 pub(crate) fn instant_choices(key: &str) -> Vec<dragent_acp::Choice> {
-    let mut choices = vec![dragent_acp::Choice {
-        id: "default".into(),
-        name: "Default".into(),
-        description: None,
-    }];
-    choices.extend(
-        crate::teams::models::choices_for_key(key)
-            .into_iter()
-            .filter(|(id, _)| id != "default")
-            .map(|(id, name)| dragent_acp::Choice {
-                id,
-                name,
-                description: None,
-            }),
-    );
-    choices
+    crate::teams::usual_model::first(key, crate::teams::models::choices_for_key(key))
+        .into_iter()
+        .filter(|(id, _)| id != "default")
+        .map(|(id, name)| dragent_acp::Choice { id, name, description: None })
+        .collect()
+}
+
+/// The model to show when none is known to be chosen.
+pub(super) fn usual_choice(key: &str) -> String {
+    crate::teams::usual_model::of(key).unwrap_or_else(|| "default".into())
 }
 
 /// The effort levels an agent takes, when known before it says so itself:
@@ -790,6 +794,35 @@ mod busy_tests {
             !turn_is_over(None, 0),
             "working, or an agent that reports nothing"
         );
+    }
+
+    #[test]
+    fn the_chat_is_the_running_agents_or_none() {
+        let mut record: AgentSession = serde_json::from_value(serde_json::json!({
+            "pane_uuid": Uuid::nil(), "generation": Uuid::nil(), "provider": "codex",
+            "cwd": "/tmp", "executable": "codex", "resume_options": null,
+            "conversation_id": null, "active": true, "workspace_id": "", "terminal_id": "",
+        }))
+        .unwrap();
+        let shown = |record: Option<&AgentSession>, tool, tab| shown_agent(record, tool, tab);
+        // Codex's conversation is known only from its record.
+        assert_eq!(shown(Some(&record), None, None).as_deref(), Some("codex"));
+        assert_eq!(shown(None, Some("codex"), None), None);
+        assert_eq!(shown(None, Some("claude"), None).as_deref(), Some("claude"));
+        // Opened by Dragent, about to report.
+        assert_eq!(shown(None, None, Some("codex")).as_deref(), Some("codex"));
+        // Another agent runs in a tab opened for Claude: never Claude's chat.
+        assert_eq!(shown(None, Some("crush"), Some("claude")), None);
+        record.provider = "muse".into();
+        assert_eq!(shown(Some(&record), None, Some("claude")), None);
+        // One that ended leaves its conversation readable.
+        record.provider = "gemini".into();
+        record.active = false;
+        assert_eq!(shown(Some(&record), None, Some("gemini")).as_deref(), Some("gemini"));
+        // Nothing tells which conversation is Hermes's; the others have none to read.
+        for agent in ["hermes", "goose", "amp", "crush"] {
+            assert_eq!(shown(None, Some(agent), Some(agent)), None, "{agent}");
+        }
     }
 
     #[test]

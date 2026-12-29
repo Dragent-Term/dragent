@@ -139,9 +139,9 @@ impl TerminalView {
         root
     }
 
-    pub(crate) fn show_error_notice(&mut self, error: (String, String), ctx: &mut ViewContext<Self>) {
+    pub(crate) fn show_error_notice(&mut self, error: (crate::workspace::ErrorNotice, String), ctx: &mut ViewContext<Self>) {
         self.error_toast = None;
-        ctx.dispatch_typed_action_deferred(crate::workspace::WorkspaceAction::ShowErrorNotice { title: error.0, message: error.1 });
+        ctx.dispatch_typed_action_deferred(crate::workspace::WorkspaceAction::ShowErrorNotice { notice: error.0, message: error.1 });
     }
 
     pub(crate) fn render_error_toast(&self, title: &str, error: &str, theme: &crate::theme::Theme) -> Box<dyn Element> {

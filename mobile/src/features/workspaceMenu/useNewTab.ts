@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { router } from "expo-router";
+import { useLingui } from "@lingui/react";
 import { useMachine } from "../../machines/MachineContext";
 import { machineTabPath } from "../../machines/routes";
 import {
   NEW_TAB_APPEAR_TIMEOUT_MS,
-  NEW_TAB_FAILED_MESSAGE,
-  NEW_TAB_NOT_SUPPORTED_MESSAGE,
-  NEW_TAB_TIMEOUT_MESSAGE,
   newTabWaitStatus,
   newTabWorkspaceId,
 } from "../../machines/newTab";
@@ -31,6 +29,7 @@ export interface UseNewTab {
  * stacking on top of it.
  */
 export function useNewTab(deviceId: string, workspace: RelayWorkspace | null, replace = false): UseNewTab {
+  const { i18n } = useLingui();
   const machine = useMachine();
   const { catalog, rpc } = machine;
   const [creating, setCreating] = useState(false);
@@ -42,7 +41,7 @@ export function useNewTab(deviceId: string, workspace: RelayWorkspace | null, re
   const create = useCallback((kind: RelayNewTabKind) => {
     setError(null);
     if (!rpc || !targetId) {
-      setError(targetId ? NEW_TAB_FAILED_MESSAGE : NEW_TAB_NOT_SUPPORTED_MESSAGE);
+      setError(targetId ? i18n._({ id: "workspace.new-tab.failed", message: "The desktop couldn't open a tab. Try again." }) : i18n._({ id: "workspace.new-tab.not-supported", message: "This desktop shares an older catalog, so tabs can't be opened from the phone." }));
       return;
     }
     setCreating(true);
@@ -50,9 +49,9 @@ export function useNewTab(deviceId: string, workspace: RelayWorkspace | null, re
       .then(({ id }) => setPending({ id, startedAt: Date.now() }))
       .catch((failure: unknown) => {
         setCreating(false);
-        setError(failure instanceof RelayRpcError && failure.message ? failure.message : NEW_TAB_FAILED_MESSAGE);
+        setError(failure instanceof RelayRpcError && failure.message ? failure.message : i18n._({ id: "workspace.new-tab.failed", message: "The desktop couldn't open a tab. Try again." }));
       });
-  }, [rpc, targetId]);
+  }, [rpc, targetId, i18n]);
 
   const liveTabIds = catalog.status === "live" ? catalog.catalog.tabs.map((tab) => tab.id) : [];
   const wait = pending ? newTabWaitStatus(liveTabIds, pending.id, pending.startedAt, Date.now()) : null;
@@ -69,7 +68,7 @@ export function useNewTab(deviceId: string, workspace: RelayWorkspace | null, re
     if (wait === "timeout") {
       setPending(null);
       setCreating(false);
-      setError(NEW_TAB_TIMEOUT_MESSAGE);
+      setError(i18n._({ id: "workspace.new-tab.timeout", message: "The desktop opened the tab, but it hasn't appeared here yet. Check the tab list in a moment." }));
       return;
     }
     // Check again at the deadline even if the catalog stays quiet.
@@ -78,7 +77,7 @@ export function useNewTab(deviceId: string, workspace: RelayWorkspace | null, re
       Math.max(0, pending.startedAt + NEW_TAB_APPEAR_TIMEOUT_MS - Date.now()),
     );
     return () => clearTimeout(timer);
-  }, [pending, wait, deviceId, replace]);
+  }, [pending, wait, deviceId, replace, i18n]);
 
   const clearError = useCallback(() => setError(null), []);
   return { available: targetId !== null, creating, error, create, clearError };

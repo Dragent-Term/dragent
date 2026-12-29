@@ -93,6 +93,103 @@ struct Mark {
     outline: ColorU,
 }
 
+impl Mark {
+    /// The spinner or the dot, without its backing.
+    fn paint_sign(&self, center: Vector2F, elapsed: Duration, ctx: &mut PaintContext) {
+        if self.spinning {
+            // A ring with a gap, turning: round samples along the arc.
+            let turn = (elapsed.as_secs_f32() / SPINNER_SECONDS).rem_euclid(1.0);
+            for index in 0..SPINNER_SAMPLES {
+                let along = index as f32 / (SPINNER_SAMPLES - 1) as f32 * (1.0 - SPINNER_GAP);
+                let angle = (turn + along) * TAU - FRAC_PI_2;
+                let point = center + vec2f(angle.cos(), angle.sin()) * SPINNER_RADIUS;
+                ctx.scene
+                    .draw_rect_without_hit_recording(RectF::new(
+                        point - vec2f(SPINNER_STROKE / 2.0, SPINNER_STROKE / 2.0),
+                        vec2f(SPINNER_STROKE, SPINNER_STROKE),
+                    ))
+                    .with_background(self.color)
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                        SPINNER_STROKE / 2.0,
+                    )));
+            }
+        } else {
+            ctx.scene
+                .draw_rect_without_hit_recording(RectF::new(
+                    center - vec2f(MARK_DOT / 2.0, MARK_DOT / 2.0),
+                    vec2f(MARK_DOT, MARK_DOT),
+                ))
+                .with_background(self.color)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(MARK_DOT / 2.0)));
+        }
+    }
+}
+
+fn clock() -> Duration {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed()
+}
+
+/// The tile's mark on its own, for rows that show it at their end. Nothing
+/// when idle.
+pub(crate) fn activity_mark(
+    status: &WorktreeAgentStatus,
+    theme: &crate::theme::Theme,
+) -> Option<Box<dyn Element>> {
+    let color = status.mark_color(theme)?;
+    Some(
+        ActivityMark {
+            mark: Mark {
+                color,
+                spinning: matches!(status, WorktreeAgentStatus::Working { .. }),
+                ring: ColorU::transparent_black(),
+                outline: ColorU::transparent_black(),
+            },
+            origin: None,
+        }
+        .finish(),
+    )
+}
+
+struct ActivityMark {
+    mark: Mark,
+    origin: Option<Point>,
+}
+
+impl Element for ActivityMark {
+    fn layout(&mut self, _: SizeConstraint, _: &mut LayoutContext, _: &AppContext) -> Vector2F {
+        vec2f(MARK_SIDE, MARK_SIDE)
+    }
+
+    fn after_layout(&mut self, _: &mut AfterLayoutContext, _: &AppContext) {}
+
+    fn paint(&mut self, origin: Vector2F, ctx: &mut PaintContext, _: &AppContext) {
+        self.origin = Some(Point::from_vec2f(origin, ctx.scene.z_index()));
+        let center = origin + vec2f(MARK_SIDE / 2.0, MARK_SIDE / 2.0);
+        self.mark.paint_sign(center, clock(), ctx);
+        if self.mark.spinning {
+            ctx.repaint_after(Duration::from_millis(50));
+        }
+    }
+
+    fn dispatch_event(
+        &mut self,
+        _: &DispatchedEvent,
+        _: &mut EventContext,
+        _: &AppContext,
+    ) -> bool {
+        false
+    }
+
+    fn size(&self) -> Option<Vector2F> {
+        Some(vec2f(MARK_SIDE, MARK_SIDE))
+    }
+
+    fn origin(&self) -> Option<Point> {
+        self.origin
+    }
+}
+
 struct ActivityTile {
     icon: Box<dyn Element>,
     background: ColorU,
@@ -118,9 +215,7 @@ impl ActivityTile {
     }
 
     fn elapsed(&self) -> Duration {
-        static START: OnceLock<Instant> = OnceLock::new();
-        self.elapsed
-            .unwrap_or_else(|| START.get_or_init(Instant::now).elapsed())
+        self.elapsed.unwrap_or_else(clock)
     }
 
     /// The corner mark: a backing disc, then a spinner or a dot.
@@ -135,32 +230,7 @@ impl ActivityTile {
             .with_background(mark.ring)
             .with_border(Border::all(1.0).with_border_color(mark.outline))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(MARK_SIDE / 2.0)));
-        if mark.spinning {
-            // A ring with a gap, turning: round samples along the arc.
-            let turn = (self.elapsed().as_secs_f32() / SPINNER_SECONDS).rem_euclid(1.0);
-            for index in 0..SPINNER_SAMPLES {
-                let along = index as f32 / (SPINNER_SAMPLES - 1) as f32 * (1.0 - SPINNER_GAP);
-                let angle = (turn + along) * TAU - FRAC_PI_2;
-                let point = center + vec2f(angle.cos(), angle.sin()) * SPINNER_RADIUS;
-                ctx.scene
-                    .draw_rect_without_hit_recording(RectF::new(
-                        point - vec2f(SPINNER_STROKE / 2.0, SPINNER_STROKE / 2.0),
-                        vec2f(SPINNER_STROKE, SPINNER_STROKE),
-                    ))
-                    .with_background(mark.color)
-                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
-                        SPINNER_STROKE / 2.0,
-                    )));
-            }
-        } else {
-            ctx.scene
-                .draw_rect_without_hit_recording(RectF::new(
-                    center - vec2f(MARK_DOT / 2.0, MARK_DOT / 2.0),
-                    vec2f(MARK_DOT, MARK_DOT),
-                ))
-                .with_background(mark.color)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(MARK_DOT / 2.0)));
-        }
+        mark.paint_sign(center, self.elapsed(), ctx);
     }
 
     fn frame(&self) -> Option<(f32, f32)> {
@@ -284,6 +354,40 @@ impl Element for ActivityTile {
     }
 }
 
+/// Localized copy for the visual-QA preview tiles below. The preview table
+/// stays `&'static str`; only these labels are translated, at the single
+/// site where the preview rows are built.
+fn preview_label(label: &str) -> String {
+    match label {
+        "Working · start" => crate::i18n::translate(
+            "workspace.workspace_activity.working-start",
+            "Working · start",
+        ),
+        "Working · quarter lap" => crate::i18n::translate(
+            "workspace.workspace_activity.working-quarter",
+            "Working · quarter lap",
+        ),
+        "Working · half lap" => crate::i18n::translate(
+            "workspace.workspace_activity.working-half",
+            "Working · half lap",
+        ),
+        "Working · three-quarter lap" => crate::i18n::translate(
+            "workspace.workspace_activity.working-three-quarter",
+            "Working · three-quarter lap",
+        ),
+        "Finished · ready for review" => crate::i18n::translate(
+            "workspace.workspace_activity.finished-review",
+            "Finished · ready for review",
+        ),
+        "Needs input" => {
+            crate::i18n::translate("workspace.workspace_activity.needs-input", "Needs input")
+        }
+        "Failed" => crate::i18n::translate("workspace.workspace_activity.failed", "Failed"),
+        "Idle" => crate::i18n::translate("workspace.workspace_activity.idle", "Idle"),
+        other => other.to_string(),
+    }
+}
+
 /// Production tiles at successive points in one lap, for visual QA.
 pub(crate) fn preview(
     font: warpui::fonts::FamilyId,
@@ -334,6 +438,7 @@ pub(crate) fn preview(
         ("Idle", 0.0, WorktreeAgentStatus::Idle),
     ] {
         let working = matches!(status, WorktreeAgentStatus::Working { .. });
+        let label = preview_label(label);
         let mut tile = ActivityTile::new(
             render_icon(
                 AppIcon::GitBranch,

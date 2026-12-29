@@ -87,7 +87,7 @@ pub fn shortcut_binding_display(
         if i > 0 {
             alt_row = alt_row.with_child(
                 Text::new("/".to_string(), ui_font, crate::theme::type_scale::small())
-                    .with_color(theme.disabled_text())
+                    .with_color(theme.sub_text())
                     .finish(),
             );
         }
@@ -110,11 +110,11 @@ pub fn search_input_mock(theme: &Theme, ui_font: FamilyId) -> Box<dyn Element> {
             .with_child(render_icon(AppIcon::Search, theme.disabled_text(), 11.0))
             .with_child(
                 Text::new(
-                    "Search by name or by keys (ex. \"cmd...\")".to_string(),
+                    crate::i18n::translate("settings.widgets.shortcut-search-hint", "Search by name or by keys (ex. \"cmd...\")").to_string(),
                     ui_font,
                     crate::theme::type_scale::small(),
                 )
-                .with_color(theme.disabled_text())
+                .with_color(theme.sub_text())
                 .finish(),
             )
             .finish(),
@@ -139,11 +139,7 @@ pub fn shortcuts_table_header(theme: &Theme, ui_font: FamilyId) -> Box<dyn Eleme
             .with_child(
                 Shrinkable::new(
                     1.0,
-                    Text::new(
-                        "Command".to_string(),
-                        ui_font,
-                        crate::theme::type_scale::body(),
-                    )
+                    crate::settings::widgets::note_text(crate::i18n::translate("settings.widgets.command", "Command").to_string(), ui_font)
                     .with_color(theme.sub_text())
                     .finish(),
                 )
@@ -151,11 +147,7 @@ pub fn shortcuts_table_header(theme: &Theme, ui_font: FamilyId) -> Box<dyn Eleme
             )
             .with_child(Shrinkable::new(1.0, search_input_mock(theme, ui_font)).finish())
             .with_child(
-                Text::new(
-                    "Shortcut".to_string(),
-                    ui_font,
-                    crate::theme::type_scale::body(),
-                )
+                crate::settings::widgets::note_text(crate::i18n::translate("settings.widgets.shortcut", "Shortcut").to_string(), ui_font)
                 .with_color(theme.sub_text())
                 .finish(),
             )
@@ -177,12 +169,8 @@ pub fn shortcuts_section_header(
     first: bool,
 ) -> Box<dyn Element> {
     let mut container = Container::new(
-        Text::new(
-            title.to_uppercase(),
-            ui_font,
-            crate::theme::type_scale::caption(),
-        )
-        .with_color(theme.disabled_text())
+        crate::settings::widgets::note_text(title.to_string(), ui_font)
+        .with_color(theme.sub_text())
         .finish(),
     )
     .with_padding_left(SHORTCUT_ROW_PADDING_X)
@@ -221,11 +209,7 @@ pub fn shortcut_row(
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(
-                            command.to_string(),
-                            ui_font,
-                            crate::theme::type_scale::body(),
-                        )
+                        crate::settings::widgets::title_text(command.to_string(), ui_font)
                         .with_color(theme.main_text())
                         .finish(),
                     )
@@ -272,7 +256,7 @@ pub fn shortcuts_table(
         .with_spacing(8.0)
         .with_child(
             Container::new(
-                Text::new(title.to_string(), ui_font, crate::theme::type_scale::body())
+                crate::settings::widgets::title_text(title.to_string(), ui_font)
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -282,8 +266,8 @@ pub fn shortcuts_table(
         .with_child(
             Container::new(inner.finish())
                 .with_background_color(theme.surface_1())
-                .with_border(Border::all(1.0).with_border_color(theme.outline()))
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+                .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
                 .finish(),
         )
         .with_child(

@@ -1,3 +1,4 @@
+use crate::workspace::ErrorNotice;
 use super::pane::WorkspacePane;
 use super::project_sidebar::sidebar_diff_comments::{DiffComment, DiffCommentAgent, Placement};
 use super::project_sidebar::ProjectSidebarView;
@@ -9,10 +10,17 @@ use std::path::Path;
 use warpui::{Entity, ReadModel, TypedActionView, UpdateView, ViewContext};
 
 impl WorkspaceView {
-    /// The terminals a comment on `root` can go to: every tab of the
-    /// workspace the diff belongs to, including its tabs that aren't open
-    /// right now, with whether each is in the open tab.
+    /// The terminals a comment on `root` can go to, with whether each is in the
+    /// open tab.
     pub(super) fn feedback_terminals(&self, root: &Path) -> Vec<(&PaneTab, bool)> {
+        let mut terminals = self.feedback_tabs(root);
+        terminals.retain(|(tab, _)| matches!(tab.pane, WorkspacePane::Terminal(_)));
+        terminals
+    }
+
+    /// Every tab of the workspace the diff belongs to, including its tabs
+    /// that aren't open right now, with whether each is in the open tab.
+    pub(super) fn feedback_tabs(&self, root: &Path) -> Vec<(&PaneTab, bool)> {
         let workspace = self
             .workspaces
             .iter()
@@ -25,20 +33,19 @@ impl WorkspaceView {
                 .map(|tab| (tab, true))
                 .collect();
         };
-        let mut terminals = Vec::new();
+        let mut tabs = Vec::new();
         for surface in &workspace.tab_ids {
             if *surface == self.active_workspace_tab_id {
-                terminals.extend(self.tabs.iter().map(|tab| (tab, true)));
+                tabs.extend(self.tabs.iter().map(|tab| (tab, true)));
             } else if let Some(parked) = self
                 .parked_workspace_tabs
                 .iter()
                 .find(|parked| parked.id == *surface)
             {
-                terminals.extend(parked.panes.iter().map(|tab| (tab, false)));
+                tabs.extend(parked.panes.iter().map(|tab| (tab, false)));
             }
         }
-        terminals.retain(|(tab, _)| matches!(tab.pane, WorkspacePane::Terminal(_)));
-        terminals
+        tabs
     }
 
     pub(super) fn feedback_agents(
@@ -110,11 +117,11 @@ impl WorkspaceView {
                         .clone()
                         .unwrap_or_else(|| tab.title.clone()),
                     detail: if asleep {
-                        format!("{name} · asleep, wakes when you send")
+                        crate::i18n::translate_fmt("workspace.diff_comments.agent-asleep", "{name} · asleep, wakes when you send", &[("name", name.as_str())])
                     } else if open {
                         name.clone()
                     } else {
-                        format!("{name} · in another tab")
+                        crate::i18n::translate_fmt("workspace.diff_comments.agent-in-another-tab", "{name} · in another tab", &[("name", name.as_str())])
                     },
                     name,
                     agent: id,
@@ -142,11 +149,16 @@ impl WorkspaceView {
             } else {
                 self.custom_installed_agents.contains(&definition.id)
             };
-            if installed {
+            // Another machine's sign-ins aren't this computer's.
+            let offered = definition.builtin.is_none_or(|agent| match machine.is_some() {
+                true => crate::agent_offer::is_on(agent.command_key()),
+                false => crate::agent_offer::offered(agent.command_key()),
+            });
+            if installed && offered {
                 agents.push(DiffCommentAgent {
                     key: format!("new:{}", definition.id),
                     title: definition.name.clone(),
-                    detail: "Start a new session".into(),
+                    detail: crate::i18n::translate("workspace.diff_comments.start-a-new-session", "Start a new session").into(),
                     name: definition.name,
                     agent: definition.id,
                     existing: false,
@@ -188,7 +200,7 @@ impl WorkspaceView {
         if !self.wake_agent(tab_id, ctx) {
             return failed(
                 self,
-                "That agent couldn't be woken: its conversation can't be resumed.".into(),
+                crate::i18n::translate("workspace.diff_comments.that-agent-couldn-t-be-woken-its-conversation-ca", "That agent couldn't be woken: its conversation can't be resumed.").into(),
                 ctx,
             );
         }
@@ -225,7 +237,7 @@ impl WorkspaceView {
                 } else if tries >= MOST {
                     failed(
                         view,
-                        "That agent didn't wake up in time. Try again, or choose another.".into(),
+                        crate::i18n::translate("workspace.diff_comments.that-agent-didn-t-wake-up-in-time-try-again-or-c", "That agent didn't wake up in time. Try again, or choose another.").into(),
                         ctx,
                     );
                 } else {
@@ -264,7 +276,10 @@ impl WorkspaceView {
         }) {
             return;
         }
-        let agents = self.feedback_agents(&comment.root, ctx);
+        let mut agents = self.chat_targets(&comment.root, ctx);
+        let others = self.feedback_agents(&comment.root, ctx);
+        agents.extend(super::line_comments::new_chats(&others));
+        agents.extend(others);
         if matches!(action, WorkspaceAction::RefreshDiffCommentAgents) {
             let settings = crate::setup::UiSettings::load();
             ctx.update_view(&self.project_sidebar_view, |view, vc| {
@@ -297,14 +312,18 @@ impl WorkspaceView {
             self.finish_diff_comment(
                 &comment,
                 Err(
-                    "This agent session has ended. Choose another session or start a new one."
-                        .into(),
+                    crate::i18n::translate("workspace.diff_comments.agent-session-ended", "This agent session has ended. Choose another session or start a new one."),
                 ),
                 ctx,
             );
             self.handle_diff_comment_action(&WorkspaceAction::RefreshDiffCommentAgents, ctx);
             return;
         };
+        if let Some(pane) = super::line_comments::chat_of(&target.key) {
+            let added = self.comment_to_chat(pane, &comment, ctx);
+            self.finish_diff_comment(&comment, added, ctx);
+            return;
+        }
         if target.existing {
             if let Some((tab_id, pane)) = self.asleep_target(&comment.root, &target.key, ctx) {
                 ctx.update_view(&self.project_sidebar_view, |view, vc| {
@@ -334,7 +353,12 @@ impl WorkspaceView {
                 return;
             }
         }
-        let prompt = comment.prompt();
+        let (agent_root, prompt) = self.comment_for_workspace(&comment);
+        if let Some(agent) = super::line_comments::new_chat_of(&target.key) {
+            let added = self.comment_to_new_chat(agent, agent_root, &comment, ctx);
+            self.finish_diff_comment(&comment, added, ctx);
+            return;
+        }
         if target.existing {
             let terminal =
                 self.feedback_terminals(&comment.root)
@@ -386,7 +410,7 @@ impl WorkspaceView {
                 ctx.spawn(rx, move |view, result, ctx| {
                     view.finish_diff_comment(
                         &comment,
-                        result.unwrap_or_else(|_| Err("Comment delivery interrupted".into())),
+                        result.unwrap_or_else(|_| Err(crate::i18n::translate("workspace.diff_comments.comment-delivery-interrupted", "Comment delivery interrupted").into())),
                         ctx,
                     );
                     view.handle_diff_comment_action(
@@ -396,7 +420,13 @@ impl WorkspaceView {
                 });
             }
         } else {
-            let result = self.start_diff_comment_agent(&comment, &target.agent, &prompt, ctx);
+            let result = self.start_diff_comment_agent(
+                &comment,
+                &agent_root,
+                &target.agent,
+                &prompt,
+                ctx,
+            );
             self.finish_diff_comment(&comment, result, ctx);
         }
     }
@@ -408,7 +438,7 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
     ) {
         if let Err(error) = &result {
-            self.show_error_notice("Couldn't send comment", error.clone(), ctx);
+            self.show_error_notice(ErrorNotice::CouldntSendComment, error.clone(), ctx);
         }
         ctx.update_view(&self.project_sidebar_view, |view, vc| {
             if view
@@ -417,7 +447,10 @@ impl WorkspaceView {
                 .is_some_and(|c| c.generation == sent.generation)
             {
                 match result {
-                    Ok(()) => view.diff_comment = None,
+                    Ok(()) => {
+                        view.diff_comment = None;
+                        view.sync_commented_lines(vc);
+                    }
                     Err(_) => {
                         if let Some(c) = &mut view.diff_comment {
                             c.sending = false;
@@ -443,7 +476,7 @@ impl WorkspaceView {
         let settings = crate::setup::UiSettings::load();
         let definition =
             super::agent_definition::definition_by_id(agent_id, &settings.custom_agents, false)
-                .ok_or("That agent's configuration no longer exists")?;
+                .ok_or_else(|| crate::i18n::translate("workspace.diff_comments.agent-config-gone", "That agent's configuration no longer exists"))?;
         if agent_id == "dragent" {
             return Ok((None, definition.name));
         }
@@ -454,7 +487,7 @@ impl WorkspaceView {
                 .custom_agents
                 .iter()
                 .find(|a| super::agent_definition::custom_id(&a.id) == agent_id)
-                .ok_or("That agent's configuration no longer exists")?
+                .ok_or_else(|| crate::i18n::translate("workspace.diff_comments.agent-config-gone", "That agent's configuration no longer exists"))?
                 .launch
                 .clone()
         };
@@ -488,16 +521,32 @@ impl WorkspaceView {
         Ok((Some(line), definition.name))
     }
 
+    /// Where an agent works on `comment` and what it is told. Agents of a
+    /// workspace with several repositories work in the workspace folder, so
+    /// the file is named from there.
+    fn comment_for_workspace(&self, comment: &DiffComment) -> (std::path::PathBuf, String) {
+        let member = self.workspace_repos().iter().any(|repo| repo.root == comment.root);
+        let workspace = self.active_project_root().filter(|root| member && *root != comment.root);
+        let Some(workspace) = workspace else {
+            return (comment.root.clone(), comment.prompt());
+        };
+        let folder = comment.root.strip_prefix(&workspace).unwrap_or(&comment.root);
+        let mut comment = comment.clone();
+        comment.anchor.path = folder.join(&comment.anchor.path);
+        (workspace, comment.prompt())
+    }
+
     /// Start the chosen agent on the comment beside the diff or in a new tab
     /// of this workspace.
     fn start_diff_comment_agent(
         &mut self,
         c: &DiffComment,
+        root: &Path,
         agent_id: &str,
         prompt: &str,
         ctx: &mut ViewContext<Self>,
     ) -> Result<(), String> {
-        self.start_feedback_agent(&c.root, c.placement, agent_id, prompt, &[], ctx)
+        self.start_feedback_agent(root, c.placement, agent_id, prompt, &[], ctx)
     }
 
     pub(super) fn start_feedback_agent(
@@ -510,11 +559,6 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
     ) -> Result<(), String> {
         let (command, name) = self.diff_comment_launch(agent_id, root, prompt, ctx)?;
-        let split_target = if self.editor_pane_focused && self.editor_pane_in_layout() {
-            super::pane_layout::EDITOR_PANE_ID
-        } else {
-            self.active_tab_id
-        };
         // A new tab here is a pane tab in this workspace, never a new workspace.
         let tab = if agent_id == "dragent" {
             self.create_agent_tab_at(ctx, Some(root.to_path_buf()))
@@ -529,9 +573,28 @@ impl WorkspaceView {
         };
         tab.pane.set_agent_id(ctx, Some(agent_id.to_string()));
         let WorkspacePane::Terminal(terminal) = &tab.pane else {
-            return Err("Couldn't open a terminal for the agent".into());
+            return Err(crate::i18n::translate("workspace.diff_comments.couldn-t-open-a-terminal-for-the-agent", "Couldn't open a terminal for the agent").into());
         };
         let terminal = terminal.clone();
+        self.place_feedback_tab(tab, placement, ctx);
+        ctx.update_view(&terminal, |t, tc| match command {
+            Some(command) => t.submit_shell_command(&command, tc),
+            None => {
+                t.receive_context_files(files.iter().take(5).cloned().collect(), tc);
+                t.submit_agent_query(prompt.to_string(), tc);
+            }
+        });
+        ctx.notify();
+        Ok(())
+    }
+
+    /// Show `tab` beside what is open, or as a tab of its own.
+    pub(super) fn place_feedback_tab(&mut self, tab: PaneTab, placement: Placement, ctx: &mut ViewContext<Self>) {
+        let split_target = if self.editor_pane_focused && self.editor_pane_in_layout() {
+            super::pane_layout::EDITOR_PANE_ID
+        } else {
+            self.active_tab_id
+        };
         let tab_id = tab.id;
         self.tabs.push(tab);
         // No room side by side: the agent keeps a tab of its own.
@@ -557,15 +620,6 @@ impl WorkspaceView {
         self.update_active_pane(ctx);
         self.sync_left_panel(ctx);
         self.save_session(ctx);
-        ctx.update_view(&terminal, |t, tc| match command {
-            Some(command) => t.submit_shell_command(&command, tc),
-            None => {
-                t.receive_context_files(files.iter().take(5).cloned().collect(), tc);
-                t.submit_agent_query(prompt.to_string(), tc);
-            }
-        });
-        ctx.notify();
-        Ok(())
     }
 }
 
@@ -581,6 +635,7 @@ impl WorkspaceView {
         if let Some(path) = action.strip_prefix("open:") {
             self.handle_action(
                 &WorkspaceAction::OpenGitDiff {
+                    repo: None,
                     rel_path: path.to_string(),
                     staged: false,
                 },

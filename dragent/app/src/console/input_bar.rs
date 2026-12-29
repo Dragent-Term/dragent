@@ -23,7 +23,7 @@ use crate::theme::{Theme, INPUT_BOX_MARGIN, INPUT_FONT_SIZE, INPUT_MIN_HEIGHT};
 pub fn interrupt_hint_for_command(command: Option<&str>) -> String {
     let command = command.unwrap_or("").trim();
     if command.is_empty() {
-        return "Ctrl+C to interrupt".to_string();
+        return crate::i18n::translate(crate::console::ids::INPUT_INTERRUPT, "Ctrl+C to interrupt").to_string();
     }
     // Get the first word (executable name)
     let exe = command
@@ -39,15 +39,33 @@ pub fn interrupt_hint_for_command(command: Option<&str>) -> String {
         .unwrap_or(&exe);
 
     match exe_name {
-        "python" | "python3" | "ipython" => "Ctrl+D or exit() to exit".to_string(),
-        "node" => "Ctrl+D or .exit to exit".to_string(),
-        "irb" => "Ctrl+D or exit to exit".to_string(),
-        "ssh" => "Enter then ~. to disconnect".to_string(),
+        "python" | "python3" | "ipython" => crate::i18n::translate(
+            crate::console::ids::INPUT_EXIT_PYTHON,
+            "Ctrl+D or exit() to exit",
+        ).to_string(),
+        "node" => crate::i18n::translate(
+            crate::console::ids::INPUT_EXIT_NODE,
+            "Ctrl+D or .exit to exit",
+        ).to_string(),
+        "irb" => crate::i18n::translate(
+            crate::console::ids::INPUT_EXIT_IRB,
+            "Ctrl+D or exit to exit",
+        ).to_string(),
+        "ssh" => crate::i18n::translate(
+            crate::console::ids::INPUT_EXIT_SSH,
+            "Enter then ~. to disconnect",
+        ).to_string(),
         "psql" | "mysql" | "sqlite3" | "sqlite" | "pgcli" => {
-            "Ctrl+D or \\q / quit / exit to exit".to_string()
+            crate::i18n::translate(
+            crate::console::ids::INPUT_EXIT_SQL,
+            "Ctrl+D or \\q / quit / exit to exit",
+        ).to_string()
         }
         "docker" if command.contains(" exec ") || command.contains(" run ") => {
-            "Ctrl+P Ctrl+Q to detach or Ctrl+D to exit".to_string()
+            crate::i18n::translate(
+                crate::console::ids::INPUT_EXIT_DOCKER,
+                "Ctrl+P Ctrl+Q to detach or Ctrl+D to exit",
+            ).to_string()
         }
         _ => "Ctrl+C to interrupt".to_string(),
     }
@@ -64,9 +82,10 @@ pub fn render_input_bar(
     let theme = theme;
     let mono = mono_font;
 
-    let hint_text = format!(
-        "Running — input goes to the process · {}",
-        interrupt_hint_for_command(current_command)
+    let hint_text = crate::i18n::translate_fmt(
+        crate::console::ids::INPUT_RUNNING,
+        "Running — input goes to the process · {hint}",
+        &[("hint", &interrupt_hint_for_command(current_command))],
     );
 
     let hint_row = Flex::row()
@@ -321,7 +340,7 @@ fn render_git_status_chips_inner(
                 .with_child(render_icon(AppIcon::GitBranch, theme.accent, ICON_SIZE_MD))
                 .with_child(Box::new(
                     Text::new(git.branch.clone(), mono, crate::theme::text_size(CHIP_FONT))
-                        .with_color(theme.accent),
+                        .with_color(theme.accent_ink()),
                 ))
                 .finish();
             row = row.with_child(make_chip(branch_inner, theme));
@@ -383,7 +402,10 @@ fn render_git_status_chips_inner(
             row = row.with_child(make_chip(
                 Box::new(
                     Text::new(
-                        "\u{2191} pushing…".to_string(),
+                        crate::i18n::translate(
+                            crate::console::ids::INPUT_PUSHING,
+                            "\u{2191} pushing…",
+                        ).to_string(),
                         mono,
                         crate::theme::text_size(CHIP_FONT),
                     )
@@ -423,7 +445,10 @@ fn render_git_status_chips_inner(
             row = row.with_child(make_chip(
                 Box::new(
                     Text::new(
-                        "\u{2193} pulling…".to_string(),
+                        crate::i18n::translate(
+                            crate::console::ids::INPUT_PULLING,
+                            "\u{2193} pulling…",
+                        ).to_string(),
                         mono,
                         crate::theme::text_size(CHIP_FONT),
                     )
@@ -469,7 +494,10 @@ fn render_git_status_chips_inner(
 pub fn render_history_search_hint(theme: &Theme, mono: FamilyId) -> Box<dyn Element> {
     Container::new(Box::new(
         Text::new(
-            "Ctrl+R \u{2014} history search active \u{00B7} ESC to close".to_string(),
+            crate::i18n::translate(
+                crate::console::ids::INPUT_HISTORY_SEARCH,
+                "Ctrl+R \u{2014} history search active \u{00B7} ESC to close",
+            ).to_string(),
             crate::fonts::ui_role(mono),
             crate::theme::type_scale::small(),
         )
@@ -482,7 +510,10 @@ pub fn render_history_search_hint(theme: &Theme, mono: FamilyId) -> Box<dyn Elem
 pub fn render_workflow_search_hint(theme: &Theme, mono: FamilyId) -> Box<dyn Element> {
     Container::new(Box::new(
         Text::new(
-            "Ctrl/Cmd+Shift+P \u{2014} workflow search \u{00B7} Esc to close".to_string(),
+            crate::i18n::translate(
+                crate::console::ids::INPUT_WORKFLOW_SEARCH,
+                "Ctrl/Cmd+Shift+P \u{2014} workflow search \u{00B7} Esc to close",
+            ).to_string(),
             crate::fonts::ui_role(mono),
             crate::theme::type_scale::small(),
         )
@@ -500,8 +531,10 @@ pub fn render_workflow_session_hint(
 ) -> Box<dyn Element> {
     Container::new(Box::new(
         Text::new(
-            format!(
-                "Workflow: {name} \u{00B7} Shift+Tab cycles args \u{00B7} editing `{arg_name}`"
+            crate::i18n::translate_fmt(
+                crate::console::ids::INPUT_WORKFLOW_SESSION,
+                "Workflow: {name} \u{00B7} Shift+Tab cycles args \u{00B7} editing `{arg_name}`",
+                &[("name", name), ("arg_name", arg_name)],
             ),
             crate::fonts::ui_role(mono),
             crate::theme::type_scale::small(),
@@ -519,9 +552,17 @@ pub fn render_vim_mode_badge(
     mono: FamilyId,
 ) -> Box<dyn Element> {
     let label = if show_cmd.is_empty() {
-        format!("VIM {mode}")
+        crate::i18n::translate_fmt(
+            "console.vim.badge",
+            "VIM {mode}",
+            &[("mode", mode)],
+        )
     } else {
-        format!("VIM {mode} {show_cmd}")
+        crate::i18n::translate_fmt(
+            "console.vim.badge-cmd",
+            "VIM {mode} {show_cmd}",
+            &[("mode", mode), ("show_cmd", show_cmd)],
+        )
     };
     Container::new(
         Container::new(Box::new(
@@ -555,9 +596,9 @@ pub fn render_input_mode_indicator(
     mono: FamilyId,
 ) -> Box<dyn Element> {
     let (label, color) = match (input_type, is_locked) {
-        (DetectedInputType::Shell, false) => ("shell", theme.disabled_text()),
-        (DetectedInputType::Shell, true) => ("\u{1F512} shell", theme.sub_text()),
-        (DetectedInputType::Agent, _) => ("agent", theme.accent),
+        (DetectedInputType::Shell, false) => (crate::i18n::translate("console.input.mode-shell", "shell"), theme.disabled_text()),
+        (DetectedInputType::Shell, true) => (crate::i18n::translate("console.input.mode-shell-locked", "\u{1F512} shell"), theme.sub_text()),
+        (DetectedInputType::Agent, _) => (crate::i18n::translate("console.input.mode-agent", "agent"), theme.accent),
     };
     Container::new(
         Container::new(Box::new(
@@ -747,21 +788,12 @@ pub fn style_runs_for_command(
 }
 
 pub fn is_likely_command(text: &str) -> bool {
-    use dragent_parser::{classify_command, lite_parse, EmptyRegistry};
-
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
+    use dragent_parser::{classify_command, first_command, EmptyRegistry};
 
     // Use the parser to find the real command name, skipping leading KEY=VALUE
     // env-var assignments (e.g. "FOO=bar git push" → first_word = "git").
-    let (group, _) = lite_parse(trimmed);
-    let first_word = group
-        .pipelines
-        .first()
-        .and_then(|p| p.commands.first())
-        .map(|cmd| classify_command(cmd.clone(), &EmptyRegistry).name.item)
+    let first_word = first_command(text.trim())
+        .map(|command| classify_command(command, &EmptyRegistry).name.item)
         .unwrap_or_default();
 
     if first_word.is_empty() {

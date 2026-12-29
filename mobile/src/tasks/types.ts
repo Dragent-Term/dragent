@@ -254,3 +254,77 @@ export function dueLabel(dueAt: number, now = Date.now()): string {
   if (days < 7) return `Due in ${days} days`;
   return `Due ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
 }
+
+export type CatalogTranslateFn = (
+  id: string,
+  fallback: string,
+  values?: Record<string, string | number>,
+) => string;
+
+/**
+ * Localized due label (contract §7a: the "Due " prefix moves INTO the
+ * catalog as full sentences — never concatenate translated fragments).
+ * `t` is `i18n._`-shaped; `formatDate` must use the explicit locale
+ * (see `useFormat().formatDueDate`). Falls back to English when the
+ * catalog lacks the entry (sparse targets, §4).
+ */
+export function dueLabelLocalized(
+  dueAt: number,
+  now: number,
+  locale: string,
+  t: CatalogTranslateFn,
+  formatDate: (dueAt: number, locale: string) => string = (at, loc) => {
+    try {
+      return new Intl.DateTimeFormat(loc, { month: "short", day: "numeric" }).format(new Date(at));
+    } catch {
+      return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    }
+  },
+): string {
+  const date = new Date(dueAt);
+  const today = new Date(now);
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOf(date) - startOf(today)) / 86_400_000);
+  if (days === 0) return t("tasks.due.today", "Due today");
+  if (days === 1) return t("tasks.due.tomorrow", "Due tomorrow");
+  if (days === -1) return t("tasks.due.yesterday", "Due yesterday");
+  if (days < 0) {
+    const count = -days;
+    return t("tasks.due.overdue", "{count, plural, one {Overdue # day} other {Overdue # days}}", { count });
+  }
+  if (days < 7) {
+    return t("tasks.due.in-days", "{count, plural, one {Due in # day} other {Due in # days}}", { count: days });
+  }
+  return t("tasks.due.date", "Due {date}", { date: formatDate(dueAt, locale) });
+}
+
+/**
+ * Localized short age ("just now", "5m", …). English shape preserved as
+ * fallback; counts go through the catalog so `ru` one/few/many/other and
+ * `ja`/`zh`/`ko` invariant forms resolve via ICU `PluralRules` (§10).
+ */
+export function shortAgeLocalized(
+  ms: number,
+  now: number,
+  t: CatalogTranslateFn,
+): string {
+  const seconds = Math.max(0, Math.round((now - ms) / 1000));
+  if (seconds < 60) return t("tasks.age.now", "just now");
+  if (seconds < 3600) {
+    const count = Math.floor(seconds / 60);
+    return t("tasks.age.minutes", "{count}m", { count });
+  }
+  if (seconds < 86_400) {
+    const count = Math.floor(seconds / 3600);
+    return t("tasks.age.hours", "{count}h", { count });
+  }
+  if (seconds < 30 * 86_400) {
+    const count = Math.floor(seconds / 86_400);
+    return t("tasks.age.days", "{count}d", { count });
+  }
+  try {
+    return new Date(ms).toLocaleDateString();
+  } catch {
+    return new Date(ms).toDateString();
+  }
+}

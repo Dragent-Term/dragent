@@ -24,8 +24,10 @@ use super::github_auth_view::render_git_auth_view;
 use super::intro_slide::render_intro_slide;
 use super::settings::UiSettings;
 
-/// Welcome + a single "Get set up" checklist.
-pub const SLIDE_COUNT: usize = 2;
+/// Welcome, the person's agent and projects, then a "Get set up" checklist.
+pub const SLIDE_COUNT: usize = 3;
+/// The agent's step. The web viewer runs no agents and passes it by.
+const AGENT_SLIDE: usize = 1;
 /// Connections offered during setup: Dragent account and a Git provider.
 /// Both are optional; either can be done later from Settings.
 pub const TASK_COUNT: usize = 2;
@@ -83,6 +85,8 @@ pub struct OnboardingFlow {
     token_status: Option<String>,
     token_busy: bool,
     account_connected: bool,
+    #[cfg(not(target_family = "wasm"))]
+    agent_setup: ViewHandle<crate::agent_setup::AgentSetupView>,
 }
 
 impl OnboardingFlow {
@@ -158,12 +162,31 @@ impl OnboardingFlow {
                 AuthManagerEvent::SessionExpired => {
                     flow.browser_auth_active = false;
                     flow.account_connected = false;
-                    flow.auth_error =
-                        Some("Your session expired. Please sign in again.".to_string());
+                    flow.auth_error = Some(crate::i18n::translate(
+                        "setup.onboarding-flow.session-expired",
+                        &crate::i18n::translate("settings.view.session-expired", "Your session expired. Please sign in again."),
+                    ));
                     ctx.notify();
                 }
             }
         });
+
+        #[cfg(not(target_family = "wasm"))]
+        let agent_setup = {
+            use crate::agent_setup::{AgentSetupView, Place, SetupEvent};
+            let screen = ctx.add_typed_action_view(|ctx| AgentSetupView::new(Place::FirstLaunch, Theme::default(), ctx));
+            ctx.subscribe_to_view(&screen, |flow, _, event, ctx| match event {
+                SetupEvent::Next => flow.handle_action(&OnboardingAction::Next, ctx),
+                SetupEvent::Back => flow.handle_action(&OnboardingAction::Back, ctx),
+                SetupEvent::BringIn(projects) => {
+                    crate::agent_setup::bring_in(projects.clone());
+                    flow.handle_action(&OnboardingAction::Next, ctx);
+                }
+                // The workspace asks which agents can be used when it opens.
+                SetupEvent::Ready(_) | SetupEvent::InTerminal(_) | SetupEvent::Close => {}
+            });
+            screen
+        };
 
         Self {
             slide: 0,
@@ -192,6 +215,8 @@ impl OnboardingFlow {
             token_status: None,
             token_busy: false,
             account_connected,
+            #[cfg(not(target_family = "wasm"))]
+            agent_setup,
         }
     }
 
@@ -208,6 +233,7 @@ impl OnboardingFlow {
         }
         settings.theme_id = self.theme_id.clone();
         settings.save();
+        super::backdrop::forget();
         ctx.emit(OnboardingEvent::Completed {
             theme_id: self.theme_id.clone(),
         });
@@ -232,9 +258,10 @@ impl OnboardingFlow {
                     if matches!(result, GitCliState::Connected) {
                         flow.close_git_auth(ctx);
                     } else {
-                        flow.git_auth_message = Some(format!(
-                            "{} is not connected yet. Finish the prompts below or restart sign-in.",
-                            provider.label()
+                        flow.git_auth_message = Some(crate::i18n::translate_fmt(
+                            "setup.onboarding-flow.not-connected-yet",
+                            "{provider} is not connected yet. Finish the prompts below or restart sign-in.",
+                            &[("provider", provider.label())],
                         ));
                     }
                 }
@@ -250,7 +277,7 @@ impl OnboardingFlow {
         }
         if self.git_provider != GitProvider::Github {
             self.token_status =
-                Some("Token sign-in is for GitHub. Use the GitLab CLI for GitLab.".to_string());
+                Some(crate::i18n::translate("setup.onboarding-flow.token-github-only", "Token sign-in is for GitHub. Use the GitLab CLI for GitLab."));
             return;
         }
         let token = self
@@ -258,7 +285,7 @@ impl OnboardingFlow {
             .read(ctx, |editor, _| editor.get_text().to_string());
         let token = token.trim().to_string();
         if token.is_empty() {
-            self.token_status = Some("Paste a token first.".to_string());
+            self.token_status = Some(crate::i18n::translate("setup.onboarding-flow.paste-token-first", "Paste a token first."));
             return;
         }
         self.token_busy = true;
@@ -276,25 +303,26 @@ impl OnboardingFlow {
                     .no_window();
                 let mut child = command
                     .spawn()
-                    .map_err(|error| format!("Couldn't run the GitHub CLI: {error}"))?;
+                    .map_err(|error| crate::i18n::translate_fmt("setup.onboarding-flow.couldnt-run-cli", "Couldn't run the GitHub CLI: {error}", &[("error", error.to_string().as_str())]))?;
                 if let Some(mut stdin) = child.stdin.take() {
                     use std::io::Write as _;
                     stdin
                         .write_all(token.as_bytes())
                         .and_then(|_| stdin.flush())
                         .map_err(|error| {
-                            format!("Couldn't hand the token to the GitHub CLI: {error}")
+                            crate::i18n::translate_fmt("setup.onboarding-flow.couldnt-hand-token", "Couldn't hand the token to the GitHub CLI: {error}", &[("error", error.to_string().as_str())])
                         })?;
                 }
                 let output = child
                     .wait_with_output()
-                    .map_err(|error| format!("The GitHub CLI didn't finish: {error}"))?;
+                    .map_err(|error| crate::i18n::translate_fmt("setup.onboarding-flow.cli-didnt-finish", "The GitHub CLI didn't finish: {error}", &[("error", error.to_string().as_str())]))?;
                 if output.status.success() {
                     Ok(())
                 } else {
-                    Err(format!(
-                        "The GitHub CLI said: {}",
-                        String::from_utf8_lossy(&output.stderr).trim()
+                    Err(crate::i18n::translate_fmt(
+                        "setup.onboarding-flow.cli-said",
+                        "The GitHub CLI said: {message}",
+                        &[("message", String::from_utf8_lossy(&output.stderr).trim())],
                     ))
                 }
             }),
@@ -450,8 +478,12 @@ async fn background<T: Send + 'static>(
     crate::bg::detach(move || {
         let _ = tx.send(job());
     });
-    rx.await
-        .map_err(|_| "Repository setup worker stopped".to_string())
+    rx.await.map_err(|_| {
+        crate::i18n::translate(
+            "setup.onboarding-flow.worker-stopped",
+            "Repository setup worker stopped",
+        )
+    })
 }
 
 fn detect_git_cli(provider: GitProvider) -> GitCliState {
@@ -468,9 +500,14 @@ fn detect_git_cli(provider: GitProvider) -> GitCliState {
     match command.args(provider.status_args()).no_window().output() {
         Ok(output) if output.status.success() => GitCliState::Connected,
         Ok(_) => GitCliState::ReadyToConnect,
-        Err(error) => {
-            GitCliState::Error(format!("Could not check {} CLI: {error}", provider.label()))
-        }
+        Err(error) => GitCliState::Error(crate::i18n::translate_fmt(
+            "setup.onboarding-flow.could-not-check-cli",
+            "Could not check {provider} CLI: {error}",
+            &[
+                ("provider", provider.label()),
+                ("error", &error.to_string()),
+            ],
+        )),
     }
 }
 
@@ -495,18 +532,25 @@ fn install_git_cli(provider: GitProvider) -> Result<(), String> {
         command
     };
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    return Err(format!(
-        "Install {} CLI from {}, then choose Retry.",
-        provider.label(),
-        provider.install_url()
+    return Err(crate::i18n::translate_fmt(
+        "setup.onboarding-flow.install-cli-manually",
+        "Install {provider} CLI from {url}, then choose Retry.",
+        &[
+            ("provider", provider.label()),
+            ("url", provider.install_url()),
+        ],
     ));
 
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         let output = command.no_window().output().map_err(|error| {
-            format!(
-                "Could not start the {} CLI installer: {error}",
-                provider.label()
+            crate::i18n::translate_fmt(
+                "setup.onboarding-flow.could-not-start-installer",
+                "Could not start the {provider} CLI installer: {error}",
+                &[
+                    ("provider", provider.label()),
+                    ("error", &error.to_string()),
+                ],
             )
         })?;
         if output.status.success() {
@@ -514,10 +558,13 @@ fn install_git_cli(provider: GitProvider) -> Result<(), String> {
         } else {
             let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
             Err(if detail.is_empty() {
-                format!(
-                    "{} CLI installation exited with {}",
-                    provider.label(),
-                    output.status
+                crate::i18n::translate_fmt(
+                    "setup.onboarding-flow.installation-exited",
+                    "{provider} CLI installation exited with {status}",
+                    &[
+                        ("provider", provider.label()),
+                        ("status", &output.status.to_string()),
+                    ],
                 )
             } else {
                 detail
@@ -568,6 +615,16 @@ impl View for OnboardingFlow {
 
         let content: Box<dyn Element> = match self.slide {
             0 => render_intro_slide(&theme, ui_font, flow_id, self.hover("next")),
+            #[cfg(not(target_family = "wasm"))]
+            AGENT_SLIDE => {
+                let note = crate::i18n::translate("agent-setup.story", "YOUR PLAN, YOUR AGENT");
+                super::checklist_slide::beside_the_story(
+                    &theme,
+                    ui_font,
+                    &note,
+                    warpui::elements::ChildView::new(&self.agent_setup).finish(),
+                )
+            }
             _ if self.git_auth_terminal.is_some() => render_git_auth_view(
                 &theme,
                 ui_font,
@@ -620,7 +677,12 @@ impl TypedActionView for OnboardingFlow {
             OnboardingAction::Next => {
                 if self.slide + 1 < SLIDE_COUNT {
                     self.slide += 1;
-                    self.check_git_cli(ctx);
+                    if cfg!(target_family = "wasm") && self.slide == AGENT_SLIDE {
+                        self.slide += 1;
+                    }
+                    if self.slide > AGENT_SLIDE {
+                        self.check_git_cli(ctx);
+                    }
                 }
             }
             OnboardingAction::Back => {
@@ -633,6 +695,9 @@ impl TypedActionView for OnboardingFlow {
                     ctx.update_model(&auth, |auth, _| auth.cancel_browser_sign_in());
                 } else if self.slide > 0 {
                     self.slide -= 1;
+                    if cfg!(target_family = "wasm") && self.slide == AGENT_SLIDE {
+                        self.slide -= 1;
+                    }
                 }
             }
             OnboardingAction::StartBrowserAuth => {

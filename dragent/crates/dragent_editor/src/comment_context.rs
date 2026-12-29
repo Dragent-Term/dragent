@@ -15,49 +15,47 @@
 //! `pulldown-cmark` parser `dragent_viewer`'s markdown renderer uses to find
 //! a fence's declared language for syntax highlighting.
 //!
-//! Deliberately a fresh, synchronous, uncached parse each call: `InputEditor`
-//! also keeps a `FoldParser` with a live tree-sitter tree, but it reparses
-//! asynchronously (see `schedule_fold_refresh`'s "must never become a hidden
-//! Tree-sitter entry point" note) and can briefly lag the buffer right after
-//! an edit. Toggling a comment is a deliberate, infrequent keystroke, not a
-//! hot per-render path, so paying for one extra parse here to be sure it's
-//! answering against the *current* text is the right trade.
+//! For the languages that need it ([`comments_follow_structure`]) the caller
+//! brings the parsed structure of the current text: the editor keeps one and
+//! follows its edits, since reading a big file from the start takes far longer
+//! than a key press may.
 
-use crate::folding::syntax_grammar_name;
 use crate::language::CommentStyle;
-use crate::Language;
-use arborium::tree_sitter::{Node, Parser};
+use crate::{Language, SyntaxTree};
+use arborium::tree_sitter::Node;
+use dragent_document::TextStore;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser as MarkdownParser, Tag, TagEnd};
 use std::path::Path;
 
-/// Comment syntax that applies at `byte_position` in `text`. Falls back to
-/// `language`'s single fixed answer (`Language::comment_style`) whenever
-/// there's no parser available for this language, parsing fails, or the
-/// language has no region-dependent comment rules to begin with.
+/// Whether which comment is right depends on where in the parsed structure it
+/// goes.
+pub fn comments_follow_structure(language: Language) -> bool {
+    matches!(
+        language,
+        Language::TypeScript | Language::JavaScript | Language::Html
+    ) && SyntaxTree::supports(language)
+}
+
+/// Comment syntax that applies at `byte_position` in `text`, whose structure
+/// is `syntax`. Falls back to `language`'s single fixed answer
+/// (`Language::comment_style`) without one, or when the language has no
+/// region-dependent comment rules to begin with.
 pub fn comment_style_at(
     language: Language,
-    text: &str,
+    text: &TextStore,
     byte_position: usize,
+    syntax: Option<&SyntaxTree>,
 ) -> Option<CommentStyle> {
     let default = language.comment_style();
     if language == Language::Markdown {
         return markdown_comment_style(text, byte_position).or(default);
     }
-    let Some(grammar_name) = syntax_grammar_name(language) else {
-        return default;
-    };
-    let Some(grammar) = arborium::get_language(grammar_name) else {
-        return default;
-    };
-    let mut parser = Parser::new();
-    if parser.set_language(&grammar).is_err() {
-        return default;
-    }
-    let Some(tree) = parser.parse(text, None) else {
+    let Some(syntax) = syntax.filter(|syntax| syntax.language() == language) else {
         return default;
     };
     let byte_position = byte_position.min(text.len());
-    let Some(node) = tree
+    let Some(node) = syntax
+        .tree()
         .root_node()
         .descendant_for_byte_range(byte_position, byte_position)
     else {
@@ -147,9 +145,15 @@ fn markdown_comment_style(text: &str, byte_position: usize) -> Option<CommentSty
         }
         if range.contains(&byte_position) {
             let language = fence_comment_context_language(fence_language.as_deref()?)?;
-            // A fence's own byte range is relative to the *same* document,
-            // so no offset translation is needed to recurse.
-            return comment_style_at(language, text, byte_position);
+            // Only the fence's own lines are in its language.
+            let block = &text[range.clone()];
+            let start = block.find('\n').map_or(block.len(), |at| at + 1);
+            let fenced = TextStore::from(&block[start..]);
+            let syntax = comments_follow_structure(language)
+                .then(|| SyntaxTree::parse(language, &fenced, None, None))
+                .flatten();
+            let position = byte_position.saturating_sub(range.start + start);
+            return comment_style_at(language, &fenced, position, syntax.as_ref());
         }
     }
     None
@@ -190,6 +194,12 @@ fn fence_comment_context_language(tag: &str) -> Option<Language> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn comment_style_at(language: Language, text: &str, at: usize) -> Option<CommentStyle> {
+        let text = TextStore::from(text);
+        let syntax = SyntaxTree::parse(language, &text, None, None);
+        super::comment_style_at(language, &text, at, syntax.as_ref())
+    }
 
     #[test]
     fn plain_typescript_uses_line_comments() {

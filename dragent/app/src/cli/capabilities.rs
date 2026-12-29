@@ -98,6 +98,12 @@ const COMMANDS: &[(&str, &str, &str, bool)] = &[
         true,
     ),
     (
+        "chat",
+        "Charts, choices, pictures and live pages in the chat the caller talks in",
+        "dragent chat help",
+        true,
+    ),
+    (
         "computer",
         "Desktop apps on this machine through accessibility",
         "dragent computer help",
@@ -107,6 +113,12 @@ const COMMANDS: &[(&str, &str, &str, bool)] = &[
         "panes",
         "Tabs and panes of the caller's workspace",
         "dragent panes help",
+        true,
+    ),
+    (
+        "editor",
+        "The files the person has open in the editor, and opening one there",
+        "dragent editor help",
         true,
     ),
     (
@@ -255,12 +267,31 @@ fn platform() -> Value {
 }
 
 fn text(report: &Value) -> String {
-    let mut out = format!(
-        "Dragent {} · skills {} · {} {}\n\nCommands:\n",
-        report["dragent_version"].as_str().unwrap_or_default(),
-        report["skills_version"].as_str().unwrap_or_default(),
-        report["platform"]["os"].as_str().unwrap_or_default(),
-        report["platform"]["arch"].as_str().unwrap_or_default(),
+    let dragent_version = report["dragent_version"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let skills_version = report["skills_version"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let os = report["platform"]["os"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let arch = report["platform"]["arch"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let mut out = crate::i18n::translate_fmt(
+        "cli.capabilities.dragent-version-skills-os-arch-commands",
+        "Dragent {dragent_version} · skills {skills_version} · {os} {arch}\n\nCommands:\n",
+        &[
+            ("dragent_version", dragent_version.as_str()),
+            ("skills_version", skills_version.as_str()),
+            ("os", os.as_str()),
+            ("arch", arch.as_str()),
+        ],
     );
     for command in report["commands"].as_array().into_iter().flatten() {
         out.push_str(&format!(
@@ -270,23 +301,35 @@ fn text(report: &Value) -> String {
             command["help"].as_str().unwrap_or_default(),
         ));
     }
-    out.push_str(&format!(
-        "\nMCP tools: {} (`dragent capabilities --json` for their schemas)\nSkills: {}\n",
-        report["mcp_tools"].as_array().map_or(0, Vec::len),
-        report["skills"]["bundled"]
+    {
+        let count = report["mcp_tools"]
+            .as_array()
+            .map_or(0, Vec::len)
+            .to_string();
+        let skills = report["skills"]["bundled"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|skill| skill["name"].as_str())
             .collect::<Vec<_>>()
-            .join(", "),
-    ));
+            .join(", ");
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.capabilities.mcp-tools-count-skills",
+            "\nMCP tools: {count} (`dragent capabilities --json` for their schemas)\nSkills: {skills}\n",
+            &[("count", count.as_str()), ("skills", skills.as_str())],
+        ));
+    }
     for limit in report["platform"]["limits"]
         .as_array()
         .into_iter()
         .flatten()
     {
-        out.push_str(&format!("Limit: {}\n", limit.as_str().unwrap_or_default()));
+        let limit_str = limit.as_str().unwrap_or_default().to_string();
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.capabilities.limit-limit",
+            "Limit: {limit}\n",
+            &[("limit", limit_str.as_str())],
+        ));
     }
     out
 }
@@ -297,6 +340,8 @@ mod tests {
 
     #[test]
     fn report_matches_the_commands_tools_and_skills_this_build_has() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("en");
         let report = report();
         // Every listed command is one the dispatcher really accepts.
         for command in report["commands"].as_array().unwrap() {
@@ -352,8 +397,10 @@ mod tests {
         // top-level help or another working command.
         let handles_help = [
             "browser",
+            "chat",
             "computer",
             "panes",
+            "editor",
             "automations",
             "team",
             "work",

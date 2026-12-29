@@ -12,8 +12,15 @@ use crate::integrations::tools;
 
 pub fn run(args: &[String]) -> Result<String, String> {
     let flags = Flags::parse(args)?;
-    let Some(parsed)=dragent_host::integration_commands::parse(args)? else { return Ok(dragent_host::integration_commands::HELP.into()); };
-    let dragent_host::integration_commands::Parsed { tool, arguments, root, .. }=parsed;
+    let Some(parsed) = dragent_host::integration_commands::parse(args)? else {
+        return Ok(dragent_host::integration_commands::HELP.into());
+    };
+    let dragent_host::integration_commands::Parsed {
+        tool,
+        arguments,
+        root,
+        ..
+    } = parsed;
     let answer = tools::call(tool, &arguments, &PathBuf::from(&root))?;
     if flags.json {
         return Ok(answer);
@@ -26,14 +33,22 @@ pub fn run(args: &[String]) -> Result<String, String> {
             if rows.is_empty() {
                 value["note"]
                     .as_str()
-                    .unwrap_or("Nothing found.")
-                    .to_string()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| {
+                        crate::i18n::translate("cli.integrations.nothing-found", "Nothing found.")
+                    })
             } else {
                 super::listing(&flags, rows, |row| super::text(row, "id"), item_line, "")
             }
         }
-        "read" | "create" if !flags.quiet => super::presentation::records(std::slice::from_ref(&value), "No details returned.")
-            .unwrap_or_else(|| item_text(&value)),
+        "read" | "create" if !flags.quiet => super::presentation::records(
+            std::slice::from_ref(&value),
+            &crate::i18n::translate(
+                "cli.integrations.no-details-returned",
+                "No details returned.",
+            ),
+        )
+        .unwrap_or_else(|| item_text(&value)),
         "read" | "create" => item_text(&value),
         "describe" | "api" => answer,
         _ => value["done"].as_str().unwrap_or_default().to_string(),
@@ -55,11 +70,15 @@ fn services_table(flags: &Flags, value: &Value) -> String {
                 .collect();
             let state = if row["connected"].as_bool() == Some(true) {
                 match row["account"].as_str() {
-                    Some(account) => format!("connected as {account}"),
-                    None => "connected".to_string(),
+                    Some(account) => crate::i18n::translate_fmt(
+                        "cli.integrations.connected-as-account",
+                        "connected as {account}",
+                        &[("account", account)],
+                    ),
+                    None => crate::i18n::translate("cli.integrations.connected", "connected"),
                 }
             } else {
-                "not connected".to_string()
+                crate::i18n::translate("cli.integrations.not-connected", "not connected")
             };
             format!(
                 "{:<16}{:<18}{:<44}{}",
@@ -105,7 +124,12 @@ fn item_text(row: &Value) -> String {
         lines.push(facts.join(" · "));
     }
     lines.push(super::text(row, "url"));
-    lines.push(format!("id: {}", super::text(row, "id")));
+    let id_text = super::text(row, "id");
+    lines.push(crate::i18n::translate_fmt(
+        "cli.integrations.id-id",
+        "id: {id}",
+        &[("id", &id_text)],
+    ));
     if let Some(text) = row["text"].as_str().filter(|text| !text.trim().is_empty()) {
         lines.push(String::new());
         lines.push(text.trim().to_string());

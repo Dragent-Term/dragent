@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from "react";
+import { useLingui } from "@lingui/react";
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { AgentMark, AgentStateDot, AppText, BrowserMark, IconButton, TerminalMark, agentStateLabel } from "../../components";
@@ -30,9 +31,12 @@ function liveTabMark(kind: RelayTab["kind"], agent: string | null): ReactNode {
  */
 function AllTabsButton({ count, waiting, onPress }: { count: number; waiting: number; onPress: () => void }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const label = waiting > 0
-    ? `All ${count} tabs, ${waiting} other ${waiting === 1 ? "needs" : "need"} you`
-    : `All ${count} tabs`;
+    ? t("machines.tools.all-tabs-waiting", "All {count, plural, one {# tab} other {# tabs}}, {waiting, plural, one {# other needs you} other {# other need you}}", { count, waiting })
+    : t("machines.tools.all-tabs", "All {count, plural, one {# tab} other {# tabs}}", { count });
   return (
     <Control
       accessibilityRole="button"
@@ -80,6 +84,9 @@ export function WorkspaceTabStrip({
   onAllTabs?: () => void;
   onNewTab?: () => void;
 }) {
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const items = useMemo(() => buildTabStripItems(tabs), [tabs]);
   const byId = useMemo(() => new Map(tabs.map((tab) => [tab.id, tab])), [tabs]);
   const attention = useMemo(
@@ -91,16 +98,16 @@ export function WorkspaceTabStrip({
       {onAllTabs ? (
         <AllTabsButton count={tabs.length} waiting={othersNeedingYou(tabs, activeTabId)} onPress={onAllTabs} />
       ) : null}
-      {onNewTab ? <IconButton name="plus" label="New tab" size="sm" onPress={onNewTab} /> : null}
+      {onNewTab ? <IconButton name="plus" label={t("machines.tools.new-tab", "New tab")} size="sm" onPress={onNewTab} /> : null}
     </>
   ) : undefined;
   return (
     <TabStrip
-      label={`${workspaceName} tabs`}
+      label={t("machines.tools.workspace-tabs", "{workspace} tabs", { workspace: workspaceName })}
       trailing={trailing}
       attention={attention}
       options={items.map((item) => {
-        const live = item.dot !== "idle" ? `, ${agentStateLabel(item.dot)}` : "";
+        const live = item.dot !== "idle" ? t("machines.tools.hint-live", ", {state}", { state: agentStateLabel(item.dot) }) : "";
         const tab = byId.get(item.tabId);
         // Bare `Dragent` carries no more than the kind label, so only a
         // status line with work/step context replaces the strip label.
@@ -108,10 +115,10 @@ export function WorkspaceTabStrip({
         const label = line !== null && line !== "Dragent" ? line : item.label;
         const hint =
           label !== item.label
-            ? `${label}, ${item.kindLabel}${live}`
+            ? t("machines.tools.hint-label", "{label}, {kind}{live}", { label, kind: item.kindLabel, live })
             : item.title
-              ? `${item.title}, ${item.kindLabel}${live}`
-              : `${item.kindLabel}${live}`;
+              ? t("machines.tools.hint-title", "{title}, {kind}{live}", { title: item.title, kind: item.kindLabel, live })
+              : t("machines.tools.hint-kind", "{kind}{live}", { kind: item.kindLabel, live });
         return {
           id: item.id,
           label,

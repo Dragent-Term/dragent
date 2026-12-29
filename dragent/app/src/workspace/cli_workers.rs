@@ -16,9 +16,9 @@ use std::path::PathBuf;
 use std::sync::RwLock;
 
 use dragent_workspace_model::{
-    agent_route, route_agent, ActorKind, ActorRef, AgentMessage, AgentMessageId,
-    AgentMessageKind, AgentMessageRouting, ExecutionAttemptId, ExecutionAttemptStatus,
-    ExecutionIsolationKind, WorkItemId,
+    agent_route, route_agent, ActorKind, ActorRef, AgentMessage, AgentMessageId, AgentMessageKind,
+    AgentMessageRouting, ExecutionAttemptId, ExecutionAttemptStatus, ExecutionIsolationKind,
+    WorkItemId,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -88,7 +88,10 @@ pub(crate) fn remember_installed_agents(installed: &HashSet<PromptAgent>) {
 /// The agent CLIs the last check found installed (Dragent's own agent isn't
 /// one of them).
 pub(crate) fn installed_agents() -> Vec<PromptAgent> {
-    INSTALLED.read().map(|agents| agents.clone()).unwrap_or_default()
+    INSTALLED
+        .read()
+        .map(|agents| agents.clone())
+        .unwrap_or_default()
 }
 
 /// The role picker's agent rows: one per installed agent CLI.
@@ -98,6 +101,7 @@ pub(crate) fn agent_route_options() -> Vec<ModelRouteOption> {
         .map(|agents| {
             agents
                 .iter()
+                .filter(|agent| crate::agent_offer::offered(agent.command_key()))
                 .map(|agent| ModelRouteOption {
                     route: agent_route(agent.command_key()),
                     label: agent.label().to_string(),
@@ -190,13 +194,17 @@ mod view {
     use warpui::ViewContext;
 
     use super::*;
-    use crate::agent::workspace_execution::{WorkspaceExecutionCompletion, WorkspacePipelineRequest};
+    use crate::agent::workspace_execution::{
+        WorkspaceExecutionCompletion, WorkspacePipelineRequest,
+    };
     use crate::cli::requests::Response;
     use crate::workspace::view::WorkspaceView;
     use crate::workspace::worker_tools::PendingWorkerQuestion;
 
     fn output(text: impl Into<String>) -> Option<Response> {
-        Some(Response::with_data(serde_json::json!({ "output": text.into() })))
+        Some(Response::with_data(
+            serde_json::json!({ "output": text.into() }),
+        ))
     }
 
     impl WorkspaceView {
@@ -223,7 +231,8 @@ mod view {
         ) {
             let attempt_id = request.launch().attempt.id;
             let alive = self.cli_workers.get(&attempt_id).is_some_and(|worker| {
-                dragent_host::agent_sessions::load(worker.pane).is_some_and(|session| session.active)
+                dragent_host::agent_sessions::load(worker.pane)
+                    .is_some_and(|session| session.active)
             });
             if alive {
                 if let Some(worker) = self.cli_workers.get_mut(&attempt_id) {
@@ -256,7 +265,17 @@ mod view {
                 );
             }
             let title = launch.task.title.clone();
-            let tab = match self.agent_tab(root.clone(), title.clone(), Some(agent), &prompt, None, false, &Default::default(), ctx) {
+            let tab = match self.agent_tab(
+                root.clone(),
+                title.clone(),
+                Some(agent),
+                &prompt,
+                None,
+                true,
+                false,
+                &Default::default(),
+                ctx,
+            ) {
                 Ok(tab) => tab,
                 Err(error) => {
                     self.finish_host_attempt(
@@ -319,7 +338,10 @@ mod view {
                 })
                 .unwrap_or_default();
             let scope = if launch.contract.write_scope.is_empty() {
-                "Don't change any files: this task only reads and reports.".to_string()
+                crate::i18n::translate(
+                    "workspace.cli_workers.don-t-change-any-files-this-task-only-reads-and",
+                    "Don't change any files: this task only reads and reports.",
+                )
             } else {
                 format!(
                     "Change only: {}.",
@@ -483,7 +505,9 @@ mod view {
                         text,
                     );
                     let command_id = command.command_id;
-                    if let Err(error) = self.submit_workspace_runtime_command_retryable(command, ctx) {
+                    if let Err(error) =
+                        self.submit_workspace_runtime_command_retryable(command, ctx)
+                    {
                         return Some(Response::failed(error));
                     }
                     self.pending_worker_questions.insert(
@@ -511,13 +535,18 @@ mod view {
                         format!("Finding: {text}"),
                     );
                     let note = self.knowledge_note_command(&sender, "note", &text);
-                    match self.try_submit_workspace_runtime_commands(vec![message, note], None, ctx) {
+                    match self.try_submit_workspace_runtime_commands(vec![message, note], None, ctx)
+                    {
                         Ok(()) => output("Told the lead, and recorded it for the team."),
                         Err(error) => Some(Response::failed(error)),
                     }
                 }
                 "message" | "handoff" => {
-                    let role = arguments["role"].as_str().unwrap_or_default().trim().to_string();
+                    let role = arguments["role"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string();
                     if role.is_empty() || text.is_empty() {
                         return Some(Response::failed("Say which role, and what to tell it."));
                     }
@@ -598,12 +627,18 @@ mod view {
         fn cli_worker_status(&self, attempt_id: ExecutionAttemptId) -> String {
             let state = &self.workspace_state;
             let Some(attempt) = state.execution_attempt(attempt_id) else {
-                return "This task's work item isn't open in Dragent.".into();
+                return crate::i18n::translate(
+                    "workspace.cli_workers.this-task-s-work-item-isn-t-open-in-dragent",
+                    "This task's work item isn't open in Dragent.",
+                );
             };
             let task = state
                 .latest_structured_plan()
                 .and_then(|plan| plan.tasks.iter().find(|task| task.id == attempt.task_id));
-            let mut lines = vec![format!("Attempt {}: {:?}", attempt.attempt_number, attempt.status)];
+            let mut lines = vec![format!(
+                "Attempt {}: {:?}",
+                attempt.attempt_number, attempt.status
+            )];
             if let Some(task) = task {
                 lines.insert(0, format!("Task: {}", task.title));
                 if let Some(records) = state.shaping_records_projection() {
@@ -614,7 +649,10 @@ mod view {
                         .map(|criterion| format!("- {}", criterion.description))
                         .collect();
                     if !criteria.is_empty() {
-                        lines.push("Done when:".into());
+                        lines.push(crate::i18n::translate(
+                            "workspace.cli_workers.done-when",
+                            "Done when:",
+                        ));
                         lines.extend(criteria);
                     }
                 }
@@ -658,7 +696,11 @@ mod view {
             let Some(attempt_id) = routing.and_then(|routing| routing.execution_attempt_id) else {
                 return;
             };
-            if !self.cli_workers.get(&attempt_id).is_some_and(|worker| !worker.done) {
+            if !self
+                .cli_workers
+                .get(&attempt_id)
+                .is_some_and(|worker| !worker.done)
+            {
                 return;
             }
             if self.cli_worker_answered.remove(&message.id) {
@@ -678,10 +720,14 @@ mod view {
                     .execution_attempts()
                     .into_iter()
                     .find(|attempt| {
-                        ActorRef::agent_instance(attempt.agent_instance_id, ActorKind::WorkerAgent).id
+                        ActorRef::agent_instance(attempt.agent_instance_id, ActorKind::WorkerAgent)
+                            .id
                             == message.sender_id
-                            || ActorRef::agent_instance(attempt.agent_instance_id, ActorKind::ReviewerAgent).id
-                                == message.sender_id
+                            || ActorRef::agent_instance(
+                                attempt.agent_instance_id,
+                                ActorKind::ReviewerAgent,
+                            )
+                            .id == message.sender_id
                     })
                     .and_then(|attempt| {
                         self.workspace_state
@@ -689,19 +735,32 @@ mod view {
                             .into_iter()
                             .find(|instance| instance.id == attempt.agent_instance_id)
                             .and_then(|instance| {
-                                self.workspace_state.role_definition(instance.role_definition_id)
+                                self.workspace_state
+                                    .role_definition(instance.role_definition_id)
                             })
                             .map(|role| role.name.clone())
                     })
                     .unwrap_or_else(|| "the team".into())
             };
-            self.queue_for_cli_worker(attempt_id, format!("Message from {from}: {}", message.body), ctx);
+            self.queue_for_cli_worker(
+                attempt_id,
+                format!("Message from {from}: {}", message.body),
+                ctx,
+            );
         }
 
         /// Its task ended without it (cancelled, paused, timed out): tell it
         /// to stop, and stop watching it.
-        pub(crate) fn release_cli_worker(&mut self, attempt_id: ExecutionAttemptId, ctx: &mut ViewContext<Self>) {
-            let Some(worker) = self.cli_workers.get_mut(&attempt_id).filter(|worker| !worker.done) else {
+        pub(crate) fn release_cli_worker(
+            &mut self,
+            attempt_id: ExecutionAttemptId,
+            ctx: &mut ViewContext<Self>,
+        ) {
+            let Some(worker) = self
+                .cli_workers
+                .get_mut(&attempt_id)
+                .filter(|worker| !worker.done)
+            else {
                 return;
             };
             worker.done = true;
@@ -735,7 +794,9 @@ mod view {
         }
 
         pub(crate) fn schedule_cli_worker_poll(&mut self, ctx: &mut ViewContext<Self>) {
-            if self.cli_worker_poll_scheduled || !self.cli_workers.values().any(|worker| !worker.done) {
+            if self.cli_worker_poll_scheduled
+                || !self.cli_workers.values().any(|worker| !worker.done)
+            {
                 return;
             }
             self.cli_worker_poll_scheduled = true;
@@ -770,8 +831,8 @@ mod view {
                     ended.push(worker.attempt_id);
                     continue;
                 }
-                let activity =
-                    dragent_host::agent_sessions::load_activity(worker.pane).map(|activity| activity.event);
+                let activity = dragent_host::agent_sessions::load_activity(worker.pane)
+                    .map(|activity| activity.event);
                 let idle = match activity.as_deref() {
                     Some("Stop" | dragent_host::agent_sessions::ACTIVITY_QUIET) => true,
                     Some(_) => false,
@@ -872,10 +933,17 @@ mod tests {
 
     #[test]
     fn the_picker_offers_installed_agent_clis_but_not_dragent() {
-        let installed: HashSet<PromptAgent> =
-            [PromptAgent::Dragent, PromptAgent::Claude, PromptAgent::Codex].into();
+        let installed: HashSet<PromptAgent> = [
+            PromptAgent::Dragent,
+            PromptAgent::Claude,
+            PromptAgent::Codex,
+        ]
+        .into();
         remember_installed_agents(&installed);
-        let routes: Vec<String> = agent_route_options().into_iter().map(|option| option.route).collect();
+        let routes: Vec<String> = agent_route_options()
+            .into_iter()
+            .map(|option| option.route)
+            .collect();
         assert!(routes.contains(&"agent:claude".to_string()));
         assert!(routes.contains(&"agent:codex".to_string()));
         assert!(!routes.iter().any(|route| route == "agent:dragent"));

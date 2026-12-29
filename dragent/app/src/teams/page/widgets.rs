@@ -180,14 +180,14 @@ pub(super) fn needs_lead(view: &TeamsView, team: &Team) -> bool {
 /// A coordination's state: its mark, colour and word.
 pub(super) fn team_style(theme: &Theme, status: TeamStatus) -> (AppIcon, ColorU, &'static str) {
     match status {
-        TeamStatus::Planning => (AppIcon::Clock, theme.accent, "Planning"),
+        TeamStatus::Planning => (AppIcon::Clock, theme.accent, crate::i18n::intern_label(crate::i18n::translate("teams.status.planning", "Planning"))),
         TeamStatus::Running => (
             AppIcon::Activity,
             crate::workspace::worktree_status::WORKING_AMBER,
-            "At work",
+            crate::i18n::intern_label(crate::i18n::translate("teams.status.running", "At work")),
         ),
-        TeamStatus::Done => (AppIcon::CircleCheck, theme.ansi_blue(), "Done"),
-        TeamStatus::Stopped => (AppIcon::CircleX, theme.disabled_text(), "Stopped"),
+        TeamStatus::Done => (AppIcon::CircleCheck, theme.ansi_blue(), crate::i18n::intern_label(crate::i18n::translate("teams.status.done", "Done"))),
+        TeamStatus::Stopped => (AppIcon::CircleX, theme.disabled_text(), crate::i18n::intern_label(crate::i18n::translate("teams.status.stopped", "Stopped"))),
     }
 }
 

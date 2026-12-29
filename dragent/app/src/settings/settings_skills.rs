@@ -47,11 +47,11 @@ impl SettingsView {
     pub(crate) fn render_skill_delete_confirm(&self, theme: &Theme) -> Box<dyn Element> {
         let path = self.pending_skill_delete.as_ref().unwrap();
         let dialog = Container::new(Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(12.0)
-            .with_child(Text::new("Delete this skill?", self.ui_font, crate::theme::type_scale::title()).with_color(theme.main_text()).finish())
-            .with_child(Text::new(format!("{} will be removed. This shared Agent Skills location may also be used by other tools.", path.parent().unwrap_or(path).display()), self.ui_font, crate::theme::type_scale::body()).with_color(theme.sub_text()).finish())
+            .with_child(Text::new(crate::i18n::translate("settings.skills-settings.delete-this-skill", "Delete this skill?"), self.ui_font, crate::theme::type_scale::title()).with_color(theme.main_text()).finish())
+            .with_child(Text::new(crate::i18n::translate_fmt("settings.skills-settings.will-be-removed", "{path} will be removed. This shared Agent Skills location may also be used by other tools.", &[("path", path.parent().unwrap_or(path).display().to_string().as_str())]), self.ui_font, crate::theme::type_scale::body()).with_color(theme.sub_text()).finish())
             .with_child(Flex::row().with_main_axis_alignment(MainAxisAlignment::End).with_spacing(8.0)
-                .with_child(secondary_button(theme, self.ui_font, self.view_id, self.hover("skill-delete-cancel"), "Cancel", SettingsAction::CancelDeleteSkill))
-                .with_child(super::widgets::danger_button(theme, self.ui_font, self.view_id, self.hover("skill-delete-confirm"), "Delete", SettingsAction::ConfirmDeleteSkill)).finish()).finish())
+                .with_child(secondary_button(theme, self.ui_font, self.view_id, self.hover("skill-delete-cancel"), &crate::i18n::translate("settings.skills-settings.cancel", "Cancel"), SettingsAction::CancelDeleteSkill))
+                .with_child(super::widgets::danger_button(theme, self.ui_font, self.view_id, self.hover("skill-delete-confirm"), &crate::i18n::translate("settings.skills-settings.delete", "Delete"), SettingsAction::ConfirmDeleteSkill)).finish()).finish())
             .with_background_color(theme.surface_1()).with_border(Border::all(1.0).with_border_color(theme.border())).with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0))).with_uniform_padding(22.0).finish();
         Container::new(
             Align::new(ConstrainedBox::new(dialog).with_max_width(520.0).finish()).finish(),
@@ -72,7 +72,7 @@ impl SettingsView {
             Some(rest) => format!("~/{}", rest.display()),
             None => path.display().to_string(),
         };
-        let mut confirm = "Install";
+        let mut confirm = crate::i18n::translate("settings.skills-settings.install", "Install");
         let (title, intro, paths, after) = match change {
             AgentChange::InstallSkill {
                 name,
@@ -86,30 +86,40 @@ impl SettingsView {
                     .collect::<Vec<_>>()
                     .join(", ");
                 (
-                    format!("Install {name} for {names}?"),
-                    "Dragent will write the skill into these folders. Those agents then have it in every session, including ones you start outside Dragent:".to_string(),
+                    crate::i18n::translate_fmt("settings.skills-settings.install-name-for-names", "Install {name} for {names}?", &[("name", name.to_string().as_str()), ("names", names.to_string().as_str())]),
+                    crate::i18n::translate("settings.skills-settings.dragent-will-write-the-skill-into-these-folders", "Dragent will write the skill into these folders. Those agents then have it in every session, including ones you start outside Dragent:").to_string(),
                     writes.iter().map(|path| shown(path)).collect::<Vec<_>>(),
                     if kept.is_empty() {
-                        "Remove takes it out again, except any file you edited.".to_string()
+                        crate::i18n::translate("settings.skills-settings.remove-takes-it-out-again-except-any-file-you-ed", "Remove takes it out again, except any file you edited.").to_string()
                     } else {
-                        format!(
-                            "Your own skill at {} stays as it is. Remove takes Dragent's out again, except any file you edited.",
-                            kept.iter().map(|path| shown(path)).collect::<Vec<_>>().join(", ")
+                        crate::i18n::translate_fmt(
+                            "settings.skills-settings.own-skill-stays",
+                            "Your own skill at {path} stays as it is. Remove takes Dragent's out again, except any file you edited.",
+                            &[("path", kept.iter().map(|path| shown(path)).collect::<Vec<_>>().join(", ").as_str())],
                         )
                     },
                 )
             }
             AgentChange::AllowTools { agent, file } => {
-                confirm = "Add";
+                confirm = crate::i18n::translate("settings.skills-settings.add", "Add");
                 let name = agent.label();
                 (
-                    format!("Add Dragent's tools to {name}?"),
-                    format!("{name} reads its tools only from its own settings, so Dragent will add one entry named \u{201c}dragent\u{201d} to this file:"),
+                    crate::i18n::translate_fmt("settings.skills-settings.add-dragent-s-tools-to-name", "Add Dragent's tools to {name}?", &[("name", name.to_string().as_str())]),
+                    crate::i18n::translate_fmt("settings.skills-settings.reads-tools-only", "{name} reads its tools only from its own settings, so Dragent will add one entry named \u{201c}dragent\u{201d} to this file:", &[("name", name.to_string().as_str())]),
                     vec![shown(file)],
-                    format!(
-                        "{name} then has Dragent's tools when you start it from Dragent{}. Started anywhere else, the entry offers no tools. Remove takes it out again; a server of your own named \u{201c}dragent\u{201d} is never changed.",
-                        if *agent == crate::agent::mcp_agent_sync::SyncAgent::Cursor { " (Cursor asks you to approve it the first time)" } else { "" }
-                    ),
+                    if *agent == crate::agent::mcp_agent_sync::SyncAgent::Cursor {
+                        crate::i18n::translate_fmt(
+                            "settings.skills-settings.then-has-tools-cursor",
+                            "{name} then has Dragent's tools when you start it from Dragent (Cursor asks you to approve it the first time). Started anywhere else, the entry offers no tools. Remove takes it out again; a server of your own named \u{201c}dragent\u{201d} is never changed.",
+                            &[("name", name.to_string().as_str())],
+                        )
+                    } else {
+                        crate::i18n::translate_fmt(
+                            "settings.skills-settings.then-has-tools",
+                            "{name} then has Dragent's tools when you start it from Dragent. Started anywhere else, the entry offers no tools. Remove takes it out again; a server of your own named \u{201c}dragent\u{201d} is never changed.",
+                            &[("name", name.to_string().as_str())],
+                        )
+                    },
                 )
             }
         };
@@ -154,7 +164,7 @@ impl SettingsView {
                             self.ui_font,
                             self.view_id,
                             self.hover("agent-change-cancel"),
-                            "Cancel",
+                            &crate::i18n::translate("settings.skills-settings.cancel", "Cancel"),
                             SettingsAction::CancelAgentChange,
                         ))
                         .with_child(primary_button(
@@ -162,7 +172,7 @@ impl SettingsView {
                             self.ui_font,
                             self.view_id,
                             self.hover("agent-change-confirm"),
-                            confirm,
+                            &confirm,
                             SettingsAction::ConfirmAgentChange,
                         ))
                         .finish(),
@@ -188,7 +198,7 @@ impl SettingsView {
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(5.0)
                 .with_child(
-                    Text::new(label.to_string(), ui, crate::theme::type_scale::body())
+                    crate::settings::widgets::note_text(label.to_string(), ui)
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -206,21 +216,21 @@ impl SettingsView {
                 .finish()
         };
         let scope = if draft.project_scope {
-            "Scope: this project"
+            crate::i18n::translate("settings.skills-settings.scope-project", "Scope: this project")
         } else {
-            "Scope: shared on this computer"
+            crate::i18n::translate("settings.skills-settings.scope-shared", "Scope: shared on this computer")
         };
         let invocation = if draft.disable_model_invocation {
-            "Use: manual only"
+            crate::i18n::translate("settings.skills-settings.use-manual", "Use: manual only")
         } else {
-            "Use: agent can choose"
+            crate::i18n::translate("settings.skills-settings.use-agent", "Use: agent can choose").to_string()
         };
         let dialog = Container::new(
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(12.0)
                 .with_child(
-                    Text::new("Create a skill", ui, crate::theme::type_scale::title())
+                    Text::new(crate::i18n::translate("settings.skills-settings.create-a-skill", "Create a skill"), ui, crate::theme::type_scale::title())
                         .with_color(theme.main_text())
                         .finish(),
                 )
@@ -231,9 +241,9 @@ impl SettingsView {
                 } else {
                     warpui::elements::Empty::new().finish()
                 })
-                .with_child(field("Name", &draft.name_editor, false))
-                .with_child(field("Description", &draft.description_editor, false))
-                .with_child(field("Instructions", &draft.body_editor, true))
+                .with_child(field(&crate::i18n::translate("settings.skills-settings.name", "Name"), &draft.name_editor, false))
+                .with_child(field(&crate::i18n::translate("settings.skills-settings.description", "Description"), &draft.description_editor, false))
+                .with_child(field(&crate::i18n::translate("settings.skills-settings.instructions", "Instructions"), &draft.body_editor, true))
                 .with_child(
                     Flex::row()
                         .with_spacing(8.0)
@@ -242,7 +252,7 @@ impl SettingsView {
                             ui,
                             id,
                             self.hover("skill-scope"),
-                            scope,
+                            &scope,
                             SettingsAction::ToggleSkillScope,
                         ))
                         .with_child(secondary_button(
@@ -250,7 +260,7 @@ impl SettingsView {
                             ui,
                             id,
                             self.hover("skill-invocation"),
-                            invocation,
+                            &invocation,
                             SettingsAction::ToggleSkillModelInvocation,
                         ))
                         .finish(),
@@ -264,7 +274,7 @@ impl SettingsView {
                             ui,
                             id,
                             self.hover("skill-cancel"),
-                            "Cancel",
+                            &crate::i18n::translate("settings.skills-settings.cancel", "Cancel"),
                             SettingsAction::HideSkillCreator,
                         ))
                         .with_child(primary_button(
@@ -272,7 +282,7 @@ impl SettingsView {
                             ui,
                             id,
                             self.hover("skill-save"),
-                            "Save skill",
+                            &crate::i18n::translate("settings.skills-settings.save-skill", "Save skill"),
                             SettingsAction::SaveSkill,
                         ))
                         .finish(),
@@ -326,7 +336,7 @@ impl SettingsView {
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(4.0)
                 .with_child(
-                    Text::new(label.to_string(), ui, crate::theme::type_scale::body())
+                    crate::settings::widgets::note_text(label.to_string(), ui)
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -357,9 +367,9 @@ impl SettingsView {
                 .with_child(
                     Text::new(
                         if is_editing {
-                            "Edit custom model"
+                            crate::i18n::translate("settings.skills-settings.edit-custom-model", "Edit custom model")
                         } else {
-                            "Add custom model"
+                            crate::i18n::translate("settings.skills-settings.add-custom-model", "Add custom model")
                         }
                         .to_string(),
                         ui,
@@ -369,29 +379,25 @@ impl SettingsView {
                         .finish(),
                 )
                 .with_child(
-                    Text::new(
-                        "Configure a custom endpoint. Note: The endpoint must support the OpenAI-compatible Chat Completions API format (e.g. Ollama, LM Studio, or custom proxies).".to_string(),
-                        ui,
-                        crate::theme::type_scale::body(),
-                    )
+                    crate::settings::widgets::note_text(crate::i18n::translate("settings.skills-settings.configure-a-custom-endpoint-note-the-endpoint-mu", "Configure a custom endpoint. Note: The endpoint must support the OpenAI-compatible Chat Completions API format (e.g. Ollama, LM Studio, or custom proxies).").to_string(), ui)
                     .with_color(theme.sub_text())
                     .finish(),
                 )
-                .with_child(field("Model name", &draft.name_editor))
-                .with_child(field("Base URL (OpenAI-compatible endpoint)", &draft.base_url_editor))
-                .with_child(field("Model ID", &draft.model_id_editor))
-                .with_child(field("API Key", &draft.api_key_editor))
+                .with_child(field(&crate::i18n::translate("settings.skills-settings.model-name", "Model name"), &draft.name_editor))
+                .with_child(field(&crate::i18n::translate("settings.skills-settings.base-url-openai-compatible-endpoint", "Base URL (OpenAI-compatible endpoint)"), &draft.base_url_editor))
+                .with_child(field(&crate::i18n::translate("settings.skills-settings.model-id", "Model ID"), &draft.model_id_editor))
+                .with_child(field(&crate::i18n::translate("settings.skills-settings.api-key", "API Key"), &draft.api_key_editor))
                 .with_child(
                     Flex::row()
                         .with_spacing(8.0)
                         .with_main_axis_alignment(MainAxisAlignment::End)
-                        .with_child(secondary_button(theme, ui, id, cancel_hover, "Cancel", SettingsAction::CloseCustomModelModal))
+                        .with_child(secondary_button(theme, ui, id, cancel_hover, &crate::i18n::translate("settings.skills-settings.cancel-2", "Cancel"), SettingsAction::CloseCustomModelModal))
                         .with_child(primary_button(
                             theme,
                             ui,
                             id,
                             confirm_hover,
-                            if is_editing { "Save changes" } else { "Save model" },
+                            &if is_editing { crate::i18n::translate("settings.skills-settings.save-changes", "Save changes").to_string() } else { crate::i18n::translate("settings.skills-settings.save-model", "Save model") },
                             SettingsAction::ConfirmCustomModal,
                         ))
                         .finish(),
@@ -436,13 +442,13 @@ impl SettingsView {
             .unwrap_or_default();
 
         let make_editor = |ctx: &mut ViewContext<Self>,
-                           placeholder: &'static str,
+                           placeholder: String,
                            mode: &'static str,
                            initial: String,
                            secure: bool| {
             ctx.add_typed_action_view(move |inner| {
                 InputEditor::new_secure(
-                    placeholder,
+                    &placeholder,
                     ui,
                     crate::theme::type_scale::body(),
                     theme.main_text(),
@@ -457,17 +463,17 @@ impl SettingsView {
             })
         };
 
-        let name_editor = make_editor(ctx, "Model name", "modal_name", name.clone(), false);
+        let name_editor = make_editor(ctx, crate::i18n::translate("settings.skills-settings.model-name-2", "Model name"), "modal_name", name.clone(), false);
         let base_url_editor = make_editor(
             ctx,
-            "http://localhost:8000/v1",
+            "http://localhost:8000/v1".to_string(),
             "modal_base_url",
             base_url.clone(),
             false,
         );
         let model_id_editor =
-            make_editor(ctx, "my-model", "modal_model_id", model_id.clone(), false);
-        let api_key_editor = make_editor(ctx, "Optional", "modal_api_key", api_key.clone(), true);
+            make_editor(ctx, crate::i18n::translate("settings.skills-settings.my-model", "my-model"), "modal_model_id", model_id.clone(), false);
+        let api_key_editor = make_editor(ctx, crate::i18n::translate("settings.skills-settings.optional", "Optional"), "modal_api_key", api_key.clone(), true);
 
         self.custom_model_modal = Some(CustomModelDraft {
             name_editor,
@@ -520,7 +526,7 @@ impl SettingsView {
             let t = init_name.clone();
             ctx.add_typed_action_view(move |inner| {
                 InputEditor::new_secure(
-                    "e.g. GitHub",
+                    &crate::i18n::translate("settings.skills-settings.server-name-placeholder", "e.g. GitHub"),
                     ui,
                     crate::theme::type_scale::body(),
                     theme.main_text(),
@@ -538,7 +544,7 @@ impl SettingsView {
             let t = init_cmd.clone();
             ctx.add_typed_action_view(move |inner| {
                 InputEditor::new_secure(
-                    "command or https://...",
+                    &crate::i18n::translate("settings.skills-settings.command-or-url-placeholder", "command or https://..."),
                     ui,
                     crate::theme::type_scale::body(),
                     theme.main_text(),
@@ -556,7 +562,7 @@ impl SettingsView {
             let t = init_args.clone();
             ctx.add_typed_action_view(move |inner| {
                 InputEditor::new_secure(
-                    "one argument per line",
+                    &crate::i18n::translate("settings.skills-settings.arg-placeholder", "one argument per line"),
                     ui,
                     crate::theme::type_scale::body(),
                     theme.main_text(),
@@ -574,7 +580,7 @@ impl SettingsView {
             let t = init_env.clone();
             ctx.add_typed_action_view(move |inner| {
                 InputEditor::new_secure(
-                    "KEY=value (one per line)",
+                    &crate::i18n::translate("settings.skills-settings.env-placeholder", "KEY=value (one per line)"),
                     ui,
                     crate::theme::type_scale::body(),
                     theme.main_text(),
@@ -592,7 +598,7 @@ impl SettingsView {
             let t = init_bearer.clone();
             ctx.add_typed_action_view(move |inner| {
                 InputEditor::new_secure(
-                    "Bearer token (optional)",
+                    &crate::i18n::translate("settings.skills-settings.bearer-placeholder", "Bearer token (optional)"),
                     ui,
                     crate::theme::type_scale::body(),
                     theme.main_text(),
@@ -631,7 +637,7 @@ impl SettingsView {
         let name = draft.name.trim().to_string();
         let command_raw = draft.command.trim().to_string();
         if name.is_empty() || command_raw.is_empty() {
-            self.mcp_status_message = Some("Name and command are required.".to_string());
+            self.mcp_status_message = Some(crate::i18n::translate("settings.skills-settings.name-and-command-are-required", "Name and command are required.").to_string());
             self.mcp_form = Some(draft);
             return;
         }
@@ -712,18 +718,18 @@ impl SettingsView {
         match draft.editing_index {
             Some(i) if i < self.app_settings.mcp_servers.len() => {
                 self.app_settings.mcp_servers[i] = entry;
-                self.mcp_status_message = Some(format!("Updated \"{name}\". Reconnecting…"));
+                self.mcp_status_message = Some(crate::i18n::translate_fmt("settings.skills-settings.updated-name-reconnecting", "Updated \"{name}\". Reconnecting…", &[("name", name.to_string().as_str())]));
             }
             _ => {
                 if self.app_settings.mcp_servers.iter().any(|s| s.name == name) {
-                    self.mcp_status_message = Some(format!("\"{name}\" already exists."));
+                    self.mcp_status_message = Some(crate::i18n::translate_fmt("settings.skills-settings.name-already-exists", "\"{name}\" already exists.", &[("name", name.to_string().as_str())]));
                     return;
                 }
                 self.app_settings.mcp_servers.push(entry);
                 self.mcp_status_message = Some(if should_reconnect {
-                    format!("Added \"{name}\". Connecting…")
+                    crate::i18n::translate_fmt("settings.skills-settings.added-name-connecting", "Added \"{name}\". Connecting…", &[("name", name.to_string().as_str())])
                 } else {
-                    format!("Added \"{name}\". Click Connect to authenticate.")
+                    crate::i18n::translate_fmt("settings.skills-settings.added-name-click-connect-to-authenticate", "Added \"{name}\". Click Connect to authenticate.", &[("name", name.to_string().as_str())])
                 });
             }
         }
@@ -762,7 +768,7 @@ impl SettingsView {
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(4.0)
                 .with_child(
-                    Text::new(label.to_string(), ui, crate::theme::type_scale::body())
+                    crate::settings::widgets::note_text(label.to_string(), ui)
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -788,11 +794,7 @@ impl SettingsView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(4.0)
             .with_child(
-                Text::new(
-                    "Transport".to_string(),
-                    ui,
-                    crate::theme::type_scale::body(),
-                )
+                crate::settings::widgets::note_text(crate::i18n::translate("settings.skills-settings.transport", "Transport").to_string(), ui)
                 .with_color(theme.sub_text())
                 .finish(),
             )
@@ -805,7 +807,7 @@ impl SettingsView {
                             ui,
                             id,
                             self.hover("mcp_t_stdio"),
-                            "stdio (process)",
+                            &crate::i18n::translate("settings.skills-settings.stdio-process", "stdio (process)"),
                             SettingsAction::UpdateMcpDraftField(
                                 "mcp_transport_stdio".to_string(),
                                 String::new(),
@@ -830,7 +832,7 @@ impl SettingsView {
                             ui,
                             id,
                             self.hover("mcp_t_sse"),
-                            "SSE (HTTP)",
+                            &crate::i18n::translate("settings.skills-settings.sse-http", "SSE (HTTP)"),
                             SettingsAction::UpdateMcpDraftField(
                                 "mcp_transport_sse".to_string(),
                                 String::new(),
@@ -854,14 +856,14 @@ impl SettingsView {
             .finish();
 
         let cmd_label = if is_stdio {
-            "Command (executable)"
+            crate::i18n::translate("settings.skills-settings.command-executable", "Command (executable)")
         } else {
-            "Server URL"
+            crate::i18n::translate("settings.skills-settings.server-url", "Server URL")
         };
         let title = if draft.editing_index.is_some() {
-            "Edit MCP Server"
+            crate::i18n::translate("settings.skills-settings.edit-mcp-server", "Edit MCP Server")
         } else {
-            "Add MCP Server"
+            crate::i18n::translate("settings.skills-settings.add-mcp-server", "Add MCP Server")
         };
 
         let buttons = Flex::row()
@@ -872,7 +874,7 @@ impl SettingsView {
                 ui,
                 id,
                 self.hover("mcp_form_cancel"),
-                "Cancel",
+                &crate::i18n::translate("settings.skills-settings.cancel", "Cancel"),
                 SettingsAction::HideMcpForm,
             ))
             .with_child(primary_button(
@@ -880,7 +882,7 @@ impl SettingsView {
                 ui,
                 id,
                 self.hover("mcp_form_save"),
-                "Save server",
+                &crate::i18n::translate("settings.skills-settings.save-server", "Save server"),
                 SettingsAction::SaveMcpServer,
             ))
             .finish();
@@ -893,20 +895,20 @@ impl SettingsView {
                     .with_color(theme.main_text())
                     .finish(),
             )
-            .with_child(field("Server name", &draft.name_editor))
+            .with_child(field(&crate::i18n::translate("settings.skills-settings.server-name", "Server name"), &draft.name_editor))
             .with_child(transport_row)
-            .with_child(field(cmd_label, &draft.command_editor));
+            .with_child(field(&cmd_label, &draft.command_editor));
 
         if is_stdio {
             form = form
-                .with_child(field("Arguments (one per line)", &draft.args_editor))
+                .with_child(field(&crate::i18n::translate("settings.skills-settings.arguments-one-per-line", "Arguments (one per line)"), &draft.args_editor))
                 .with_child(field(
-                    "Environment variables (KEY=value, one per line)",
+                    &crate::i18n::translate("settings.skills-settings.env-vars", "Environment variables (KEY=value, one per line)"),
                     &draft.env_editor,
                 ));
         } else {
             form = form.with_child(field(
-                "Bearer token (optional — leave blank to use OAuth)",
+                &crate::i18n::translate("settings.skills-settings.bearer-token-oauth", "Bearer token (optional — leave blank to use OAuth)"),
                 &draft.bearer_token_editor,
             ));
         }
@@ -953,11 +955,7 @@ fn agent_choice(
                 1.0,
             ))
             .with_child(
-                Text::new(
-                    agent.label().to_string(),
-                    ui,
-                    crate::theme::type_scale::body(),
-                )
+                crate::settings::widgets::title_text(agent.label().to_string(), ui)
                 .with_color(theme.main_text())
                 .finish(),
             );
@@ -1013,23 +1011,15 @@ impl SettingsView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(6.0)
             .with_child(
-                Text::new(
-                    "Also use in".to_string(),
-                    ui,
-                    crate::theme::type_scale::body(),
-                )
+                crate::settings::widgets::note_text(crate::i18n::translate("settings.skills-settings.also-use-in", "Also use in").to_string(), ui)
                 .with_color(theme.sub_text())
                 .finish(),
             );
         if agents.is_empty() {
             return column
                 .with_child(
-                    Text::new(
-                        "No other coding agents found on this Mac.".to_string(),
-                        ui,
-                        crate::theme::type_scale::body(),
-                    )
-                    .with_color(theme.disabled_text())
+                    crate::settings::widgets::note_text(crate::i18n::translate("settings.skills-settings.no-other-coding-agents-found-on-this-mac", "No other coding agents found on this Mac.").to_string(), ui)
+                    .with_color(theme.sub_text())
                     .finish(),
                 )
                 .finish();
@@ -1050,17 +1040,17 @@ impl SettingsView {
                 ui,
                 id,
                 self.hover("mcp_agent_all"),
-                "All",
+                &crate::i18n::translate("settings.skills-settings.all", "All"),
                 SettingsAction::SelectAllMcpDraftAgents,
             ));
         }
         column = column.with_child(choices.finish()).with_child(
             Text::new(
-                "Dragent adds this server to each chosen agent's own MCP settings and removes it again if you untick the agent or delete the server. Servers you sign into in the browser ask each agent to sign in once.".to_string(),
+                crate::i18n::translate("settings.skills-settings.dragent-adds-this-server-to-each-chosen-agent-s", "Dragent adds this server to each chosen agent's own MCP settings and removes it again if you untick the agent or delete the server. Servers you sign into in the browser ask each agent to sign in once.").to_string(),
                 ui,
                 crate::theme::type_scale::small(),
             )
-            .with_color(theme.disabled_text())
+            .with_color(theme.sub_text())
             .finish(),
         );
         column.finish()

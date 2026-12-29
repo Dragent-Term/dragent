@@ -6,6 +6,8 @@ use super::agent_accounts::{
     AccountAction, AccountRef, MachineSnapshot, Tone, ACCENTS,
 };
 use super::{SettingsAction, SettingsView};
+use crate::workspace::spread_row::SpreadRow;
+use crate::workspace::usage_words::window_name;
 use crate::icons::{render_icon, AppIcon};
 use crate::machine_ui::{self as mui, Size, Variant};
 use crate::shared_input::{shared_input, SharedInputOpts};
@@ -138,18 +140,18 @@ pub(crate) fn dir_field(provider: &str) -> Option<(&'static str, &'static str, &
         "codex" => Some((
             "CODEX_HOME path",
             "~/.codex-work",
-            "No folder set: Dragent stores this account's login in a folder of its own.",
+            crate::i18n::intern_label(crate::i18n::translate("settings.agent_account_detail.no-folder-set-dragent-stores-this-account-s-logi", "No folder set: Dragent stores this account's login in a folder of its own.")),
         )),
         "claude" => Some((
-            "Claude config directory",
+            crate::i18n::intern_label(crate::i18n::translate("settings.agent_account_detail.claude-config-directory", "Claude config directory")),
             "~/.claude-work",
-            "No folder set: Dragent stores this account's login in a folder of its own. Pick one to reuse a Claude config folder that is already signed in.",
+            crate::i18n::intern_label(crate::i18n::translate("settings.agent_account_detail.no-folder-set-pick-a-claude-folder-to-reuse", "No folder set: Dragent stores this account's login in a folder of its own. Pick one to reuse a Claude config folder that is already signed in.")),
         )),
         "pi" | "omp" => None,
         _ => Some((
-            "Profile directory",
-            "Provider account directory",
-            "This account reads its provider settings from here; your shell files stay untouched.",
+            crate::i18n::intern_label(crate::i18n::translate("settings.agent_account_detail.profile-directory", "Profile directory")),
+            crate::i18n::intern_label(crate::i18n::translate("settings.agent_account_detail.provider-account-directory", "Provider account directory")),
+            crate::i18n::intern_label(crate::i18n::translate("settings.agent_account_detail.this-account-reads-its-provider-settings-from-he", "This account reads its provider settings from here; your shell files stay untouched.")),
         )),
     }
 }
@@ -169,7 +171,7 @@ pub fn render(
         view.view_id,
         view.hover("accounts-back"),
         Some(AppIcon::ChevronLeft),
-        "Provider accounts",
+        &crate::i18n::translate("settings.agent_account_detail.provider-accounts", "Provider accounts"),
         Variant::Ghost,
         Size::Xs,
         true,
@@ -186,7 +188,7 @@ pub fn render(
             .with_child(empty_block(
                 theme,
                 font,
-                "We can't find this account. It was probably deleted.",
+                &crate::i18n::translate("settings.agent_account_detail.we-can-t-find-this-account-it-was-probably-delet", "We can't find this account. It was probably deleted."),
                 true,
             ))
             .finish();
@@ -219,16 +221,9 @@ pub(crate) fn usage_card(
     let needs_sign_in = usage
         .and_then(|u| u.note.as_deref())
         .is_some_and(|n| n.to_lowercase().contains("sign in"));
-    let windows: Vec<_> = usage
-        .map(|u| {
-            u.windows
-                .iter()
-                .filter(|w| w.resets_at.is_none_or(|at| at > now))
-                .collect()
-        })
-        .unwrap_or_default();
+    let windows = usage.map_or_else(Vec::new, |usage| usage.windows_at(now));
     let pill: Box<dyn Element> = if needs_sign_in && windows.is_empty() {
-        tone_pill(theme, font, "Needs sign-in", Some(theme.ui_yellow()))
+        tone_pill(theme, font, &crate::i18n::translate("settings.agent_account_detail.needs-sign-in", "Needs sign-in"), Some(theme.ui_yellow()))
     } else if let Some(plan) = usage.and_then(|u| u.plan.clone()) {
         tone_pill(theme, font, &plan, None)
     } else {
@@ -244,7 +239,7 @@ pub(crate) fn usage_card(
             theme.main_text(),
         ));
     if let Some(label) = label {
-        names = names.with_child(mui::line(font, label, 12.0, theme.sub_text()));
+        names = names.with_child(mui::line(font, label, 11.5, theme.sub_text()));
     }
     let header = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -260,11 +255,11 @@ pub(crate) fn usage_card(
     if windows.is_empty() {
         let text = match usage.and_then(|u| u.note.clone()) {
             Some(note) => note,
-            None if needs_sign_in => format!("Sign in with `{}` to see usage.", pa::cli(provider)),
-            None if usage.is_some() => "No usage data reported yet.".to_string(),
+            None if needs_sign_in => crate::i18n::translate_fmt("settings.agent_account_detail.sign-in-with-to-see-usage", "Sign in with `{value}` to see usage.", &[("value", &(pa::cli(provider)).to_string())]),
+            None if usage.is_some() => crate::i18n::translate("settings.agent_account_detail.no-usage-data-reported-yet", "No usage data reported yet.").to_string(),
             None => dragent_host::agent_usage::pending_text(provider).to_string(),
         };
-        body = body.with_child(mui::text(font, text, 13.0, theme.sub_text()));
+        body = body.with_child(mui::text(font, text, 11.5, theme.sub_text()));
     } else {
         if let Some(note) = usage.and_then(|u| u.note.clone()) {
             body = body.with_child(
@@ -282,29 +277,19 @@ pub(crate) fn usage_card(
             let left = (100.0 - window.used_percent).clamp(0.0, 100.0);
             let resets = window
                 .resets_at
-                .map(|at| format!(" · resets {}", super::usage::resets_in(at, now)))
-                .unwrap_or_default();
+                .map(|at| crate::i18n::translate_fmt("settings.usage.resets-when", "resets {when}", &[("when", super::usage::resets_in(at, now).as_str())]))
+                .into_iter();
+            let left = crate::i18n::translate_fmt("workspace.rail_usage_card.percent-left", "{percent}% left", &[("percent", &format!("{left:.0}"))]);
+            let left = std::iter::once(left).chain(resets).collect::<Vec<_>>().join(" · ");
             body = body.with_child(
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                     .with_spacing(6.0)
                     .with_child(
-                        Flex::row()
-                            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                            .with_child(
-                                Expanded::new(
-                                    1.0,
-                                    mui::text(font, window.label.clone(), 12.0, theme.main_text()),
-                                )
-                                .finish(),
-                            )
-                            .with_child(mui::text(
-                                font,
-                                format!("{left:.0}% left{resets}"),
-                                12.0,
-                                theme.sub_text(),
-                            ))
-                            .finish(),
+                        Box::new(SpreadRow::apart(
+                            mui::text(font, window_name(&window.label), 12.0, theme.main_text()),
+                            mui::text(font, left, 11.5, theme.sub_text()),
+                        )),
                     )
                     .with_child(mui::meter(
                         theme,
@@ -321,13 +306,10 @@ pub(crate) fn usage_card(
                 .with_spacing(4.0);
             for line in lines {
                 list = list.with_child(
-                    Flex::row()
-                        .with_child(
-                            Expanded::new(1.0, mui::text(font, line.label, 12.0, theme.sub_text()))
-                                .finish(),
-                        )
-                        .with_child(mui::text(font, line.value, 12.0, theme.main_text()))
-                        .finish(),
+                    Box::new(SpreadRow::apart(
+                        mui::text(font, window_name(&line.label), 11.5, theme.sub_text()),
+                        mui::text(font, line.value, 12.0, theme.main_text()),
+                    )),
                 );
             }
             body = body.with_child(
@@ -340,8 +322,8 @@ pub(crate) fn usage_card(
     }
     Container::new(body.finish())
         .with_background_color(mui::alpha(theme.main_text(), 5))
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(mui::RADIUS_CARD)))
+        .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .with_uniform_padding(16.0)
         .finish()
 }
@@ -449,7 +431,7 @@ fn editor(
         },
     );
     let enabled = snapshot.enabled(account);
-    let available = !matches!(headline.as_str(), "Unavailable");
+    let available = !matches!(tone, Tone::Error);
     let is_default = matches!(account, AccountRef::System(_));
     let key = match account {
         AccountRef::System(p) => format!("system-{p}"),
@@ -478,7 +460,7 @@ fn editor(
         .and_then(|i| i.email.clone())
         .filter(|e| !e.is_empty())
     {
-        middle = middle.with_child(mui::line(font, email, 12.0, theme.sub_text()));
+        middle = middle.with_child(mui::line(font, email, 11.5, theme.sub_text()));
     }
     middle = middle.with_child(
         Container::new(status_pill(theme, font, tone, &headline))
@@ -495,7 +477,7 @@ fn editor(
         } else {
             AppIcon::Play
         }),
-        "Sign in",
+        &crate::i18n::translate("settings.mobile.sign-in", "Sign in"),
         Variant::Secondary,
         Size::Xs,
         enabled && available && !state.starting_sign_in,
@@ -515,7 +497,7 @@ fn editor(
             view.view_id,
             view.hover(&format!("accounts-remove-{key}")),
             Some(AppIcon::XClose),
-            "Remove",
+            &crate::i18n::translate("settings.mobile.remove", "Remove"),
             Variant::Ghost,
             Size::Xs,
             true,
@@ -527,7 +509,7 @@ fn editor(
             view.view_id,
             view.hover(&format!("accounts-reset-{key}")),
             Some(AppIcon::RotateCcw),
-            "Reset",
+            &crate::i18n::translate("settings.general.guide-reset", "Reset"),
             Variant::Ghost,
             Size::Xs,
             true,
@@ -560,15 +542,15 @@ fn editor(
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_child(header);
     if matches!(tone, Tone::Warning | Tone::Error) {
-        let detail = if headline == "Not authenticated" {
-            "Press Sign in, then follow the provider's steps to log this account in.".to_string()
+        let detail = if headline == crate::i18n::translate("settings.agent_account_detail.not-authenticated", "Not authenticated") {
+            crate::i18n::translate("settings.agent_account_detail.press-sign-in-then-follow-the-provider-s-steps-t", "Press Sign in, then follow the provider's steps to log this account in.").to_string()
         } else {
             identity
                 .and_then(|i| i.error.clone())
                 .unwrap_or_else(|| headline.clone())
         };
         surface = surface.with_child(
-            Container::new(mui::text(font, detail, 12.0, theme.sub_text()))
+            Container::new(mui::text(font, detail, 11.5, theme.sub_text()))
                 .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
                 .with_padding_left(12.0)
                 .with_padding_right(12.0)
@@ -598,14 +580,14 @@ fn editor(
         .with_child(labelled(
             theme,
             font,
-            "Display name",
+            &crate::i18n::translate("settings.agent_account_detail.display-name", "Display name"),
             input(theme, &editors.label),
             None,
         ))
         .with_child(labelled(
             theme,
             font,
-            "Accent color",
+            &crate::i18n::translate("settings.agent_account_detail.accent-color", "Accent color"),
             accent_control(
                 view,
                 theme,
@@ -616,17 +598,14 @@ fn editor(
             None,
         ))
         .finish();
-    surface = surface.with_child(section(theme, font, "Identity", identity_section, false));
+    surface = surface.with_child(section(theme, font, &crate::i18n::translate("settings.agent_account_detail.identity", "Identity"), identity_section, false));
 
     // Runtime.
     let runtime: Box<dyn Element> = match account {
         AccountRef::System(_) => mui::text(
             font,
-            format!(
-                "Find the {} executable path and its other CLI options under Providers.",
-                pa::provider_name(provider)
-            ),
-            12.0,
+            crate::i18n::translate_fmt("settings.agent_account_detail.find-the-executable-path-and-its-other-cli-optio", "Find the {value} executable path and its other CLI options under Providers.", &[("value", &(pa::provider_name(provider)).to_string())]),
+            11.5,
             theme.sub_text(),
         ),
         AccountRef::Profile(id) => runtime_fields(view, theme, snapshot, *id, provider, &key, app),
@@ -634,7 +613,7 @@ fn editor(
     surface = surface.with_child(section(
         theme,
         font,
-        "Runtime",
+        &crate::i18n::translate("settings.agent_account_detail.runtime", "Runtime"),
         runtime,
         !matches!(account, AccountRef::Profile(_)),
     ));
@@ -642,7 +621,7 @@ fn editor(
         surface = surface.with_child(section(
             theme,
             font,
-            "Environment",
+            &crate::i18n::translate("settings.agent_account_detail.environment", "Environment"),
             environment(view, theme, snapshot, *id),
             true,
         ));
@@ -710,7 +689,7 @@ fn runtime_fields(
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(8.0)
-        .with_child(labelled(theme, font, "Terminal command", chip, None));
+        .with_child(labelled(theme, font, &crate::i18n::translate("settings.agent_account_detail.terminal-command", "Terminal command"), chip, None));
     if let Some((label, _, help)) = dir_field(provider) {
         let label = if provider == "codex" {
             "CODEX_HOME path"
@@ -736,7 +715,7 @@ fn runtime_fields(
         view.view_id,
         view.hover(&format!("accounts-advanced-{key}")),
         Some(chevron),
-        "Advanced",
+        &crate::i18n::translate("machines.form.advanced", "Advanced"),
         Variant::Ghost,
         Size::Xs,
         true,
@@ -752,14 +731,14 @@ fn runtime_fields(
             .with_child(labelled(
                 theme,
                 font,
-                "Command override",
+                &crate::i18n::translate("settings.agent_account_detail.command-override", "Command override"),
                 input(theme, &editors.alias),
                 Some(help),
             ))
             .with_child(labelled(
                 theme,
                 font,
-                "Binary path",
+                &crate::i18n::translate("settings.agent_account_detail.binary-path", "Binary path"),
                 input(theme, &editors.binary),
                 None,
             ));
@@ -767,10 +746,10 @@ fn runtime_fields(
             column = column.with_child(labelled(
                 theme,
                 font,
-                "Claude credential directory",
+                &crate::i18n::translate("settings.agent_account_detail.claude-credential-directory", "Claude credential directory"),
                 input(theme, &editors.secure),
                 Some((
-                    "Only fill this in if you already keep credentials in a different folder; otherwise the config directory stores this account's login.".into(),
+                    crate::i18n::translate("settings.agent_account_detail.only-fill-this-in-if-you-already-keep-credential", "Only fill this in if you already keep credentials in a different folder; otherwise the config directory stores this account's login.").into(),
                     false,
                 )),
             ));
@@ -799,14 +778,14 @@ fn environment(
     if vars.is_empty() {
         column = column.with_child(mui::text(
             font,
-            "No variables. Add one to set it for this account's sessions, sign-in and terminal command.",
-            12.0,
+            crate::i18n::translate("settings.agent_account_detail.no-variables-add-one-to-set-it-for-this-account", "No variables. Add one to set it for this account's sessions, sign-in and terminal command."),
+            11.5,
             theme.sub_text(),
         ));
     }
     for var in vars {
         let value = if var.sensitive {
-            "Secret saved".to_string()
+            crate::i18n::translate("settings.agent_account_detail.secret-saved", "Secret saved").to_string()
         } else {
             var.value.clone().unwrap_or_default()
         };
@@ -867,7 +846,7 @@ fn environment(
                         .finish(),
                 )
                 .with_child(Expanded::new(1.0, input(theme, &state.editors.env_value)).finish())
-                .with_child(mui::text(font, "Sensitive", 12.0, theme.sub_text()))
+                .with_child(mui::text(font, crate::i18n::translate("settings.agent_account_detail.sensitive", "Sensitive"), 11.5, theme.sub_text()))
                 .with_child(mui::switch(
                     theme,
                     view.view_id,
@@ -881,7 +860,7 @@ fn environment(
                     view.view_id,
                     view.hover(&format!("accounts-env-add-{id}")),
                     Some(AppIcon::Plus),
-                    "Add",
+                    &crate::i18n::translate("settings.version-control.add-app-short", "Add"),
                     Variant::Secondary,
                     Size::Xs,
                     true,

@@ -155,7 +155,7 @@ pub(crate) fn render_errors_section(
         .with_main_axis_size(MainAxisSize::Max)
         .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_child(section_title_inline("Errors", ui, theme))
+        .with_child(section_title_inline(&crate::i18n::translate("workspace.project_sidebar.errors", "Errors"), ui, theme))
         .with_child(if error_count > 0 {
             count_badge(error_count.to_string(), theme.ui_red(), ui)
         } else {
@@ -169,7 +169,7 @@ pub(crate) fn render_errors_section(
     }
 
     if error_items.is_empty() {
-        error_items.push(empty_label("No errors", ui, theme));
+        error_items.push(empty_label(&crate::i18n::translate("workspace.project_sidebar.no-errors", "No errors"), ui, theme));
     }
 
     let mut errors_col = Flex::column()
@@ -212,7 +212,7 @@ pub(crate) fn render_language_diagnostics_section(
             dragent_editor::DiagnosticSeverity::Information => theme.accent,
             dragent_editor::DiagnosticSeverity::Hint => theme.sub_text(),
         };
-        let source = diagnostic.source.as_deref().unwrap_or("language server");
+        let source = diagnostic.source.as_deref().unwrap_or_else(|| crate::i18n::intern_label(crate::i18n::translate("workspace.project_sidebar.sidebar_panels.language-server", "language server")));
         let position_label = format!(
             "{}:{}",
             diagnostic.range.start.line + 1,
@@ -357,7 +357,7 @@ pub(crate) fn render_language_diagnostics_section(
                     Flex::row()
                         .with_main_axis_size(MainAxisSize::Max)
                         .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-                        .with_child(section_title_inline("Problems", ui, theme))
+                        .with_child(section_title_inline(&crate::i18n::translate("workspace.project_sidebar.problems", "Problems"), ui, theme))
                         .with_child(count_badge(
                             diagnostics.len().to_string(),
                             theme.ui_red(),
@@ -398,7 +398,7 @@ pub(crate) fn render_project_section(
                     crate::theme::type_scale::small(),
                 )
                 .with_style(Properties::default().weight(Weight::Bold))
-                .with_color(theme.accent)
+                .with_color(theme.accent_ink())
                 .finish(),
             )
             .finish(),
@@ -450,7 +450,7 @@ pub(crate) fn render_project_section(
     if let Some(main) = super::super::project_naming::worktree_main_checkout(&project.git_root) {
         if main != project.git_root {
             if let Some(name) = project.git_root.file_name().and_then(|name| name.to_str()) {
-                info_rows.push(kv_row("Worktree", name, theme.sub_text(), ui, mono, theme));
+                info_rows.push(kv_row(&crate::i18n::translate("workspace.project_sidebar.worktree", "Worktree"), name, theme.sub_text(), ui, mono, theme));
             }
         }
     }
@@ -465,7 +465,7 @@ pub(crate) fn render_project_section(
     };
     if let Some(rt) = project.runtimes.first() {
         info_rows.push(kv_row(
-            "Runtime",
+            &crate::i18n::translate("workspace.project_sidebar.runtime", "Runtime"),
             &runtime_label(rt),
             theme.ui_green(),
             ui,
@@ -476,7 +476,7 @@ pub(crate) fn render_project_section(
     if project.runtimes.len() > 1 {
         let extra: Vec<String> = project.runtimes[1..].iter().map(runtime_label).collect();
         info_rows.push(kv_row(
-            "Also",
+            &crate::i18n::translate("workspace.project_sidebar.also", "Also"),
             &extra.join(", "),
             theme.sub_text(),
             ui,
@@ -486,7 +486,7 @@ pub(crate) fn render_project_section(
     }
     if let Some(branch) = &project.branch {
         info_rows.push(kv_row_with_icon(
-            "Branch",
+            &crate::i18n::translate("workspace.project_sidebar.branch", "Branch"),
             branch,
             theme.ansi(5),
             ui,
@@ -496,11 +496,11 @@ pub(crate) fn render_project_section(
         ));
     }
     if let Some(status) = &project.status_label {
-        info_rows.push(kv_row("Status", status, theme.accent, ui, mono, theme));
+        info_rows.push(kv_row(&crate::i18n::translate("workspace.project_sidebar.status", "Status"), status, theme.accent, ui, mono, theme));
     }
     if project.is_monorepo {
         info_rows.push(kv_row(
-            "Type",
+            &crate::i18n::translate("workspace.project_sidebar.type", "Type"),
             "monorepo",
             theme.sub_text(),
             ui,
@@ -527,7 +527,7 @@ pub(crate) fn render_project_section(
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min)
-            .with_child(section_title("Project", ui, theme))
+            .with_child(section_title(&crate::i18n::translate("workspace.project_sidebar.project", &crate::i18n::translate("reviews.dialog.project", &crate::i18n::translate("workspace.project_sidebar.project", "Project"))), ui, theme))
             .with_child(Container::new(name_row).with_padding_bottom(9.0).finish())
             .with_child(info_col.finish())
             .finish(),

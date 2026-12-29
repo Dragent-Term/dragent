@@ -64,7 +64,7 @@ impl SettingsView {
                     theme,
                     ui,
                     Tone::Error,
-                    "Something went wrong",
+                    &crate::i18n::translate("settings.detail.something-went-wrong", "Something went wrong"),
                     Some(notice.clone()),
                     None,
                 ))
@@ -99,7 +99,7 @@ impl SettingsView {
                 .with_child(render_icon(AppIcon::ChevronLeft, theme_c.sub_text(), 12.0))
                 .with_child(mui::text(
                     ui,
-                    "Machines",
+                    &crate::i18n::translate("machines.detail.machines", "Machines"),
                     12.5,
                     if state.is_hovered() {
                         theme_c.main_text()
@@ -118,7 +118,7 @@ impl SettingsView {
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(8.0)
             .with_child(machines)
-            .with_child(mui::text(ui, "/", 12.5, theme.disabled_text()))
+            .with_child(mui::text(ui, "/", 11.5, theme.sub_text()))
             .with_child(mui::line(ui, name, 12.5, theme.main_text()))
             .finish()
     }
@@ -174,7 +174,7 @@ impl SettingsView {
             .with_child(
                 Expanded::new(
                     1.0,
-                    mui::line(ui, facts.join("  ·  "), 12.5, theme.sub_text()),
+                    mui::line(ui, facts.join("  ·  "), 11.5, theme.sub_text()),
                 )
                 .finish(),
             )
@@ -192,10 +192,10 @@ impl SettingsView {
                 self.view_id,
                 self.hover("machines:disconnect"),
                 Some(AppIcon::Power),
-                if ssh == SshState::Connecting {
-                    "Cancel"
+                &if ssh == SshState::Connecting {
+                    crate::i18n::translate("settings.detail.cancel", "Cancel").to_string()
                 } else {
-                    "Disconnect"
+                    crate::i18n::translate("machines.detail.disconnect", "Disconnect")
                 },
                 Variant::Secondary,
                 Size::Md,
@@ -209,10 +209,10 @@ impl SettingsView {
                 self.view_id,
                 self.hover("machines:connect"),
                 Some(AppIcon::Plug),
-                if status == MachineStatus::Error {
-                    "Try again"
+                &if status == MachineStatus::Error {
+                    crate::i18n::translate("settings.org.retry", "Try again")
                 } else {
-                    "Connect"
+                    crate::i18n::translate("settings.integrations.connect", "Connect")
                 },
                 Variant::Primary,
                 Size::Md,
@@ -242,7 +242,7 @@ impl SettingsView {
                         self.view_id,
                         self.hover("machines:menu:rename"),
                         Some(render_icon(AppIcon::Edit, theme.sub_text(), 14.0)),
-                        "Rename",
+                        &crate::i18n::translate("machines.detail.rename", "Rename"),
                         None,
                         false,
                         false,
@@ -254,7 +254,7 @@ impl SettingsView {
                         self.view_id,
                         self.hover("machines:menu:edit"),
                         Some(render_icon(AppIcon::Settings, theme.sub_text(), 14.0)),
-                        "Edit connection",
+                        &crate::i18n::translate("settings.detail.edit-connection", "Edit connection"),
                         None,
                         false,
                         false,
@@ -269,7 +269,7 @@ impl SettingsView {
                         self.view_id,
                         self.hover("machines:menu:delete"),
                         Some(render_icon(AppIcon::Trash, theme.ui_red(), 14.0)),
-                        "Delete machine",
+                        &crate::i18n::translate("machines.detail.delete-machine", "Delete machine"),
                         None,
                         false,
                         true,
@@ -322,7 +322,7 @@ impl SettingsView {
                     self.view_id,
                     self.hover("machines:trust-key"),
                     None,
-                    "Trust and connect",
+                    &crate::i18n::translate("machines.detail.trust-and-connect", "Trust and connect"),
                     Variant::Primary,
                     Size::Xs,
                     true,
@@ -333,7 +333,7 @@ impl SettingsView {
         let error = connection.error.as_ref()?;
         let (title, action) = match (connection.ssh, connection.runtime) {
             (SshState::Failed, _) => (
-                format!("Couldn't reach {}", machine.name()),
+                crate::i18n::translate_fmt("settings.detail.couldn-t-reach", "Couldn't reach {value}", &[("value", &(machine.name()).to_string())]),
                 Some(
                     Flex::row()
                         .with_main_axis_size(MainAxisSize::Min)
@@ -345,7 +345,7 @@ impl SettingsView {
                             self.view_id,
                             self.hover("machines:problem-edit"),
                             Some(AppIcon::Settings),
-                            "Edit connection",
+                            &crate::i18n::translate("machines.detail.edit-connection", "Edit connection"),
                             Variant::Secondary,
                             Size::Xs,
                             true,
@@ -355,7 +355,7 @@ impl SettingsView {
                 ),
             ),
             (SshState::Connected, RuntimeState::Failed | RuntimeState::Stopped) => (
-                "The workspace runtime isn't running".to_string(),
+                crate::i18n::translate("machines.detail.the-workspace-runtime-isn-t-running", "The workspace runtime isn't running").to_string(),
                 Some(self.plain_ssh_button(theme, machine)),
             ),
             _ => return None,
@@ -385,7 +385,7 @@ impl SettingsView {
                 } else {
                     AppIcon::ChevronDown
                 }),
-                if shown { "Hide log" } else { "Show log" },
+                &if shown { crate::i18n::translate("machines.form.hide-log", "Hide log") } else { crate::i18n::translate("machines.form.show-log", "Show log") },
                 Variant::Ghost,
                 Size::Xs,
                 true,
@@ -422,20 +422,20 @@ impl SettingsView {
             })
             .unwrap_or(0);
         let tabs = [
-            (MachineTab::System, AppIcon::Activity, "Overview", None),
+            (MachineTab::System, AppIcon::Activity, crate::i18n::translate("machines.detail.tab-overview", "Overview"), None),
             (
                 MachineTab::Workspaces,
                 AppIcon::FolderGit,
-                "Projects",
+                crate::i18n::translate("machines.detail.tab-projects", "Projects"),
                 Some(projects),
             ),
             (
                 MachineTab::Sessions,
                 AppIcon::Terminal,
-                "Sessions",
+                crate::i18n::translate("machines.detail.tab-sessions", "Sessions"),
                 Some(sessions),
             ),
-            (MachineTab::Agents, AppIcon::Agent, "Agents", None),
+            (MachineTab::Agents, AppIcon::Agent, crate::i18n::translate("settings.agent.agents", "Agents"), None),
         ]
         .into_iter()
         .map(|(tab, icon, label, count)| {
@@ -445,7 +445,7 @@ impl SettingsView {
                 self.view_id,
                 self.hover(&format!("machines:tab:{label}")),
                 icon,
-                label,
+                &label,
                 count,
                 self.machines.tab == tab,
                 act(MachineAction::Tab(tab)),
@@ -467,7 +467,7 @@ impl SettingsView {
         let running = connection.is_some_and(|c| c.ready());
         let mut column = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_child(self.group_title_at(theme, "Connection", None, 0.0))
+            .with_child(self.group_title_at(theme, &crate::i18n::translate("machines.detail.connection", "Connection"), None, 0.0))
             .with_child(mui::list_card(
                 theme,
                 vec![
@@ -485,7 +485,7 @@ impl SettingsView {
             );
         if running {
             column = column
-                .with_child(self.group_title(theme, "Resources", None))
+                .with_child(self.group_title(theme, &crate::i18n::translate("machines.detail.resources", "Resources"), None))
                 .with_child(self.resource_tiles(theme, connection))
                 .with_child(self.dependencies(theme, connection));
         } else {
@@ -493,9 +493,9 @@ impl SettingsView {
                 theme,
                 ui,
                 Tone::Neutral,
-                "Connect to see resources and tools",
+                &crate::i18n::translate("machines.detail.connect-to-see-resources", "Connect to see resources and tools"),
                 Some(
-                    "CPU, memory, disk and installed tools appear once the machine is connected."
+                    crate::i18n::translate("machines.detail.cpu-memory-disk-and-installed-tools-appear-once", "CPU, memory, disk and installed tools appear once the machine is connected.")
                         .into(),
                 ),
                 None,
@@ -521,10 +521,9 @@ impl SettingsView {
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(Expanded::new(1.0, mui::eyebrow(ui, theme, label)).finish());
         if let Some(note) = note {
-            row = row.with_child(mui::text(ui, note, 12.0, theme.sub_text()));
+            row = row.with_child(mui::text(ui, note, 11.5, theme.sub_text()));
         }
         Container::new(row.finish())
-            .with_padding_left(2.0)
             .with_padding_top(top)
             .with_padding_bottom(10.0)
             .finish()
@@ -539,37 +538,34 @@ impl SettingsView {
         let ui = self.ui_font;
         let ssh = connection.map(|c| c.ssh).unwrap_or(SshState::Disconnected);
         let badge = match ssh {
-            SshState::Connected => mui::pill(theme, ui, "Connected", Tone::Success),
+            SshState::Connected => mui::pill(theme, ui, &crate::i18n::translate("machines.detail.connected", "Connected"), Tone::Success),
             SshState::Connecting => mui::pill(
                 theme,
                 ui,
-                if connection.is_some_and(|c| c.reconnecting()) {
-                    "Reconnecting"
+                &if connection.is_some_and(|c| c.reconnecting()) {
+                    crate::i18n::translate("settings.detail.reconnecting", "Reconnecting").to_string()
                 } else {
-                    "Connecting"
+                    crate::i18n::translate("machines.detail.connecting", "Connecting")
                 },
                 Tone::Info,
             ),
-            SshState::Failed => mui::pill(theme, ui, "Failed", Tone::Error),
-            SshState::Disconnected => mui::pill(theme, ui, "Disconnected", Tone::Neutral),
+            SshState::Failed => mui::pill(theme, ui, &crate::i18n::translate("machines.detail.failed", "Failed"), Tone::Error),
+            SshState::Disconnected => mui::pill(theme, ui, &crate::i18n::translate("machines.detail.disconnected", "Disconnected"), Tone::Neutral),
         };
         let host = &machine.connection;
         let auth = match host.authentication {
             Authentication::Key => match &host.identity_file {
-                Some(key) => format!(
-                    "Key {}",
-                    key.file_name()
+                Some(key) => crate::i18n::translate_fmt("settings.detail.key", "Key {value}", &[("value", &(key.file_name()
                         .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default()
-                ),
-                None => "SSH key".into(),
+                        .unwrap_or_default()).to_string())]),
+                None => crate::i18n::translate("machines.detail.ssh-key", "SSH key").into(),
             },
-            Authentication::Agent => "SSH agent".into(),
-            Authentication::Password => "Password".into(),
+            Authentication::Agent => crate::i18n::translate("machines.detail.ssh-agent", "SSH agent").into(),
+            Authentication::Password => crate::i18n::translate("machines.detail.password", "Password").into(),
         };
         let mut facts = vec![endpoint_label(machine), auth];
         if let Some(jump) = &host.proxy_jump {
-            facts.push(format!("via {jump}"));
+            facts.push(crate::i18n::translate_fmt("machines.detail.via-jump", "via {jump}", &[("jump", jump.to_string().as_str())]));
         }
         self.overview_row(
             theme,
@@ -583,7 +579,7 @@ impl SettingsView {
                 self.view_id,
                 self.hover("machines:edit"),
                 Some(AppIcon::Settings),
-                "Edit",
+                &crate::i18n::translate("machines.detail.edit", "Edit"),
                 Variant::Secondary,
                 Size::Xs,
                 true,
@@ -604,33 +600,33 @@ impl SettingsView {
             .unwrap_or(RuntimeState::Unknown);
         let pending = connection.and_then(|c| c.pending);
         let badge = if !connected {
-            mui::pill(theme, ui, "Offline", Tone::Neutral)
+            mui::pill(theme, ui, &crate::i18n::translate("machines.detail.offline", "Offline"), Tone::Neutral)
         } else {
             match (runtime, pending) {
-                (_, Some(RuntimeCommand::Shutdown)) => mui::pill(theme, ui, "Stopping", Tone::Info),
-                (_, Some(RuntimeCommand::Update)) => mui::pill(theme, ui, "Updating", Tone::Info),
-                (_, Some(_)) => mui::pill(theme, ui, "Restarting", Tone::Info),
-                (RuntimeState::Running, _) => mui::pill(theme, ui, "Healthy", Tone::Success),
-                (RuntimeState::Starting, _) => mui::pill(theme, ui, "Starting", Tone::Info),
-                (RuntimeState::Stopped, _) => mui::pill(theme, ui, "Stopped", Tone::Neutral),
-                (RuntimeState::Failed, _) => mui::pill(theme, ui, "Error", Tone::Error),
-                (RuntimeState::Unknown, _) => mui::pill(theme, ui, "Checking", Tone::Neutral),
+                (_, Some(RuntimeCommand::Shutdown)) => mui::pill(theme, ui, &crate::i18n::translate("machines.detail.stopping", "Stopping"), Tone::Info),
+                (_, Some(RuntimeCommand::Update)) => mui::pill(theme, ui, &crate::i18n::translate("machines.detail.updating", "Updating"), Tone::Info),
+                (_, Some(_)) => mui::pill(theme, ui, &crate::i18n::translate("machines.detail.restarting", "Restarting"), Tone::Info),
+                (RuntimeState::Running, _) => mui::pill(theme, ui, &crate::i18n::translate("machines.detail.healthy", "Healthy"), Tone::Success),
+                (RuntimeState::Starting, _) => mui::pill(theme, ui, &crate::i18n::translate("machines.detail.starting", "Starting"), Tone::Info),
+                (RuntimeState::Stopped, _) => mui::pill(theme, ui, &crate::i18n::translate("machines.detail.stopped", "Stopped"), Tone::Neutral),
+                (RuntimeState::Failed, _) => mui::pill(theme, ui, &crate::i18n::translate("machines.detail.error", "Error"), Tone::Error),
+                (RuntimeState::Unknown, _) => mui::pill(theme, ui, &crate::i18n::translate("machines.detail.checking", "Checking"), Tone::Neutral),
             }
         };
         let detail = if !connected {
-            "Runs projects, terminals and agents on the machine. Starts when you connect."
+            crate::i18n::translate("machines.detail.runs-projects-terminals-and-agents-on-the-machin", "Runs projects, terminals and agents on the machine. Starts when you connect.")
                 .to_string()
         } else {
             match runtime {
-                RuntimeState::Starting => "Installing and starting the runtime…".into(),
+                RuntimeState::Starting => crate::i18n::translate("machines.detail.installing-and-starting-the-runtime", "Installing and starting the runtime…").into(),
                 RuntimeState::Stopped => {
-                    "Stopped. Start it to use projects, terminals and agents.".into()
+                    crate::i18n::translate("machines.detail.stopped-start-it-to-use-projects-terminals-and-a", "Stopped. Start it to use projects, terminals and agents.").into()
                 }
-                RuntimeState::Unknown => "Checking the runtime…".into(),
+                RuntimeState::Unknown => crate::i18n::translate("machines.detail.checking-the-runtime", "Checking the runtime…").into(),
                 _ => {
                     let mut parts = Vec::new();
                     if let Some(version) = connection.and_then(|c| c.version) {
-                        parts.push(format!("Version {version}"));
+                        parts.push(crate::i18n::translate_fmt("machines.detail.version-version", "Version {version}", &[("version", version.to_string().as_str())]));
                     }
                     if let Some(started) = connection.and_then(|c| c.started_at_unix_ms) {
                         parts.push(format!("started {}", started_ago(started)));
@@ -648,7 +644,7 @@ impl SettingsView {
                 self.view_id,
                 self.hover("machines:start"),
                 Some(AppIcon::Play),
-                "Start",
+                &crate::i18n::translate("machines.detail.start", "Start"),
                 Variant::Primary,
                 Size::Xs,
                 true,
@@ -662,7 +658,7 @@ impl SettingsView {
         self.overview_row(
             theme,
             AppIcon::Activity,
-            "Workspace runtime",
+            &crate::i18n::translate("machines.detail.workspace-runtime", "Workspace runtime"),
             badge,
             detail,
             control,
@@ -683,7 +679,7 @@ impl SettingsView {
         let title = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(10.0)
-            .with_child(mui::medium(ui, title, 13.5, theme.main_text()))
+            .with_child(mui::medium(ui, title, 14.0, theme.main_text()))
             .with_child(badge)
             .finish();
         mui::list_row(
@@ -705,7 +701,7 @@ impl SettingsView {
             self.view_id,
             self.hover("machines:restart"),
             Some(AppIcon::RotateCcw),
-            "Restart",
+            &crate::i18n::translate("machines.detail.restart", "Restart"),
             Variant::Secondary,
             Size::Xs,
             true,
@@ -733,8 +729,8 @@ impl SettingsView {
                         self.view_id,
                         self.hover("machines:runtime:restart"),
                         Some(render_icon(AppIcon::RotateCcw, theme.sub_text(), 14.0)),
-                        "Restart",
-                        Some("Stops running terminals and agents"),
+                        &crate::i18n::translate("machines.detail.restart", "Restart"),
+                        Some(&crate::i18n::translate("machines.detail.restart-hint", "Stops running terminals and agents")),
                         false,
                         false,
                         act(MachineAction::Runtime(RuntimeCommand::Restart)),
@@ -745,8 +741,8 @@ impl SettingsView {
                         self.view_id,
                         self.hover("machines:runtime:update"),
                         Some(render_icon(AppIcon::Download, theme.sub_text(), 14.0)),
-                        "Update",
-                        Some("Install this app's runtime version"),
+                        &crate::i18n::translate("machines.detail.update", "Update"),
+                        Some(&crate::i18n::translate("machines.detail.update-hint", "Install this app's runtime version")),
                         false,
                         false,
                         act(MachineAction::Runtime(RuntimeCommand::Update)),
@@ -758,8 +754,8 @@ impl SettingsView {
                         self.view_id,
                         self.hover("machines:runtime:shutdown"),
                         Some(render_icon(AppIcon::Power, theme.ui_red(), 14.0)),
-                        "Shut down",
-                        Some("Ends every session on this machine"),
+                        &crate::i18n::translate("machines.detail.shut-down", "Shut down"),
+                        Some(&crate::i18n::translate("machines.detail.shut-down-hint", "Ends every session on this machine")),
                         false,
                         true,
                         act(MachineAction::Runtime(RuntimeCommand::Shutdown)),
@@ -817,7 +813,7 @@ impl SettingsView {
                                 .finish(),
                         )
                         .with_child(mui::meter(theme, fraction.unwrap_or(0.0), color))
-                        .with_child(mui::line(ui, detail, 11.5, theme.disabled_text()))
+                        .with_child(mui::line(ui, detail, 11.5, theme.sub_text()))
                         .finish(),
                 ),
             )
@@ -828,7 +824,7 @@ impl SettingsView {
             Some(m) => (
                 (
                     Some(m.cpu_percent as f32 / 100.0),
-                    "Across all cores".to_string(),
+                    crate::i18n::translate("machines.detail.across-all-cores", "Across all cores").to_string(),
                 ),
                 (
                     ratio(m.memory_used, m.memory_total),
@@ -841,7 +837,7 @@ impl SettingsView {
                 (
                     ratio(m.disk_used, m.disk_total),
                     if m.disk_total == 0 {
-                        "Unavailable".to_string()
+                        crate::i18n::translate("machines.detail.unavailable", "Unavailable").to_string()
                     } else {
                         format!(
                             "{} of {}",
@@ -852,17 +848,17 @@ impl SettingsView {
                 ),
             ),
             None => (
-                (None, "Measuring…".to_string()),
-                (None, "Measuring…".to_string()),
-                (None, "Measuring…".to_string()),
+                (None, crate::i18n::translate("machines.detail.measuring", "Measuring…").to_string()),
+                (None, crate::i18n::translate("machines.detail.measuring-2", "Measuring…").to_string()),
+                (None, crate::i18n::translate("machines.detail.measuring-3", "Measuring…").to_string()),
             ),
         };
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_spacing(12.0)
-            .with_child(tile(AppIcon::Cpu, "CPU", cpu.0, cpu.1))
-            .with_child(tile(AppIcon::MemoryStick, "Memory", memory.0, memory.1))
-            .with_child(tile(AppIcon::HardDrive, "Disk", disk.0, disk.1))
+            .with_child(tile(AppIcon::Cpu, &crate::i18n::translate("machines.detail.cpu", "CPU"), cpu.0, cpu.1))
+            .with_child(tile(AppIcon::MemoryStick, &crate::i18n::translate("machines.detail.memory", "Memory"), memory.0, memory.1))
+            .with_child(tile(AppIcon::HardDrive, &crate::i18n::translate("machines.detail.disk", "Disk"), disk.0, disk.1))
             .finish()
     }
 
@@ -910,7 +906,7 @@ impl SettingsView {
                 (AppIcon::CircleX, theme.disabled_text())
             };
             let note = if broken {
-                Some("Not working".to_string())
+                Some(crate::i18n::translate("settings.detail.not-working", "Not working").to_string())
             } else {
                 report.and_then(|r| r.version.clone())
             };
@@ -961,15 +957,15 @@ impl SettingsView {
                 .with_spacing(8.0)
                 .with_child(Expanded::new(1.0, summary).finish());
             if REQUIRED_TOOLS.contains(&tool.as_str()) && *ok {
-                chip = chip.with_child(mui::text(ui, "Required", 11.0, theme.disabled_text()));
+                chip = chip.with_child(mui::text(ui, &crate::i18n::translate("machines.detail.required", "Required"), 11.0, theme.sub_text()));
             }
             if report.is_some_and(|r| r.copies.len() > 1) {
                 let copies = report.map(|r| r.copies.len()).unwrap_or_default();
                 chip = chip.with_child(mui::text(
                     ui,
-                    format!("{copies} copies"),
+                    crate::i18n::translate_fmt("machines.detail.copies-copies", "{copies} copies", &[("copies", copies.to_string().as_str())]),
                     11.0,
-                    theme.disabled_text(),
+                    theme.sub_text(),
                 ));
             }
             if !ok && tool_catalog::can_install(tool, os) {
@@ -979,7 +975,7 @@ impl SettingsView {
                     self.view_id,
                     self.hover(&format!("machines:install:{tool}")),
                     Some(AppIcon::Download),
-                    "Install",
+                    &crate::i18n::translate("machines.detail.install", "Install"),
                     Variant::Ghost,
                     Size::Xs,
                     true,
@@ -992,7 +988,7 @@ impl SettingsView {
                     self.view_id,
                     self.hover(&format!("machines:docs:{tool}")),
                     None,
-                    "Install guide",
+                    &crate::i18n::translate("machines.detail.install-guide", "Install guide"),
                     Variant::Ghost,
                     Size::Xs,
                     true,
@@ -1038,11 +1034,11 @@ impl SettingsView {
         let mut header = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(10.0)
-            .with_child(Expanded::new(1.0, mui::eyebrow(ui, theme, "System tools")).finish())
+            .with_child(Expanded::new(1.0, mui::eyebrow(ui, theme, &crate::i18n::translate("machines.detail.system-tools", "System tools"))).finish())
             .with_child(mui::text(
                 ui,
                 format!("{installed} of {} installed", tools.len()),
-                12.0,
+                11.5,
                 theme.sub_text(),
             ));
         if installable > 0 {
@@ -1052,10 +1048,10 @@ impl SettingsView {
                 self.view_id,
                 self.hover("machines:install-all"),
                 Some(AppIcon::Download),
-                if installable == 1 {
-                    "Install missing"
+                &if installable == 1 {
+                    crate::i18n::translate("machines.detail.install-missing-one", "Install missing")
                 } else {
-                    "Install all missing"
+                    crate::i18n::translate("machines.detail.install-missing-other", "Install all missing")
                 },
                 Variant::Secondary,
                 Size::Xs,
@@ -1064,28 +1060,27 @@ impl SettingsView {
             ));
         }
         let elevation = match connection.and_then(|c| c.elevation) {
-            Some(Elevation::Root) => "Installs run as root on this machine.",
-            Some(Elevation::PasswordlessSudo) => "Installs that need administrator rights use sudo without a password.",
+            Some(Elevation::Root) => crate::i18n::translate("machines.detail.elevation-root", "Installs run as root on this machine."),
+            Some(Elevation::PasswordlessSudo) => crate::i18n::translate("machines.detail.elevation-sudo", "Installs that need administrator rights use sudo without a password."),
             Some(Elevation::SudoWithPassword) => {
-                "Installs that need administrator rights ask for your sudo password in the install window."
+                crate::i18n::translate("machines.detail.elevation-asks", "Installs that need administrator rights open a window that asks for your sudo password.")
             }
             Some(Elevation::Unavailable) => {
-                "No administrator access was found for this account: installs that need it (system packages) will fail."
+                crate::i18n::translate("machines.detail.elevation-unavailable", "No administrator access was found for this account: installs that need it (system packages) will fail.")
             }
-            None => "Installs run in a terminal on the machine, so you can follow along and answer prompts.",
+            None => crate::i18n::translate("machines.detail.elevation-background", "Installs run in the background. A window opens only when one asks you something."),
         };
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_child(
                 Container::new(header.finish())
-                    .with_padding_left(2.0)
                     .with_padding_top(28.0)
                     .with_padding_bottom(10.0)
                     .finish(),
             )
             .with_child(grid.finish())
             .with_child(mui::spacer(10.0))
-            .with_child(mui::text(ui, elevation, 12.0, theme.disabled_text()))
+            .with_child(mui::text(ui, elevation, 11.5, theme.sub_text()))
             .finish()
     }
 
@@ -1107,7 +1102,7 @@ impl SettingsView {
             self.view_id,
             self.hover("machines:add-project"),
             Some(AppIcon::Plus),
-            "Add project",
+            &crate::i18n::translate("settings.projects-page.add-project", "Add project"),
             Variant::Primary,
             Size::Md,
             true,
@@ -1118,11 +1113,8 @@ impl SettingsView {
                 theme,
                 ui,
                 AppIcon::FolderGit,
-                "No projects on this machine",
-                &format!(
-                    "Open a folder or clone a repository on {}. Its files stay on the machine.",
-                    machine.name()
-                ),
+                &crate::i18n::translate("machines.detail.no-projects", "No projects on this machine"),
+                &crate::i18n::translate_fmt("settings.detail.open-a-folder-or-clone-a-repository-on-its-files", "Open a folder or clone a repository on {value}. Its files stay on the machine.", &[("value", &(machine.name()).to_string())]),
                 Some(add),
             );
         }
@@ -1141,7 +1133,7 @@ impl SettingsView {
                     trailing.push(mui::pill(
                         theme,
                         ui,
-                        &mui::count(count, "session", "sessions"),
+                        &mui::count(count, &crate::i18n::translate("machines.detail.session-one", "session"), &crate::i18n::translate("machines.detail.session-other", "sessions")),
                         Tone::Success,
                     ));
                 }
@@ -1151,7 +1143,7 @@ impl SettingsView {
                     self.view_id,
                     self.hover(&format!("machines:open-project:{}", project.id)),
                     None,
-                    "Open",
+                    &crate::i18n::translate("settings.projects-page.open", "Open"),
                     Variant::Secondary,
                     Size::Xs,
                     true,
@@ -1173,7 +1165,7 @@ impl SettingsView {
                     ui,
                     theme,
                     Some(mui::icon_tile(theme, AppIcon::FolderGit, 32.0, None)),
-                    mui::medium(ui, project.name(), 13.5, theme.main_text()),
+                    mui::medium(ui, project.name(), 14.0, theme.main_text()),
                     Some(project.root.clone()),
                     trailing,
                 )
@@ -1184,8 +1176,8 @@ impl SettingsView {
             .with_child(mui::section_header(
                 ui,
                 theme,
-                "Projects",
-                Some("Folders on this machine opened in Dragent. Files stay on the machine."),
+                &crate::i18n::translate("machines.detail.projects", "Projects"),
+                Some(&crate::i18n::translate("machines.detail.projects-hint", "Folders on this machine opened in Dragent. Files stay on the machine.")),
                 Some(add),
             ))
             .with_child(mui::spacer(16.0))
@@ -1208,8 +1200,8 @@ impl SettingsView {
                 theme,
                 ui,
                 AppIcon::Terminal,
-                "Connect to see sessions",
-                "Terminals and agents keep running on the machine while you're away.",
+                &crate::i18n::translate("machines.detail.connect-to-see-sessions", "Connect to see sessions"),
+                &crate::i18n::translate("machines.detail.connect-to-see-sessions-hint", "Terminals and agents keep running on the machine while you're away."),
                 Some(self.connect_button(theme, machine)),
             );
         };
@@ -1218,8 +1210,8 @@ impl SettingsView {
                 theme,
                 ui,
                 AppIcon::Terminal,
-                "No sessions running",
-                "Open one of this machine's projects to start a terminal or an agent.",
+                &crate::i18n::translate("machines.detail.no-sessions", "No sessions running"),
+                &crate::i18n::translate("machines.detail.no-sessions-hint", "Open one of this machine's projects to start a terminal or an agent."),
                 None,
             );
         }
@@ -1234,9 +1226,9 @@ impl SettingsView {
                     .max_by_key(|p| p.root.len());
                 let running = matches!(session.state, dragent_host::TerminalState::Running);
                 let mut trailing = vec![if running {
-                    mui::pill(theme, ui, "Running", Tone::Success)
+                    mui::pill(theme, ui, &crate::i18n::translate("machines.detail.running", "Running"), Tone::Success)
                 } else {
-                    mui::pill(theme, ui, "Exited", Tone::Neutral)
+                    mui::pill(theme, ui, &crate::i18n::translate("machines.detail.exited", "Exited"), Tone::Neutral)
                 }];
                 if running && project.is_some() {
                     trailing.push(mui::button(
@@ -1245,7 +1237,7 @@ impl SettingsView {
                         self.view_id,
                         self.hover(&format!("machines:attach:{}", session.id)),
                         None,
-                        "Open",
+                        &crate::i18n::translate("settings.projects-page.open", "Open"),
                         Variant::Secondary,
                         Size::Xs,
                         true,
@@ -1272,8 +1264,8 @@ impl SettingsView {
                         ui,
                         project
                             .map(|p| p.name())
-                            .unwrap_or_else(|| "Terminal".into()),
-                        13.5,
+                            .unwrap_or_else(|| crate::i18n::translate("machines.detail.terminal", "Terminal").into()),
+                        14.0,
                         theme.main_text(),
                     ),
                     Some(format!(
@@ -1290,8 +1282,8 @@ impl SettingsView {
             .with_child(mui::section_header(
                 ui,
                 theme,
-                "Sessions",
-                Some("Terminals and agents running on this machine. They keep running while you're away."),
+                &crate::i18n::translate("settings.detail.sessions", "Sessions"),
+                Some(&crate::i18n::translate("machines.detail.sessions-hint", "Terminals and agents running on this machine. They keep running while you're away.")),
                 None,
             ))
             .with_child(mui::spacer(16.0))
@@ -1313,8 +1305,8 @@ impl SettingsView {
                 theme,
                 ui,
                 AppIcon::Agent,
-                "Connect to detect agents",
-                "Dragent checks which coding agents are installed on the machine.",
+                &crate::i18n::translate("machines.detail.connect-to-detect-agents", "Connect to detect agents"),
+                &crate::i18n::translate("machines.detail.connect-to-detect-agents-hint", "Dragent checks which coding agents are installed on the machine."),
                 Some(self.connect_button(theme, machine)),
             );
         };
@@ -1359,10 +1351,10 @@ impl SettingsView {
             let mut detail = command.clone();
             match (detected, report.map(|r| r.status)) {
                 (Some(true), Some(ToolStatus::Broken)) => {
-                    trailing.push(mui::pill(theme, ui, "Not working", Tone::Error));
+                    trailing.push(mui::pill(theme, ui, &crate::i18n::translate("machines.detail.not-working", "Not working"), Tone::Error));
                 }
                 (Some(true), _) => {
-                    trailing.push(mui::pill(theme, ui, "Installed", Tone::Success));
+                    trailing.push(mui::pill(theme, ui, &crate::i18n::translate("machines.detail.installed", "Installed"), Tone::Success));
                     if let Some(report) = report {
                         let source = report
                             .copies
@@ -1387,7 +1379,7 @@ impl SettingsView {
                         self.view_id,
                         self.hover(&format!("machines:agent-install:{index}:{executable}")),
                         Some(AppIcon::Download),
-                        "Install",
+                        &crate::i18n::translate("machines.detail.install", "Install"),
                         Variant::Secondary,
                         Size::Xs,
                         true,
@@ -1395,12 +1387,12 @@ impl SettingsView {
                     ))
                 }
                 (Some(false), _) => {
-                    trailing.push(mui::pill(theme, ui, "Not installed", Tone::Neutral))
+                    trailing.push(mui::pill(theme, ui, &crate::i18n::translate("machines.detail.not-installed", "Not installed"), Tone::Neutral))
                 }
                 (None, _) => {}
             }
             if *custom {
-                trailing.push(mui::pill(theme, ui, "Custom", Tone::Neutral));
+                trailing.push(mui::pill(theme, ui, &crate::i18n::translate("machines.detail.custom", "Custom"), Tone::Neutral));
             }
             if detected.is_some() && host_tools::valid_name(&executable) {
                 trailing.push(mui::button(
@@ -1409,7 +1401,7 @@ impl SettingsView {
                     self.view_id,
                     self.hover(&format!("machines:agent-manage:{index}:{executable}")),
                     None,
-                    "Manage",
+                    &crate::i18n::translate("machines.detail.manage", "Manage"),
                     Variant::Ghost,
                     Size::Xs,
                     true,
@@ -1424,7 +1416,7 @@ impl SettingsView {
                 ui,
                 theme,
                 Some(leading),
-                mui::medium(ui, label.clone(), 13.5, theme.main_text()),
+                mui::medium(ui, label.clone(), 14.0, theme.main_text()),
                 Some(detail),
                 trailing,
             ));
@@ -1449,8 +1441,8 @@ impl SettingsView {
                 .with_child(mui::section_header(
                     ui,
                     theme,
-                    "Add a custom agent",
-                    Some("Any command-line agent installed on this machine."),
+                    &crate::i18n::translate("machines.detail.add-custom-agent", "Add a custom agent"),
+                    Some(&crate::i18n::translate("machines.detail.add-custom-agent-hint", "Any command-line agent installed on this machine.")),
                     None,
                 ))
                 .with_child(
@@ -1460,14 +1452,14 @@ impl SettingsView {
                         .with_child(
                             Expanded::new(
                                 1.0,
-                                mui::field(ui, theme, "Name", input("agent_name"), None),
+                                mui::field(ui, theme, &crate::i18n::translate("machines.detail.name", "Name"), input("agent_name"), None),
                             )
                             .finish(),
                         )
                         .with_child(
                             Expanded::new(
                                 1.0,
-                                mui::field(ui, theme, "Command", input("agent_command"), None),
+                                mui::field(ui, theme, &crate::i18n::translate("machines.detail.command", "Command"), input("agent_command"), None),
                             )
                             .finish(),
                         )
@@ -1477,7 +1469,7 @@ impl SettingsView {
                             self.view_id,
                             self.hover("machines:add-agent"),
                             Some(AppIcon::Plus),
-                            "Add agent",
+                            &crate::i18n::translate("machines.detail.add-agent", "Add agent"),
                             Variant::Secondary,
                             Size::Md,
                             true,
@@ -1492,8 +1484,8 @@ impl SettingsView {
             .with_child(mui::section_header(
                 ui,
                 theme,
-                "Agents",
-                Some("Coding agents you can start in this machine's projects."),
+                &crate::i18n::translate("machines.detail.tab-agents", "Agents"),
+                Some(&crate::i18n::translate("machines.detail.agents-hint", "Coding agents you can start in this machine's projects.")),
                 None,
             ))
             .with_child(mui::spacer(16.0))
@@ -1510,7 +1502,7 @@ impl SettingsView {
             self.view_id,
             self.hover("machines:empty-connect"),
             Some(AppIcon::Plug),
-            "Connect",
+            &crate::i18n::translate("machines.detail.connect", "Connect"),
             Variant::Primary,
             Size::Md,
             true,
@@ -1528,32 +1520,30 @@ impl SettingsView {
         let (icon, title, body, destructive, confirm_label, confirm_action) = match confirm {
             Confirmation::DeleteBlocked => (
                 AppIcon::FolderGit,
-                "This machine still has projects",
-                "Remove its projects from the Projects tab first, then delete the machine.".to_string(),
+                crate::i18n::translate("machines.detail.still-has-projects", "This machine still has projects"),
+                crate::i18n::translate("machines.detail.remove-its-projects-from-the-projects-tab-first", "Remove its projects from the Projects tab first, then delete the machine.").to_string(),
                 false,
-                "",
+                String::new(),
                 MachineAction::CancelConfirm,
             ),
             Confirmation::Delete(id) => (
                 AppIcon::Trash,
-                "Delete this machine?",
-                format!(
-                    "\"{}\" and its saved credentials are removed from this device. Nothing on the machine is deleted.",
-                    store.machine(id).map(|m| m.name()).unwrap_or_default()
+                crate::i18n::translate("machines.detail.delete-this-machine", "Delete this machine?"),
+                crate::i18n::translate_fmt(
+                    "machines.detail.delete-machine-body",
+                    "\"{name}\" and its saved credentials are removed from this device. Nothing on the machine is deleted.",
+                    &[("name", store.machine(id).map(|m| m.name()).unwrap_or_default().as_str())],
                 ),
                 true,
-                "Delete machine",
+                crate::i18n::translate("machines.detail.delete-machine", "Delete machine"),
                 MachineAction::ConfirmDelete,
             ),
             Confirmation::Decommission(id) => (
                 AppIcon::Trash,
-                "Remove Dragent from this machine?",
-                format!(
-                    "The workspace runtime on \"{}\" is stopped and removed, with its autostart and installed binaries. Your projects and files on the machine are kept. The saved machine stays here; connect again any time to reinstall.",
-                    store.machine(id).map(|m| m.name()).unwrap_or_default()
-                ),
+                crate::i18n::translate("settings.detail.remove-dragent-from-this-machine", "Remove Dragent from this machine?").to_string(),
+                crate::i18n::translate_fmt("settings.detail.the-workspace-runtime-on-is-stopped-and-removed", "The workspace runtime on \"{value}\" is stopped and removed, with its autostart and installed binaries. Your projects and files on the machine are kept. The saved machine stays here; connect again any time to reinstall.", &[("value", &(store.machine(id).map(|m| m.name()).unwrap_or_default()).to_string())]),
                 true,
-                "Remove Dragent",
+                crate::i18n::translate("settings.detail.remove-dragent", "Remove Dragent").to_string(),
                 MachineAction::ConfirmDecommission,
             ),
         };
@@ -1565,7 +1555,7 @@ impl SettingsView {
                     self.view_id,
                     self.hover("machines:confirm-cancel"),
                     None,
-                    "Cancel",
+                    &crate::i18n::translate("machines.detail.cancel", "Cancel"),
                     Variant::Secondary,
                     Size::Md,
                     true,
@@ -1577,7 +1567,7 @@ impl SettingsView {
                     self.view_id,
                     self.hover("machines:confirm-delete"),
                     Some(AppIcon::Trash),
-                    confirm_label,
+                    &confirm_label,
                     Variant::Destructive,
                     Size::Md,
                     true,
@@ -1591,7 +1581,7 @@ impl SettingsView {
                 self.view_id,
                 self.hover("machines:confirm-close"),
                 None,
-                "Got it",
+                &crate::i18n::translate("machines.detail.got-it", "Got it"),
                 Variant::Primary,
                 Size::Md,
                 true,
@@ -1604,8 +1594,8 @@ impl SettingsView {
             self.view_id,
             self.hover("machines:confirm-x"),
             &self.machines.confirm_scroll,
-            mui::dialog_title(theme, ui, icon, title, None),
-            mui::text(ui, body, 13.0, theme.sub_text()),
+            mui::dialog_title(theme, ui, icon, &title, None),
+            mui::text(ui, body, 11.5, theme.sub_text()),
             Some(mui::dialog_footer(None, actions)),
             460.0,
             Some(act(MachineAction::CancelConfirm)),
@@ -1654,10 +1644,10 @@ fn started_ago(unix_ms: u64) -> String {
         .unwrap_or(unix_ms);
     let seconds = now.saturating_sub(unix_ms) / 1000;
     match seconds {
-        0..=59 => "just now".into(),
-        60..=3599 => format!("{} min ago", seconds / 60),
-        3600..=86_399 => format!("{} h ago", seconds / 3600),
-        _ => format!("{} d ago", seconds / 86_400),
+        0..=59 => crate::i18n::translate("machines.detail.just-now", "just now").into(),
+        60..=3599 => crate::i18n::translate_fmt("machines.detail.minutes-ago", "{count} min ago", &[("count", (seconds / 60).to_string().as_str())]),
+        3600..=86_399 => crate::i18n::translate_fmt("machines.detail.hours-ago", "{count} h ago", &[("count", (seconds / 3600).to_string().as_str())]),
+        _ => crate::i18n::translate_fmt("machines.detail.days-ago", "{count} d ago", &[("count", (seconds / 86_400).to_string().as_str())]),
     }
 }
 

@@ -107,7 +107,7 @@ pub(crate) const RESIZE_PADDING_Y: f32 = 6.0;
 pub(crate) const SCROLL_BOTTOM_EPSILON_PX: f32 = 2.0;
 /// Approximate rendered height of the block options (⋯) dropdown, used to keep it
 /// from overflowing the viewport bottom (6 items + 2 dividers + padding).
-pub(crate) const BLOCK_MENU_EST_HEIGHT: f32 = 200.0;
+pub(crate) const BLOCK_MENU_EST_HEIGHT: f32 = 235.0;
 
 use crate::terminal::view::actions::{EntryHint, LinkHint, TerminalAction};
 
@@ -179,15 +179,15 @@ pub(crate) enum AltPanAxis {
     Vertical,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum AltLeftGesture {
     /// Forwarded to the app, which runs its own selection. Holds the last cell
     /// reported, since a terminal reports drags per cell, not per pixel.
     App { last_cell: (usize, usize) },
     /// Selecting locally: the app didn't ask for the mouse, or Option is held.
     Local,
-    /// Cmd/Ctrl+click that opened a link. The rest of the click goes nowhere.
-    Link,
+    /// On a link: it opens on release, unless the pointer moves away first.
+    Link { cell: (usize, usize), at: Vector2F },
 }
 
 /// How far a drag must travel before its axis is decided. Below this the
@@ -233,6 +233,9 @@ pub struct TerminalView {
     /// A shell statement written once, ahead of the next submitted command
     /// (the pop-up terminal's system `BROWSER`); the block shows the command.
     pub(crate) pending_shell_setup: Option<String>,
+    /// Given its command out of sight, it never takes the keyboard for being
+    /// new.
+    pub(crate) leaves_focus: bool,
     /// Mirror only: this viewer authenticated as the HOST's own account (e.g. the
     /// user's second device). Such a controller may drive the host's terminal
     /// SIZE (self-sizes + resizes the host to match — WYSIWYG). A teammate
@@ -333,6 +336,22 @@ pub struct TerminalView {
     pub(crate) feedback_editor: ViewHandle<InputEditor>,
     /// Inline editor for typing a custom answer to an agent `ask_user` question.
     pub(crate) question_editor: ViewHandle<InputEditor>,
+    /// The agent's suggestion above the command line, and the field to ask in.
+    pub(crate) suggestion: Option<crate::terminal::suggestion::Suggestion>,
+    /// The agent was refused what needs Dragent's account.
+    pub(crate) needs_account: bool,
+    /// What the agent did in this terminal, among the commands.
+    pub(crate) agent_did: crate::terminal::suggestion::settled::Blocks,
+    pub(crate) suggestion_scroll: ClippedScrollStateHandle,
+    /// Asks so far, when the last one was, and the last block it told of.
+    pub(crate) suggestion_turns: u64,
+    pub(crate) suggestion_asked_at: Option<Instant>,
+    pub(crate) suggestion_told: Option<usize>,
+    /// Where the agent is written to, on its card.
+    pub(crate) agent_box: ViewHandle<crate::chat::composer::ChatComposer>,
+    pub(crate) agent_box_more: super::agent_box::AgentBox,
+    pub(crate) quote_bar: Option<super::quote_bar::QuoteBar>,
+    pub(crate) highlight_end: super::quote_bar::HighlightEnd,
     /// Embedded single-line editor for the active block output filter query.
     pub(crate) block_filter_editor: ViewHandle<InputEditor>,
     pub(crate) command_history: Vec<String>,
@@ -342,6 +361,8 @@ pub struct TerminalView {
     pub(crate) rich_input_history_idx: Option<usize>,
     pub(crate) history_recall_prefix: Option<String>,
     pub(crate) previous_command: Option<String>,
+    /// The last command that ended here, for what is suggested after it.
+    pub(crate) ended_command: Option<crate::console::next_command::Ended>,
     pub(crate) shell_aliases: ShellAliases,
     pub(crate) suggest_engine: SuggestEngine,
     pub(crate) git_repo_status: ModelHandle<crate::git_status::GitRepoStatusModel>,
@@ -474,8 +495,8 @@ pub struct TerminalView {
     /// Command that was running when the session was last saved, used to
     /// restart it if its process did not survive.
     pub(crate) host_restart_command: Option<String>,
-    /// Full-size image viewer: Some(ordinal among pending IMAGE attachments).
-    pub(crate) image_viewer: Option<usize>,
+    /// The pictures and pages of its agent's blocks, and what is open of them.
+    pub(crate) agent_show: super::agent_show::AgentShow,
     /// Full-size Mermaid diagram viewer: Some((svg path, intrinsic width, intrinsic height)).
     pub(crate) diagram_viewer: Option<(String, f32, f32)>,
     pub(crate) diagram_viewer_zoom: f32,
@@ -874,7 +895,7 @@ impl TerminalView {
                     crate::fonts::ui_role(self.mono_family),
                     crate::theme::type_scale::body(),
                 )
-                .with_color(theme.accent),
+                .with_color(theme.accent_ink()),
             ))
             .with_padding_left(10.0)
             .with_padding_right(10.0)
@@ -963,7 +984,10 @@ impl TerminalView {
         match self
             .unrecorded_commands
             .iter()
-            .position(|pending| pending.trim() == command)
+            .position(|pending| {
+                let pending = pending.trim();
+                pending == command || crate::workspace::persistence::saved_command(pending) == command
+            })
         {
             Some(index) => {
                 self.unrecorded_commands.remove(index);
@@ -985,12 +1009,14 @@ impl TerminalView {
             return;
         }
         self.last_submit_was_agent = false;
+        self.leaves_focus |= !take_focus;
 
         if record_history {
             if self.command_history.last().map(String::as_str) != Some(command.as_str()) {
                 self.command_history.push(command.clone());
             }
             crate::console::shell_history::record(&command);
+            crate::console::next_command::note(self.previous_command.as_deref(), &command);
             self.previous_command = Some(command.clone());
         } else {
             self.unrecorded_commands.push(command.clone());
@@ -1138,6 +1164,8 @@ impl TypedActionView for TerminalView {
             | TerminalAction::ClearHoverLink
             | TerminalAction::HoverAltLink { .. }
             | TerminalAction::ClearHoverAltLink
+            | TerminalAction::LinkHover { .. }
+            | TerminalAction::LinkCardHover(_)
             | TerminalAction::SetDirHover(_)
             | TerminalAction::ToggleBlockExpansion { .. }
             | TerminalAction::ToggleAgentThinking { .. }
@@ -1240,6 +1268,7 @@ impl TypedActionView for TerminalView {
             | TerminalAction::ToggleRichInput
             | TerminalAction::SubmitRichInput
             | TerminalAction::ToggleVoiceInput
+            | TerminalAction::Dictate
             | TerminalAction::OpenFilePicker
             | TerminalAction::ShiftHeld(..)
             | TerminalAction::CtrlHeld(..)
@@ -1300,6 +1329,8 @@ impl TypedActionView for TerminalView {
             | TerminalAction::ClearHoverLink
             | TerminalAction::HoverAltLink { .. }
             | TerminalAction::ClearHoverAltLink
+            | TerminalAction::LinkHover { .. }
+            | TerminalAction::LinkCardHover(_)
             | TerminalAction::SetDirHover(_)
             | TerminalAction::ToggleBlockExpansion { .. }
             | TerminalAction::ToggleAgentThinking { .. }
@@ -1361,6 +1392,13 @@ impl TypedActionView for TerminalView {
             | TerminalAction::StopAgentStream
             | TerminalAction::ContinueAgent { .. }
             | TerminalAction::ReviewAgentChanges
+            | TerminalAction::Suggest(_)
+            | TerminalAction::SuggestOn(..)
+            | TerminalAction::SignInLater
+            | TerminalAction::SuggestTeam(_)
+            | TerminalAction::OnBlock(..)
+            | TerminalAction::QuoteToAgent { .. }
+            | TerminalAction::AskAboutBlock { .. }
             | TerminalAction::AnalyzeBlock { .. }
             | TerminalAction::RevealBlockFix { .. }
             | TerminalAction::AutoFixBlock { .. }
@@ -1408,8 +1446,6 @@ impl TypedActionView for TerminalView {
                 self.handle_terminal_git_action(action, ctx)
             }
             TerminalAction::OpenImageViewer { .. }
-            | TerminalAction::CloseImageViewer
-            | TerminalAction::ImageViewerNav { .. }
             | TerminalAction::OpenDiagramViewer { .. }
             | TerminalAction::CloseDiagramViewer
             | TerminalAction::DiagramViewerZoomIn
@@ -1429,6 +1465,8 @@ impl TypedActionView for TerminalView {
                 self.handle_terminal_correction_action(action, ctx)
             }
             TerminalAction::TakeBackFromPhone => self.take_back_from_phone(ctx),
+            // Only a chat shows a diagram by itself.
+            TerminalAction::OpenDiagram { .. } => {}
         }
     }
 }

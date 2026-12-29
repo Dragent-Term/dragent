@@ -72,12 +72,17 @@ pub fn capture_agent_change_summary(
     captured_at_unix_ms: i64,
 ) -> Result<ExecutionChangeSummary, String> {
     if isolation.kind != ExecutionIsolationKind::GitWorktree {
-        return Err("Only a Git worktree isolation can produce writable changes".into());
+        return Err(crate::i18n::translate(
+            "gitstatus.worktree.only-a-git-worktree-isolation-can-produce-writable-changes",
+            "Only a Git worktree isolation can produce writable changes",
+        ));
     }
-    let base_revision = isolation
-        .base_revision
-        .as_deref()
-        .ok_or_else(|| "The isolated execution has no base revision".to_string())?;
+    let base_revision = isolation.base_revision.as_deref().ok_or_else(|| {
+        crate::i18n::translate(
+            "gitstatus.worktree.the-isolated-execution-has-no-base-revision",
+            "The isolated execution has no base revision",
+        )
+    })?;
     let delta = snapshot_agent_delta(worktree, base_revision)?;
     let kinds = parse_name_status_z(&delta.names)?;
     let mut files = parse_numstat_z(&delta.stats, &kinds)?;
@@ -88,9 +93,14 @@ pub fn capture_agent_change_summary(
         files,
         captured_at_unix_ms,
     };
-    summary
-        .validate(isolation)
-        .map_err(|error| format!("Invalid isolated change summary: {error}"))?;
+    summary.validate(isolation).map_err(|error| {
+        let error_str = error.to_string();
+        crate::i18n::translate_fmt(
+            "gitstatus.worktree.invalid-isolated-change-summary-error",
+            "Invalid isolated change summary: {error}",
+            &[("error", error_str.as_str())],
+        )
+    })?;
     Ok(summary)
 }
 
@@ -100,7 +110,10 @@ pub fn capture_agent_change_summary(
     _isolation: &ExecutionIsolation,
     _captured_at_unix_ms: i64,
 ) -> Result<ExecutionChangeSummary, String> {
-    Err("Git worktree changes are unavailable in the web client".into())
+    Err(crate::i18n::translate(
+        "gitstatus.worktree.git-worktree-changes-are-unavailable-in-the-web-client",
+        "Git worktree changes are unavailable in the web client",
+    ))
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -114,8 +127,12 @@ fn parse_name_status_z(
     let mut result = std::collections::HashMap::new();
     let mut index = 0;
     while index < fields.len() {
-        let status = std::str::from_utf8(fields[index])
-            .map_err(|_| "Git returned non-UTF-8 change status".to_string())?;
+        let status = std::str::from_utf8(fields[index]).map_err(|_| {
+            crate::i18n::translate(
+                "gitstatus.worktree.git-returned-non-utf-8-change-status",
+                "Git returned non-UTF-8 change status",
+            )
+        })?;
         index += 1;
         let kind = match status.as_bytes().first().copied() {
             Some(b'A') => ExecutionFileChangeKind::Added,
@@ -125,16 +142,26 @@ fn parse_name_status_z(
         };
         if matches!(status.as_bytes().first(), Some(b'R' | b'C')) {
             if index + 1 >= fields.len() {
-                return Err("Git returned an incomplete rename record".into());
+                return Err(crate::i18n::translate(
+                    "gitstatus.worktree.git-returned-an-incomplete-rename-record",
+                    "Git returned an incomplete rename record",
+                ));
             }
             index += 1; // old path
         }
-        let path = fields
-            .get(index)
-            .ok_or_else(|| "Git returned an incomplete change record".to_string())?;
+        let path = fields.get(index).ok_or_else(|| {
+            crate::i18n::translate(
+                "gitstatus.worktree.git-returned-an-incomplete-change-record",
+                "Git returned an incomplete change record",
+            )
+        })?;
         index += 1;
-        let path = std::str::from_utf8(path)
-            .map_err(|_| "Git returned a non-UTF-8 changed path".to_string())?;
+        let path = std::str::from_utf8(path).map_err(|_| {
+            crate::i18n::translate(
+                "gitstatus.worktree.git-returned-a-non-utf-8-changed-path",
+                "Git returned a non-UTF-8 changed path",
+            )
+        })?;
         result.insert(PathBuf::from(path), kind);
     }
     Ok(result)
@@ -150,8 +177,12 @@ fn parse_numstat_z(
         .split(|byte| *byte == 0)
         .filter(|record| !record.is_empty())
     {
-        let record = std::str::from_utf8(record)
-            .map_err(|_| "Git returned non-UTF-8 change statistics".to_string())?;
+        let record = std::str::from_utf8(record).map_err(|_| {
+            crate::i18n::translate(
+                "gitstatus.worktree.git-returned-non-utf-8-change-statistics",
+                "Git returned non-UTF-8 change statistics",
+            )
+        })?;
         let mut fields = record.splitn(3, '\t');
         let added = fields.next().unwrap_or_default();
         let deleted = fields.next().unwrap_or_default();
@@ -267,13 +298,25 @@ fn git_output(cwd: &Path, args: &[&str]) -> Result<std::process::Output, String>
         .arg(cwd)
         .args(args)
         .output()
-        .map_err(|error| format!("Could not run Git: {error}"))?;
+        .map_err(|error| {
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.could-not-run-git-error",
+                "Could not run Git: {error}",
+                &[("error", error_str.as_str())],
+            )
+        })?;
     if output.status.success() {
         Ok(output)
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         Err(if stderr.is_empty() {
-            format!("Git exited with {}", output.status)
+            let status_str = output.status.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.git-exited-with-status",
+                "Git exited with {status}",
+                &[("status", status_str.as_str())],
+            )
         } else {
             stderr
         })
@@ -284,14 +327,21 @@ fn git_output(cwd: &Path, args: &[&str]) -> Result<std::process::Output, String>
 pub fn fetch_worktrees(cwd: &Path) -> Result<Vec<WorktreeEntry>, String> {
     let root = super::repo_root(cwd);
     let output = git_output(&root, &["worktree", "list", "--porcelain"])?;
-    let text = String::from_utf8(output.stdout)
-        .map_err(|_| "Git returned non-UTF-8 worktree metadata".to_string())?;
+    let text = String::from_utf8(output.stdout).map_err(|_| {
+        crate::i18n::translate(
+            "gitstatus.worktree.git-returned-non-utf-8-worktree-metadata",
+            "Git returned non-UTF-8 worktree metadata",
+        )
+    })?;
     Ok(parse_worktree_list(&text))
 }
 
 #[cfg(target_family = "wasm")]
 pub fn fetch_worktrees(_cwd: &Path) -> Result<Vec<WorktreeEntry>, String> {
-    Err("Git worktrees are unavailable in the web client".into())
+    Err(crate::i18n::translate(
+        "gitstatus.worktree.git-worktrees-are-unavailable-in-the-web-client",
+        "Git worktrees are unavailable in the web client",
+    ))
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -303,26 +353,43 @@ pub fn add_worktree(
 ) -> Result<(), String> {
     use crate::process_ext::NoWindow;
 
-    let root = super::git_toplevel(cwd)
-        .ok_or_else(|| format!("{} is not inside a Git repository", cwd.display()))?;
+    let root = super::git_toplevel(cwd).ok_or_else(|| {
+        let path_str = cwd.display().to_string();
+        crate::i18n::translate_fmt(
+            "gitstatus.worktree.path-is-not-inside-a-git-repository",
+            "{path} is not inside a Git repository",
+            &[("path", path_str.as_str())],
+        )
+    })?;
     if !new_path.is_absolute() {
-        return Err("A Git worktree path must be absolute".into());
+        return Err(crate::i18n::translate(
+            "gitstatus.worktree.a-git-worktree-path-must-be-absolute",
+            "A Git worktree path must be absolute",
+        ));
     }
     if new_path.exists() {
-        return Err(format!(
-            "The worktree destination already exists: {}",
-            new_path.display()
+        let path_str = new_path.display().to_string();
+        return Err(crate::i18n::translate_fmt(
+            "gitstatus.worktree.the-worktree-destination-already-exists-path",
+            "The worktree destination already exists: {path}",
+            &[("path", path_str.as_str())],
         ));
     }
     let branch = branch.trim();
     if branch.is_empty() {
-        return Err("A branch or revision is required for a Git worktree".into());
+        return Err(crate::i18n::translate(
+            "gitstatus.worktree.a-branch-or-revision-is-required-for-a-git-worktree",
+            "A branch or revision is required for a Git worktree",
+        ));
     }
     if let Some(parent) = new_path.parent() {
         std::fs::create_dir_all(parent).map_err(|error| {
-            format!(
-                "Could not create worktree parent {}: {error}",
-                parent.display()
+            let path_str = parent.display().to_string();
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.could-not-create-worktree-parent-path-error",
+                "Could not create worktree parent {path}: {error}",
+                &[("path", path_str.as_str()), ("error", error_str.as_str())],
             )
         })?;
     }
@@ -349,20 +416,33 @@ pub fn add_worktree(
     _branch: &str,
     _create_branch: bool,
 ) -> Result<(), String> {
-    Err("Git worktrees are unavailable in the web client".into())
+    Err(crate::i18n::translate(
+        "gitstatus.worktree.git-worktrees-are-unavailable-in-the-web-client-2",
+        "Git worktrees are unavailable in the web client",
+    ))
 }
 
 #[cfg(not(target_family = "wasm"))]
 fn command_output(command: crate::git_cmd::GitCommand, operation: &str) -> Result<(), String> {
-    let output = command
-        .output()
-        .map_err(|error| format!("Could not run Git: {error}"))?;
+    let output = command.output().map_err(|error| {
+        let error_str = error.to_string();
+        crate::i18n::translate_fmt(
+            "gitstatus.worktree.could-not-run-git-error-2",
+            "Could not run Git: {error}",
+            &[("error", error_str.as_str())],
+        )
+    })?;
     if output.status.success() {
         Ok(())
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         Err(if stderr.is_empty() {
-            format!("{operation} exited with {}", output.status)
+            let status_str = output.status.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.operation-exited-with-status",
+                "{operation} exited with {status}",
+                &[("operation", operation), ("status", status_str.as_str())],
+            )
         } else {
             stderr
         })
@@ -373,22 +453,33 @@ fn command_output(command: crate::git_cmd::GitCommand, operation: &str) -> Resul
 pub fn remove_worktree(cwd: &Path, worktree_path: &Path, force: bool) -> Result<(), String> {
     use crate::process_ext::NoWindow;
 
-    let root = super::git_toplevel(cwd)
-        .ok_or_else(|| format!("{} is not inside a Git repository", cwd.display()))?;
+    let root = super::git_toplevel(cwd).ok_or_else(|| {
+        let path_str = cwd.display().to_string();
+        crate::i18n::translate_fmt(
+            "gitstatus.worktree.path-is-not-inside-a-git-repository-2",
+            "{path} is not inside a Git repository",
+            &[("path", path_str.as_str())],
+        )
+    })?;
     let requested = worktree_path
         .canonicalize()
         .unwrap_or_else(|_| worktree_path.to_path_buf());
     let root = root.canonicalize().unwrap_or(root);
     if requested == root {
-        return Err("The repository's primary worktree cannot be removed".into());
+        return Err(crate::i18n::translate(
+            "gitstatus.worktree.the-repositorys-primary-worktree-cannot-be-removed",
+            "The repository's primary worktree cannot be removed",
+        ));
     }
     let registered = fetch_worktrees(&root)?
         .into_iter()
         .any(|entry| entry.path.canonicalize().unwrap_or(entry.path) == requested);
     if !registered {
-        return Err(format!(
-            "Git does not report {} as a worktree for this repository",
-            worktree_path.display()
+        let path_str = worktree_path.display().to_string();
+        return Err(crate::i18n::translate_fmt(
+            "gitstatus.worktree.git-does-not-report-path-as-a-worktree-for-this-repository",
+            "Git does not report {path} as a worktree for this repository",
+            &[("path", path_str.as_str())],
         ));
     }
     let mut command = crate::git_cmd::GitCommand::new();
@@ -406,7 +497,10 @@ pub fn remove_worktree(cwd: &Path, worktree_path: &Path, force: bool) -> Result<
 
 #[cfg(target_family = "wasm")]
 pub fn remove_worktree(_cwd: &Path, _worktree_path: &Path, _force: bool) -> Result<(), String> {
-    Err("Git worktrees are unavailable in the web client".into())
+    Err(crate::i18n::translate(
+        "gitstatus.worktree.git-worktrees-are-unavailable-in-the-web-client-3",
+        "Git worktrees are unavailable in the web client",
+    ))
 }
 
 /// Delete a linked worktree whose terminals were just closed, discarding
@@ -477,7 +571,12 @@ const ASIDE_PREFIX: &str = ".dragent-deleting-";
 /// How long ago a folder was moved aside, from its name.
 #[cfg(not(target_family = "wasm"))]
 fn aside_age(name: &str) -> Option<std::time::Duration> {
-    let moved: u64 = name.strip_prefix(ASIDE_PREFIX)?.split('-').next()?.parse().ok()?;
+    let moved: u64 = name
+        .strip_prefix(ASIDE_PREFIX)?
+        .split('-')
+        .next()?
+        .parse()
+        .ok()?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?;
@@ -531,7 +630,14 @@ fn git_worktree_remove(repository: &Path, worktree: &Path) -> Result<std::proces
         .env("GIT_TERMINAL_PROMPT", "0")
         .no_window()
         .output()
-        .map_err(|error| format!("Could not remove worktree: {error}"))
+        .map_err(|error| {
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.could-not-remove-worktree-error",
+                "Could not remove worktree: {error}",
+                &[("error", error_str.as_str())],
+            )
+        })
 }
 
 /// Drop git's record of a worktree whose folder is already gone. Git no
@@ -540,10 +646,19 @@ fn git_worktree_remove(repository: &Path, worktree: &Path) -> Result<std::proces
 fn unregister_worktree(repository: &Path, worktree: &Path) -> Result<(), String> {
     let output = git_worktree_remove(repository, worktree)?;
     let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    if output.status.success() || detail.to_ascii_lowercase().contains("is not a working tree") {
+    if output.status.success()
+        || detail
+            .to_ascii_lowercase()
+            .contains("is not a working tree")
+    {
         Ok(())
     } else if detail.is_empty() {
-        Err(format!("git worktree remove exited with {}", output.status))
+        let status_str = output.status.to_string();
+        Err(crate::i18n::translate_fmt(
+            "gitstatus.worktree.git-worktree-remove-exited-with-status",
+            "git worktree remove exited with {status}",
+            &[("status", status_str.as_str())],
+        ))
     } else {
         Err(detail)
     }
@@ -556,7 +671,10 @@ fn delete_moved_worktrees(aside: &Path) {
     // A fresh one may belong to a removal that is about to put it back.
     const ABANDONED: std::time::Duration = std::time::Duration::from_secs(600);
     let mut doomed = vec![aside.to_path_buf()];
-    if let Some(siblings) = aside.parent().and_then(|parent| std::fs::read_dir(parent).ok()) {
+    if let Some(siblings) = aside
+        .parent()
+        .and_then(|parent| std::fs::read_dir(parent).ok())
+    {
         doomed.extend(
             siblings
                 .flatten()
@@ -591,11 +709,18 @@ fn delete_worktree_in_place(main: &Path, worktree: &Path, pointer: &str) -> Resu
         let output = git_worktree_remove(main, worktree)?;
         let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
         let unregistered = output.status.success()
-            || detail.to_ascii_lowercase().contains("is not a working tree")
+            || detail
+                .to_ascii_lowercase()
+                .contains("is not a working tree")
             || is_sharing_error(&detail);
         if !unregistered {
             return Err(if detail.is_empty() {
-                format!("git worktree remove exited with {}", output.status)
+                let status_str = output.status.to_string();
+                crate::i18n::translate_fmt(
+                    "gitstatus.worktree.git-worktree-remove-exited-with-status-2",
+                    "git worktree remove exited with {status}",
+                    &[("status", status_str.as_str())],
+                )
             } else {
                 detail
             });
@@ -615,9 +740,12 @@ fn delete_worktree_in_place(main: &Path, worktree: &Path, pointer: &str) -> Resu
         // What is left is no longer registered with git. Keeping the pointer
         // lets the next attempt still recognise it as this worktree.
         let _ = std::fs::write(worktree.join(".git"), pointer);
-        return Err(format!(
-            "A program is still using files in {}. Close it and try again. ({error})",
-            worktree.display()
+        let path_str = worktree.display().to_string();
+        let error_str = error.to_string();
+        return Err(crate::i18n::translate_fmt(
+            "gitstatus.worktree.a-program-is-still-using-files-in-path-close-it-and-try-again-error",
+            "A program is still using files in {path}. Close it and try again. ({error})",
+            &[("path", path_str.as_str()), ("error", error_str.as_str())],
         ));
     }
 }
@@ -639,7 +767,11 @@ fn remove_unlinked_worktree(checkout: &Path, worktree: &Path) -> Result<(), Stri
         // leaving an empty folder git no longer tracks ("is not a working
         // tree" on the next attempt). Removing it completes the removal; a
         // folder that still holds files is never deleted here.
-        if removed || detail.to_ascii_lowercase().contains("is not a working tree") {
+        if removed
+            || detail
+                .to_ascii_lowercase()
+                .contains("is not a working tree")
+        {
             match remove_empty_dir(worktree) {
                 Ok(()) => return Ok(()),
                 Err(error) if !removed && error.kind() == std::io::ErrorKind::DirectoryNotEmpty => {
@@ -649,9 +781,12 @@ fn remove_unlinked_worktree(checkout: &Path, worktree: &Path) -> Result<(), Stri
                     if backoff(deadline, &mut delay) {
                         continue;
                     }
-                    return Err(format!(
-                        "Removed the worktree but could not delete its folder {}: {error}",
-                        worktree.display()
+                    let path_str = worktree.display().to_string();
+                    let error_str = error.to_string();
+                    return Err(crate::i18n::translate_fmt(
+                        "gitstatus.worktree.removed-the-worktree-but-could-not-delete-its-folder-path-error",
+                        "Removed the worktree but could not delete its folder {path}: {error}",
+                        &[("path", path_str.as_str()), ("error", error_str.as_str())],
                     ));
                 }
             }
@@ -660,11 +795,18 @@ fn remove_unlinked_worktree(checkout: &Path, worktree: &Path) -> Result<(), Stri
             continue;
         }
         return Err(if detail.is_empty() {
-            format!("git worktree remove exited with {}", output.status)
+            let status_str = output.status.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.git-worktree-remove-exited-with-status-3",
+                "git worktree remove exited with {status}",
+                &[("status", status_str.as_str())],
+            )
         } else if is_sharing_error(&detail) {
-            format!(
-                "{detail}\nA program is still using files in {}. Close it and try again.",
-                worktree.display()
+            let path_str = worktree.display().to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.detail-a-program-is-still-using-files-in-path-close-it-and-try-again",
+                "{detail}\nA program is still using files in {path}. Close it and try again.",
+                &[("detail", detail.as_str()), ("path", path_str.as_str())],
             )
         } else {
             detail
@@ -696,9 +838,15 @@ fn remove_empty_dir(path: &Path) -> std::io::Result<()> {
 /// A Windows file-in-use failure, as reported by git.
 fn is_sharing_error(detail: &str) -> bool {
     let detail = detail.to_ascii_lowercase();
-    ["permission denied", "access is denied", "being used by another process", "resource busy", "directory not empty"]
-        .iter()
-        .any(|needle| detail.contains(needle))
+    [
+        "permission denied",
+        "access is denied",
+        "being used by another process",
+        "resource busy",
+        "directory not empty",
+    ]
+    .iter()
+    .any(|needle| detail.contains(needle))
 }
 
 /// Explicitly discard an isolated execution checkout after review. Worktrees
@@ -707,8 +855,14 @@ fn is_sharing_error(detail: &str) -> bool {
 pub fn discard_agent_worktree(cwd: &Path, worktree_path: &Path) -> Result<(), String> {
     use crate::process_ext::NoWindow;
 
-    let root = super::git_toplevel(cwd)
-        .ok_or_else(|| format!("{} is not inside a Git repository", cwd.display()))?;
+    let root = super::git_toplevel(cwd).ok_or_else(|| {
+        let path_str = cwd.display().to_string();
+        crate::i18n::translate_fmt(
+            "gitstatus.worktree.path-is-not-inside-a-git-repository-3",
+            "{path} is not inside a Git repository",
+            &[("path", path_str.as_str())],
+        )
+    })?;
     let unlock = crate::git_cmd::GitCommand::new()
         .no_window()
         .arg("-C")
@@ -716,7 +870,14 @@ pub fn discard_agent_worktree(cwd: &Path, worktree_path: &Path) -> Result<(), St
         .args(["worktree", "unlock"])
         .arg(worktree_path)
         .output()
-        .map_err(|error| format!("Could not unlock agent worktree: {error}"))?;
+        .map_err(|error| {
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.could-not-unlock-agent-worktree-error",
+                "Could not unlock agent worktree: {error}",
+                &[("error", error_str.as_str())],
+            )
+        })?;
     if !unlock.status.success() {
         let stderr = String::from_utf8_lossy(&unlock.stderr);
         if !stderr.contains("not locked") {
@@ -728,7 +889,10 @@ pub fn discard_agent_worktree(cwd: &Path, worktree_path: &Path) -> Result<(), St
 
 #[cfg(target_family = "wasm")]
 pub fn discard_agent_worktree(_cwd: &Path, _worktree_path: &Path) -> Result<(), String> {
-    Err("Git worktrees are unavailable in the web client".into())
+    Err(crate::i18n::translate(
+        "gitstatus.worktree.git-worktrees-are-unavailable-in-the-web-client-4",
+        "Git worktrees are unavailable in the web client",
+    ))
 }
 
 /// Apply one reviewed worktree delta atomically at Git's patch-validation
@@ -742,21 +906,28 @@ pub fn integrate_agent_worktree(
     isolation: &ExecutionIsolation,
 ) -> Result<(), String> {
     let root = super::git_toplevel(primary_checkout).ok_or_else(|| {
-        format!(
-            "{} is not inside a Git repository",
-            primary_checkout.display()
+        let path_str = primary_checkout.display().to_string();
+        crate::i18n::translate_fmt(
+            "gitstatus.worktree.path-is-not-inside-a-git-repository-4",
+            "{path} is not inside a Git repository",
+            &[("path", path_str.as_str())],
         )
     })?;
     let registered = fetch_worktrees(&root)?
         .into_iter()
         .any(|entry| entry.path.canonicalize().ok() == worktree_path.canonicalize().ok());
     if !registered || isolation.kind != ExecutionIsolationKind::GitWorktree {
-        return Err("The reviewed execution is not a registered isolated Git worktree".into());
+        return Err(crate::i18n::translate(
+            "gitstatus.worktree.the-reviewed-execution-is-not-a-registered-isolated-git-worktree",
+            "The reviewed execution is not a registered isolated Git worktree",
+        ));
     }
-    let base = isolation
-        .base_revision
-        .as_deref()
-        .ok_or_else(|| "The reviewed execution has no immutable base revision".to_string())?;
+    let base = isolation.base_revision.as_deref().ok_or_else(|| {
+        crate::i18n::translate(
+            "gitstatus.worktree.the-reviewed-execution-has-no-immutable-base-revision",
+            "The reviewed execution has no immutable base revision",
+        )
+    })?;
     let patch = snapshot_agent_delta(worktree_path, base)?.patch;
     if patch.is_empty() {
         return Ok(());
@@ -774,9 +945,11 @@ pub fn prepare_agent_integration_plan(
     isolation: &ExecutionIsolation,
 ) -> Result<AgentIntegrationPlan, String> {
     let root = super::git_toplevel(primary_checkout).ok_or_else(|| {
-        format!(
-            "{} is not inside a Git repository",
-            primary_checkout.display()
+        let path_str = primary_checkout.display().to_string();
+        crate::i18n::translate_fmt(
+            "gitstatus.worktree.path-is-not-inside-a-git-repository-5",
+            "{path} is not inside a Git repository",
+            &[("path", path_str.as_str())],
         )
     })?;
     let root = root.canonicalize().unwrap_or(root);
@@ -784,24 +957,35 @@ pub fn prepare_agent_integration_plan(
         .into_iter()
         .any(|entry| entry.path.canonicalize().ok() == worktree_path.canonicalize().ok());
     if !registered || isolation.kind != ExecutionIsolationKind::GitWorktree {
-        return Err("The reviewed execution is not a registered isolated Git worktree".into());
+        return Err(crate::i18n::translate(
+            "gitstatus.worktree.the-reviewed-execution-is-not-a-registered-isolated-git-worktree-2",
+            "The reviewed execution is not a registered isolated Git worktree",
+        ));
     }
-    let base = isolation
-        .base_revision
-        .as_deref()
-        .ok_or_else(|| "The reviewed execution has no immutable base revision".to_string())?;
+    let base = isolation.base_revision.as_deref().ok_or_else(|| {
+        crate::i18n::translate(
+            "gitstatus.worktree.the-reviewed-execution-has-no-immutable-base-revision-2",
+            "The reviewed execution has no immutable base revision",
+        )
+    })?;
     let delta = snapshot_agent_delta(worktree_path, base)?;
     if delta.patch.is_empty() {
-        return Err("The reviewed execution has no Git delta to integrate".into());
+        return Err(crate::i18n::translate(
+            "gitstatus.worktree.the-reviewed-execution-has-no-git-delta-to-integrate",
+            "The reviewed execution has no Git delta to integrate",
+        ));
     }
     let mut paths = delta
         .paths
         .split(|byte| *byte == 0)
         .filter(|path| !path.is_empty())
         .map(|raw| {
-            let relative = std::str::from_utf8(raw)
-                .map(PathBuf::from)
-                .map_err(|_| "Git returned a non-UTF-8 integration path".to_string())?;
+            let relative = std::str::from_utf8(raw).map(PathBuf::from).map_err(|_| {
+                crate::i18n::translate(
+                    "gitstatus.worktree.git-returned-a-non-utf-8-integration-path",
+                    "Git returned a non-UTF-8 integration path",
+                )
+            })?;
             validate_integration_path(&relative)?;
             let before = path_identity(&root.join(&relative))?;
             let after = delta
@@ -830,7 +1014,10 @@ pub fn prepare_agent_integration_plan(
         paths,
     };
     if classify_agent_integration(&plan)? != IntegrationPlanState::Before {
-        return Err("The primary checkout changed while integration was prepared".into());
+        return Err(crate::i18n::translate(
+            "gitstatus.worktree.the-primary-checkout-changed-while-integration-was-prepared",
+            "The primary checkout changed while integration was prepared",
+        ));
     }
     Ok(plan)
 }
@@ -841,7 +1028,10 @@ pub fn prepare_agent_integration_plan(
     _worktree_path: &Path,
     _isolation: &ExecutionIsolation,
 ) -> Result<AgentIntegrationPlan, String> {
-    Err("Git worktree integration is unavailable in the web client".into())
+    Err(crate::i18n::translate(
+        "gitstatus.worktree.git-worktree-integration-is-unavailable-in-the-web-client",
+        "Git worktree integration is unavailable in the web client",
+    ))
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -849,13 +1039,19 @@ pub fn classify_agent_integration(
     plan: &AgentIntegrationPlan,
 ) -> Result<IntegrationPlanState, String> {
     let root = plan.primary_root.canonicalize().map_err(|error| {
-        format!(
-            "Could not resolve integration checkout {}: {error}",
-            plan.primary_root.display()
+        let path_str = plan.primary_root.display().to_string();
+        let error_str = error.to_string();
+        crate::i18n::translate_fmt(
+            "gitstatus.worktree.could-not-resolve-integration-checkout-path-error",
+            "Could not resolve integration checkout {path}: {error}",
+            &[("path", path_str.as_str()), ("error", error_str.as_str())],
         )
     })?;
     if root != plan.primary_root {
-        return Err("The integration checkout identity changed".into());
+        return Err(crate::i18n::translate(
+            "gitstatus.worktree.the-integration-checkout-identity-changed",
+            "The integration checkout identity changed",
+        ));
     }
     let mut before = true;
     let mut after = true;
@@ -888,7 +1084,10 @@ pub fn classify_agent_integration(
 pub fn classify_agent_integration(
     _plan: &AgentIntegrationPlan,
 ) -> Result<IntegrationPlanState, String> {
-    Err("Git worktree integration is unavailable in the web client".into())
+    Err(crate::i18n::translate(
+        "gitstatus.worktree.git-worktree-integration-is-unavailable-in-the-web-client-2",
+        "Git worktree integration is unavailable in the web client",
+    ))
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -896,26 +1095,30 @@ pub fn apply_agent_integration_plan(plan: &AgentIntegrationPlan) -> Result<(), S
     match classify_agent_integration(plan)? {
         IntegrationPlanState::Applied => return Ok(()),
         IntegrationPlanState::Ambiguous => {
-            return Err(
-                "Integration target paths no longer match either the prepared or applied state"
-                    .into(),
-            )
+            return Err(crate::i18n::translate(
+                "gitstatus.worktree.integration-target-paths-no-longer-match-either-the-prepared-or-applied-state",
+                "Integration target paths no longer match either the prepared or applied state",
+            ))
         }
         IntegrationPlanState::Before => {}
     }
     apply_patch_input(&plan.primary_root, &plan.patch, true)?;
     apply_patch_input(&plan.primary_root, &plan.patch, false)?;
     if classify_agent_integration(plan)? != IntegrationPlanState::Applied {
-        return Err(
-            "Git reported success but integrated paths do not match the reviewed candidate".into(),
-        );
+        return Err(crate::i18n::translate(
+            "gitstatus.worktree.git-reported-success-but-integrated-paths-do-not-match-the-reviewed-candidate",
+            "Git reported success but integrated paths do not match the reviewed candidate",
+        ));
     }
     Ok(())
 }
 
 #[cfg(target_family = "wasm")]
 pub fn apply_agent_integration_plan(_plan: &AgentIntegrationPlan) -> Result<(), String> {
-    Err("Git worktree integration is unavailable in the web client".into())
+    Err(crate::i18n::translate(
+        "gitstatus.worktree.git-worktree-integration-is-unavailable-in-the-web-client-3",
+        "Git worktree integration is unavailable in the web client",
+    ))
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -925,7 +1128,12 @@ fn validate_integration_path(path: &Path) -> Result<(), String> {
             .components()
             .any(|component| !matches!(component, std::path::Component::Normal(_)))
     {
-        return Err(format!("Unsafe integration path: {}", path.display()));
+        let path_str = path.display().to_string();
+        return Err(crate::i18n::translate_fmt(
+            "gitstatus.worktree.unsafe-integration-path-path",
+            "Unsafe integration path: {path}",
+            &[("path", path_str.as_str())],
+        ));
     }
     Ok(())
 }
@@ -938,7 +1146,15 @@ fn path_identity(path: &Path) -> Result<(String, String, u32), String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(("missing".into(), String::new(), 0));
         }
-        Err(error) => return Err(format!("Could not inspect {}: {error}", path.display())),
+        Err(error) => {
+            let path_str = path.display().to_string();
+            let error_str = error.to_string();
+            return Err(crate::i18n::translate_fmt(
+                "gitstatus.worktree.could-not-inspect-path-error",
+                "Could not inspect {path}: {error}",
+                &[("path", path_str.as_str()), ("error", error_str.as_str())],
+            ));
+        }
     };
     #[cfg(unix)]
     let mode = {
@@ -948,19 +1164,35 @@ fn path_identity(path: &Path) -> Result<(String, String, u32), String> {
     #[cfg(not(unix))]
     let mode = 0;
     let (kind, bytes) = if metadata.file_type().is_symlink() {
-        let target = std::fs::read_link(path)
-            .map_err(|error| format!("Could not read symlink {}: {error}", path.display()))?;
+        let target = std::fs::read_link(path).map_err(|error| {
+            let path_str = path.display().to_string();
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.could-not-read-symlink-path-error",
+                "Could not read symlink {path}: {error}",
+                &[("path", path_str.as_str()), ("error", error_str.as_str())],
+            )
+        })?;
         ("symlink", target.to_string_lossy().as_bytes().to_vec())
     } else if metadata.is_file() {
         (
             "file",
-            std::fs::read(path)
-                .map_err(|error| format!("Could not read {}: {error}", path.display()))?,
+            std::fs::read(path).map_err(|error| {
+                let path_str = path.display().to_string();
+                let error_str = error.to_string();
+                crate::i18n::translate_fmt(
+                    "gitstatus.worktree.could-not-read-path-error",
+                    "Could not read {path}: {error}",
+                    &[("path", path_str.as_str()), ("error", error_str.as_str())],
+                )
+            })?,
         )
     } else {
-        return Err(format!(
-            "Unsupported integration target type: {}",
-            path.display()
+        let path_str = path.display().to_string();
+        return Err(crate::i18n::translate_fmt(
+            "gitstatus.worktree.unsupported-integration-target-type-path",
+            "Unsupported integration target type: {path}",
+            &[("path", path_str.as_str())],
         ));
     };
     Ok((kind.into(), format!("{:x}", Sha256::digest(bytes)), mode))
@@ -1005,9 +1237,14 @@ fn snapshot_agent_delta(worktree: &Path, base: &str) -> Result<AgentDelta, Strin
                 .arg(worktree)
                 .env("GIT_INDEX_FILE", &temporary_index)
                 .args(args);
-            let output = command
-                .output()
-                .map_err(|error| format!("Could not inspect isolated agent changes: {error}"))?;
+            let output = command.output().map_err(|error| {
+                let error_str = error.to_string();
+                crate::i18n::translate_fmt(
+                    "gitstatus.worktree.could-not-inspect-isolated-agent-changes-error",
+                    "Could not inspect isolated agent changes: {error}",
+                    &[("error", error_str.as_str())],
+                )
+            })?;
             if output.status.success() {
                 Ok(output)
             } else {
@@ -1064,11 +1301,20 @@ fn snapshot_agent_delta(worktree: &Path, base: &str) -> Result<AgentDelta, Strin
             if !changed_paths.contains(&record[tab + 1..]) {
                 continue;
             }
-            let metadata = std::str::from_utf8(&record[..tab])
-                .map_err(|_| "Git returned non-UTF-8 index metadata".to_string())?;
+            let metadata = std::str::from_utf8(&record[..tab]).map_err(|_| {
+                crate::i18n::translate(
+                    "gitstatus.worktree.git-returned-non-utf-8-index-metadata",
+                    "Git returned non-UTF-8 index metadata",
+                )
+            })?;
             let relative = std::str::from_utf8(&record[tab + 1..])
                 .map(PathBuf::from)
-                .map_err(|_| "Git returned a non-UTF-8 integration path".to_string())?;
+                .map_err(|_| {
+                    crate::i18n::translate(
+                        "gitstatus.worktree.git-returned-a-non-utf-8-integration-path-2",
+                        "Git returned a non-UTF-8 integration path",
+                    )
+                })?;
             let mut fields = metadata.split_whitespace();
             let mode = fields.next().unwrap_or_default();
             let object = fields.next().unwrap_or_default();
@@ -1104,7 +1350,10 @@ pub fn integrate_agent_worktree(
     _worktree_path: &Path,
     _isolation: &ExecutionIsolation,
 ) -> Result<(), String> {
-    Err("Git worktree integration is unavailable in the web client".into())
+    Err(crate::i18n::translate(
+        "gitstatus.worktree.git-worktree-integration-is-unavailable-in-the-web-client-4",
+        "Git worktree integration is unavailable in the web client",
+    ))
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -1121,18 +1370,30 @@ fn apply_patch_input(cwd: &Path, patch: &[u8], check_only: bool) -> Result<(), S
     if check_only {
         command.arg("--check");
     }
-    let output = command
-        .arg("-")
-        .output_with_stdin(patch)
-        .map_err(|error| format!("Could not run Git patch integration: {error}"))?;
+    let output = command.arg("-").output_with_stdin(patch).map_err(|error| {
+        let error_str = error.to_string();
+        crate::i18n::translate_fmt(
+            "gitstatus.worktree.could-not-run-git-patch-integration-error",
+            "Could not run Git patch integration: {error}",
+            &[("error", error_str.as_str())],
+        )
+    })?;
     if output.status.success() {
         Ok(())
     } else {
         let details = String::from_utf8_lossy(&output.stderr).trim().to_string();
         Err(if check_only {
-            format!("Agent changes conflict with the current checkout: {details}")
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.agent-changes-conflict-with-the-current-checkout-details",
+                "Agent changes conflict with the current checkout: {details}",
+                &[(&crate::i18n::translate("teams.details.details", "details"), details.as_str())],
+            )
         } else {
-            format!("Could not integrate reviewed agent changes: {details}")
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.could-not-integrate-reviewed-agent-changes-details",
+                "Could not integrate reviewed agent changes: {details}",
+                &[("details", details.as_str())],
+            )
         })
     }
 }
@@ -1155,20 +1416,34 @@ pub fn prepare_agent_worktree(
     _project_id: Uuid,
     _attempt_id: Uuid,
 ) -> Result<AgentWorktree, String> {
-    Err("Git worktrees are unavailable in the web client".into())
+    Err(crate::i18n::translate(
+        "gitstatus.worktree.git-worktrees-are-unavailable-in-the-web-client-5",
+        "Git worktrees are unavailable in the web client",
+    ))
 }
 
 #[cfg(not(target_family = "wasm"))]
 fn prepare_agent_worktree_at(cwd: &Path, destination: &Path) -> Result<AgentWorktree, String> {
     use crate::process_ext::NoWindow;
 
-    let repository_root = super::git_toplevel(cwd)
-        .ok_or_else(|| format!("{} is not inside a Git repository", cwd.display()))?;
+    let repository_root = super::git_toplevel(cwd).ok_or_else(|| {
+        let path_str = cwd.display().to_string();
+        crate::i18n::translate_fmt(
+            "gitstatus.worktree.path-is-not-inside-a-git-repository-6",
+            "{path} is not inside a Git repository",
+            &[("path", path_str.as_str())],
+        )
+    })?;
     let repository_root = repository_root.canonicalize().unwrap_or(repository_root);
     let snapshot_before = capture_source_snapshot(&repository_root)?;
     let head = git_output(&repository_root, &["rev-parse", "HEAD"])?;
     let source_head = String::from_utf8(head.stdout)
-        .map_err(|_| "Git returned a non-UTF-8 HEAD revision".to_string())?
+        .map_err(|_| {
+            crate::i18n::translate(
+                "gitstatus.worktree.git-returned-a-non-utf-8-head-revision",
+                "Git returned a non-UTF-8 HEAD revision",
+            )
+        })?
         .trim()
         .to_string();
 
@@ -1177,14 +1452,21 @@ fn prepare_agent_worktree_at(cwd: &Path, destination: &Path) -> Result<AgentWork
             .into_iter()
             .any(|entry| entry.path.canonicalize().ok() == destination.canonicalize().ok());
         if !registered {
-            return Err(format!(
-                "The agent checkout path already exists but is not the expected Git worktree: {}",
-                destination.display()
+            let path_str = destination.display().to_string();
+            return Err(crate::i18n::translate_fmt(
+                "gitstatus.worktree.the-agent-checkout-path-already-exists-but-is-not-the-expected-git-worktree-path",
+                "The agent checkout path already exists but is not the expected Git worktree: {path}",
+                &[("path", path_str.as_str())],
             ));
         }
         let baseline = git_output(destination, &["rev-parse", "HEAD"])?;
         let base_head = String::from_utf8(baseline.stdout)
-            .map_err(|_| "Git returned a non-UTF-8 agent baseline".to_string())?
+            .map_err(|_| {
+                crate::i18n::translate(
+                    "gitstatus.worktree.git-returned-a-non-utf-8-agent-baseline",
+                    "Git returned a non-UTF-8 agent baseline",
+                )
+            })?
             .trim()
             .to_string();
         adopt_agent_checkout_with_host(&repository_root, destination);
@@ -1209,10 +1491,10 @@ fn prepare_agent_worktree_at(cwd: &Path, destination: &Path) -> Result<AgentWork
     };
     if snapshot_after != snapshot_before {
         cleanup_failed_worktree(&repository_root, destination);
-        return Err(
-            "The primary checkout changed while Dragent prepared agent isolation; retry from the updated state."
-                .into(),
-        );
+        return Err(crate::i18n::translate(
+            "gitstatus.worktree.the-primary-checkout-changed-while-dragent-prepared-agent-isolation-retry-from-the-updated-state",
+            "The primary checkout changed while Dragent prepared agent isolation; retry from the updated state.",
+        ));
     }
     let lock = crate::git_cmd::GitCommand::new()
         .no_window()
@@ -1221,19 +1503,34 @@ fn prepare_agent_worktree_at(cwd: &Path, destination: &Path) -> Result<AgentWork
         .args(["worktree", "lock", "--reason", "Dragent agent execution"])
         .arg(destination)
         .output()
-        .map_err(|error| format!("Could not lock agent worktree: {error}"))?;
+        .map_err(|error| {
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.could-not-lock-agent-worktree-error",
+                "Could not lock agent worktree: {error}",
+                &[("error", error_str.as_str())],
+            )
+        })?;
     if !lock.status.success() {
         let message = String::from_utf8_lossy(&lock.stderr).trim().to_string();
         cleanup_failed_worktree(&repository_root, destination);
         return Err(if message.is_empty() {
-            "Could not lock the isolated agent worktree".into()
+            crate::i18n::translate(
+                "gitstatus.worktree.could-not-lock-the-isolated-agent-worktree",
+                "Could not lock the isolated agent worktree",
+            )
         } else {
             message
         });
     }
     let baseline = git_output(destination, &["rev-parse", "HEAD"])?;
     let base_head = String::from_utf8(baseline.stdout)
-        .map_err(|_| "Git returned a non-UTF-8 agent baseline".to_string())?
+        .map_err(|_| {
+            crate::i18n::translate(
+                "gitstatus.worktree.git-returned-a-non-utf-8-agent-baseline-2",
+                "Git returned a non-UTF-8 agent baseline",
+            )
+        })?
         .trim()
         .to_string();
     adopt_agent_checkout_with_host(&repository_root, destination);
@@ -1292,7 +1589,14 @@ fn seed_agent_baseline(
             .arg(destination)
             .args(["apply", "--binary", "--whitespace=nowarn", "-"])
             .output_with_stdin(&source.tracked_patch)
-            .map_err(|error| format!("Could not apply the tracked baseline: {error}"))?;
+            .map_err(|error| {
+                let error_str = error.to_string();
+                crate::i18n::translate_fmt(
+                    "gitstatus.worktree.could-not-apply-the-tracked-baseline-error",
+                    "Could not apply the tracked baseline: {error}",
+                    &[("error", error_str.as_str())],
+                )
+            })?;
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
         }
@@ -1302,26 +1606,41 @@ fn seed_agent_baseline(
         let relative = Path::new(relative);
         let source = repository_root.join(relative);
         let target = destination.join(relative);
-        let metadata = std::fs::symlink_metadata(&source)
-            .map_err(|error| format!("Could not inspect {}: {error}", source.display()))?;
+        let metadata = std::fs::symlink_metadata(&source).map_err(|error| {
+            let path_str = source.display().to_string();
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.could-not-inspect-path-error-2",
+                "Could not inspect {path}: {error}",
+                &[("path", path_str.as_str()), ("error", error_str.as_str())],
+            )
+        })?;
         if metadata.file_type().is_symlink() || !metadata.is_file() {
-            return Err(format!(
-                "Unsupported untracked entry in agent baseline: {}",
-                relative.display()
+            let path_str = relative.display().to_string();
+            return Err(crate::i18n::translate_fmt(
+                "gitstatus.worktree.unsupported-untracked-entry-in-agent-baseline-path",
+                "Unsupported untracked entry in agent baseline: {path}",
+                &[("path", path_str.as_str())],
             ));
         }
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|error| {
-                format!(
-                    "Could not create baseline directory {}: {error}",
-                    parent.display()
+                let path_str = parent.display().to_string();
+                let error_str = error.to_string();
+                crate::i18n::translate_fmt(
+                    "gitstatus.worktree.could-not-create-baseline-directory-path-error",
+                    "Could not create baseline directory {path}: {error}",
+                    &[("path", path_str.as_str()), ("error", error_str.as_str())],
                 )
             })?;
         }
         std::fs::copy(&source, &target).map_err(|error| {
-            format!(
-                "Could not copy untracked baseline file {}: {error}",
-                relative.display()
+            let path_str = relative.display().to_string();
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.worktree.could-not-copy-untracked-baseline-file-path-error",
+                "Could not copy untracked baseline file {path}: {error}",
+                &[("path", path_str.as_str()), ("error", error_str.as_str())],
             )
         })?;
     }
@@ -1363,11 +1682,20 @@ fn capture_source_snapshot(repository_root: &Path) -> Result<SourceSnapshot, Str
         .split(|byte| *byte == 0)
         .filter(|path| !path.is_empty())
     {
-        let path = std::str::from_utf8(raw_path)
-            .map_err(|_| "An untracked path is not valid UTF-8; isolation cannot copy it safely")?;
+        let path = std::str::from_utf8(raw_path).map_err(|_| {
+            crate::i18n::translate(
+                "gitstatus.worktree.an-untracked-path-is-not-valid-utf-8-isolation-cannot-copy-it-safely",
+                "An untracked path is not valid UTF-8; isolation cannot copy it safely",
+            )
+        })?;
         let hash = git_output(repository_root, &["hash-object", "--", path])?;
         let hash = String::from_utf8(hash.stdout)
-            .map_err(|_| "Git returned a non-UTF-8 object hash".to_string())?
+            .map_err(|_| {
+                crate::i18n::translate(
+                    "gitstatus.worktree.git-returned-a-non-utf-8-object-hash",
+                    "Git returned a non-UTF-8 object hash",
+                )
+            })?
             .trim()
             .to_string();
         untracked.push((path.to_string(), hash));
@@ -1384,8 +1712,12 @@ fn capture_source_snapshot(repository_root: &Path) -> Result<SourceSnapshot, Str
 #[cfg(not(target_family = "wasm"))]
 pub fn verification_fingerprint(root: &Path) -> Result<String, String> {
     let head = git_output(root, &["rev-parse", "HEAD"])?;
-    let base = String::from_utf8(head.stdout)
-        .map_err(|_| "Git returned a non-UTF-8 HEAD revision".to_string())?;
+    let base = String::from_utf8(head.stdout).map_err(|_| {
+        crate::i18n::translate(
+            "gitstatus.worktree.git-returned-a-non-utf-8-head-revision-2",
+            "Git returned a non-UTF-8 HEAD revision",
+        )
+    })?;
     let base = base.trim();
     let delta = snapshot_agent_delta(root, base)?;
     Ok(fingerprint_agent_delta(base, &delta))
@@ -1414,11 +1746,29 @@ mod tests {
         let worktree = temp.path().join("wt");
         std::fs::create_dir(&repo).unwrap();
         let git = |args: &[&str]| {
-            let output = std::process::Command::new("git").current_dir(&repo).args(args).output().unwrap();
-            assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+            let output = std::process::Command::new("git")
+                .current_dir(&repo)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
         };
         git(&["init", "-q"]);
-        git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+        git(&[
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "init",
+        ]);
         git(&["worktree", "add", "-q", worktree.to_str().unwrap()]);
         (temp, repo, worktree)
     }
@@ -1434,7 +1784,12 @@ mod tests {
         std::fs::read_dir(parent)
             .unwrap()
             .flatten()
-            .filter(|entry| entry.file_name().to_string_lossy().starts_with(ASIDE_PREFIX))
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(ASIDE_PREFIX)
+            })
             .count()
     }
 
@@ -1519,7 +1874,9 @@ mod tests {
             "The process cannot access the file because it is being used by another process."
         ));
         assert!(!is_sharing_error("fatal: 'hy' is not a working tree"));
-        assert!(!is_sharing_error("fatal: '/repo/hy' contains modified or untracked files"));
+        assert!(!is_sharing_error(
+            "fatal: '/repo/hy' contains modified or untracked files"
+        ));
     }
 
     #[test]

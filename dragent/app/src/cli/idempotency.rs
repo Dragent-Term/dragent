@@ -64,12 +64,19 @@ fn digest(text: &str) -> String {
 
 /// Remove `--idempotency-key KEY` (or `=KEY`) from `args`; the key if given.
 pub(super) fn take_key(args: &mut Vec<String>) -> Result<Option<String>, String> {
-    let invalid = |message: &str| Failure::new(Status::InvalidInput, "invalid_idempotency_key", message).encode();
+    let invalid = |message: String| {
+        Failure::new(Status::InvalidInput, "invalid_idempotency_key", message).encode()
+    };
     let mut key = None;
     let mut index = 0;
     while index < args.len() {
         if args[index] == FLAG {
-            let value = args.get(index + 1).cloned().ok_or_else(|| invalid("--idempotency-key needs a value"))?;
+            let value = args.get(index + 1).cloned().ok_or_else(|| {
+                invalid(crate::i18n::translate(
+                    "cli.idempotency.idempotency-key-needs-a-value",
+                    "--idempotency-key needs a value",
+                ))
+            })?;
             args.drain(index..index + 2);
             key = Some(value);
         } else if let Some(value) = args[index].strip_prefix(&format!("{FLAG}=")) {
@@ -81,7 +88,10 @@ pub(super) fn take_key(args: &mut Vec<String>) -> Result<Option<String>, String>
     }
     match key {
         Some(key) if key.trim().is_empty() || key.chars().count() > 200 => {
-            Err(invalid("an idempotency key is 1 to 200 characters"))
+            Err(invalid(crate::i18n::translate(
+                "cli.idempotency.an-idempotency-key-is-1-to-200-characters",
+                "an idempotency key is 1 to 200 characters",
+            )))
         }
         other => Ok(other),
     }
@@ -102,7 +112,14 @@ fn run_in(
     args: &[String],
     command: impl FnOnce() -> Result<String, String>,
 ) -> Result<String, String> {
-    std::fs::create_dir_all(dir).map_err(|error| format!("couldn't record the idempotency key: {error}"))?;
+    std::fs::create_dir_all(dir).map_err(|error| {
+        let error = error.to_string();
+        crate::i18n::translate_fmt(
+            "cli.idempotency.couldnt-record-the-idempotency-key-error",
+            "couldn't record the idempotency key: {error}",
+            &[("error", error.as_str())],
+        )
+    })?;
     prune(dir);
     let path = dir.join(format!("{}.json", digest(key)));
     let identity = digest(&args.join("\0"));
@@ -113,27 +130,54 @@ fn run_in(
         output: None,
         failure: None,
     };
-    let first = std::fs::OpenOptions::new().write(true).create_new(true).open(&path);
+    let first = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path);
     if first.is_err() {
-        let earlier: Option<Entry> = std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let earlier: Option<Entry> = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
         match earlier {
             Some(entry) if entry.command != identity => {
                 return Err(Failure::new(
                     Status::InvalidInput,
                     "idempotency_key_reused",
-                    "This idempotency key was already used for a different command.",
+                    crate::i18n::translate(
+                        "cli.idempotency.this-idempotency-key-was-already-used",
+                        "This idempotency key was already used for a different command.",
+                    ),
                 )
-                .next("Use a new key for a different operation.")
+                .next(crate::i18n::translate(
+                    "cli.idempotency.use-a-new-key-for-a-different-operation",
+                    "Use a new key for a different operation.",
+                ))
                 .encode());
             }
-            Some(Entry { stage: Stage::Done, output, .. }) => {
-                eprintln!("dragent: replayed the result of the earlier run with this idempotency key");
+            Some(Entry {
+                stage: Stage::Done,
+                output,
+                ..
+            }) => {
+                eprintln!(
+                    "dragent: {}",
+                    crate::i18n::translate(
+                        "cli.idempotency.replayed-the-result-of-the-earlier-run",
+                        "replayed the result of the earlier run with this idempotency key",
+                    )
+                );
                 return Ok(output.unwrap_or_default());
             }
-            Some(Entry { stage: Stage::Failed, failure: Some(failure), .. }) if failure.retry_safe => {}
-            Some(Entry { stage: Stage::Started, started_at_ms, .. })
-                if now_ms().saturating_sub(started_at_ms) < UNDER_WAY.as_millis() as u64 =>
-            {
+            Some(Entry {
+                stage: Stage::Failed,
+                failure: Some(failure),
+                ..
+            }) if failure.retry_safe => {}
+            Some(Entry {
+                stage: Stage::Started,
+                started_at_ms,
+                ..
+            }) if now_ms().saturating_sub(started_at_ms) < UNDER_WAY.as_millis() as u64 => {
                 return Ok(json!({
                     "status": "accepted",
                     "code": "in_progress",
@@ -146,9 +190,15 @@ fn run_in(
                 let mut failure = Failure::new(
                     Status::Timeout,
                     "outcome_unknown",
-                    "An earlier run with this idempotency key didn't confirm its outcome, so it isn't run again.",
+                    crate::i18n::translate(
+                        "cli.idempotency.an-earlier-run-with-this-idempotency-key",
+                        "An earlier run with this idempotency key didn't confirm its outcome, so it isn't run again.",
+                    ),
                 )
-                .next("Check whether the earlier run happened; if it didn't and it should run, use a new key.");
+                .next(crate::i18n::translate(
+                    "cli.idempotency.check-whether-the-earlier-run-happened",
+                    "Check whether the earlier run happened; if it didn't and it should run, use a new key.",
+                ));
                 failure.request_id = entry.failure.and_then(|earlier| earlier.request_id);
                 return Err(failure.encode());
             }
@@ -211,7 +261,14 @@ mod tests {
 
     #[test]
     fn the_key_is_taken_out_of_the_arguments() {
-        let mut a = args(&["integrations", "comment", "--idempotency-key", "k1", "X-1", "done"]);
+        let mut a = args(&[
+            "integrations",
+            "comment",
+            "--idempotency-key",
+            "k1",
+            "X-1",
+            "done",
+        ]);
         assert_eq!(take_key(&mut a).unwrap().as_deref(), Some("k1"));
         assert_eq!(a, args(&["integrations", "comment", "X-1", "done"]));
         let mut b = args(&["panes", "open", "--idempotency-key=k2"]);
@@ -237,20 +294,37 @@ mod tests {
         assert_eq!(run().unwrap(), "{\"id\":\"c1\"}");
         assert_eq!(runs.get(), 1);
         // The same key for something else is refused.
-        let other = run_in(dir.path(), "k", &args(&["integrations", "comment", "X-2", "hi"]), || Ok(String::new()));
-        assert_eq!(Failure::from_error(&other.unwrap_err()).code, "idempotency_key_reused");
+        let other = run_in(
+            dir.path(),
+            "k",
+            &args(&["integrations", "comment", "X-2", "hi"]),
+            || Ok(String::new()),
+        );
+        assert_eq!(
+            Failure::from_error(&other.unwrap_err()).code,
+            "idempotency_key_reused"
+        );
     }
 
     #[test]
     fn an_unknown_outcome_is_never_run_again() {
         let dir = tempfile::tempdir().unwrap();
         let command = args(&["workspaces", "create"]);
-        let timeout = Failure::new(Status::Timeout, "no_answer", "late").request("req-1").encode();
+        let timeout = Failure::new(Status::Timeout, "no_answer", "late")
+            .request("req-1")
+            .encode();
         assert!(run_in(dir.path(), "k", &command, || Err(timeout.clone())).is_err());
         let again = run_in(dir.path(), "k", &command, || panic!("must not run again"));
         let failure = Failure::from_error(&again.unwrap_err());
-        assert_eq!((failure.status, failure.code.as_str()), (Status::Timeout, "outcome_unknown"));
-        assert_eq!(failure.request_id.as_deref(), Some("req-1"), "points at what to inspect");
+        assert_eq!(
+            (failure.status, failure.code.as_str()),
+            (Status::Timeout, "outcome_unknown")
+        );
+        assert_eq!(
+            failure.request_id.as_deref(),
+            Some("req-1"),
+            "points at what to inspect"
+        );
     }
 
     #[test]
@@ -259,7 +333,10 @@ mod tests {
         let command = args(&["panes", "open"]);
         let unavailable = Failure::new(Status::Unavailable, "app_not_open", "closed").encode();
         assert!(run_in(dir.path(), "k", &command, || Err(unavailable.clone())).is_err());
-        assert_eq!(run_in(dir.path(), "k", &command, || Ok("opened".into())).unwrap(), "opened");
+        assert_eq!(
+            run_in(dir.path(), "k", &command, || Ok("opened".into())).unwrap(),
+            "opened"
+        );
     }
 
     #[test]
@@ -267,13 +344,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let command = args(&["team", "create", "goal"]);
         let path = dir.path().join(format!("{}.json", digest("k")));
-        write(&path, &Entry {
-            command: digest(&command.join("\0")),
-            stage: Stage::Started,
-            started_at_ms: now_ms(),
-            output: None,
-            failure: None,
-        });
+        write(
+            &path,
+            &Entry {
+                command: digest(&command.join("\0")),
+                stage: Stage::Started,
+                started_at_ms: now_ms(),
+                output: None,
+                failure: None,
+            },
+        );
         let output = run_in(dir.path(), "k", &command, || panic!("must not run twice")).unwrap();
         let value: serde_json::Value = serde_json::from_str(&output).unwrap();
         assert_eq!(value["status"], "accepted");

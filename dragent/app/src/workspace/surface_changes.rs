@@ -9,8 +9,8 @@
 //! Coordinate screens toward one continuous editor-tab experience.
 
 use super::execution_workspace::{
-    action_button, attempt_color, attention_card, evidence_color, evidence_kind_label, format_time,
-    message_kind_color, message_kind_label,
+    action_button, attempt_color, attention_card, evidence_color, format_time, message_kind_color,
+    ui_evidence_kind_label, ui_message_kind_label,
 };
 use super::work_item_surface::*;
 use dragent_workspace_model::{
@@ -65,9 +65,19 @@ pub(crate) fn changes_view(
                     Flex::column()
                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
                         .with_spacing(4.0)
-                        .with_child(heading("Agent changes", theme, font))
+                        .with_child(heading(
+                            &crate::i18n::translate(
+                                "workspace.surface_changes.agent-changes",
+                                "Agent changes",
+                            ),
+                            theme,
+                            font,
+                        ))
                         .with_child(body_text(
-                            "Canonical change sets grouped by the agent attempt and plan task that produced them.",
+                            &crate::i18n::translate(
+                                "workspace.surface_changes.agent-changes-desc",
+                                "Canonical change sets grouped by the agent attempt and plan task that produced them.",
+                            ),
                             theme.sub_text(),
                             font,
                         ))
@@ -75,7 +85,7 @@ pub(crate) fn changes_view(
                 )
                 .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                 .with_child(status_pill(
-                    &format!("{} change sets", changed_attempts.len()),
+                    &crate::i18n::translate_fmt("workspace.surface_changes.change-sets-count", "{count} change sets", &[("count", &changed_attempts.len().to_string())]),
                     theme.accent,
                     theme,
                     font,
@@ -98,9 +108,19 @@ pub(crate) fn changes_view(
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(6.0)
-                    .with_child(heading("No agent changes yet", theme, font))
+                    .with_child(heading(
+                        &crate::i18n::translate(
+                            "workspace.surface_changes.no-agent-changes",
+                            "No agent changes yet",
+                        ),
+                        theme,
+                        font,
+                    ))
                     .with_child(body_text(
-                        "Change sets appear after a writable execution finishes and its isolated Git delta is accepted.",
+                        &crate::i18n::translate(
+                            "workspace.surface_changes.no-agent-changes-hint",
+                            "Change sets appear after a writable execution finishes and its isolated Git delta is accepted.",
+                        ),
                         theme.disabled_text(),
                         font,
                     ))
@@ -182,7 +202,11 @@ pub(crate) fn agent_timeline_view(
                 .flat_map(|plan| plan.tasks.iter())
                 .find(|task| task.id == task_id)
         });
-        content = content.with_child(heading("Agent", theme, font));
+        content = content.with_child(heading(
+            &crate::i18n::translate("workspace.action_menus.agent", "Agent"),
+            theme,
+            font,
+        ));
         if let Some(task) = waiting_task {
             let role_name = task
                 .assigned_contract_id
@@ -192,14 +216,19 @@ pub(crate) fn agent_timeline_view(
                         .iter()
                         .find(|role| role.work_contract_id == contract_id)
                 })
-                .map(|role| role.name.as_str())
-                .unwrap_or("Unassigned");
+                .map(|role| role.name.clone())
+                .unwrap_or_else(|| {
+                    crate::i18n::translate(
+                        "workspace.exec_view_tasks.unassigned-name",
+                        "Unassigned",
+                    )
+                });
             content = content
                 .with_child(
                     Flex::row()
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
                         .with_spacing(8.0)
-                        .with_child(heading(role_name, theme, font))
+                        .with_child(heading(&role_name, theme, font))
                         .with_child(status_pill(
                             &format!("{:?}", task.status),
                             theme.disabled_text(),
@@ -209,7 +238,11 @@ pub(crate) fn agent_timeline_view(
                         .finish(),
                 )
                 .with_child(body_text(
-                    &format!("Task: {}", task.title),
+                    &crate::i18n::translate_fmt(
+                        "workspace.surface_changes.waiting-task-title",
+                        "Task: {title}",
+                        &[("title", task.title.as_str())],
+                    ),
                     theme.sub_text(),
                     font,
                 ))
@@ -218,9 +251,19 @@ pub(crate) fn agent_timeline_view(
                         Flex::column()
                             .with_cross_axis_alignment(CrossAxisAlignment::Start)
                             .with_spacing(6.0)
-                            .with_child(heading("No execution attempts yet", theme, font))
+                            .with_child(heading(
+                                &crate::i18n::translate(
+                                    "workspace.surface_changes.no-execution-attempts",
+                                    "No execution attempts yet",
+                                ),
+                                theme,
+                                font,
+                            ))
                             .with_child(body_text(
-                                "The scheduler has not dispatched this task. Its timeline — tool calls, messages, evidence, and checkpoints — appears here once the first attempt starts.",
+                                &crate::i18n::translate(
+                                    "workspace.surface_changes.no-execution-attempts-hint",
+                                    "The scheduler has not dispatched this task. Its timeline — tool calls, messages, evidence, and checkpoints — appears here once the first attempt starts.",
+                                ),
                                 theme.sub_text(),
                                 font,
                             ))
@@ -238,9 +281,19 @@ pub(crate) fn agent_timeline_view(
                     Flex::column()
                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
                         .with_spacing(6.0)
-                        .with_child(heading("No runtime agent selected", theme, font))
+                        .with_child(heading(
+                            &crate::i18n::translate(
+                                "workspace.surface_changes.no-runtime-agent",
+                                "No runtime agent selected",
+                            ),
+                            theme,
+                            font,
+                        ))
                         .with_child(body_text(
-                            "Open an agent from a role card or an activity row in Coordinate. The timeline renders that agent's durable history; selecting it never starts or alters execution.",
+                            &crate::i18n::translate(
+                                "workspace.surface_changes.no-runtime-agent-hint",
+                                "Open an agent from a role card or an activity row in Coordinate. The timeline renders that agent's durable history; selecting it never starts or alters execution.",
+                            ),
                             theme.sub_text(),
                             font,
                         ))
@@ -280,18 +333,20 @@ pub(crate) fn agent_timeline_view(
                 .iter()
                 .find(|role| role.work_contract_id == contract_id)
         })
-        .map(|role| role.name.as_str())
-        .unwrap_or("Unassigned");
-    let task_title = task
-        .map(|task| task.title.as_str())
-        .unwrap_or("Unknown task");
+        .map(|role| role.name.clone())
+        .unwrap_or_else(|| {
+            crate::i18n::translate("workspace.exec_view_tasks.unassigned-name", "Unassigned")
+        });
+    let task_title = task.map(|task| task.title.clone()).unwrap_or_else(|| {
+        crate::i18n::translate("workspace.surface_changes.unknown-task", "Unknown task")
+    });
     let live = attempt.status == ExecutionAttemptStatus::Running;
     content = content
         .with_child(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(8.0)
-                .with_child(heading(role_name, theme, font))
+                .with_child(heading(&role_name, theme, font))
                 .with_child(status_pill(
                     &format!("{:?}", attempt.status),
                     attempt_color(attempt.status, theme),
@@ -300,10 +355,16 @@ pub(crate) fn agent_timeline_view(
                 ))
                 .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                 .with_child(body_text(
-                    if live {
-                        "Live execution"
+                    &if live {
+                        crate::i18n::translate(
+                            "workspace.surface_changes.live-execution",
+                            "Live execution",
+                        )
                     } else {
-                        "Durable history"
+                        crate::i18n::translate(
+                            "workspace.surface_changes.durable-history",
+                            "Durable history",
+                        )
                     },
                     if live {
                         theme.link()
@@ -315,35 +376,53 @@ pub(crate) fn agent_timeline_view(
                 .finish(),
         )
         .with_child(body_text(
-            &format!(
-                "Task: {task_title} · Attempt {} · {} · started {}",
-                attempt.attempt_number,
-                attempt.model_route,
-                format_time(attempt.started_at_unix_ms),
+            &crate::i18n::translate_fmt(
+                "workspace.surface_changes.task-attempt-line",
+                "Task: {task_title} · Attempt {attempt} · {model} · started {started}",
+                &[
+                    ("task_title", task_title.as_str()),
+                    ("attempt", attempt.attempt_number.to_string().as_str()),
+                    ("model", attempt.model_route.as_str()),
+                    ("started", format_time(attempt.started_at_unix_ms).as_str()),
+                ],
             ),
             theme.sub_text(),
             font,
         ));
     if let Some(summary) = attempt.finished_at_unix_ms.map(format_time) {
         content = content.with_child(body_text(
-            &format!("Finished {summary}"),
+            &crate::i18n::translate_fmt(
+                "workspace.surface_changes.finished-at",
+                "Finished {summary}",
+                &[("summary", summary.as_str())],
+            ),
             theme.disabled_text(),
             font,
         ));
     }
     if let Some(resolution) = &attempt.review_resolution {
+        let resolution = format!("{resolution:?}");
         content = content.with_child(body_text(
-            &format!("Review resolution: {resolution:?}"),
+            &crate::i18n::translate_fmt(
+                "workspace.surface_changes.review-resolution",
+                "Review resolution: {resolution}",
+                &[("resolution", resolution.as_str())],
+            ),
             theme.sub_text(),
             font,
         ));
     }
     if let Some(summary) = &attempt.change_summary {
+        let changed_count = summary.files.len().to_string();
         let mut files = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(4.0)
             .with_child(body_text(
-                &format!("{} changed file(s)", summary.files.len()),
+                &crate::i18n::translate_fmt(
+                    "workspace.surface_changes.changed-files",
+                    "{count} changed file(s)",
+                    &[("count", changed_count.as_str())],
+                ),
                 theme.main_text(),
                 font,
             ));
@@ -407,16 +486,16 @@ pub(crate) fn agent_timeline_view(
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_spacing(8.0)
             .with_child(body_text(
-                &format!(
-                    "{agent} works on this task in a terminal of its own, in the task's checkout. \
-                     It reaches the team with `dragent work`; its messages and findings are below."
-                ),
+                &crate::i18n::translate_fmt("workspace.surface_changes.agent-works-in-own-terminal", "{agent} works on this task in a terminal of its own, in the task's checkout. It reaches the team with `dragent work`; its messages and findings are below.", &[("agent", agent.as_str())]),
                 theme.sub_text(),
                 font,
             ));
         if let Some(workspace_id) = workspace {
             card = card.with_child(action_button(
-                "Open its workspace",
+                crate::i18n::translate(
+                    "workspace.surface_changes.open-its-workspace",
+                    "Open its workspace",
+                ),
                 theme.accent,
                 WorkspaceAction::SelectProjectWorkspace {
                     workspace_id: *workspace_id,
@@ -439,18 +518,34 @@ pub(crate) fn agent_timeline_view(
     let mut activity = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(8.0)
-        .with_child(heading("Runtime activity", theme, font))
+        .with_child(heading(
+            &crate::i18n::translate(
+                "workspace.surface_changes.runtime-activity",
+                "Runtime activity",
+            ),
+            theme,
+            font,
+        ))
         .with_child(body_text(
-            "Recent output and tool progress from this existing execution (last 256 entries). Durable records follow below.",
+            &crate::i18n::translate(
+                "workspace.surface_changes.runtime-activity-hint",
+                "Recent output and tool progress from this existing execution (last 256 entries). Durable records follow below.",
+            ),
             theme.disabled_text(),
             font,
         ));
     if props.agent_activity.is_empty() {
         activity = activity.with_child(body_text(
-            if live {
-                "Waiting for runtime output."
+            &if live {
+                crate::i18n::translate(
+                    "workspace.surface_changes.waiting-for-runtime-output",
+                    "Waiting for runtime output.",
+                )
             } else {
-                "No runtime activity retained in this session. See durable history below."
+                crate::i18n::translate(
+                    "workspace.surface_changes.no-runtime-activity",
+                    "No runtime activity retained in this session. See durable history below.",
+                )
             },
             theme.sub_text(),
             font,
@@ -463,7 +558,14 @@ pub(crate) fn agent_timeline_view(
                     .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                     .with_spacing(4.0)
                     .with_child(body_text(
-                        &format!("#{} · {}", entry.sequence, entry.kind),
+                        &crate::i18n::translate_fmt(
+                            "workspace.surface_changes.runtime-entry-line",
+                            "#{sequence} · {kind}",
+                            &[
+                                ("sequence", entry.sequence.to_string().as_str()),
+                                ("kind", entry.kind.as_str()),
+                            ],
+                        ),
                         theme.link(),
                         font,
                     ))
@@ -494,10 +596,17 @@ pub(crate) fn agent_timeline_view(
     rows.push(TimelineRow {
         at: attempt.started_at_unix_ms,
         sort: 0,
-        title: "Execution started".to_string(),
-        body: format!(
-            "Attempt {} dispatched on {}",
-            attempt.attempt_number, attempt.model_route
+        title: crate::i18n::translate(
+            "workspace.surface_changes.execution-started",
+            "Execution started",
+        ),
+        body: crate::i18n::translate_fmt(
+            "workspace.surface_changes.attempt-dispatched",
+            "Attempt {attempt} dispatched on {model}",
+            &[
+                ("attempt", attempt.attempt_number.to_string().as_str()),
+                ("model", attempt.model_route.as_str()),
+            ],
         ),
         color: theme.link(),
     });
@@ -511,22 +620,26 @@ pub(crate) fn agent_timeline_view(
         }
         let mut body = message.body.clone();
         if let Some(finding) = &message.review_finding {
-            body = format!(
-                "{}\nVerdict: {:?} · {} finding(s)",
-                finding.summary,
-                finding.verdict,
-                finding.findings.len()
+            let count = finding.findings.len().to_string();
+            body = crate::i18n::translate_fmt(
+                "workspace.surface_changes.review-verdict",
+                "{summary}\nVerdict: {verdict} · {count} finding(s)",
+                &[
+                    ("summary", finding.summary.as_str()),
+                    ("verdict", format!("{:?}", finding.verdict).as_str()),
+                    ("count", count.as_str()),
+                ],
             );
         }
         let scoped = if routing.execution_attempt_id == Some(attempt.id) {
-            ""
+            String::new()
         } else {
-            " (task-scoped)"
+            crate::i18n::translate("workspace.surface_changes.task-scoped", " (task-scoped)")
         };
         rows.push(TimelineRow {
             at: message.created_at_unix_ms,
             sort: 1,
-            title: format!("{}{}", message_kind_label(message.kind), scoped),
+            title: format!("{}{}", ui_message_kind_label(message.kind), scoped),
             body,
             color: message_kind_color(message.kind, theme),
         });
@@ -538,7 +651,11 @@ pub(crate) fn agent_timeline_view(
         rows.push(TimelineRow {
             at: evidence.created_at_unix_ms,
             sort: 2,
-            title: format!("Evidence · {}", evidence_kind_label(evidence.kind)),
+            title: format!(
+                "{}{}",
+                crate::i18n::translate("workspace.surface_changes.evidence-prefix", "Evidence · ",),
+                ui_evidence_kind_label(evidence.kind)
+            ),
             body: format!("{} — {}", evidence.summary, evidence.source),
             color: evidence_color(evidence.kind, theme),
         });
@@ -559,7 +676,7 @@ pub(crate) fn agent_timeline_view(
         rows.push(TimelineRow {
             at: item.created_at_unix_ms,
             sort: 3,
-            title: "Attention".to_string(),
+            title: crate::i18n::translate("workspace.surface_changes.attention", "Attention"),
             body,
             color: theme.ui_yellow(),
         });
@@ -571,13 +688,16 @@ pub(crate) fn agent_timeline_view(
         rows.push(TimelineRow {
             at: attempt.updated_at_unix_ms,
             sort: 4,
-            title: "Checkpoint".to_string(),
-            body: format!(
-                "{} · {} file(s) · +{} -{}",
-                checkpoint.task_title,
-                checkpoint.changed_files,
-                checkpoint.added_lines,
-                checkpoint.deleted_lines,
+            title: crate::i18n::translate("workspace.surface_changes.checkpoint", "Checkpoint"),
+            body: crate::i18n::translate_fmt(
+                "workspace.surface_changes.checkpoint-line",
+                "{title} · {files} file(s) · +{added} -{removed}",
+                &[
+                    ("title", checkpoint.task_title.as_str()),
+                    ("files", checkpoint.changed_files.to_string().as_str()),
+                    ("added", checkpoint.added_lines.to_string().as_str()),
+                    ("removed", checkpoint.deleted_lines.to_string().as_str()),
+                ],
             ),
             color: theme.ui_green(),
         });
@@ -586,7 +706,11 @@ pub(crate) fn agent_timeline_view(
         rows.push(TimelineRow {
             at: finished_at,
             sort: 5,
-            title: format!("Execution {:?}", attempt.status),
+            title: crate::i18n::translate_fmt(
+                "workspace.surface_changes.execution-title",
+                "Execution {status}",
+                &[("status", format!("{:?}", attempt.status).as_str())],
+            ),
             body: String::new(),
             color: attempt_color(attempt.status, theme),
         });
@@ -604,10 +728,21 @@ pub(crate) fn agent_timeline_view(
         .with_child(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_child(heading("Timeline", theme, font))
+                .with_child(heading(
+                    &crate::i18n::translate("workspace.surface_changes.timeline", "Timeline"),
+                    theme,
+                    font,
+                ))
                 .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                 .with_child(body_text(
-                    &format!("showing {} of {total} events", windowed.len()),
+                    &crate::i18n::translate_fmt(
+                        "workspace.surface_changes.timeline-count",
+                        "showing {shown} of {total} events",
+                        &[
+                            ("shown", windowed.len().to_string().as_str()),
+                            ("total", total.to_string().as_str()),
+                        ],
+                    ),
                     theme.disabled_text(),
                     font,
                 ))
@@ -644,9 +779,12 @@ pub(crate) fn agent_timeline_view(
     if total > TIMELINE_WINDOW {
         timeline = timeline.with_child(action_button(
             if props.agent_timeline_expanded {
-                "Show recent"
+                crate::i18n::translate("workspace.surface_changes.show-recent", "Show recent")
             } else {
-                "Show full history"
+                crate::i18n::translate(
+                    "workspace.surface_changes.show-full-history",
+                    "Show full history",
+                )
             },
             theme.accent,
             WorkspaceAction::ToggleWorkspaceAgentTimelineExpanded,
@@ -656,7 +794,10 @@ pub(crate) fn agent_timeline_view(
         ));
     }
     content = content.with_child(timeline.finish()).with_child(body_text(
-        "Read-only inspection: this tab renders durable canonical history and live status. Opening or closing it never restarts or alters execution.",
+        &crate::i18n::translate(
+            "workspace.surface_changes.read-only-inspection",
+            "Read-only inspection: this tab renders durable canonical history and live status. Opening or closing it never restarts or alters execution.",
+        ),
         theme.disabled_text(),
         font,
     ));
@@ -689,12 +830,16 @@ pub(crate) fn change_attempt_card(
     let role_name = roles
         .iter()
         .find(|role| role.work_contract_id == attempt.contract_id)
-        .map(|role| role.name.as_str())
-        .unwrap_or("Worker agent");
+        .map(|role| role.name.clone())
+        .unwrap_or_else(|| {
+            crate::i18n::translate("workspace.surface_changes.worker-agent", "Worker agent")
+        });
     let task_title = plan
         .and_then(|plan| plan.tasks.iter().find(|task| task.id == attempt.task_id))
-        .map(|task| task.title.as_str())
-        .unwrap_or("Unknown task");
+        .map(|task| task.title.clone())
+        .unwrap_or_else(|| {
+            crate::i18n::translate("workspace.surface_changes.unknown-task", "Unknown task")
+        });
     let additions = summary
         .files
         .iter()
@@ -705,17 +850,31 @@ pub(crate) fn change_attempt_card(
         .iter()
         .filter_map(|file| file.deleted_lines)
         .sum::<u64>();
-    let review =
-        attempt
-            .review_resolution
-            .map_or("Awaiting review", |resolution| match resolution {
-                dragent_workspace_model::ExecutionReviewResolution::Accepted => "Accepted",
-                dragent_workspace_model::ExecutionReviewResolution::Integrated => "Integrated",
-                dragent_workspace_model::ExecutionReviewResolution::RevisionRequested => {
-                    "Revision requested"
-                }
-                dragent_workspace_model::ExecutionReviewResolution::Discarded => "Discarded",
-            });
+    let review: String = attempt.review_resolution.map_or_else(
+        || {
+            crate::i18n::translate(
+                "workspace.exec_view_tasks.awaiting-review",
+                "Awaiting review",
+            )
+        },
+        |resolution| match resolution {
+            dragent_workspace_model::ExecutionReviewResolution::Accepted => {
+                crate::i18n::translate("workspace.surface_changes.review-accepted", "Accepted")
+            }
+            dragent_workspace_model::ExecutionReviewResolution::Integrated => {
+                crate::i18n::translate("workspace.surface_changes.review-integrated", "Integrated")
+            }
+            dragent_workspace_model::ExecutionReviewResolution::RevisionRequested => {
+                crate::i18n::translate(
+                    "workspace.surface_changes.review-revision-requested",
+                    "Revision requested",
+                )
+            }
+            dragent_workspace_model::ExecutionReviewResolution::Discarded => {
+                crate::i18n::translate("workspace.surface_changes.review-discarded", "Discarded")
+            }
+        },
+    );
     let attempt_id = attempt.id;
     let theme_copy = *theme;
     let open = Hoverable::new(
@@ -725,11 +884,18 @@ pub(crate) fn change_attempt_card(
                 Flex::row()
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(5.0)
-                    .with_child(render_icon(AppIcon::Eye, theme_copy.accent_text(), 11.0))
+                    .with_child(render_icon(AppIcon::Eye, theme_copy.solid_button_text(), 11.0))
                     .with_child(
-                        Text::new("Open structured diff".to_string(), font, crate::theme::text_size(WI_BUTTON))
-                            .with_color(theme_copy.accent_text())
-                            .finish(),
+                        Text::new(
+                            crate::i18n::translate(
+                                "workspace.surface_changes.open-structured-diff",
+                                "Open structured diff",
+                            ),
+                            font,
+                            crate::theme::text_size(WI_BUTTON),
+                        )
+                        .with_color(theme_copy.solid_button_text())
+                        .finish(),
                     )
                     .finish(),
             )
@@ -738,11 +904,11 @@ pub(crate) fn change_attempt_card(
             .with_padding_top(6.0)
             .with_padding_bottom(6.0)
             .with_background_color(if state.is_hovered() {
-                theme_copy.link()
+                theme_copy.solid_button_hover()
             } else {
-                theme_copy.accent
+                theme_copy.solid_button_background()
             })
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .finish()
         },
     )
@@ -804,11 +970,17 @@ pub(crate) fn change_attempt_card(
                         Flex::column()
                             .with_cross_axis_alignment(CrossAxisAlignment::Start)
                             .with_spacing(3.0)
-                            .with_child(heading(task_title, theme, font))
+                            .with_child(heading(&task_title, theme, font))
                             .with_child(body_text(
-                                &format!(
-                                    "{role_name} · attempt {} · {} · {review}",
-                                    attempt.attempt_number, attempt.model_route
+                                &crate::i18n::translate_fmt(
+                                    "workspace.surface_changes.change-card-line",
+                                    "{role} · attempt {attempt} · {model} · {review}",
+                                    &[
+                                        ("role", role_name.as_str()),
+                                        ("attempt", attempt.attempt_number.to_string().as_str()),
+                                        ("model", attempt.model_route.as_str()),
+                                        ("review", review.as_str()),
+                                    ],
                                 ),
                                 theme.sub_text(),
                                 font,
@@ -817,7 +989,15 @@ pub(crate) fn change_attempt_card(
                     )
                     .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                     .with_child(body_text(
-                        &format!("{} files · +{additions} −{deletions}", summary.files.len()),
+                        &crate::i18n::translate_fmt(
+                            "workspace.surface_changes.change-card-files",
+                            "{count} files · +{added} −{removed}",
+                            &[
+                                ("count", summary.files.len().to_string().as_str()),
+                                ("added", additions.to_string().as_str()),
+                                ("removed", deletions.to_string().as_str()),
+                            ],
+                        ),
                         theme.sub_text(),
                         font,
                     ))

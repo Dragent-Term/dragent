@@ -14,7 +14,7 @@ use crate::theme::Theme;
 use super::super::action::SettingsAction;
 use super::super::settings_view::SettingsView;
 use super::super::widgets::{
-    card_rows, group_label, page_header, secondary_button, select_control, setting_row, toggle_row,
+    card_rows, first_group_label, group_label, page_header, secondary_button, select_control, setting_row, toggle_row,
     SelectItem,
 };
 
@@ -34,10 +34,10 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 .map(|s| s.label.clone())
                 .unwrap_or_else(|| path.to_string())
         })
-        .unwrap_or_else(|| "System default".to_string());
+        .unwrap_or_else(|| crate::i18n::translate("settings.terminal.system-default", "System default").to_string());
 
     let mut shell_items = vec![SelectItem {
-        label: "System default".to_string(),
+        label: crate::i18n::translate("settings.terminal.system-default-option", "System default").to_string(),
         selected: prefs.default_shell.is_none(),
         enabled: true,
         hover: view.hover("shell_default"),
@@ -69,8 +69,8 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         vec![setting_row(
             theme,
             ui_font,
-            "Default shell",
-            Some("The shell launched in new terminal sessions."),
+            &crate::i18n::translate("settings.terminal.default-shell", "Default shell"),
+            Some(&crate::i18n::translate("settings.terminal.default-shell-desc", "The shell launched in new terminal sessions.")),
             shell_select,
         )],
     );
@@ -82,7 +82,7 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         Flex::column()
             .with_cross_axis_alignment(warpui::elements::CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min)
-            .with_child(group_label(theme, ui_font, "Local runtime"))
+            .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.terminal.local-runtime", "Local runtime")))
             .with_child(
                 crate::settings::settings_tasks_hosts::render_local_runtime_card(view, theme),
             )
@@ -121,8 +121,8 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         vec![setting_row(
             theme,
             ui_font,
-            "Input position",
-            Some("Pin to bottom keeps the input under the latest output. Start at top begins with the input at the top of the pane and moves it down as output grows, until it reaches the bottom and stays there. Pin to top lists blocks newest-first below the input."),
+            &crate::i18n::translate("settings.terminal.input-position", "Input position"),
+            Some(&crate::i18n::translate("settings.terminal.pin-to-bottom-keeps-the-input-under-the-latest-o", "Pin to bottom keeps the input under the latest output. Start at top begins with the input at the top of the pane and moves it down as output grows, until it reaches the bottom and stays there. Pin to top lists blocks newest-first below the input.")),
             position_select,
         )],
     );
@@ -206,16 +206,16 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 ui_font,
                 id,
                 view.hover("audible_bell"),
-                "Audible bell",
-                Some("Ring the system bell when a program sends BEL. Off by default."),
+                &crate::i18n::translate("settings.terminal.audible-bell", "Audible bell"),
+                Some(&crate::i18n::translate("settings.terminal.ring-the-system-bell-when-a-program-sends-bel-of", "Ring the system bell when a program sends BEL. Off by default.")),
                 prefs.audible_bell,
                 SettingsAction::ToggleAudibleBell,
             ),
             setting_row(
                 theme,
                 ui_font,
-                "Block spacing",
-                Some("Padding inside each block, below its output. Compact fits more commands in the pane."),
+                &crate::i18n::translate("settings.terminal.block-spacing", "Block spacing"),
+                Some(&crate::i18n::translate("settings.terminal.padding-inside-each-block-below-its-output-compa", "Padding inside each block, below its output. Compact fits more commands in the pane.")),
                 spacing_select,
             ),
             toggle_row(
@@ -223,25 +223,23 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 ui_font,
                 id,
                 view.hover("block_divider"),
-                "Block divider",
-                Some("Hairline at the bottom edge of each block."),
+                &crate::i18n::translate("settings.terminal.block-divider", "Block divider"),
+                Some(&crate::i18n::translate("settings.terminal.hairline-at-the-bottom-edge-of-each-block", "Hairline at the bottom edge of each block.")),
                 prefs.block_divider,
                 SettingsAction::ToggleBlockDivider,
             ),
             setting_row(
                 theme,
                 ui_font,
-                "Scroll speed",
-                Some(&format!(
-                    "Mouse-wheel scroll distance, {SCROLL_MULTIPLIER_MIN}×–{SCROLL_MULTIPLIER_MAX}×."
-                )),
+                &crate::i18n::translate("settings.terminal.scroll-speed", "Scroll speed"),
+                Some(&crate::i18n::translate_fmt("settings.terminal.mouse-wheel-scroll-distance-scroll-multiplier-mi", "Mouse-wheel scroll distance, {SCROLL_MULTIPLIER_MIN}×–{SCROLL_MULTIPLIER_MAX}×.", &[("SCROLL_MULTIPLIER_MIN", SCROLL_MULTIPLIER_MIN.to_string().as_str()), ("SCROLL_MULTIPLIER_MAX", SCROLL_MULTIPLIER_MAX.to_string().as_str())])),
                 scroll_select,
             ),
             setting_row(
                 theme,
                 ui_font,
                 "Right-click",
-                Some("What a bare right-click does in the terminal output. Shift+right-click always opens the menu."),
+                Some(&crate::i18n::translate("settings.terminal.what-a-bare-right-click-does-in-the-terminal-out", "What a bare right-click does in the terminal output. Shift+right-click always opens the menu.")),
                 right_click_select,
             ),
             toggle_row(
@@ -249,8 +247,8 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 ui_font,
                 id,
                 view.hover("link_tooltip"),
-                "Link tooltip",
-                Some("Show the click hint when hovering a link."),
+                &crate::i18n::translate("settings.terminal.link-tooltip", "Link tooltip"),
+                Some(&crate::i18n::translate("settings.terminal.show-the-click-hint-when-hovering-a-link", "Show the click hint when hovering a link.")),
                 prefs.link_tooltip,
                 SettingsAction::ToggleLinkTooltip,
             ),
@@ -268,8 +266,8 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 ui_font,
                 id,
                 view.hover("mouse_reporting"),
-                "Mouse reporting",
-                Some("Let full-screen apps receive clicks, drags and hovers. Off selects text locally instead."),
+                &crate::i18n::translate("settings.terminal.mouse-reporting", "Mouse reporting"),
+                Some(&crate::i18n::translate("settings.terminal.let-full-screen-apps-receive-clicks-drags-and-ho", "Let full-screen apps receive clicks, drags and hovers. Off selects text locally instead.")),
                 prefs.mouse_reporting_enabled,
                 SettingsAction::ToggleMouseReporting,
             ),
@@ -278,8 +276,8 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 ui_font,
                 id,
                 view.hover("scroll_reporting"),
-                "Scroll reporting",
-                Some("Let full-screen apps receive the mouse wheel. Off scrolls the terminal instead."),
+                &crate::i18n::translate("settings.terminal.scroll-reporting", "Scroll reporting"),
+                Some(&crate::i18n::translate("settings.terminal.let-full-screen-apps-receive-the-mouse-wheel-off", "Let full-screen apps receive the mouse wheel. Off scrolls the terminal instead.")),
                 prefs.scroll_reporting_enabled,
                 SettingsAction::ToggleScrollReporting,
             ),
@@ -288,8 +286,8 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 ui_font,
                 id,
                 view.hover("focus_reporting"),
-                "Focus reporting",
-                Some("Tell full-screen apps when the pane gains or loses focus."),
+                &crate::i18n::translate("settings.terminal.focus-reporting", "Focus reporting"),
+                Some(&crate::i18n::translate("settings.terminal.tell-full-screen-apps-when-the-pane-gains-or-los", "Tell full-screen apps when the pane gains or loses focus.")),
                 prefs.focus_reporting_enabled,
                 SettingsAction::ToggleFocusReporting,
             ),
@@ -331,8 +329,8 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         vec![setting_row(
             theme,
             ui_font,
-            "macOS Option key",
-            Some("How Option acts in the terminal. Auto is Alt on macOS only."),
+            &crate::i18n::translate("settings.terminal.macos-option", "macOS Option key"),
+            Some(&crate::i18n::translate("settings.terminal.macos-option-desc", "How Option acts in the terminal. Auto is Alt on macOS only.")),
             mac_select,
         )],
     );
@@ -364,8 +362,8 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
             setting_row(
                 theme,
                 ui_font,
-                "Allow apps to access the clipboard (OSC 52)",
-                Some("Apps in the terminal (tmux, vim) can copy via OSC 52. Write only keeps that working; reads need Read and write."),
+                &crate::i18n::translate("settings.terminal.allow-apps-to-access-the-clipboard-osc-52", "Allow apps to access the clipboard (OSC 52)"),
+                Some(&crate::i18n::translate("settings.terminal.apps-in-the-terminal-tmux-vim-can-copy-via-osc-5", "Apps in the terminal (tmux, vim) can copy via OSC 52. Write only keeps that working; reads need Read and write.")),
                 osc52_select,
             ),
             toggle_row(
@@ -373,8 +371,8 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 ui_font,
                 id,
                 view.hover("clipboard_on_select"),
-                "Copy on select",
-                Some("Copy terminal selection to the clipboard automatically."),
+                &crate::i18n::translate("settings.terminal.copy-on-select", "Copy on select"),
+                Some(&crate::i18n::translate("settings.terminal.copy-on-select-desc", "Copy terminal selection to the clipboard automatically.")),
                 prefs.clipboard_on_select,
                 SettingsAction::ToggleClipboardOnSelect,
             ),
@@ -383,8 +381,8 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 ui_font,
                 id,
                 view.hover("copy_trims_gutter"),
-                "Copy trims gutter",
-                Some("Strip gutter whitespace when copying terminal output."),
+                &crate::i18n::translate("settings.terminal.copy-trims-gutter", "Copy trims gutter"),
+                Some(&crate::i18n::translate("settings.terminal.copy-trims-gutter-desc", "Strip gutter whitespace when copying terminal output.")),
                 prefs.copy_trims_gutter,
                 SettingsAction::ToggleCopyTrimsGutter,
             ),
@@ -393,8 +391,8 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 ui_font,
                 id,
                 view.hover("middle_click_paste"),
-                "Middle-click paste",
-                Some("Middle-click pastes the clipboard. Default is Linux-only."),
+                &crate::i18n::translate("settings.terminal.middle-click-paste", "Middle-click paste"),
+                Some(&crate::i18n::translate("settings.terminal.middle-click-paste-desc", "Middle-click pastes the clipboard. Default is Linux-only.")),
                 prefs.middle_click_paste_enabled(),
                 SettingsAction::ToggleMiddleClickPaste,
             ),
@@ -406,10 +404,11 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         .word_separator
         .as_deref()
         .filter(|s| !s.is_empty())
-        .unwrap_or("Default");
+        .map(str::to_string)
+        .unwrap_or_else(|| crate::i18n::translate("settings.terminal.word-sep-default", "Default"));
     let sep_items = vec![
         SelectItem {
-            label: "Default".to_string(),
+            label: crate::i18n::translate("settings.terminal.word-sep-default-option", "Default").to_string(),
             selected: prefs.word_separator.is_none(),
             enabled: true,
             hover: view.hover("word_sep_default"),
@@ -423,7 +422,7 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
             action: SettingsAction::SetWordSeparator(Some(":/,;".to_string())),
         },
         SelectItem {
-            label: "Whitespace only".to_string(),
+            label: crate::i18n::translate("settings.terminal.word-sep-whitespace", "Whitespace only").to_string(),
             selected: prefs.word_separator.as_deref() == Some(" \t"),
             enabled: true,
             hover: view.hover("word_sep_ws"),
@@ -435,7 +434,7 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         ui_font,
         id,
         view.hover("word_sep_btn"),
-        sep_label,
+        &sep_label,
         190.0,
         view.picker_open("word_sep"),
         SettingsAction::TogglePicker("word_sep".to_string()),
@@ -447,8 +446,8 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
             setting_row(
                 theme,
                 ui_font,
-                "Word separator",
-                Some("Extra characters that break words on double-click select."),
+                &crate::i18n::translate("settings.terminal.word-separator", "Word separator"),
+                Some(&crate::i18n::translate("settings.terminal.word-separator-desc", "Extra characters that break words on double-click select.")),
                 sep_select,
             ),
             toggle_row(
@@ -456,8 +455,8 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 ui_font,
                 id,
                 view.hover("jis_yen"),
-                "JIS ¥ as backslash",
-                Some("Map the Japanese JIS Yen key to backslash in the terminal."),
+                &crate::i18n::translate("settings.terminal.jis-yen", "JIS ¥ as backslash"),
+                Some(&crate::i18n::translate("settings.terminal.jis-yen-desc", "Map the Japanese JIS Yen key to backslash in the terminal.")),
                 prefs.jis_yen_to_backslash,
                 SettingsAction::ToggleJisYen,
             ),
@@ -470,30 +469,30 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         .with_child(page_header(
             theme,
             ui_font,
-            "Terminal and Input",
-            "Configure the shell and input behavior. Typography and cursor live under Appearance.",
+            &crate::i18n::translate("settings.terminal.title", "Terminal and Input"),
+            &crate::i18n::translate("settings.terminal.subtitle", "Configure the shell and input behavior. Typography and cursor live under Appearance."),
         ))
-        .with_child(group_label(theme, ui_font, "Shell"))
+        .with_child(first_group_label(theme, ui_font, &crate::i18n::translate("settings.terminal.shell-group", "Shell")))
         .with_child(shell_card)
         .with_child(local_runtime_card)
-        .with_child(group_label(theme, ui_font, "History"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.terminal.history-group", "History")))
         .with_child(scrollback_card(view, theme))
-        .with_child(group_label(theme, ui_font, "Input"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.terminal.input-group", "Input")))
         .with_child(input_position_card)
-        .with_child(group_label(theme, ui_font, "Terminal"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("machines.detail.terminal", "Terminal")))
         .with_child(behavior_card)
-        .with_child(group_label(theme, ui_font, "Mouse reporting"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.terminal.mouse-reporting", "Mouse reporting")))
         .with_child(mouse_reporting_card)
-        .with_child(group_label(theme, ui_font, "macOS option key"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.terminal.macos-option-group", "macOS option key")))
         .with_child(mac_card)
-        .with_child(group_label(theme, ui_font, "Clipboard"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.terminal.clipboard-group", "Clipboard")))
         .with_child(clipboard_card)
-        .with_child(group_label(theme, ui_font, "Selection"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.terminal.selection-group", "Selection")))
         .with_child(selection_card);
     #[cfg(not(target_family = "wasm"))]
     {
         page = page
-            .with_child(group_label(theme, ui_font, "Command line"))
+            .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.terminal.command-line-group", "Command line")))
             .with_child(command_line_card(view, theme));
     }
     page.finish()
@@ -549,8 +548,8 @@ fn scrollback_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         vec![setting_row(
             theme,
             ui_font,
-            "Scrollback",
-            Some("Kept terminal history, in lines (1,000–200,000; always capped). Applies to new terminals."),
+            &crate::i18n::translate("settings.terminal.scrollback", "Scrollback"),
+            Some(&crate::i18n::translate("settings.terminal.scrollback-desc", "Kept terminal history, in lines (1,000–200,000; always capped). Applies to new terminals.")),
             select,
         )],
     )
@@ -579,29 +578,20 @@ fn command_line_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     // instead of offering the setup.
     let dev = dragent_paths::is_dev();
     let description = if dev {
-        "Available in Dragent's terminals. Dev builds don't change other apps' settings."
+        crate::i18n::translate("settings.terminal.cli-dev-desc", "Available in Dragent's terminals. Dev builds don't change other apps' settings.")
             .to_string()
     } else {
         match (&view.cli_setup_error, &setup) {
             (Some(error), _) => error.clone(),
-            (None, Some(setup)) if installed => format!(
-                "Available in Dragent's terminals, and in other terminals through {}. New terminal windows pick it up.",
-                setup.place()
-            ),
-            (None, Some(setup)) => format!(
-                "Available in Dragent's terminals. Add it to {} to use it in other terminals too.",
-                setup.place()
-            ),
-            (None, None) => format!(
-                "Available in Dragent's terminals. To use it elsewhere, add {} to your PATH.",
-                bin.display()
-            ),
+            (None, Some(setup)) if installed => crate::i18n::translate_fmt("settings.terminal.available-in-dragent-s-terminals-and-in-other-te", "Available in Dragent's terminals, and in other terminals through {value}. New terminal windows pick it up.", &[("value", &(setup.place()).to_string())]),
+            (None, Some(setup)) => crate::i18n::translate_fmt("settings.terminal.available-in-dragent-s-terminals-add-it-to-to-us", "Available in Dragent's terminals. Add it to {value} to use it in other terminals too.", &[("value", &(setup.place()).to_string())]),
+            (None, None) => crate::i18n::translate_fmt("settings.terminal.available-in-dragent-s-terminals-to-use-it-elsew", "Available in Dragent's terminals. To use it elsewhere, add {value} to your PATH.", &[("value", &(bin.display()).to_string())]),
         }
     };
     let label = if cfg!(windows) {
-        "Add to PATH"
+        crate::i18n::translate("settings.terminal.add-to-path", "Add to PATH")
     } else {
-        "Add to shell"
+        crate::i18n::translate("settings.terminal.add-to-shell", "Add to shell")
     };
     let control: Box<dyn Element> = match &setup {
         Some(_) if !installed && !dev => secondary_button(
@@ -609,14 +599,10 @@ fn command_line_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             ui_font,
             view.view_id,
             view.hover("cli_install"),
-            label,
+            &label,
             SettingsAction::InstallCliInShell,
         ),
-        Some(_) if installed => Text::new(
-            "Added".to_string(),
-            ui_font,
-            crate::theme::type_scale::body(),
-        )
+        Some(_) if installed => crate::settings::widgets::note_text(crate::i18n::translate("settings.terminal.added", "Added").to_string(), ui_font)
         .with_color(theme.sub_text())
         .finish(),
         _ => warpui::elements::Empty::new().finish(),
@@ -626,7 +612,7 @@ fn command_line_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         vec![setting_row(
             theme,
             ui_font,
-            "dragent command",
+            &crate::i18n::translate("settings.terminal.dragent-command", "dragent command"),
             Some(&description),
             control,
         )],

@@ -224,7 +224,7 @@ impl TerminalView {
         {
             let review_btn = EventHandler::new(
                 Container::new(
-                    Text::new("Review".to_string(), mono, crate::theme::type_scale::body())
+                    Text::new(crate::i18n::translate(crate::terminal::ids::GIT_REVIEW, "Review").to_string(), mono, crate::theme::type_scale::body())
                         .with_color(theme.main_text())
                         .finish(),
                 )
@@ -253,7 +253,10 @@ impl TerminalView {
                     EventHandler::new(
                         Container::new(
                             Text::new(
-                                "⟲ Revert agent edits".to_string(),
+                                crate::i18n::translate(
+                                    crate::terminal::ids::GIT_REVERT,
+                                    "⟲ Revert agent edits",
+                                ).to_string(),
                                 mono,
                                 crate::theme::type_scale::body(),
                             )
@@ -411,7 +414,7 @@ impl TerminalView {
             let accept_all_btn = EventHandler::new(
                 Container::new(
                     Text::new(
-                        "Accept All".to_string(),
+                        crate::i18n::translate(crate::terminal::ids::GIT_ACCEPT_ALL, "Accept All"),
                         mono,
                         crate::theme::type_scale::body(),
                     )
@@ -573,9 +576,9 @@ impl TerminalView {
 
         // ── Header row ──────────────────────────────────────────────────
         let (stage_all_label, stage_all_tooltip, stage_all_color) = if all_staged {
-            ("−", "Unstage all", theme.sub_text())
+            ("−", crate::i18n::translate(crate::terminal::ids::GIT_UNSTAGE_ALL, "Unstage all"), theme.sub_text())
         } else {
-            ("+", "Stage all", theme.ansi_green())
+            ("+", crate::i18n::translate(crate::terminal::ids::GIT_STAGE_ALL, "Stage all"), theme.ansi_green())
         };
         let stage_all_mouse_state = self.block_render_context(app).mouse_state("stage_all_btn");
         let stage_all_hovered = stage_all_mouse_state.lock().unwrap().is_hovered();
@@ -615,7 +618,7 @@ impl TerminalView {
             })
             .finish(),
             stage_all_hovered,
-            stage_all_tooltip,
+            &stage_all_tooltip,
         );
 
         let discard_all_mouse_state = self
@@ -650,7 +653,7 @@ impl TerminalView {
             })
             .finish(),
             discard_all_hovered,
-            "Discard all",
+            crate::i18n::translate_static("terminal.git.discard-all", "Discard all"),
         );
 
         let close_mouse_state = self
@@ -681,7 +684,7 @@ impl TerminalView {
             })
             .finish(),
             close_hovered,
-            "Close",
+            crate::i18n::translate_static("terminal.git.close", "Close"),
         );
 
         let header_row = Container::new(
@@ -760,7 +763,11 @@ impl TerminalView {
                 .block_render_context(app)
                 .mouse_state(&format!("stage_file_btn:{rel}"));
             let stage_hovered = stage_mouse_state.lock().unwrap().is_hovered();
-            let stage_tooltip_label = if is_staged { "Unstage" } else { "Stage" };
+            let stage_tooltip_label = if is_staged {
+                crate::i18n::translate(crate::terminal::ids::GIT_UNSTAGE, "Unstage")
+            } else {
+                crate::i18n::translate(crate::terminal::ids::GIT_STAGE, "Stage")
+            };
             let stage_btn = self.with_branch_diff_tooltip(
                 Hoverable::new(stage_mouse_state, move |_state| {
                     Container::new(
@@ -793,7 +800,7 @@ impl TerminalView {
                 })
                 .finish(),
                 stage_hovered,
-                stage_tooltip_label,
+                &stage_tooltip_label,
             );
 
             let rel_discard = rel.clone();
@@ -838,7 +845,7 @@ impl TerminalView {
                 })
                 .finish(),
                 discard_hovered,
-                "Discard changes",
+                crate::i18n::translate_static("terminal.git.discard-changes", "Discard changes"),
             );
 
             let ext = std::path::Path::new(&fname)
@@ -993,7 +1000,11 @@ impl TerminalView {
             let spinner = frames[(millis / 100) as usize % frames.len()];
             let inner = Container::new(
                 Text::new(
-                    format!("{spinner} Generating…"),
+                    crate::i18n::translate_fmt(
+                        crate::terminal::ids::GIT_GENERATING,
+                        "{spinner} Generating…",
+                        &[("spinner", spinner)],
+                    ),
                     mono,
                     crate::theme::type_scale::small(),
                 )
@@ -1014,11 +1025,11 @@ impl TerminalView {
             EventHandler::new(
                 Container::new(
                     Text::new(
-                        "Generate".to_string(),
+                        crate::i18n::translate(crate::terminal::ids::GIT_GENERATE, "Generate").to_string(),
                         mono,
                         crate::theme::type_scale::small(),
                     )
-                    .with_color(theme.accent)
+                    .with_color(theme.accent_ink())
                     .finish(),
                 )
                 .with_padding_left(8.0)
@@ -1057,14 +1068,23 @@ impl TerminalView {
         let is_committing = self.branch_diff_op == BranchDiffOp::Committing;
         let commit_active = n_staged > 0 && !self.branch_diff_op.is_busy();
         let commit_label = if is_committing {
-            "Committing…".to_string()
+            crate::i18n::translate(crate::terminal::ids::GIT_COMMITTING, "Committing…").to_string()
         } else if n_staged > 0 {
-            format!(
-                "Commit {n_staged} {}",
-                if n_staged == 1 { "file" } else { "files" }
+            crate::i18n::translate_fmt(
+                if n_staged == 1 {
+                    crate::terminal::ids::GIT_COMMIT_ONE
+                } else {
+                    crate::terminal::ids::GIT_COMMIT_OTHER
+                },
+                if n_staged == 1 {
+                    "Commit {n} file"
+                } else {
+                    "Commit {n} files"
+                },
+                &[("n", &n_staged.to_string())],
             )
         } else {
-            "Commit".to_string()
+            crate::i18n::translate(crate::terminal::ids::GIT_COMMIT, "Commit")
         };
         let commit_color = if commit_active {
             theme.main_text()
@@ -1104,7 +1124,10 @@ impl TerminalView {
         let push_btn = EventHandler::new(
             Container::new(
                 Text::new(
-                    "↑ Commit & Push".to_string(),
+                    crate::i18n::translate(
+                        crate::terminal::ids::GIT_COMMIT_PUSH,
+                        "↑ Commit & Push",
+                    ).to_string(),
                     mono,
                     crate::theme::type_scale::small(),
                 )
@@ -1132,9 +1155,13 @@ impl TerminalView {
         .finish();
 
         let staged_label = if n_staged > 0 {
-            format!("{n_staged} staged")
+            crate::i18n::translate_fmt(
+                "terminal.git.staged-count",
+                "{n} staged",
+                &[("n", &n_staged.to_string())],
+            )
         } else {
-            "None staged".to_string()
+            crate::i18n::translate("terminal.git.none-staged", "None staged")
         };
 
         let action_row = Container::new(

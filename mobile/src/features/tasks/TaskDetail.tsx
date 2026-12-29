@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { useLingui } from "@lingui/react";
 import {
   AppText,
   Avatar,
@@ -14,15 +15,14 @@ import { spacing } from "../../theme/tokens";
 import type { PreviewSnapshot } from "../../preview/types";
 import { Feedback } from "../shared/Feedback";
 import {
-  CREATE_WORKSPACE_PREVIEW_MESSAGE,
   TASK_STATUS,
   selectPreviewTask,
-  taskProjectName,
+  taskProjectNameLocalized,
   taskReference,
-  timeAgo,
+  timeAgoLocalized,
 } from "./taskSamples";
 
-export { CREATE_WORKSPACE_PREVIEW_MESSAGE };
+export { CREATE_WORKSPACE_PREVIEW_MESSAGE } from "./taskSamples";
 
 /**
  * One sample task: status, description, discussion placeholder and a
@@ -40,6 +40,9 @@ export function TaskDetail({
   taskId: string;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const task = selectPreviewTask(snapshot, desktopId, taskId);
@@ -47,26 +50,40 @@ export function TaskDetail({
     return (
       <ScrollScreen maxWidth={1040} contentStyle={styles.content}>
         <EmptyState
-          title="Task unavailable"
-          message="This sample task is not part of that machine."
+          title={i18n._({ id: "tasks.detail.unavailable-title", message: "Task unavailable" })}
+          message={i18n._({
+            id: "tasks.detail.unavailable-message",
+            message: "This sample task is not part of that machine.",
+          })}
         />
       </ScrollScreen>
     );
   }
 
   const status = TASK_STATUS[task.status];
-  const project = taskProjectName(snapshot, task.projectId);
+  const statusLabel =
+    task.status === "open"
+      ? i18n._({ id: "tasks.status.open", message: "Open" })
+      : i18n._({ id: "tasks.status.closed", message: "Closed" });
+  const project = taskProjectNameLocalized(snapshot, task.projectId, t);
 
   return (
     <ScrollScreen maxWidth={1040} contentStyle={styles.content}>
       <AppText variant="caption" tone="textSubtle">
-        Sample task · changes stay in this preview.
+        {i18n._({
+          id: "tasks.detail.preview-eyebrow",
+          message: "Sample task · changes stay in this preview.",
+        })}
       </AppText>
       <View style={styles.header}>
         <View style={styles.identityRow}>
-          <StatusBadge label={status.label} tone={status.tone} />
+          <StatusBadge label={statusLabel} tone={status.tone} />
           <AppText variant="caption" tone="textMuted" numberOfLines={1} style={styles.identity}>
-            {`${project} · ${taskReference(task)}`}
+            {i18n._({
+              id: "tasks.project-ref",
+              message: "{project} · {ref}",
+              values: { project, ref: taskReference(task) },
+            })}
           </AppText>
         </View>
         <AppText variant="title" accessibilityRole="header" style={styles.title}>
@@ -75,56 +92,105 @@ export function TaskDetail({
         <View style={styles.byline}>
           <Avatar name={task.author} size={16} />
           <AppText variant="caption" tone="textMuted" numberOfLines={1} style={styles.bylineText}>
-            {`${task.author} · ${timeAgo(task.updatedAt)}`}
+            {i18n._({
+              id: "tasks.detail.byline",
+              message: "{author} · {updated}",
+              values: {
+                author: task.author,
+                updated: timeAgoLocalized(task.updatedAt, Date.now(), t),
+              },
+            })}
           </AppText>
         </View>
       </View>
-      <Card title="Status" subtitle="Sample state only — nothing syncs.">
+      <Card
+        title={i18n._({ id: "tasks.detail.status-title", message: "Status" })}
+        subtitle={i18n._({
+          id: "tasks.detail.status-subtitle",
+          message: "Sample state only — nothing syncs.",
+        })}
+      >
         <View style={styles.statusRow}>
-          <StatusBadge label={status.label} tone={status.tone} />
+          <StatusBadge label={statusLabel} tone={status.tone} />
           <AppText variant="caption" tone="textMuted" style={styles.statusCopy}>
             {task.status === "open"
-              ? "Open in this preview. Closing is disabled here."
-              : "Closed in this sample set. Reopening is disabled here."}
+              ? i18n._({
+                  id: "tasks.detail.status-open",
+                  message: "Open in this preview. Closing is disabled here.",
+                })
+              : i18n._({
+                  id: "tasks.detail.status-closed",
+                  message: "Closed in this sample set. Reopening is disabled here.",
+                })}
           </AppText>
         </View>
       </Card>
-      <Card title="Description">
+      <Card title={i18n._({ id: "tasks.detail.description-title", message: "Description" })}>
         <AppText selectable>{task.description}</AppText>
       </Card>
       <Card
-        title="Discussion"
-        subtitle="Read-only placeholder — sample tasks carry no comments."
+        title={i18n._({ id: "tasks.detail.discussion-title", message: "Discussion" })}
+        subtitle={i18n._({
+          id: "tasks.detail.discussion-subtitle",
+          message: "Read-only placeholder — sample tasks carry no comments.",
+        })}
       >
         <EmptyState
-          title="No discussion yet"
-          message="Comments on sample tasks are not part of this preview. Nothing is posted anywhere."
+          title={i18n._({ id: "tasks.detail.no-discussion-title", message: "No discussion yet" })}
+          message={i18n._({
+            id: "tasks.detail.no-discussion-message",
+            message: "Comments on sample tasks are not part of this preview. Nothing is posted anywhere.",
+          })}
         />
       </Card>
       <Card
-        title="Workspace"
-        subtitle="Preview-only — no workspace is created."
+        title={i18n._({ id: "tasks.detail.workspace-title", message: "Workspace" })}
+        subtitle={i18n._({
+          id: "tasks.detail.workspace-subtitle",
+          message: "Preview-only — no workspace is created.",
+        })}
       >
         <AppText variant="caption" tone="textMuted">
-          Starting real work from a task needs a workspace. Creation stays disabled in this local preview.
+          {i18n._({
+            id: "tasks.detail.workspace-help",
+            message:
+              "Starting real work from a task needs a workspace. Creation stays disabled in this local preview.",
+          })}
         </AppText>
         <View style={styles.actions}>
           <Button
-            label="Create workspace (preview)"
+            label={i18n._({
+              id: "tasks.detail.create-workspace",
+              message: "Create workspace (preview)",
+            })}
             size="sm"
             variant="ghost"
-            onPress={() => setFeedback(CREATE_WORKSPACE_PREVIEW_MESSAGE)}
+            onPress={() =>
+              setFeedback(
+                i18n._({
+                  id: "tasks.detail.create-workspace-preview",
+                  message:
+                    "Workspace creation is disabled in this local preview. Nothing was created — no branch or workspace was added.",
+                }),
+              )
+            }
           />
         </View>
         <Feedback message={feedback} />
       </Card>
       <View
         accessible
-        accessibilityLabel="Local preview notice"
+        accessibilityLabel={i18n._({
+          id: "tasks.detail.local-notice",
+          message: "Local preview notice",
+        })}
         style={[styles.notice, { borderColor: theme.colors.border, backgroundColor: theme.colors.surfaceRaised }]}
       >
         <AppText variant="caption" tone="textMuted" style={styles.noticeText}>
-          Local preview using sample data. No provider was contacted.
+          {i18n._({
+            id: "tasks.detail.local-notice-message",
+            message: "Local preview using sample data. No provider was contacted.",
+          })}
         </AppText>
       </View>
     </ScrollScreen>

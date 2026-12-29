@@ -133,6 +133,10 @@ impl TypedActionView for WorkspaceView {
         match action {
             WorkspaceAction::NavBack => return self.nav_step(false, ctx),
             WorkspaceAction::NavForward => return self.nav_step(true, ctx),
+            WorkspaceAction::InGitRepository { repo, action } => {
+                self.focus_changes_repository(repo.clone(), ctx);
+                return self.handle_action(action, ctx);
+            }
             _ => {}
         }
         let seed = (self.nav_history.is_none() && !self.nav_restoring).then(|| self.nav_entry(ctx));
@@ -142,11 +146,15 @@ impl TypedActionView for WorkspaceView {
         // Only the sidebar browser on screen runs its page.
         self.sync_dock_browsers(ctx);
         self.record_nav(seed, ctx);
+        self.tour_follow(ctx);
     }
 }
 
 impl WorkspaceView {
     fn dispatch_action(&mut self, action: &WorkspaceAction, ctx: &mut ViewContext<Self>) {
+        if self.ask_before_closing_chats(action, ctx) {
+            return;
+        }
         // A sleeping agent whose tab this action brought on screen wakes.
         // Checked once the action has taken effect.
         if super::agent_sleep::any_asleep() {
@@ -242,6 +250,7 @@ impl WorkspaceView {
                     | WorkspaceAction::NewShellWorkspaceTab { .. }
                     | WorkspaceAction::NewDragentCliTab
                     | WorkspaceAction::NewBrowserWorkspaceTab
+                    | WorkspaceAction::AgentChat(super::chat_tabs::ChatTabAction::New)
                     | WorkspaceAction::NewBrowserTab { .. }
                     | WorkspaceAction::SplitActiveTabWithBrowser
                     | WorkspaceAction::NewWorkItemTab
@@ -327,6 +336,7 @@ impl WorkspaceView {
                 self.handle_feedback_action(action, ctx)
             }
             WorkspaceAction::Remote(action) => self.handle_remote_action(action, ctx),
+            WorkspaceAction::NameWorkspaceAgain { root } => self.name_workspace_again(root, ctx),
             WorkspaceAction::AddProject(action) => self.handle_add_project_action(action, ctx),
             WorkspaceAction::WorkspaceMove(action) => {
                 self.handle_workspace_move_action(action, ctx)
@@ -390,7 +400,12 @@ impl WorkspaceView {
             | WorkspaceAction::FocusPopupTerminal
             | WorkspaceAction::CheckPromptAgentInstall
             | WorkspaceAction::RetryRemoteToolElevated => self.handle_projects_action(action, ctx),
+            WorkspaceAction::Install(act) => self.on_install_act(act, ctx),
             WorkspaceAction::ProviderSignIn(action) => self.handle_sign_in_action(action, ctx),
+            #[cfg(not(target_family = "wasm"))]
+            WorkspaceAction::SetUpAgent { agent } => self.set_up_agent(*agent, ctx),
+            #[cfg(target_family = "wasm")]
+            WorkspaceAction::SetUpAgent { .. } => {}
             WorkspaceAction::ToggleLayoutMenu
             | WorkspaceAction::CloseLayoutMenu
             | WorkspaceAction::SelectWorkspaceLayout(..)
@@ -424,6 +439,7 @@ impl WorkspaceView {
             | WorkspaceAction::CloseUpdatesMenu
             | WorkspaceAction::CheckForUpdates
             | WorkspaceAction::UpdateAgentTools(_)
+            | WorkspaceAction::UpdateAgentInTerminal(_)
             | WorkspaceAction::CloseUsageMenu
             | WorkspaceAction::SelectUsageAgent(_)
             | WorkspaceAction::OpenPastSessions
@@ -434,6 +450,10 @@ impl WorkspaceView {
             | WorkspaceAction::DeletePastSession(_)
             | WorkspaceAction::CompactAgentHistory(_)
             | WorkspaceAction::ResumePastSession(..)
+            | WorkspaceAction::SnoozeChat { .. }
+            | WorkspaceAction::TogglePastSessionSnooze(_)
+            | WorkspaceAction::SnoozePastSession { .. }
+            | WorkspaceAction::BringBackPastSession(_)
             | WorkspaceAction::ToggleContentHeaderMenu
             | WorkspaceAction::ToggleSplitShareMenu { .. }
             | WorkspaceAction::CloseContentHeaderMenu
@@ -452,6 +472,11 @@ impl WorkspaceView {
             | WorkspaceAction::ToggleProjectDirectory { .. } => {
                 self.handle_menus_action(action, ctx)
             }
+            WorkspaceAction::FocusChangesRepository { repo } => {
+                self.focus_changes_repository(repo.clone(), ctx)
+            }
+            // Unwrapped by `handle_action`.
+            WorkspaceAction::InGitRepository { .. } => {}
             WorkspaceAction::CreationRepository(action) => {
                 self.handle_creation_repo_action(action, ctx)
             }
@@ -483,7 +508,7 @@ impl WorkspaceView {
             | WorkspaceAction::PullActiveGitBranch
             | WorkspaceAction::PushActiveGitBranch
             | WorkspaceAction::OpenGitDiff { .. }
-            | WorkspaceAction::OpenGitWorktreeDiff
+            | WorkspaceAction::OpenGitWorktreeDiff { .. }
             | WorkspaceAction::OpenWorkspaceAttemptChanges { .. }
             | WorkspaceAction::OpenGitCommitDiff { .. }
             | WorkspaceAction::CommitGitStaged { .. }
@@ -581,7 +606,6 @@ impl WorkspaceView {
             | WorkspaceAction::SetPromptAgentAccount { .. }
             | WorkspaceAction::SetPromptModel { .. }
             | WorkspaceAction::PromptEffortPointer { .. }
-            | WorkspaceAction::ResetPromptEffort
             | WorkspaceAction::TogglePromptModelFavorite { .. }
             | WorkspaceAction::TogglePromptTeamAgent { .. }
             | WorkspaceAction::SetPromptTeamCost { .. }
@@ -639,7 +663,6 @@ impl WorkspaceView {
             | WorkspaceAction::AgentPickerSelectAccount { .. }
             | WorkspaceAction::AgentPickerSelectModel { .. }
             | WorkspaceAction::AgentPickerEffortPointer { .. }
-            | WorkspaceAction::AgentPickerResetEffort
             | WorkspaceAction::AgentPickerToggleFavorite { .. }
             | WorkspaceAction::AgentPickerClearSearch
             | WorkspaceAction::AgentPickerLaunch { .. }
@@ -653,6 +676,8 @@ impl WorkspaceView {
             WorkspaceAction::RelaunchAgentWith { pane_uuid, access, model, effort } => {
                 self.relaunch_agent_with(*pane_uuid, access.clone(), model.clone(), effort.clone(), ctx)
             }
+            WorkspaceAction::AgentChat(action) => self.handle_chat_action(*action, ctx),
+            WorkspaceAction::ChatList(action) => self.handle_chat_list_action(action, ctx),
             WorkspaceAction::NewBrowserWorkspaceTab => self.open_browser_workspace_tab(ctx),
             WorkspaceAction::NewBrowserTab { url } => self.open_browser_pane_tab(url.clone(), ctx),
             WorkspaceAction::SplitActiveTabWithBrowser => self.split_with_browser(ctx),
@@ -769,6 +794,7 @@ impl WorkspaceView {
             | WorkspaceAction::OpenLanguageLocation { .. } => {
                 self.handle_editor_action(action, ctx)
             }
+            WorkspaceAction::Document(action) => self.document_action(action, ctx),
             WorkspaceAction::ExplorerCopyEntry { .. }
             | WorkspaceAction::ExplorerCutEntry { .. }
             | WorkspaceAction::ExplorerPasteInto { .. }
@@ -856,6 +882,7 @@ impl WorkspaceView {
             WorkspaceAction::OpenCoordinationPane { pane, workspace } => {
                 self.open_team_pane(pane, workspace.clone(), ctx);
             }
+            WorkspaceAction::TeamPlace(action) => self.team_place_action(action, ctx),
             WorkspaceAction::OpenTeams { team } => {
                 #[cfg(not(target_family = "wasm"))]
                 self.open_teams(team.clone(), ctx);
@@ -892,6 +919,11 @@ impl WorkspaceView {
             | WorkspaceAction::SetEnvironmentPage { .. }
             | WorkspaceAction::ToggleEditorExpanded
             | WorkspaceAction::OpenCommandPalette => self.handle_settings_action(action, ctx),
+            WorkspaceAction::Dictate => self.dictate_into_what_is_open(ctx),
+            #[cfg(not(target_family = "wasm"))]
+            WorkspaceAction::Snap { page } => self.snap_for_pane_in_front(*page, ctx),
+            #[cfg(target_family = "wasm")]
+            WorkspaceAction::Snap { .. } => {}
             WorkspaceAction::ToggleAgentsPanel
             | WorkspaceAction::RefreshAgentRuns
             | WorkspaceAction::FocusAgentRun { .. }

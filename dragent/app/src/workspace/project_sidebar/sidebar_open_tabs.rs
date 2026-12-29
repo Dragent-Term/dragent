@@ -150,20 +150,20 @@ pub(crate) fn sidebar_tab_key(tab: SidebarTab) -> &'static str {
 }
 
 /// The strip chip's label.
-pub(crate) fn sidebar_tab_label(tab: SidebarTab) -> &'static str {
+pub(crate) fn sidebar_tab_label(tab: SidebarTab) -> String {
     match tab {
-        SidebarTab::Files => "Files",
-        SidebarTab::Search => "Search",
-        SidebarTab::SourceControl => "Changes",
-        SidebarTab::Review => "Review",
-        SidebarTab::Browser => "Browser",
+        SidebarTab::Files => crate::i18n::translate("workspace.project_sidebar.sidebar_open_tabs.files", "Files"),
+        SidebarTab::Search => crate::i18n::translate("workspace.project_sidebar.sidebar_open_tabs.search", "Search"),
+        SidebarTab::SourceControl => crate::i18n::translate("workspace.project_sidebar.sidebar_open_tabs.changes", "Changes"),
+        SidebarTab::Review => crate::i18n::translate("workspace.project_sidebar.sidebar_open_tabs.review-tab", "Review"),
+        SidebarTab::Browser => crate::i18n::translate("workspace.project_sidebar.sidebar_open_tabs.browser", "Browser"),
     }
 }
 
 /// The label used by the empty-state cards and the `+` menu.
-pub(crate) fn sidebar_tab_card_label(tab: SidebarTab) -> &'static str {
+pub(crate) fn sidebar_tab_card_label(tab: SidebarTab) -> String {
     match tab {
-        SidebarTab::Search => "Search Files",
+        SidebarTab::Search => crate::i18n::translate("workspace.project_sidebar.sidebar_open_tabs.search-files", "Search Files"),
         other => sidebar_tab_label(other),
     }
 }
@@ -241,7 +241,7 @@ pub(crate) fn render_sidebar_add_tab_button(
                     .with_border(Border::all(1.0).with_border_color(if hovered {
                         theme.accent
                     } else {
-                        theme.outline()
+                        theme.button_border()
                     }))
                     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
                     .finish(),

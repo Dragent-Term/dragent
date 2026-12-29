@@ -142,7 +142,7 @@ impl WorkspaceView {
         ui: FamilyId,
     ) -> Box<dyn Element> {
         let message = if reason.trim().is_empty() {
-            "The host stopped sharing this session.".to_string()
+            crate::i18n::translate("workspace.view_overlays.the-host-stopped-sharing-this-session", "The host stopped sharing this session.").to_string()
         } else {
             reason.to_string()
         };
@@ -155,7 +155,7 @@ impl WorkspaceView {
                     .with_child(
                         ConstrainedBox::new(
                             Container::new(render_icon(AppIcon::Share, theme.sub_text(), 34.0))
-                                .with_background_color(theme.surface_2())
+                                .with_background_color(theme.popover_background())
                                 .with_border(Border::all(1.0).with_border_color(theme.outline()))
                                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(18.0)))
                                 .finish(),
@@ -166,7 +166,7 @@ impl WorkspaceView {
                     )
                     .with_child(
                         Text::new(
-                            "Session ended".to_string(),
+                            crate::i18n::translate("workspace.view_overlays.session-ended", "Session ended").to_string(),
                             ui,
                             crate::theme::type_scale::display(),
                         )
@@ -206,13 +206,13 @@ impl WorkspaceView {
                 .as_ref()
                 .map(|d| {
                     let name = if d.user.display_name.is_empty() {
-                        "You".to_string()
+                        crate::i18n::translate("teams.party.you", "You").to_string()
                     } else {
                         d.user.display_name.clone()
                     };
                     (name, d.user.email.clone(), d.user.avatar_url.clone())
                 })
-                .unwrap_or_else(|| ("You".to_string(), String::new(), String::new()))
+                .unwrap_or_else(|| (crate::i18n::translate("teams.party.you", "You"), String::new(), String::new()))
         });
 
         let open_dropdown = self.share_open_dropdown.clone();
@@ -236,7 +236,7 @@ impl WorkspaceView {
                     share_sheet::ShareParticipant {
                         id: p.id.0.to_string(),
                         name: if p.display_name.is_empty() {
-                            "Guest".to_string()
+                            crate::i18n::translate("workspace.view_overlays.guest", "Guest").to_string()
                         } else {
                             p.display_name.clone()
                         },
@@ -379,7 +379,7 @@ impl WorkspaceView {
             .with_main_axis_alignment(MainAxisAlignment::End)
             .with_spacing(10.0)
             .with_child(button(
-                "Cancel".to_string(),
+                crate::i18n::translate("workspace.common.cancel", &crate::i18n::translate("tasks.form.cancel", "Cancel")).to_string(),
                 theme.sub_text(),
                 theme.outline(),
                 "cancel",
@@ -504,7 +504,7 @@ impl WorkspaceView {
             .with_main_axis_alignment(MainAxisAlignment::End)
             .with_spacing(10.0)
             .with_child(button(
-                "Cancel".to_string(),
+                crate::i18n::translate("workspace.common.cancel", "Cancel").to_string(),
                 theme.sub_text(),
                 theme.outline(),
                 "cancel",
@@ -512,11 +512,11 @@ impl WorkspaceView {
             ))
             .with_child(button(
                 if self.closing_worktree_tab == Some(tab_id) {
-                    "Deleting…".to_string()
+                    crate::i18n::translate("workspace.view_overlays.deleting", "Deleting…").to_string()
                 } else if is_worktree {
-                    "Delete tab & worktree".to_string()
+                    crate::i18n::translate("workspace.view_overlays.delete-tab-worktree", "Delete tab & worktree").to_string()
                 } else {
-                    "Delete tab".to_string()
+                    crate::i18n::translate("workspace.view_overlays.delete-tab", "Delete tab").to_string()
                 },
                 theme.ui_red(),
                 theme.ui_red(),
@@ -526,14 +526,12 @@ impl WorkspaceView {
             .finish();
 
         let mut body = if let Some(root) = worktree {
-            format!("This will delete the tab and its worktree at {}. Uncommitted changes in that worktree will be lost.", root.display())
+            crate::i18n::translate_fmt("workspace.view_overlays.delete-worktree-body", "This will delete the tab and its worktree at {path}. Uncommitted changes in that worktree will be lost.", &[("path", &root.display().to_string())])
         } else {
-            "This will close the tab and stop its session.".to_string()
+            crate::i18n::translate("workspace.view_overlays.this-will-close-the-tab-and-stop-its-session", "This will close the tab and stop its session.").to_string()
         };
         if !cmd.is_empty() {
-            body.push_str(&format!(
-                " \u{201c}{short}\u{201d} is still running and will be stopped."
-            ));
+            body.push_str(&crate::i18n::translate_fmt("workspace.workspace_tab_strip.still-running", " “{name}” is still running and will be stopped.", &[("name", short.as_str())]));
         }
 
         let dialog = Container::new(
@@ -543,7 +541,7 @@ impl WorkspaceView {
                 .with_spacing(12.0)
                 .with_child(
                     Text::new(
-                        "Delete this tab?".to_string(),
+                        crate::i18n::translate("workspace.view_overlays.delete-this-tab", "Delete this tab?").to_string(),
                         ui,
                         crate::theme::type_scale::heading(),
                     )
@@ -586,7 +584,7 @@ impl WorkspaceView {
         let ui = self.ui_font;
         let id = self.workspace_view_id;
         let states = &self.new_tab_picker_mouse_states;
-        let button = |label: &'static str,
+        let button = |label: String,
                       key: &'static str,
                       color: warpui::color::ColorU,
                       action: WorkspaceAction|
@@ -625,19 +623,19 @@ impl WorkspaceView {
             .with_main_axis_alignment(MainAxisAlignment::End)
             .with_spacing(10.0)
             .with_child(button(
-                "Cancel",
+                crate::i18n::translate("workspace.common.cancel", "Cancel"),
                 "cancel",
                 theme.sub_text(),
                 WorkspaceAction::CancelCloseOpenDocument,
             ))
             .with_child(button(
-                "Don't Save",
+                crate::i18n::translate("workspace.view_overlays.dont-save", "Don't Save"),
                 "discard",
                 theme.ui_red(),
                 WorkspaceAction::DiscardOpenDocumentAndClose,
             ))
             .with_child(button(
-                "Save",
+                crate::i18n::translate("workspace.common.save", "Save"),
                 "save",
                 theme.accent,
                 WorkspaceAction::SaveOpenDocumentAndClose,
@@ -651,7 +649,7 @@ impl WorkspaceView {
                 .with_spacing(12.0)
                 .with_child(
                     Text::new(
-                        format!("Do you want to save the changes you made to {file_name}?"),
+                        crate::i18n::translate_fmt("workspace.view_overlays.save-changes-question", "Do you want to save the changes you made to {file}?", &[("file", file_name)]),
                         ui,
                         crate::theme::type_scale::heading(),
                     )
@@ -660,7 +658,7 @@ impl WorkspaceView {
                 )
                 .with_child(
                     Text::new(
-                        "Your changes will be lost if you don't save them.".to_string(),
+                        crate::i18n::translate("workspace.view_overlays.your-changes-will-be-lost-if-you-don-t-save-them", "Your changes will be lost if you don't save them.").to_string(),
                         ui,
                         crate::theme::type_scale::body(),
                     )
@@ -692,30 +690,30 @@ impl WorkspaceView {
         };
         let (title, description, confirm_label) = match prompt {
             ExplorerPrompt::Create { directory, .. } if *directory => (
-                "New folder",
-                "Create a folder in the selected location.",
-                "Create",
+                crate::i18n::translate("workspace.view_overlays.new-folder", "New folder"),
+                crate::i18n::translate("workspace.view_overlays.create-a-folder-in-the-selected-location", "Create a folder in the selected location.").to_string(),
+                crate::i18n::translate("workspace.common.create", "Create"),
             ),
             ExplorerPrompt::Create { .. } => (
-                "New file",
-                "Create a file in the selected location.",
-                "Create",
+                crate::i18n::translate("workspace.view_overlays.new-file", "New file"),
+                crate::i18n::translate("workspace.view_overlays.create-a-file-in-the-selected-location", "Create a file in the selected location.").to_string(),
+                crate::i18n::translate("workspace.common.create", "Create"),
             ),
             ExplorerPrompt::Rename { .. } => (
-                "Rename",
-                "Enter a new name for this file or folder.",
-                "Rename",
+                crate::i18n::translate("workspace.view_overlays.rename", "Rename"),
+                crate::i18n::translate("workspace.view_overlays.enter-a-new-name-for-this-file-or-folder", "Enter a new name for this file or folder.").to_string(),
+                crate::i18n::translate("workspace.view_overlays.rename", "Rename"),
             ),
         };
         let confirm_label = if self.explorer_rename_pending {
-            "Updating…"
+            crate::i18n::translate("workspace.view_overlays.updating", "Updating…")
         } else {
             confirm_label
         };
         let ui = self.ui_font;
         let id = self.workspace_view_id;
         let states = &self.new_tab_picker_mouse_states;
-        let button = |label: &'static str,
+        let button = |label: String,
                       key: &'static str,
                       color: warpui::color::ColorU,
                       action: WorkspaceAction|
@@ -778,7 +776,7 @@ impl WorkspaceView {
             )
             .with_child(
                 Text::new(
-                    description.to_string(),
+                    description,
                     ui,
                     crate::theme::type_scale::body(),
                 )
@@ -794,7 +792,7 @@ impl WorkspaceView {
                     .with_main_axis_alignment(MainAxisAlignment::End)
                     .with_spacing(10.0)
                     .with_child(button(
-                        "Cancel",
+                        crate::i18n::translate("workspace.common.cancel", "Cancel"),
                         "cancel",
                         theme.sub_text(),
                         WorkspaceAction::ExplorerCancelPrompt,
@@ -833,12 +831,17 @@ impl WorkspaceView {
         let name = relative_path
             .file_name()
             .and_then(|name| name.to_str())
-            .unwrap_or("this item");
-        let item_kind = if *directory { "folder" } else { "file" };
+            .map(|name| name.to_string())
+            .unwrap_or_else(|| crate::i18n::translate("workspace.view_overlays.this-item", "this item"));
+        let item_kind = if *directory {
+            crate::i18n::translate("workspace.view_overlays.folder", "folder")
+        } else {
+            crate::i18n::translate("workspace.view_overlays.file", "file")
+        };
         let ui = self.ui_font;
         let id = self.workspace_view_id;
         let states = &self.new_tab_picker_mouse_states;
-        let button = |label: &'static str,
+        let button = |label: String,
                       key: &'static str,
                       color: warpui::color::ColorU,
                       action: WorkspaceAction|
@@ -876,13 +879,13 @@ impl WorkspaceView {
             .with_main_axis_alignment(MainAxisAlignment::End)
             .with_spacing(10.0)
             .with_child(button(
-                "Cancel",
+                crate::i18n::translate("workspace.common.cancel", "Cancel"),
                 "cancel",
                 theme.sub_text(),
                 WorkspaceAction::ExplorerCancelDelete,
             ))
             .with_child(button(
-                "Delete",
+                crate::i18n::translate("workspace.common.delete", "Delete"),
                 "confirm",
                 theme.ui_red(),
                 WorkspaceAction::ExplorerConfirmDelete,
@@ -895,7 +898,7 @@ impl WorkspaceView {
                 .with_spacing(12.0)
                 .with_child(
                     Text::new(
-                        format!("Delete {item_kind} ‘{name}’?"),
+                        crate::i18n::translate_fmt("workspace.view_overlays.delete-item", "Delete {kind} ‘{name}’?", &[("kind", item_kind.as_str()), ("name", name.as_str())]),
                         ui,
                         crate::theme::type_scale::heading(),
                     )
@@ -904,7 +907,7 @@ impl WorkspaceView {
                 )
                 .with_child(
                     Text::new(
-                        "This permanently removes it from disk and cannot be undone.".to_string(),
+                        crate::i18n::translate("workspace.view_overlays.this-permanently-removes-it-from-disk-and-cannot", "This permanently removes it from disk and cannot be undone.").to_string(),
                         ui,
                         crate::theme::type_scale::body(),
                     )
@@ -945,7 +948,7 @@ impl WorkspaceView {
             .clone();
         let ok = Hoverable::new(hover, move |state| {
             Container::new(
-                Text::new("OK".to_string(), ui, crate::theme::type_scale::body())
+                Text::new(crate::i18n::translate("workspace.common.ok", "OK"), ui, crate::theme::type_scale::body())
                     .with_color(accent)
                     .finish(),
             )
@@ -972,7 +975,7 @@ impl WorkspaceView {
                 .with_spacing(12.0)
                 .with_child(
                     Text::new(
-                        "File operation failed".to_string(),
+                        crate::i18n::translate("workspace.view_overlays.file-operation-failed", "File operation failed").to_string(),
                         ui,
                         crate::theme::type_scale::heading(),
                     )
@@ -1021,7 +1024,7 @@ impl WorkspaceView {
         let ui = self.ui_font;
         let id = self.workspace_view_id;
         let states = &self.new_tab_picker_mouse_states;
-        let button = |label: &'static str,
+        let button = |label: String,
                       key: &'static str,
                       color: warpui::color::ColorU,
                       action: WorkspaceAction|
@@ -1056,12 +1059,12 @@ impl WorkspaceView {
         };
         let dialog = Container::new(
             Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_main_axis_size(MainAxisSize::Min).with_spacing(12.0)
-                .with_child(Text::new(format!("Discard changes in {} (hunk {})?", rel_path, hunk_index + 1), ui, crate::theme::type_scale::heading()).with_color(theme.main_text()).finish())
-                .with_child(Text::new("This will discard the changes in this hunk from the working tree. This cannot be undone.".to_string(), ui, crate::theme::type_scale::body()).with_color(theme.sub_text()).finish())
+                .with_child(Text::new(crate::i18n::translate_fmt("workspace.view_overlays.discard-changes-hunk", "Discard changes in {path} (hunk {hunk})?", &[("path", rel_path), ("hunk", (hunk_index + 1).to_string().as_str())]), ui, crate::theme::type_scale::heading()).with_color(theme.main_text()).finish())
+                .with_child(Text::new(crate::i18n::translate("workspace.view_overlays.this-will-discard-the-changes-in-this-hunk-from", "This will discard the changes in this hunk from the working tree. This cannot be undone.").to_string(), ui, crate::theme::type_scale::body()).with_color(theme.sub_text()).finish())
                 .with_child(Container::new(
                     Flex::row().with_main_axis_size(MainAxisSize::Max).with_main_axis_alignment(MainAxisAlignment::End).with_spacing(10.0)
-                        .with_child(button("Cancel", "cancel", theme.sub_text(), WorkspaceAction::CancelDiscardGitHunk))
-                        .with_child(button("Discard", "discard", theme.ui_red(), WorkspaceAction::ConfirmDiscardGitHunk))
+                        .with_child(button(crate::i18n::translate("workspace.common.cancel", "Cancel"), "cancel", theme.sub_text(), WorkspaceAction::CancelDiscardGitHunk))
+                        .with_child(button(crate::i18n::translate("workspace.common.discard", "Discard"), "discard", theme.ui_red(), WorkspaceAction::ConfirmDiscardGitHunk))
                         .finish()
                 ).with_padding_top(4.0).finish())
                 .finish(),
@@ -1131,7 +1134,7 @@ impl WorkspaceView {
             .with_main_axis_alignment(MainAxisAlignment::End)
             .with_spacing(10.0)
             .with_child(button(
-                "Decline".to_string(),
+                crate::i18n::translate("workspace.view_overlays.decline", "Decline").to_string(),
                 theme.sub_text(),
                 theme.outline(),
                 "decline",
@@ -1141,7 +1144,7 @@ impl WorkspaceView {
                 },
             ))
             .with_child(button(
-                "Grant edit".to_string(),
+                crate::i18n::translate("workspace.view_overlays.grant-edit", "Grant edit").to_string(),
                 theme.ui_green(),
                 theme.ui_green(),
                 "approve",
@@ -1152,10 +1155,7 @@ impl WorkspaceView {
             ))
             .finish();
 
-        let body = format!(
-            "{name} is watching your session and is asking for edit access. \
-             They will be able to run commands and type in your terminal."
-        );
+        let body = crate::i18n::translate_fmt("workspace.view_overlays.grant-edit-body", "{name} is watching your session and is asking for edit access. They will be able to run commands and type in your terminal.", &[("name", name)]);
         let dialog = Container::new(
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -1163,7 +1163,7 @@ impl WorkspaceView {
                 .with_spacing(12.0)
                 .with_child(
                     Text::new(
-                        "Grant edit access?".to_string(),
+                        crate::i18n::translate("workspace.view_overlays.grant-edit-access", "Grant edit access?").to_string(),
                         ui,
                         crate::theme::type_scale::heading(),
                     )
@@ -1253,14 +1253,14 @@ impl WorkspaceView {
             .with_main_axis_alignment(MainAxisAlignment::End)
             .with_spacing(10.0)
             .with_child(button(
-                "End now".to_string(),
+                crate::i18n::translate("workspace.view_overlays.end-now", "End now").to_string(),
                 theme.ui_red(),
                 theme.ui_red(),
                 "end",
                 WorkspaceAction::EndIdleSession,
             ))
             .with_child(button(
-                "Keep session".to_string(),
+                crate::i18n::translate("workspace.view_overlays.keep-session", "Keep session").to_string(),
                 theme.accent,
                 theme.accent,
                 "keep",
@@ -1275,7 +1275,7 @@ impl WorkspaceView {
                 .with_spacing(12.0)
                 .with_child(
                     Text::new(
-                        "Still there?".to_string(),
+                        crate::i18n::translate("workspace.view_overlays.still-there", "Still there?").to_string(),
                         ui,
                         crate::theme::type_scale::heading(),
                     )
@@ -1284,9 +1284,7 @@ impl WorkspaceView {
                 )
                 .with_child(
                     Text::new(
-                        "This shared session has been inactive for 10 minutes. It will \
-                         automatically end in 5 minutes unless you keep it open."
-                            .to_string(),
+                        crate::i18n::translate("workspace.view_overlays.session-inactive", "This shared session has been inactive for 10 minutes. It will automatically end in 5 minutes unless you keep it open."),
                         ui,
                         crate::theme::type_scale::body(),
                     )

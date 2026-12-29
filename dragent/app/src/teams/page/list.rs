@@ -104,21 +104,21 @@ pub(super) fn list_pane(view: &TeamsView, theme: &Theme) -> Box<dyn Element> {
         .with_child(
             Expanded::new(
                 1.0,
-                semibold(ui, "Agent Coordination", 14.0, theme.main_text()),
+                semibold(ui, crate::i18n::translate("teams.list.title", &crate::i18n::translate("workspace.render_picker.agent-coordination", &crate::i18n::translate("teams.list.title", "Agent Coordination"))), 14.0, theme.main_text()),
             )
             .finish(),
         );
     if waiting > 0 {
-        title = title.with_child(small_count(ui, &format!("{waiting} for you"), theme.accent));
+        title = title.with_child(small_count(ui, &crate::i18n::translate_fmt("teams.list.waiting", "{count} for you", &[("count", &waiting.to_string())]), theme.accent));
     }
     title = title.with_child(collapse_button(view, theme, false));
     let mut filters = Flex::row().with_spacing(4.0);
     for (filter, text) in [
-        (ListFilter::All, "All"),
-        (ListFilter::Active, "Active"),
-        (ListFilter::Finished, "Finished"),
+        (ListFilter::All, crate::i18n::translate("tasks.filter.all", "All")),
+        (ListFilter::Active, crate::i18n::translate("automations.stats.active", &crate::i18n::translate("teams.filter.active", "Active"))),
+        (ListFilter::Finished, crate::i18n::translate("teams.filter.finished", "Finished")),
     ] {
-        filters = filters.with_child(filter_pill(view, theme, filter, text));
+        filters = filters.with_child(filter_pill(view, theme, filter, &text));
     }
     let top = Container::new(
         Flex::column()
@@ -157,9 +157,9 @@ pub(super) fn list_pane(view: &TeamsView, theme: &Theme) -> Box<dyn Element> {
         Container::new(label(
             ui,
             match view.filter {
-                ListFilter::Active => "Nothing at work right now.",
-                ListFilter::Finished => "Nothing finished yet.",
-                ListFilter::All => "Nothing here yet.",
+                ListFilter::Active => crate::i18n::intern_label(crate::i18n::translate("teams.list.empty-active", "Nothing at work right now.")),
+                ListFilter::Finished => crate::i18n::intern_label(crate::i18n::translate("teams.list.empty-finished", "Nothing finished yet.")),
+                ListFilter::All => crate::i18n::intern_label(crate::i18n::translate("teams.list.empty-all", "Nothing here yet.")),
             },
             12.5,
             theme.sub_text(),
@@ -230,17 +230,17 @@ pub(super) fn team_row(view: &TeamsView, theme: &Theme, team: &TeamSummary) -> B
     let mut meta = project_name(&team.project_root);
     if let Some(machine) = crate::remote_fs::machine_name(std::path::Path::new(&team.project_root))
     {
-        meta.push_str(&format!(" · {machine}"));
+        meta.push_str(&crate::i18n::translate_fmt("teams.list.meta-machine", " · {machine}", &[("machine", &format!("{machine}"))]));
     }
     if team.tasks > 0 {
-        meta.push_str(&format!(
-            " · {} task{}",
-            team.tasks,
-            if team.tasks == 1 { "" } else { "s" }
-        ));
+        if team.tasks == 1 {
+            meta.push_str(&crate::i18n::translate("teams.list.meta-tasks-one", " · 1 task"));
+        } else {
+            meta.push_str(&crate::i18n::translate_fmt("teams.list.meta-tasks-other", " · {count} tasks", &[("count", &team.tasks.to_string())]));
+        }
     }
     if team.running > 0 {
-        meta.push_str(&format!(" · {} working", team.running));
+        meta.push_str(&crate::i18n::translate_fmt("teams.list.meta-working", " · {count} working", &[("count", &team.running.to_string())]));
     }
     let progress = (team.tasks > 0).then(|| format!("{}/{}", team.done, team.tasks));
     let blocked = team.blocked;
@@ -254,7 +254,7 @@ pub(super) fn team_row(view: &TeamsView, theme: &Theme, team: &TeamSummary) -> B
             .with_spacing(6.0);
         if for_you > 0 {
             end_top =
-                end_top.with_child(small_count(ui, &format!("{for_you} for you"), theme.accent));
+                end_top.with_child(small_count(ui, &crate::i18n::translate_fmt("teams.list.waiting", "{count} for you", &[("count", &for_you.to_string())]), theme.accent));
         } else if blocked > 0 {
             end_top =
                 end_top.with_child(render_icon(AppIcon::TriangleAlert, theme.ui_yellow(), 12.0));
@@ -326,11 +326,11 @@ pub(super) fn empty_state(view: &TeamsView, theme: &Theme) -> Box<dyn Element> {
                     .with_padding_bottom(11.0)
                     .finish(),
             )
-            .with_child(semibold(ui, "Coordinate agents on one piece of work", 16.0, theme.main_text()))
+            .with_child(semibold(ui, crate::i18n::translate("teams.empty.title", "Coordinate agents on one piece of work"), 16.0, theme.main_text()))
             .with_child(
                 ConstrainedBox::new(label(
                     ui,
-                    "A lead agent plans the work and gives each part to an agent of its own: parts that run side by side each get a worktree, parts that follow on share one. You follow it here and answer when it asks. To start, turn on Coordinate next to the agent on a project's prompt screen, or ask any agent in a Dragent terminal to split the work up.",
+                    &crate::i18n::translate("teams.empty.body", "A lead agent plans the work and gives each part to an agent of its own: parts that run side by side each get a worktree, parts that follow on share one. You follow it here and answer when it asks. To start, turn on Coordinate next to the agent on a project's prompt screen, or ask any agent in a Dragent terminal to split the work up."),
                     12.5,
                     theme.sub_text(),
                 ))

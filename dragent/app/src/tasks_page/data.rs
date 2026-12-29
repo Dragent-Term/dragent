@@ -5,7 +5,10 @@
 
 use std::path::Path;
 
-use dragent_tasks::{LinkKind, ListQuery, NewComment, NewLink, NewTask, Person, ProjectRef, Status, Task, TaskDetail, TaskLink, TaskPatch};
+use dragent_tasks::{
+    LinkKind, ListQuery, NewComment, NewLink, NewTask, Person, ProjectRef, Status, Task,
+    TaskDetail, TaskLink, TaskPatch,
+};
 
 use crate::integrations::tracker::TrackerItem;
 use crate::tasks::{cache, client};
@@ -24,7 +27,12 @@ pub(crate) struct Snapshot {
 /// The list as it was last saved here, to show before the server answers.
 pub(crate) fn cached(org: &str) -> Option<Snapshot> {
     let cached = cache::load(org)?;
-    let seen_ms = cached.tasks.iter().map(|task| task.updated_at_ms).max().unwrap_or(0);
+    let seen_ms = cached
+        .tasks
+        .iter()
+        .map(|task| task.updated_at_ms)
+        .max()
+        .unwrap_or(0);
     Some(Snapshot {
         tasks: cached.tasks,
         members: Vec::new(),
@@ -53,7 +61,9 @@ pub(crate) fn load(org: &str, previous: Option<&Snapshot>) -> Result<Snapshot, S
     loop {
         let page = client::list(org, &query)?;
         snapshot.prefix = page.prefix;
-        snapshot.tasks.retain(|task| !page.deleted_ids.contains(&task.id));
+        snapshot
+            .tasks
+            .retain(|task| !page.deleted_ids.contains(&task.id));
         for task in page.tasks {
             snapshot.seen_ms = snapshot.seen_ms.max(task.updated_at_ms);
             match snapshot.tasks.iter_mut().find(|known| known.id == task.id) {
@@ -69,7 +79,10 @@ pub(crate) fn load(org: &str, previous: Option<&Snapshot>) -> Result<Snapshot, S
     if snapshot.members.is_empty() {
         snapshot.members = client::members(org).unwrap_or_default();
     }
-    let _ = cache::save(org, &cache::stamped(snapshot.tasks.clone(), snapshot.prefix.clone()));
+    let _ = cache::save(
+        org,
+        &cache::stamped(snapshot.tasks.clone(), snapshot.prefix.clone()),
+    );
     Ok(snapshot)
 }
 
@@ -88,7 +101,9 @@ pub(crate) fn create_tracker_item(
     place: Option<String>,
 ) -> Result<TrackerItem, String> {
     let draft = crate::integrations::items::Draft { title, body, place };
-    Ok(TrackerItem::from_item(crate::integrations::items::create(provider, root, &draft)?))
+    Ok(TrackerItem::from_item(crate::integrations::items::create(
+        provider, root, &draft,
+    )?))
 }
 
 /// A tracker item saved as a native task: its title, body, labels and
@@ -100,7 +115,11 @@ pub(crate) fn import_item(org: &str, item: &TrackerItem) -> Result<Task, String>
     let (new, link) = import_parts(item, hinted);
     let task = create(org, &new)?;
     if let Err(error) = client::add_link(org, &task.id, &link).map(|_| ()) {
-        return Err(format!("Task {} created, but its tracker link failed: {error}", task.key));
+        return Err(crate::i18n::translate_fmt(
+            "tasks.errors.tracker-link-failed",
+            "Task {key} created, but its tracker link failed: {error}",
+            &[("key", &task.key), ("error", error.as_str())],
+        ));
     }
     // The address named its repository: remember it for this tracker
     // project, so the next import attaches on its own.
@@ -114,7 +133,11 @@ pub(crate) fn import_item(org: &str, item: &TrackerItem) -> Result<Task, String>
 
 fn import_parts(item: &TrackerItem, hinted: Option<ProjectRef>) -> (NewTask, NewLink) {
     let title = item.title.trim();
-    let title = if title.is_empty() { item.key.clone() } else { title.to_string() };
+    let title = if title.is_empty() {
+        item.key.clone()
+    } else {
+        title.to_string()
+    };
     let body = item.item.body.trim();
     let labels = client::clean_labels(item.labels.clone());
     let project = dragent_tasks::item_project_key(&item.url)
@@ -198,11 +221,18 @@ pub(crate) fn delete_comment(org: &str, id: &str, comment: &str) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::integrations::Provider;
     use crate::integrations::tracker::TrackerItem;
+    use crate::integrations::Provider;
     use dragent_tasks::LinkKind;
 
-    fn item(provider: Provider, key: &str, title: &str, url: &str, body: &str, labels: Vec<&str>) -> TrackerItem {
+    fn item(
+        provider: Provider,
+        key: &str,
+        title: &str,
+        url: &str,
+        body: &str,
+        labels: Vec<&str>,
+    ) -> TrackerItem {
         TrackerItem {
             provider,
             key: key.into(),
@@ -252,7 +282,10 @@ mod tests {
         assert_eq!(project.key, "github.com/acme/app");
         assert_eq!(link.kind, LinkKind::Item);
         assert_eq!(link.reference, "github:#42");
-        assert_eq!(link.url.as_deref(), Some("https://github.com/Acme/App/issues/42"));
+        assert_eq!(
+            link.url.as_deref(),
+            Some("https://github.com/Acme/App/issues/42")
+        );
     }
 
     #[test]
@@ -270,14 +303,20 @@ mod tests {
         );
         assert_eq!(new.title, "ENG-12", "empty titles fall back to the key");
         assert_eq!(new.description, None);
-        assert_eq!(new.project, None, "picked by hand in the detail panel instead");
+        assert_eq!(
+            new.project, None,
+            "picked by hand in the detail panel instead"
+        );
         assert_eq!(new.labels, None);
         assert_eq!(link.reference, "linear:ENG-12");
     }
 
     #[test]
     fn hinted_tracker_projects_attach_without_a_repository_url() {
-        let hinted = Some(ProjectRef { key: "github.com/acme/app".into(), label: "app".into() });
+        let hinted = Some(ProjectRef {
+            key: "github.com/acme/app".into(),
+            label: "app".into(),
+        });
         let (new, link) = import_parts(
             &item(
                 Provider::Linear,
@@ -289,7 +328,10 @@ mod tests {
             ),
             hinted,
         );
-        assert_eq!(new.project.as_ref().map(|project| project.key.as_str()), Some("github.com/acme/app"));
+        assert_eq!(
+            new.project.as_ref().map(|project| project.key.as_str()),
+            Some("github.com/acme/app")
+        );
         assert_eq!(link.reference, "linear:ENG-13");
     }
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from "expo-speech-recognition";
-import { dictationFailure, meterLevel, pushLevel } from "./dictationText";
+import { useLingui } from "@lingui/react";
+import { dictationFailureLocalized, meterLevel, pushLevel } from "./dictationText";
+import { toSpeechLang, useI18nLocale } from "../../i18n";
 
 export type DictationPhase =
   /** Not listening. */
@@ -14,14 +16,6 @@ export type DictationPhase =
 /** How long a stop may take to flush before what was heard is kept as is. */
 const FINALIZE_BACKSTOP_MS = 3000;
 
-function deviceLocale(): string | undefined {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().locale || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Speech-to-text for the message box. Each final recognition result is
  * handed to `onSettled` for the caller to append; the interim guess is
@@ -30,6 +24,10 @@ function deviceLocale(): string | undefined {
  * recognition when the phone supports it.
  */
 export function useDictation(onSettled: (text: string) => void) {
+  const { i18n } = useLingui();
+  const locale = useI18nLocale();
+  const t = (id: string, fallback: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message: fallback }) : i18n._({ id, message: fallback, values });
   const [phase, setPhase] = useState<DictationPhase>("idle");
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [levels, setLevels] = useState<number[]>([]);
@@ -85,7 +83,7 @@ export function useDictation(onSettled: (text: string) => void) {
   });
   useSpeechRecognitionEvent("error", (event) => {
     if (phaseRef.current === "idle") return;
-    setError(dictationFailure(event.error));
+    setError(dictationFailureLocalized(event.error, t));
     finish();
   });
 
@@ -96,15 +94,17 @@ export function useDictation(onSettled: (text: string) => void) {
     try {
       const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if (!permission.granted) {
-        setError(dictationFailure("not-allowed"));
+        setError(dictationFailureLocalized("not-allowed", t));
         move("idle");
         return;
       }
       // Stopped while permission was being asked.
       if ((phaseRef.current as DictationPhase) !== "preparing") return;
-      const lang = deviceLocale();
+      // Same resolved lang as voice conversation (contract §7a): the
+      // provider's locale mapped to a recognizer tag, not the OS default.
+      const lang = toSpeechLang(locale);
       ExpoSpeechRecognitionModule.start({
-        ...(lang ? { lang } : {}),
+        lang,
         interimResults: true,
         continuous: true,
         addsPunctuation: true,
@@ -113,10 +113,10 @@ export function useDictation(onSettled: (text: string) => void) {
         volumeChangeEventOptions: { enabled: true, intervalMillis: 100 },
       });
     } catch {
-      setError(dictationFailure("audio-capture"));
+      setError(dictationFailureLocalized("audio-capture", t));
       move("idle");
     }
-  }, [move]);
+  }, [move, locale, i18n]);
 
   const stop = useCallback(() => {
     const now = phaseRef.current;

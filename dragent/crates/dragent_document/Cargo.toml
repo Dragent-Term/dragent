@@ -8,4 +8,5 @@ publish = false
 
 [dependencies]
 dragent_workspace_model.workspace = true
+ropey.workspace = true
 similar.workspace = true

@@ -59,7 +59,9 @@ VERSION="$(grep -E '^version = ' app/Cargo.toml | head -1 | sed -E 's/^version =
 
 if [[ "$DO_BUILD" -eq 1 ]]; then
   echo "Building dragent ($PROFILE) ..."
-  cargo build -p dragent --profile "$PROFILE"
+  # Dictation builds its recognizer with CMake.
+  CMAKE_DIR="$(scripts/cmake.sh)"
+  PATH="$PATH:$CMAKE_DIR" cargo build -p dragent --features local-speech --profile "$PROFILE"
 fi
 
 BUILT="target/$PROFILE/$BINARY_NAME"

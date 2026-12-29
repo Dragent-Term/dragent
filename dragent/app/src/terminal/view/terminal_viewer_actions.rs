@@ -110,28 +110,7 @@ impl TerminalView {
         ctx: &mut ViewContext<Self>,
     ) {
         match action {
-            TerminalAction::OpenImageViewer { index } => {
-                self.image_viewer = Some(*index);
-                ctx.notify();
-            }
-            TerminalAction::CloseImageViewer => {
-                self.image_viewer = None;
-                ctx.notify();
-            }
-            TerminalAction::ImageViewerNav { delta } => {
-                let count = self
-                    .pending_attachments
-                    .iter()
-                    .filter(|a| a.is_image())
-                    .count();
-                if count > 0 {
-                    if let Some(cur) = self.image_viewer {
-                        let next = (cur as i64 + *delta as i64).rem_euclid(count as i64) as usize;
-                        self.image_viewer = Some(next);
-                        ctx.notify();
-                    }
-                }
-            }
+            TerminalAction::OpenImageViewer { index } => self.open_pictures(*index, ctx),
             TerminalAction::OpenDiagramViewer {
                 path,
                 width,

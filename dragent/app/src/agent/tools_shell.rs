@@ -514,7 +514,15 @@ pub fn execute(name: &str, args_json: &str, pane_id: Uuid) -> (String, bool) {
     PANE_ID.with(|c| c.set(pane_id));
     let mut args: serde_json::Value = match serde_json::from_str(args_json) {
         Ok(v) => v,
-        Err(e) => return (format!("Failed to parse tool args: {e}"), true),
+        Err(e) => {
+            return (
+                {
+                    let e_s = e.to_string();
+                    format!("Failed to parse tool args: {e}", e = e_s.as_str())
+                },
+                true,
+            )
+        }
     };
 
     // Hook point (opencode tool.execute.before parity): subscribers observe
@@ -557,7 +565,7 @@ pub fn execute(name: &str, args_json: &str, pane_id: Uuid) -> (String, bool) {
                 .map(|reason| (path, reason))
         }) {
             return (
-                format!("Permission denied for {}: {reason}", path.display()),
+                format!("Permission denied for {path}: {reason}", path = &path.display().to_string(), reason = &reason.to_string()),
                 true,
             );
         }
@@ -579,15 +587,13 @@ pub fn execute(name: &str, args_json: &str, pane_id: Uuid) -> (String, bool) {
                 || one_shot.iter().any(|root| path.starts_with(root))
         });
         if !authorized {
+            let paths = external_paths
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
             return (
-                format!(
-                    "Permission required: reading outside the project needs user approval: {}",
-                    external_paths
-                        .iter()
-                        .map(|path| path.display().to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
+                format!("Permission required: reading outside the project needs user approval: {paths}", paths = paths.as_str()),
                 true,
             );
         }
@@ -610,7 +616,7 @@ pub fn execute(name: &str, args_json: &str, pane_id: Uuid) -> (String, bool) {
                 .map(|reason| (path, reason))
         }) {
             return (
-                format!("Permission denied for {}: {reason}", path.display()),
+                format!("Permission denied for {path}: {reason}", path = &path.display().to_string(), reason = &reason.to_string()),
                 true,
             );
         }
@@ -629,15 +635,13 @@ pub fn execute(name: &str, args_json: &str, pane_id: Uuid) -> (String, bool) {
             .iter()
             .all(|path| one_shot.iter().any(|root| path.starts_with(root)))
         {
+            let paths = external_writes
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
             return (
-                format!(
-                    "Permission required: changing files outside the project needs user approval: {}",
-                    external_writes
-                        .iter()
-                        .map(|path| path.display().to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
+                format!("Permission required: changing files outside the project needs user approval: {paths}", paths = paths.as_str()),
                 true,
             );
         }
@@ -652,7 +656,7 @@ pub fn execute(name: &str, args_json: &str, pane_id: Uuid) -> (String, bool) {
                     Err(error) => (error, true),
                 }
             }
-            None => ("computer needs an action".into(), true),
+            None => ("computer needs an action".to_string(), true),
         },
         "read_file" => exec_read_file(&args),
         "read_multiple_files" => exec_read_multiple_files(&args),
@@ -681,9 +685,7 @@ pub fn execute(name: &str, args_json: &str, pane_id: Uuid) -> (String, bool) {
         // and stays an explicit graceful error.
         "fetch_url" => exec_fetch_url(&args),
         "web_search" => (
-            "Web search runs on Dragent cloud and is unavailable in local direct mode. \
-             Use fetch_url with a specific URL, or ask the user for the information instead."
-                .to_string(),
+            "Web search runs on Dragent cloud and is unavailable in local direct mode. Use fetch_url with a specific URL, or ask the user for the information instead.".to_string(),
             true,
         ),
         "skill" => exec_skill(&args),
@@ -736,7 +738,7 @@ pub fn execute(name: &str, args_json: &str, pane_id: Uuid) -> (String, bool) {
         name if name.starts_with("mcp__") => crate::agent::mcp::call_tool(name, args_json),
         name if name.starts_with("prompt__") => crate::agent::mcp::call_prompt(name, args_json),
         name if name.starts_with("resource__") => crate::agent::mcp::call_resource(name),
-        unknown => (format!("Unknown tool: {unknown}"), true),
+        unknown => (format!("Unknown tool: {tool}", tool = unknown), true),
     };
 
     let (mut output, is_err) = result;
@@ -897,10 +899,7 @@ fn validated_fetch_url(url: &str) -> Result<String, String> {
         return Err("fetch_url needs a `url` argument.".to_string());
     }
     if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Err(format!(
-            "Only http(s) URLs can be fetched, got: {}",
-            utf8_prefix(&url, 80)
-        ));
+        return Err(format!("Only http(s) URLs can be fetched, got: {url}", url = utf8_prefix(&url, 80)));
     }
     if url.chars().any(|c| c.is_control()) {
         return Err("URL contains control characters.".to_string());
@@ -1065,10 +1064,22 @@ pub(crate) fn exec_fetch_url(args: &serde_json::Value) -> (String, bool) {
                     .take(20)
                     .collect::<Vec<_>>()
                     .join(" ");
-                return (format!("Fetch failed (HTTP {code}): {detail}"), true);
+                return (
+                    {
+                        let code_s = code.to_string();
+                        format!("Fetch failed (HTTP {code}): {detail}", code = code_s.as_str(), detail = detail.as_str())
+                    },
+                    true,
+                );
             }
             Err(ureq::Error::Transport(t)) => {
-                return (format!("Fetch failed: {t}"), true);
+                return (
+                    {
+                        let t_s = t.to_string();
+                        format!("Fetch failed: {error}", error = t_s.as_str())
+                    },
+                    true,
+                );
             }
         };
         let content_type = response.header("content-type").unwrap_or("").to_lowercase();
@@ -1078,11 +1089,17 @@ pub(crate) fn exec_fetch_url(args: &serde_json::Value) -> (String, bool) {
             .take(FETCH_MAX_BYTES as u64 + 1)
             .read_to_end(&mut body)
         {
-            return (format!("Fetch failed while reading: {e}"), true);
+            return (
+                {
+                    let e_s = e.to_string();
+                    format!("Fetch failed while reading: {error}", error = e_s.as_str())
+                },
+                true,
+            );
         }
         if body.len() > FETCH_MAX_BYTES {
             return (
-                format!("Page exceeds the {FETCH_MAX_BYTES}-byte fetch cap; narrow the URL."),
+                format!("Page exceeds the {max}-byte fetch cap; narrow the URL.", max = &FETCH_MAX_BYTES.to_string()),
                 true,
             );
         }
@@ -1097,12 +1114,15 @@ pub(crate) fn exec_fetch_url(args: &serde_json::Value) -> (String, bool) {
             text
         } else {
             return (
-                format!("Unsupported content type for text fetch: {content_type}"),
+                format!("Unsupported content type for text fetch: {type}", type = content_type.as_str()),
                 true,
             );
         };
         if rendered.trim().is_empty() {
-            return ("The page contained no readable text.".to_string(), true);
+            return (
+                "The page contained no readable text.".to_string(),
+                true,
+            );
         }
         (
             crate::agent::pipeline::stream::bounded_tool_output(rendered),

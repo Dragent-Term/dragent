@@ -251,7 +251,7 @@ impl SettingsView {
                         Ok(Err(error)) => view.integrations.error = Some((provider, error)),
                         Err(_) => {
                             view.integrations.error =
-                                Some((provider, "The check didn't finish.".into()))
+                                Some((provider, crate::i18n::translate("settings.integrations-state.the-check-didn-t-finish", "The check didn't finish.").into()))
                         }
                     }
                     ctx.notify();
@@ -280,7 +280,7 @@ impl SettingsView {
                         Ok(Err(error)) => view.integrations.error = Some((provider, error)),
                         Err(_) => {
                             view.integrations.error =
-                                Some((provider, "Disconnecting didn't finish.".into()))
+                                Some((provider, crate::i18n::translate("settings.integrations-state.disconnecting-didn-t-finish", "Disconnecting didn't finish.").into()))
                         }
                     }
                     ctx.notify();
@@ -341,7 +341,7 @@ impl SettingsView {
                     view.integrations.tools_allowed = allowed;
                     view.integrations.tools_error = result.err();
                 }
-                Err(_) => view.integrations.tools_error = Some("The change didn't finish.".into()),
+                Err(_) => view.integrations.tools_error = Some(crate::i18n::translate("settings.integrations-state.the-change-didn-t-finish", "The change didn't finish.").into()),
             }
             ctx.notify();
         });

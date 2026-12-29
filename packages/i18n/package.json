@@ -1,0 +1,19 @@
+{
+  "name": "@dragent/i18n",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared i18n contract: locale list, resolution, minimal runtime, PO sources. See docs/design/i18n/contract.md.",
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit && python3 ../../scripts/i18n/check.py && npm run test:runtime",
+    "i18n:check": "npm run check",
+    "i18n:compile": "python3 ../../scripts/i18n/compile.py --write",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint 2>/dev/null || npx --yes oxlint@latest 2>/dev/null || echo 'oxlint not available; skipping'",
+    "test:runtime": "tsx ./runtime.test.ts"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "~5.9.3"
+  }
+}

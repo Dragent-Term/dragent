@@ -317,6 +317,69 @@ pub struct FlagSpec {
     pub relevance: f32,
 }
 
+/// Sanitize a command/flag token for a stable catalog ID.
+fn sanitize_id_token(s: &str) -> String {
+    let mut out = String::new();
+    for ch in s.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.is_empty() {
+        "x".to_string()
+    } else {
+        out
+    }
+}
+
+/// Stable ID for a command spec description: `console.cmd.<path>.desc`.
+/// `path` is the command path from the root (e.g. `["git","status"]`).
+pub(crate) fn spec_desc_id(path: &[&str]) -> String {
+    let slug = path
+        .iter()
+        .map(|s| sanitize_id_token(s))
+        .collect::<Vec<_>>()
+        .join("-");
+    format!("console.cmd.{slug}.desc")
+}
+
+/// Stable ID for a flag description: `console.cmd.<path>.flag.<flag>`.
+pub(crate) fn flag_desc_id(path: &[&str], flag_first: &str) -> String {
+    let base = path
+        .iter()
+        .map(|s| sanitize_id_token(s))
+        .collect::<Vec<_>>()
+        .join("-");
+    format!("console.cmd.{base}.flag.{}", sanitize_id_token(flag_first))
+}
+
+/// Localized spec description (English table stays the source of truth).
+pub(crate) fn localized_spec_desc(path: &[&str], fallback: &str) -> String {
+    // Agent CLI specs carry no extractor id; their stored English reads
+    // "{label} — coding agent", translated here where it is drawn.
+    if let Some(label) = fallback
+        .strip_suffix(" \u{2014} coding agent")
+        .or_else(|| fallback.strip_suffix(" — coding agent"))
+    {
+        return crate::i18n::translate_fmt(
+            "console.cmd.agent-coding",
+            "{label} \u{2014} coding agent",
+            &[("label", label)],
+        );
+    }
+    crate::i18n::translate(&spec_desc_id(path), fallback)
+}
+
+/// Localized flag description.
+pub(crate) fn localized_flag_desc(path: &[&str], flag_first: &str, fallback: &str) -> String {
+    crate::i18n::translate(&flag_desc_id(path, flag_first), fallback)
+}
+
 /// Every coding-agent CLI Dragent can launch that has no hand-written spec,
 /// built from [`PromptAgent::ALL`](crate::workspace::PromptAgent) so a newly
 /// added agent is suggested without touching the spec tables. Their flags
@@ -397,7 +460,7 @@ pub fn build_cmd_suggest(buffer: &str) -> Option<FsSuggestRequest> {
                     name: spec.name.to_string(),
                     is_dir: false,
                     display_path: String::new(),
-                    description: Some(spec.description.to_string()),
+                    description: Some(localized_spec_desc(&[spec.name], spec.description)),
                     match_type: MatchType::Prefix,
                     fuzzy_score: spec.relevance,
                 });
@@ -411,7 +474,7 @@ pub fn build_cmd_suggest(buffer: &str) -> Option<FsSuggestRequest> {
                         name: spec.name.to_string(),
                         is_dir: false,
                         display_path: String::new(),
-                        description: Some(spec.description.to_string()),
+                        description: Some(localized_spec_desc(&[spec.name], spec.description)),
                         match_type: MatchType::Fuzzy,
                         fuzzy_score: score as f32,
                     });
@@ -429,7 +492,10 @@ pub fn build_cmd_suggest(buffer: &str) -> Option<FsSuggestRequest> {
                     name: name.clone(),
                     is_dir: false,
                     display_path: String::new(),
-                    description: Some("System command".to_string()),
+                    description: Some(crate::i18n::translate(
+                        crate::console::ids::SUGGEST_SYSTEM_COMMAND,
+                        "System command",
+                    )),
                     match_type: MatchType::Prefix,
                     fuzzy_score: 40.0,
                 })
@@ -443,7 +509,10 @@ pub fn build_cmd_suggest(buffer: &str) -> Option<FsSuggestRequest> {
                             name: name.clone(),
                             is_dir: false,
                             display_path: String::new(),
-                            description: Some("System command".to_string()),
+                            description: Some(crate::i18n::translate(
+                                crate::console::ids::SUGGEST_SYSTEM_COMMAND,
+                                "System command",
+                            )),
                             match_type: MatchType::Fuzzy,
                             fuzzy_score: score as f32,
                         })
@@ -468,7 +537,10 @@ pub fn build_cmd_suggest(buffer: &str) -> Option<FsSuggestRequest> {
             replace_start: buffer.len() - tokens[0].len(),
             replace_end: buffer.len(),
             entries,
-            browse_root_label: "Commands".to_string(),
+            browse_root_label: crate::i18n::translate(
+                crate::console::ids::SUGGEST_COMMANDS,
+                "Commands",
+            ),
         });
     }
 
@@ -485,6 +557,7 @@ pub fn build_cmd_suggest(buffer: &str) -> Option<FsSuggestRequest> {
         return Some(request);
     }
     let mut active_spec = current_spec;
+    let mut active_path: Vec<&str> = vec![current_spec.name];
     word_idx += 1;
 
     // Collect flags already present in the buffer so we never re-suggest them.
@@ -506,6 +579,7 @@ pub fn build_cmd_suggest(buffer: &str) -> Option<FsSuggestRequest> {
         for sub in active_spec.subcommands {
             if sub.name == word {
                 active_spec = sub;
+                active_path.push(sub.name);
                 found_sub = true;
                 last_consumed_was_flag = false;
                 break;
@@ -539,6 +613,8 @@ pub fn build_cmd_suggest(buffer: &str) -> Option<FsSuggestRequest> {
 
     if target_word.starts_with('-') || target_word.is_empty() {
         for flag in active_spec.flags {
+            let flag_first = flag.names.first().copied().unwrap_or("");
+            let flag_desc = localized_flag_desc(&active_path, flag_first, flag.description);
             for name in flag.names {
                 if already_used_flags.contains(name) {
                     continue;
@@ -548,7 +624,7 @@ pub fn build_cmd_suggest(buffer: &str) -> Option<FsSuggestRequest> {
                         name: name.to_string(),
                         is_dir: false,
                         display_path: String::new(),
-                        description: Some(flag.description.to_string()),
+                        description: Some(flag_desc.clone()),
                         match_type: MatchType::Prefix,
                         fuzzy_score: flag.relevance,
                     });
@@ -561,11 +637,13 @@ pub fn build_cmd_suggest(buffer: &str) -> Option<FsSuggestRequest> {
         // Prefix matches for subcommands.
         for sub in active_spec.subcommands {
             if sub.name.starts_with(target_word) {
+                let mut sub_path = active_path.clone();
+                sub_path.push(sub.name);
                 entries.push(FsEntry {
                     name: sub.name.to_string(),
                     is_dir: false,
                     display_path: String::new(),
-                    description: Some(sub.description.to_string()),
+                    description: Some(localized_spec_desc(&sub_path, sub.description)),
                     match_type: MatchType::Prefix,
                     fuzzy_score: sub.relevance,
                 });
@@ -576,11 +654,13 @@ pub fn build_cmd_suggest(buffer: &str) -> Option<FsSuggestRequest> {
         if entries.is_empty() && target_word.len() >= 2 {
             for sub in active_spec.subcommands {
                 if let Some(score) = FUZZY.fuzzy_match(sub.name, target_word) {
+                    let mut sub_path = active_path.clone();
+                    sub_path.push(sub.name);
                     entries.push(FsEntry {
                         name: sub.name.to_string(),
                         is_dir: false,
                         display_path: String::new(),
-                        description: Some(sub.description.to_string()),
+                        description: Some(localized_spec_desc(&sub_path, sub.description)),
                         match_type: MatchType::Fuzzy,
                         // Blend the fuzzy score with command relevance so
                         // high-priority subcommands still win on ties.
@@ -613,7 +693,10 @@ pub fn build_cmd_suggest(buffer: &str) -> Option<FsSuggestRequest> {
         replace_start,
         replace_end: buffer.len(),
         entries,
-        browse_root_label: "Commands".to_string(),
+        browse_root_label: crate::i18n::translate(
+            crate::console::ids::SUGGEST_COMMANDS,
+            "Commands",
+        ),
     })
 }
 
@@ -639,7 +722,11 @@ fn help_cache_suggest(
         replace_start: buffer.len() - target.len(),
         replace_end: buffer.len(),
         entries,
-        browse_root_label: format!("{} —", cmd),
+        browse_root_label: crate::i18n::translate_fmt(
+            "console.suggest.help-header",
+            "{cmd} —",
+            &[("cmd", cmd)],
+        ),
     })
 }
 
@@ -685,7 +772,7 @@ fn agent_key_suggest(
         replace_start: buffer.len() - typed.len(),
         replace_end: buffer.len(),
         entries,
-        browse_root_label: "Agents".to_string(),
+        browse_root_label: crate::i18n::translate(crate::console::ids::SUGGEST_AGENTS, "Agents"),
     })
 }
 
@@ -723,6 +810,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn spec_descriptions_come_from_the_extractor_ids_in_german() {
+        // The tables stay English; the drawing code looks them up by the
+        // ids scripts/i18n/extract_console_specs.py derives.
+        crate::i18n::set_main_ui_language("de");
+        assert_eq!(
+            spec_desc_id(&["git", "status"]),
+            "console.cmd.git-status.desc"
+        );
+        assert_eq!(
+            localized_spec_desc(&["git", "status"], "Show working tree status"),
+            "Status des Arbeitsbaums anzeigen"
+        );
+        assert_eq!(
+            localized_flag_desc(&["git", "status"], "-s", "Short format"),
+            "Kurzformat"
+        );
+        crate::i18n::set_main_ui_language("en");
+    }
+
+    #[test]
     fn test_ghost_suffix_from_cmd() {
         assert_eq!(ghost_suffix_from_cmd("gi"), Some("t".to_string()));
         assert_eq!(ghost_suffix_from_cmd("git st"), Some("atus".to_string()));
@@ -740,7 +847,10 @@ mod tests {
         );
         assert_eq!(ghost_suffix_from_cmd("aws s"), Some("3".to_string()));
         assert_eq!(ghost_suffix_from_cmd("drag"), Some("ent".to_string()));
-        assert_eq!(ghost_suffix_from_cmd("dragent "), Some("workspaces".to_string()));
+        assert_eq!(
+            ghost_suffix_from_cmd("dragent "),
+            Some("workspaces".to_string())
+        );
         assert_eq!(
             ghost_suffix_from_cmd("dragent automation"),
             Some("s".to_string())
@@ -765,16 +875,28 @@ mod tests {
             );
         }
         assert_eq!(ghost_suffix_from_cmd("dragent tas"), Some("ks".to_string()));
-        assert_eq!(ghost_suffix_from_cmd("dragent tasks d"), Some("one".to_string()));
-        assert_eq!(ghost_suffix_from_cmd("dragent msg in"), Some("box".to_string()));
-        assert_eq!(ghost_suffix_from_cmd("dragent agents acc"), Some("ounts".to_string()));
+        assert_eq!(
+            ghost_suffix_from_cmd("dragent tasks d"),
+            Some("one".to_string())
+        );
+        assert_eq!(
+            ghost_suffix_from_cmd("dragent msg in"),
+            Some("box".to_string())
+        );
+        assert_eq!(
+            ghost_suffix_from_cmd("dragent agents acc"),
+            Some("ounts".to_string())
+        );
     }
 
     #[test]
     fn every_agent_cli_is_suggested() {
         for agent in crate::workspace::PromptAgent::ALL {
             let Some(cli) = agent.cli() else { continue };
-            assert!(specs().any(|s| s.name == cli), "agent CLI `{cli}` has no spec");
+            assert!(
+                specs().any(|s| s.name == cli),
+                "agent CLI `{cli}` has no spec"
+            );
         }
         assert_eq!(ghost_suffix_from_cmd("cursor-ag"), Some("ent".to_string()));
         assert_eq!(ghost_suffix_from_cmd("qoderc"), Some("li".to_string()));

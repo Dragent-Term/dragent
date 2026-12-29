@@ -18,8 +18,8 @@ use super::super::action::SettingsAction;
 use super::super::app_settings::EmbeddingsBackend;
 use super::super::settings_view::SettingsView;
 use super::super::widgets::{
-    alert_banner, card_rows, danger_button, group_label, page_header, secondary_button,
-    select_control, setting_row, toggle_row, SelectItem,
+    alert_banner, card_rows, danger_button, group_label, page_header, row_title,
+    secondary_button, select_control, setting_row, settings_card, toggle_row, SelectItem,
 };
 
 pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
@@ -33,8 +33,8 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         .with_child(page_header(
             theme,
             ui,
-            "Code and Index",
-            "Manage how Dragent indexes your codebase to give the agent context.",
+            &crate::i18n::translate("settings.code-index.title", "Code and Index"),
+            &crate::i18n::translate("settings.code-index.subtitle", "Manage how Dragent indexes your codebase to give the agent context."),
         ));
 
     // ── Live status: consolidated accordion ───────────────────────────────────
@@ -44,15 +44,15 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             col = col.with_child(info_card(
                 theme,
                 ui,
-                "Checking the index…",
-                "Asking the indexing service for the status of your repositories.",
+                &crate::i18n::translate("settings.code-index.checking-title", "Checking the index…"),
+                &crate::i18n::translate("settings.code-index.checking-body", "Asking the indexing service for the status of your repositories."),
             ));
         } else if statuses.is_empty() {
             col = col.with_child(info_card(
                 theme,
                 ui,
-                "No repositories indexed yet",
-                "Open a project folder in a terminal tab and the index builds automatically.",
+                &crate::i18n::translate("settings.code-index.empty-title", "No repositories indexed yet"),
+                &crate::i18n::translate("settings.code-index.empty-body", "Open a project folder in a terminal tab and the index builds automatically."),
             ));
         } else {
             col = col.with_child(index_accordion(view, theme, &statuses));
@@ -61,8 +61,8 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         col = col.with_child(info_card(
             theme,
             ui,
-            "Indexing is disabled",
-            "The agent falls back to text search only. Enable indexing below to restore semantic context.",
+            &crate::i18n::translate("settings.code-index.disabled-title", "Indexing is disabled"),
+            &crate::i18n::translate("settings.code-index.disabled-body", "The agent falls back to text search only. Enable indexing below to restore semantic context."),
         ));
     }
 
@@ -93,7 +93,7 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
                 action: SettingsAction::SelectEmbeddingsBackend(EmbeddingsBackend::Local),
             },
             SelectItem {
-                label: "Cloud (coming soon)".to_string(),
+                label: crate::i18n::translate("settings.code-index.embeddings-cloud", "Cloud (coming soon)").to_string(),
                 selected: false,
                 enabled: false,
                 hover: view.hover("embeddings_cloud"),
@@ -103,7 +103,7 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
     );
 
     col = col
-        .with_child(group_label(theme, ui, "Indexing"))
+        .with_child(group_label(theme, ui, &crate::i18n::translate("settings.code-index.indexing", "Indexing")))
         .with_child(card_rows(
             theme,
             vec![
@@ -112,8 +112,8 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
                 ui,
                 id,
                 view.hover("idx_enabled"),
-                "Enable codebase indexing",
-                Some("Build a semantic index so the agent understands your whole project."),
+                &crate::i18n::translate("settings.code-index.enable", "Enable codebase indexing"),
+                Some(&crate::i18n::translate("settings.code-index.enable-desc", "Build a semantic index so the agent understands your whole project.")),
                 settings.enabled,
                 SettingsAction::ToggleIndexingEnabled,
             ),
@@ -122,9 +122,9 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
                 ui,
                 id,
                 view.hover("idx_auto"),
-                "Auto-index on changes",
+                &crate::i18n::translate("settings.code-index.auto-index", "Auto-index on changes"),
                 Some(
-                    "Re-index files automatically as you edit. When off, use Re-index to refresh.",
+                    &crate::i18n::translate("settings.code-index.auto-index-desc", "Re-index files automatically as you edit. When off, use Re-index to refresh."),
                 ),
                 settings.auto_index,
                 SettingsAction::ToggleAutoIndex,
@@ -132,8 +132,8 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             setting_row(
                 theme,
                 ui,
-                "Embeddings",
-                Some("Where embeddings are computed. Local keeps code on your machine."),
+                &crate::i18n::translate("settings.code-index.embeddings", "Embeddings"),
+                Some(&crate::i18n::translate("settings.code-index.embeddings-desc", "Where embeddings are computed. Local keeps code on your machine.")),
                 embeddings_select,
             ),
             toggle_row(
@@ -141,9 +141,9 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
                 ui,
                 id,
                 view.hover("idx_gitignore"),
-                "Respect .gitignore",
+                &crate::i18n::translate("settings.code-index.gitignore", "Respect .gitignore"),
                 Some(
-                    "Skip files and folders excluded by your .gitignore. Changing this re-indexes.",
+                    &crate::i18n::translate("settings.code-index.gitignore-desc", "Skip files and folders excluded by your .gitignore. Changing this re-indexes."),
                 ),
                 settings.respect_gitignore,
                 SettingsAction::ToggleRespectGitignore,
@@ -152,13 +152,14 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         ));
 
     // ── Ignore patterns ───────────────────────────────────────────────────────
-    col = col.with_child(group_label(theme, ui, "Ignore patterns"));
+    col = col.with_child(group_label(theme, ui, &crate::i18n::translate("settings.code-index.ignore-patterns", "Ignore patterns")));
     if let Some(editor) = &view.ignore_patterns_editor {
         let editor_box = Container::new(ChildView::new(editor).finish())
             .with_background_color(theme.surface_1())
-            .with_border(Border::all(1.0).with_border_color(theme.outline()))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
-            .with_uniform_padding(13.0)
+            .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
+            .with_horizontal_padding(crate::settings::widgets::ROW_INSET_X)
+            .with_vertical_padding(crate::settings::widgets::ROW_INSET_Y)
             .finish();
 
         let footer = Flex::row()
@@ -169,14 +170,9 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             .with_child(
                 Shrinkable::new(
                     1.0,
-                    Text::new(
-                        "One glob pattern per line. These paths are never indexed or sent to the model."
-                            .to_string(),
-                        ui,
-                        crate::theme::type_scale::small(),
-                    )
-                    .with_color(theme.sub_text())
-                    .finish(),
+                    crate::settings::widgets::note_text(crate::i18n::translate("settings.code-index.ignore-hint", "One glob pattern per line. These paths are never indexed or sent to the model."), ui)
+                            .with_color(theme.sub_text())
+                            .finish(),
                 )
                 .finish(),
             )
@@ -185,7 +181,7 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
                 ui,
                 id,
                 view.hover("idx_save_ignore"),
-                "Save patterns",
+                &crate::i18n::translate("settings.code-index.save-patterns", "Save patterns"),
                 SettingsAction::SaveIgnorePatterns,
             ))
             .finish();
@@ -205,22 +201,25 @@ fn status_card(view: &SettingsView, theme: &Theme, status: &RepoIndexStatus) -> 
     let id = view.view_id;
 
     let (dot_color, state_label) = match status.state {
-        RepoIndexState::Indexing => (theme.accent, "Indexing…"),
+        RepoIndexState::Indexing => (theme.accent, crate::i18n::translate("settings.code-index.state-indexing", "Indexing…")),
         RepoIndexState::Watching => {
             if status.pending > 0 {
-                (theme.accent, "Syncing changes…")
+                (theme.accent, crate::i18n::translate("settings.code-index.state-syncing", "Syncing changes…"))
             } else {
-                (theme.ui_green(), "Index up to date")
+                (theme.ui_green(), crate::i18n::translate("settings.code-index.state-up-to-date", "Index up to date"))
             }
         }
-        RepoIndexState::Paused => (theme.ui_yellow(), "Paused — heavy churn detected"),
+        RepoIndexState::Paused => (
+            theme.ui_yellow(),
+            crate::i18n::translate("settings.code-index.state-paused", "Paused — heavy churn detected"),
+        ),
     };
 
     let repo_name = status
         .root
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or("repository")
+        .unwrap_or(&crate::i18n::translate("settings.code-index.repo-name-fallback", "repository"))
         .to_string();
 
     let mut detail_parts: Vec<String> = Vec::new();
@@ -233,7 +232,7 @@ fn status_card(view: &SettingsView, theme: &Theme, status: &RepoIndexStatus) -> 
         detail_parts.push(format!("synced {}", format_ago(secs)));
     }
     if status.capped {
-        detail_parts.push("file limit reached".to_string());
+        detail_parts.push(crate::i18n::translate("settings.code-index.file-limit", "file limit reached").to_string());
     }
     let detail = detail_parts.join(" · ");
 
@@ -262,17 +261,13 @@ fn status_card(view: &SettingsView, theme: &Theme, status: &RepoIndexStatus) -> 
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(
-            Text::new(
-                format!("{state_label} — {repo_name}"),
-                ui,
-                crate::theme::type_scale::large(),
-            )
-            .with_color(theme.main_text())
+            crate::settings::widgets::title_text(format!("{state_label} — {repo_name}"), ui)
+            .with_color(theme.main_text()).with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Medium))
             .finish(),
         )
         .with_child(
             Container::new(
-                Text::new(detail, ui, crate::theme::type_scale::body())
+                crate::settings::widgets::note_text(detail, ui)
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -294,7 +289,7 @@ fn status_card(view: &SettingsView, theme: &Theme, status: &RepoIndexStatus) -> 
         ui,
         id,
         view.hover(&format!("reindex_{}", status.root.display())),
-        "Re-index",
+        &crate::i18n::translate("settings.code-index.reindex", "Re-index"),
         SettingsAction::ReindexRepo(status.root.clone()),
     );
     let delete_btn = danger_button(
@@ -302,7 +297,7 @@ fn status_card(view: &SettingsView, theme: &Theme, status: &RepoIndexStatus) -> 
         ui,
         id,
         view.hover(&format!("delete_index_{}", status.root.display())),
-        "Delete",
+        &crate::i18n::translate("settings.code-index.delete", "Delete"),
         SettingsAction::DeleteIndex(status.root.clone()),
     );
     let buttons = Flex::row()
@@ -342,7 +337,7 @@ fn folder_name(status: &RepoIndexStatus) -> String {
         .root
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or("repository")
+        .unwrap_or(&crate::i18n::translate("settings.code-index.folder-name-fallback", "repository"))
         .to_string()
 }
 
@@ -357,11 +352,20 @@ fn index_accordion(
     let total = statuses.len();
 
     // Header row (clickable): count + chevron.
-    let chevron = if expanded { "\u{25BE}" } else { "\u{25B8}" };
-    let header_label = format!(
-        "\u{1F4C1}  {total} indexed folder{}",
-        if total == 1 { "" } else { "s" }
-    );
+    let chevron = if expanded { crate::icons::AppIcon::ChevronDown } else { crate::icons::AppIcon::ChevronRight };
+    let header_label = if total == 1 {
+        crate::i18n::translate_fmt(
+            "settings.code_index.indexed-folder-one",
+            "\u{1F4C1}  {total} indexed folder",
+            &[("total", total.to_string().as_str())],
+        )
+    } else {
+        crate::i18n::translate_fmt(
+            "settings.code_index.indexed-folder-other",
+            "\u{1F4C1}  {total} indexed folders",
+            &[("total", total.to_string().as_str())],
+        )
+    };
     let header =
         warpui_core::elements::Hoverable::new(view.hover("index_accordion_header"), move |st| {
             let bg = if st.is_hovered() {
@@ -376,14 +380,12 @@ fn index_accordion(
                     .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_child(
-                        Text::new(header_label.clone(), ui, crate::theme::type_scale::large())
-                            .with_color(theme.main_text())
+                        crate::settings::widgets::title_text(header_label.clone(), ui)
+                            .with_color(theme.main_text()).with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Medium))
                             .finish(),
                     )
                     .with_child(
-                        Text::new(chevron.to_string(), ui, crate::theme::type_scale::body())
-                            .with_color(theme.sub_text())
-                            .finish(),
+                        crate::icons::render_icon(chevron, theme.sub_text(), 13.0),
                     )
                     .finish(),
             )
@@ -422,7 +424,7 @@ fn index_accordion(
                     ui,
                     crate::theme::type_scale::large(),
                 )
-                .with_color(theme.disabled_text())
+                .with_color(theme.sub_text())
                 .finish(),
             ),
             width: crate::shared_input::SharedInputWidth::Fill,
@@ -453,18 +455,10 @@ fn index_accordion(
     if filtered.is_empty() {
         col = col.with_child(
             Container::new(
-                Text::new(
-                    format!(
-                        "No indexed folder matches \u{201c}{}\u{201d}.",
-                        view.index_search_query.trim()
-                    ),
-                    ui,
-                    crate::theme::type_scale::body(),
-                )
+                crate::settings::widgets::note_text(crate::i18n::translate_fmt("settings.code_index.no-indexed-folder-matches", "No indexed folder matches “{value}”.", &[("value", &(view.index_search_query.trim()).to_string())]), ui)
                 .with_color(theme.sub_text())
                 .finish(),
             )
-            .with_padding_left(4.0)
             .with_padding_top(8.0)
             .with_padding_bottom(8.0)
             .finish(),
@@ -493,16 +487,12 @@ fn index_accordion(
                 theme,
                 ui,
                 id,
-                "\u{2039} Prev",
+                &crate::i18n::translate("settings.code-index.pager-prev", "\u{2039} Prev"),
                 prev_enabled,
                 if prev_enabled { page - 1 } else { page },
             ))
             .with_child(
-                Text::new(
-                    format!("Page {} of {page_count}", page + 1),
-                    ui,
-                    crate::theme::type_scale::body(),
-                )
+                crate::settings::widgets::note_text(crate::i18n::translate_fmt("settings.code_index.page-of-page-count", "Page {value} of {page_count}", &[("page_count", page_count.to_string().as_str()), ("value", &(page + 1).to_string())]), ui)
                 .with_color(theme.sub_text())
                 .finish(),
             )
@@ -511,7 +501,7 @@ fn index_accordion(
                 theme,
                 ui,
                 id,
-                "Next \u{203A}",
+                &crate::i18n::translate("settings.code-index.pager-next", "Next \u{203A}"),
                 next_enabled,
                 if next_enabled { page + 1 } else { page },
             ))
@@ -574,32 +564,20 @@ fn info_card(
     title: &str,
     body: &str,
 ) -> Box<dyn Element> {
-    Container::new(
+    settings_card(
+        theme,
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_main_axis_size(MainAxisSize::Min)
+            .with_spacing(crate::settings::widgets::ROW_TEXT_GAP)
+            .with_child(row_title(theme, ui, title))
             .with_child(
-                Text::new(title.to_string(), ui, crate::theme::type_scale::large())
-                    .with_color(theme.main_text())
+                crate::settings::widgets::note_text(body.to_string(), ui)
+                    .with_color(theme.sub_text())
                     .finish(),
-            )
-            .with_child(
-                Container::new(
-                    Text::new(body.to_string(), ui, crate::theme::type_scale::body())
-                        .with_color(theme.sub_text())
-                        .finish(),
-                )
-                .with_padding_top(3.0)
-                .finish(),
             )
             .finish(),
     )
-    .with_background_color(warpui::color::ColorU::new(0, 0, 0, 0))
-    .with_border(Border::all(1.0).with_border_color(theme.outline()))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
-    .with_uniform_padding(16.0)
-    .with_margin_top(12.0)
-    .finish()
 }
 
 // ── Formatting helpers ────────────────────────────────────────────────────────
@@ -619,7 +597,7 @@ fn format_count(n: usize) -> String {
 
 fn format_ago(secs: u64) -> String {
     if secs < 10 {
-        "just now".to_string()
+        crate::i18n::translate("settings.code-index.ago-now", "just now").to_string()
     } else if secs < 60 {
         format!("{secs}s ago")
     } else if secs < 3600 {
@@ -647,6 +625,8 @@ mod tests {
 
     #[test]
     fn ago_formatting() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("en");
         assert_eq!(format_ago(3), "just now");
         assert_eq!(format_ago(45), "45s ago");
         assert_eq!(format_ago(120), "2m ago");

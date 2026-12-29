@@ -314,8 +314,18 @@ impl WorkspaceView {
                 }
             }
         }
-        self.workspaces
-            .retain(|workspace| !workspace.tab_ids.is_empty());
+        // Home is there while something is open in it.
+        let waiting = self.waiting_place().map(|place| place.surface);
+        if waiting.is_none() {
+            self.chat_tabs.place = None;
+        }
+        let open = |id: &usize| {
+            waiting == Some(*id) || surfaces.iter().any(|(known, panes)| known == id && !panes.is_empty())
+        };
+        self.workspaces.retain(|workspace| {
+            !workspace.tab_ids.is_empty()
+                && (workspace.tab_ids.iter().any(open) || !super::home::is_home(&workspace.root))
+        });
         for (id, panes) in surfaces {
             if panes.is_empty()
                 || self
@@ -343,7 +353,12 @@ impl WorkspaceView {
                     .unwrap_or_else(|| {
                         root.file_name()
                             .map(|name| name.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| "Workspace".into())
+                            .unwrap_or_else(|| {
+                                crate::i18n::translate(
+                                    "workspace.action_workspace_tabs.workspace",
+                                    &crate::i18n::translate("automations.form.workspace", &crate::i18n::translate("tasks.link.workspace-one", "Workspace")),
+                                )
+                            })
                     });
                 let workspace_id = self
                     .workspaces
@@ -443,8 +458,8 @@ impl WorkspaceView {
         if let Some(height) = state.dock_height {
             self.document_terminal_state = warpui::elements::resizable_state_handle(height);
         }
-        self.right_panel_visible = state.right_visible;
-        self.right_panel_user_closed = state.right_closed;
+        // Open or closed is the window's, not each workspace's: a sidebar
+        // the person closed must not come back by moving to another one.
         self.sidebar_open_tabs = state.sidebar_tabs.sanitized();
         if self.document_center_open && self.sidebar_open_tabs.is_empty() {
             self.sidebar_open_tabs

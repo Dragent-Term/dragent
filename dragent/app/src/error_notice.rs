@@ -15,9 +15,16 @@ fn shown_text(error: &str) -> String {
         None => error.to_string(),
         Some((cut, _)) => {
             let more = error[cut..].lines().count();
-            format!(
-                "{}…\n\n({more} more lines: Copy has the whole text)",
-                &error[..cut]
+            let count = more.to_string();
+            let (key, english) = if more == 1 {
+                ("shell.error.more-lines-one", "{text}…\n\n({count} more line: Copy has the whole text)")
+            } else {
+                ("shell.error.more-lines-other", "{text}…\n\n({count} more lines: Copy has the whole text)")
+            };
+            crate::i18n::translate_fmt(
+                key,
+                english,
+                &[("text", &error[..cut]), ("count", count.as_str())],
             )
         }
     }
@@ -58,7 +65,7 @@ pub(crate) fn render<A: Action + Clone>(
     let copy_btn: Box<dyn Element> = if copied {
         Container::new(
             Text::new(
-                "Copied!".to_string(),
+                crate::i18n::translate("shell.error.copied", "Copied!").to_string(),
                 crate::fonts::ui_role(mono),
                 crate::theme::type_scale::small(),
             )

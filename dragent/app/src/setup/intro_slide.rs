@@ -1,18 +1,15 @@
-use warpui::color::ColorU;
 use warpui::elements::{
-    Container, CrossAxisAlignment, Element, Empty, Flex, Image, MainAxisSize, ParentElement, Stack,
-    Text,
+    Align, ConstrainedBox, Container, CrossAxisAlignment, Element, Flex, MainAxisSize,
+    ParentElement, Stack, Text,
 };
 use warpui::fonts::{FamilyId, Properties, Weight};
-use warpui::text_layout::TextAlignment;
 use warpui::EntityId;
-use warpui_core::assets::asset_cache::AssetSource;
 use warpui_core::elements::MouseStateHandle;
-use warpui_core::image_cache::CacheOption;
 
 use crate::theme::Theme;
 
-use super::chrome::{intro_centered, render_logo, render_primary_button, INTRO_TITLE_SIZE};
+use super::backdrop::{Backdrop, INTRO_LEFT, INTRO_MARGIN, INTRO_WORDS_WIDTH};
+use super::chrome::{render_start_button, INTRO_TITLE_SIZE, SUBTITLE_SIZE};
 use super::onboarding_flow::OnboardingAction;
 
 pub fn render_intro_slide(
@@ -21,75 +18,55 @@ pub fn render_intro_slide(
     flow_id: EntityId,
     next_hover: MouseStateHandle,
 ) -> Box<dyn Element> {
-    let content = Flex::column()
-        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+    let title = Text::new(
+        crate::i18n::translate("setup.intro-slide.welcome", "Welcome to Dragent"),
+        ui_font,
+        crate::theme::text_size(INTRO_TITLE_SIZE),
+    )
+    .with_color(theme.foreground)
+    .with_line_height_ratio(1.06)
+    .with_style(Properties::default().weight(Weight::Semibold));
+    let about = Text::new(
+        crate::i18n::translate(
+            "setup.intro-slide.about",
+            "Your coding agents, terminals and projects in one window.",
+        ),
+        ui_font,
+        crate::theme::text_size(SUBTITLE_SIZE),
+    )
+    .with_color(theme.sub_text())
+    .with_line_height_ratio(1.45);
+    let start = render_start_button(
+        theme,
+        ui_font,
+        flow_id,
+        next_hover,
+        &crate::i18n::translate("setup.intro-slide.get-started", "Get started"),
+        OnboardingAction::Next,
+    );
+    let words = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(20.0)
-        .with_child(render_logo(64.0))
-        .with_child(Box::new(
-            Text::new(
-                "Welcome to Dragent.".to_string(),
-                ui_font,
-                crate::theme::text_size(INTRO_TITLE_SIZE),
-            )
-            .with_color(theme.foreground)
-            .with_style(Properties::default().weight(Weight::Bold))
-            .soft_wrap(false),
-        ))
-        .with_child(Box::new(
-            Text::new(
-                "Your projects, terminals, and agents have a place to work together.".to_string(),
-                ui_font,
-                crate::theme::type_scale::large(),
-            )
-            .with_color(theme.sub_text())
-            .with_alignment(TextAlignment::Center),
-        ))
+        .with_child(Box::new(title))
         .with_child(
-            Flex::column()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_child(render_primary_button(
-                    theme,
-                    ui_font,
-                    flow_id,
-                    next_hover,
-                    "Set up workspace →",
-                    OnboardingAction::Next,
-                    false,
-                ))
+            Container::new(Box::new(about))
+                .with_padding_top(18.0)
                 .finish(),
         )
+        .with_child(Container::new(start).with_padding_top(34.0).finish())
         .finish();
-
-    let backdrop = Container::new(Empty::new().finish())
-        .with_background_color(theme.solid_bg())
-        .finish();
-    let stellar = Image::new(
-        AssetSource::Bundled {
-            path: "dragent/stellar_bg.jpg",
-        },
-        CacheOption::Original,
+    let words = Container::new(
+        ConstrainedBox::new(words)
+            .with_max_width(INTRO_WORDS_WIDTH)
+            .finish(),
     )
-    .cover()
+    .with_padding_left(INTRO_LEFT)
+    .with_padding_right(INTRO_MARGIN)
+    .with_padding_bottom(INTRO_MARGIN)
     .finish();
-    let image_scrim = Container::new(Empty::new().finish())
-        .with_background_color(ColorU::new(
-            theme.background.r,
-            theme.background.g,
-            theme.background.b,
-            185,
-        ))
-        .finish();
-    let foreground = Container::new(intro_centered(content))
-        .with_padding_left(24.0)
-        .with_padding_right(24.0)
-        .with_padding_bottom(120.0)
-        .finish();
 
     Stack::new()
-        .with_child(backdrop)
-        .with_child(stellar)
-        .with_child(image_scrim)
-        .with_child(foreground)
+        .with_child(Backdrop::whole(theme).finish())
+        .with_child(Align::new(words).bottom_left().finish())
         .finish()
 }

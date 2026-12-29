@@ -39,6 +39,8 @@ impl WorkspaceView {
     /// The member repository the Changes column shows instead of the
     /// workspace folder, in a multi-repo workspace: the one picked, else
     /// the first repository when the workspace folder is not one itself.
+    /// With several git repositories it is always one of them, the
+    /// workspace folder's own included.
     pub(crate) fn changes_member_root(&self) -> Option<PathBuf> {
         let root = self.active_project_root()?;
         let repos = self.workspace_repos();
@@ -54,8 +56,19 @@ impl WorkspaceView {
                     .any(|repo| repo.is_git && &repo.root == *picked)
             })
             .cloned()
-            .or_else(|| workspace_repos::default_changes_repo(&root, &repos))?;
-        (picked != root).then_some(picked)
+            .or_else(|| workspace_repos::default_changes_repo(&root, &repos));
+        let git: Vec<&PathBuf> = repos
+            .iter()
+            .filter(|repo| repo.is_git)
+            .map(|repo| &repo.root)
+            .collect();
+        if git.len() > 1 {
+            return picked.or_else(|| {
+                let own = git.iter().find(|repo| ***repo == root);
+                own.or(git.first()).map(|repo| (*repo).clone())
+            });
+        }
+        picked.filter(|picked| *picked != root)
     }
 
     /// The repository the Changes column shows (for the repository bar).
@@ -164,7 +177,7 @@ impl WorkspaceView {
     fn after_workspace_members_changed(&mut self, ctx: &mut ViewContext<Self>) {
         *self.workspace_repos_cache.borrow_mut() = None;
         self.workspace_repos_refreshed = None;
-        self.changes_repo = None;
+        self.sync_folder_git_model(ctx);
         self.refresh_workspace_repo_statuses(true, ctx);
         ctx.notify();
     }
@@ -236,6 +249,9 @@ impl WorkspaceView {
             .filter(|repo| repo.is_git)
             .map(|repo| repo.root.clone())
             .collect();
+        ctx.update_model(&self.project_sidebar_model, |model, model_ctx| {
+            model.set_member_repositories(wanted.clone(), model_ctx);
+        });
         if let Some(folder) = self.folder_git_root.clone() {
             if !wanted.contains(&folder) {
                 wanted.push(folder);
@@ -287,15 +303,10 @@ impl WorkspaceView {
         {
             return;
         }
-        if let (Some(model), Some(folder)) =
-            (self.folder_git_model.clone(), self.folder_git_root.clone())
-        {
-            if folder == root {
-                ctx.update_model(&model, |model, mctx| {
-                    model.refresh_scoped(folder, paths, mctx)
-                });
-            }
-        }
+        self.refresh_repository_model(root, Some(paths), ctx);
+        ctx.update_model(&self.project_sidebar_model, |model, model_ctx| {
+            model.refresh_git_status(model_ctx);
+        });
         self.refresh_repo_row(root.to_path_buf(), ctx);
         if let Some(active) = self.active_project_root() {
             self.refresh_worktree_git_status(active, ctx);
@@ -362,14 +373,9 @@ impl WorkspaceView {
                 });
             }
         }
-        if let (Some(model), Some(folder)) =
-            (self.folder_git_model.clone(), self.folder_git_root.clone())
-        {
-            if path.starts_with(&folder) {
-                let changed = vec![path.clone()];
-                ctx.update_model(&model, |model, mctx| {
-                    model.refresh_scoped(folder, changed, mctx)
-                });
+        if let Some(folder) = self.folder_git_root.clone() {
+            if self.member_git_model(&folder).is_none() && path.starts_with(&folder) {
+                self.refresh_repository_model(&folder, Some(vec![path.clone()]), ctx);
             }
         }
         let member = self
@@ -379,6 +385,9 @@ impl WorkspaceView {
             .max_by_key(|repo| repo.root.components().count())
             .map(|repo| repo.root.clone());
         if let Some(member) = member {
+            if self.member_git_model(&member).is_some() {
+                self.refresh_repository_model(&member, Some(vec![path.clone()]), ctx);
+            }
             self.refresh_repo_row(member, ctx);
         }
         if let Some(active) = self.active_project_root() {
@@ -420,9 +429,11 @@ impl WorkspaceView {
         root: Option<PathBuf>,
         ctx: &mut ViewContext<Self>,
     ) {
-        self.changes_repo = root;
         self.prompt_menu = None;
-        self.sync_folder_git_model(ctx);
+        match root {
+            Some(root) => self.focus_changes_repository(root, ctx),
+            None => self.set_changes_repo(None, false, ctx),
+        }
         if self.environment_page != super::environment_panel::EnvironmentPage::Changes {
             self.handle_action(
                 &WorkspaceAction::SetEnvironmentPage {
@@ -512,7 +523,7 @@ impl WorkspaceView {
             .map(|repo| (repo.name.clone(), repo.root.clone()))
             .collect();
         if targets.is_empty() {
-            self.prompt_notice = Some("Nothing to do in the chosen repositories.".to_string());
+            self.prompt_notice = Some(crate::i18n::translate("workspace.project_prompt.nothing-to-do-repositories", "Nothing to do in the chosen repositories."));
             ctx.notify();
             return;
         }
@@ -527,7 +538,7 @@ impl WorkspaceView {
             });
         if needs_message && message.is_empty() {
             self.prompt_menu = Some(PromptMenu::WorkspaceRepositoriesBatch);
-            self.prompt_notice = Some("Write a commit message first.".to_string());
+            self.prompt_notice = Some(crate::i18n::translate("workspace.tabs_git.write-commit-message-first", "Write a commit message first."));
             ctx.notify();
             return;
         }
@@ -559,6 +570,9 @@ impl WorkspaceView {
                 view.prompt_notice = Some(workspace_repos::batch_summary(op, &outcomes));
                 view.refresh_workspace_repo_statuses(true, ctx);
                 view.sync_folder_git_model(ctx);
+                for repository in view.changes_repositories() {
+                    view.refresh_repository_model(&repository.root, None, ctx);
+                }
                 if let Some(root) = view.active_project_root() {
                     view.refresh_worktree_git_status(root, ctx);
                 }

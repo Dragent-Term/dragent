@@ -1,4 +1,6 @@
 use super::action::SettingsAction;
+use super::pages::commit_agent::MENU as COMMIT_AGENT;
+use super::pages::terminal_agent::MENU as TERMINAL_AGENT;
 use super::settings_view::SettingsView;
 use crate::settings::AccountStore;
 use crate::settings::SettingsEvent;
@@ -105,6 +107,9 @@ impl SettingsView {
                 if section.is_org_page() {
                     self.enter_org_page(ctx);
                 }
+                if *section == SettingsSection::Voice {
+                    self.enter_voice_page(ctx);
+                }
                 if *section == SettingsSection::CodeIndex {
                     self.ensure_ignore_editor(ctx);
                     self.arm_index_poll(ctx);
@@ -136,6 +141,18 @@ impl SettingsView {
                 } else {
                     Some(key.clone())
                 };
+                let menu = self.open_picker.as_deref();
+                let with_models = menu == Some(TERMINAL_AGENT) || menu == Some(COMMIT_AGENT);
+                if with_models || menu == Some("default_agent") {
+                    let words = if with_models {
+                        crate::i18n::translate("chat.composer.search-models", "Search models or agents")
+                    } else {
+                        crate::i18n::translate("settings.widgets.search-agents", "Search agents")
+                    };
+                    self.handle_nav(&SettingsAction::ClearAgentMenuSearch, ctx);
+                    ctx.update_view(&self.agent_menu_search_editor, |editor, ctx| editor.set_placeholder(&words, ctx));
+                    ctx.focus(&self.agent_menu_search_editor);
+                }
             }
             _ => {}
         }

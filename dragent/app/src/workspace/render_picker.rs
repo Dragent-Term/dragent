@@ -210,7 +210,7 @@ fn popover_row(
             .with_background_color(if state.is_hovered() {
                 theme.surface_3()
             } else {
-                theme.surface_2()
+                theme.popover_background()
             })
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
             .with_padding_left(10.0)
@@ -271,48 +271,62 @@ pub(crate) fn render_new_tab_picker(
                 None,
             )
         };
-    let agents = vec![
-        row(
+    let mut agents = Vec::new();
+    if dragent_agent::autonomy::DRAGENT_OFFERED {
+        agents.push(row(
             "dragent",
             MenuMark::Image("icons/dragent-mark.png"),
             "Dragent",
             Some("⌘T"),
             WorkspaceAction::NewAgentTab,
-        ),
+        ));
+    }
+    agents.extend([
         row(
             "coordination",
             MenuMark::Icon(AppIcon::Layers),
-            "Agent Coordination",
+            &crate::i18n::translate("teams.list.title", &crate::i18n::translate("workspace.render_picker.agent-coordination", "Agent Coordination")),
             None,
             WorkspaceAction::OpenTeamPrompt,
         ),
         row(
             "past",
             MenuMark::Icon(AppIcon::Asset("icons/history.svg")),
-            "Past Sessions",
+            &crate::i18n::translate("workspace.render_picker.past-sessions", "Past Sessions"),
             None,
             WorkspaceAction::OpenPastSessions,
         ),
-        row(
+    ]);
+    if dragent_agent::autonomy::DRAGENT_OFFERED {
+        agents.push(row(
             "cloud",
             MenuMark::Icon(AppIcon::Agent),
-            "Cloud Agent",
+            &crate::i18n::translate("workspace.render_picker.cloud-agent", "Cloud Agent"),
             None,
             WorkspaceAction::NewAgentTab,
-        ),
-    ];
+        ));
+    }
+    if crate::chat::tab::enabled() {
+        agents.push(row(
+            "agent_chat",
+            MenuMark::Icon(AppIcon::MessageSquare),
+            &crate::i18n::translate("workspace.render_picker.agent-chat", "Agent Chat"),
+            None,
+            WorkspaceAction::AgentChat(super::chat_tabs::ChatTabAction::New),
+        ));
+    }
     let tabs = vec![
         row(
             "terminal",
             MenuMark::Icon(AppIcon::Terminal),
-            "Terminal",
+            &crate::i18n::translate("workspace.render_picker.terminal", "Terminal"),
             None,
             WorkspaceAction::NewTab,
         ),
         row(
             "browser",
             MenuMark::Icon(AppIcon::Globe),
-            "Browser",
+            &crate::i18n::translate("workspace.render_picker.browser-title", "Browser"),
             None,
             WorkspaceAction::NewBrowserTab { url: None },
         ),
@@ -320,14 +334,14 @@ pub(crate) fn render_new_tab_picker(
     let project = vec![row(
         "open_folder",
         MenuMark::Icon(AppIcon::FolderOpen),
-        "Open Folder…",
+        &crate::i18n::translate("workspace.render_picker.open-folder", "Open Folder…"),
         None,
         WorkspaceAction::OpenFolder,
     )];
     popover_card(
         theme,
         ui_font,
-        vec![("AGENTS", agents), ("NEW TAB", tabs), ("PROJECT", project)],
+        vec![(crate::i18n::intern_label(crate::i18n::translate("workspace.render_picker.section-agents", "AGENTS")), agents), (crate::i18n::intern_label(crate::i18n::translate("workspace.render_picker.section-new-tab", "NEW TAB")), tabs), (crate::i18n::intern_label(crate::i18n::translate("workspace.render_picker.section-project", "PROJECT")), project)],
         250.0,
     )
 }
@@ -345,22 +359,22 @@ pub(crate) fn render_add_project_menu(
         (
             "addproj_open",
             AppIcon::FolderOpen,
-            "Open project",
-            "Choose a folder on this computer",
+            crate::i18n::translate("workspace.render_picker.open-project", "Open project"),
+            crate::i18n::translate("workspace.render_picker.open-project-hint", "Choose a folder on this computer"),
             WorkspaceAction::OpenFolder,
         ),
         (
             "addproj_create",
             AppIcon::Plus,
-            "Create new project",
-            "Blank folder, initialized as a Git repository",
+            crate::i18n::translate("workspace.render_picker.create-new-project", "Create new project"),
+            crate::i18n::translate("workspace.render_picker.create-new-project-hint", "Blank folder, initialized as a Git repository"),
             WorkspaceAction::OpenCreateProject,
         ),
         (
             "addproj_clone",
             AppIcon::GitBranch,
-            "Clone repository",
-            "HTTPS or Git SSH repository URL",
+            crate::i18n::translate("workspace.add_project.clone-repository", &crate::i18n::translate("workspace.overlays_sharing.clone-repository", "Clone repository")).to_string(),
+            crate::i18n::translate("workspace.render_picker.clone-repository-hint", "HTTPS or Git SSH repository URL"),
             WorkspaceAction::ShowAddProjectCloneForm,
         ),
     ];
@@ -375,8 +389,8 @@ pub(crate) fn render_add_project_menu(
                 ui_font,
                 picker_mouse(mouse_states, key.to_string()),
                 MenuMark::Icon(icon),
-                title,
-                Some(detail),
+                &title,
+                Some(&detail),
                 None,
                 workspace_view_id,
                 action,
@@ -384,15 +398,15 @@ pub(crate) fn render_add_project_menu(
             )
         })
         .collect();
-    popover_card(theme, ui_font, vec![("ADD A PROJECT", rows)], 264.0)
+    popover_card(theme, ui_font, vec![(crate::i18n::intern_label(crate::i18n::translate("workspace.render_picker.section-add-project", "ADD A PROJECT")), rows)], 264.0)
 }
 
 /// One row of the header's new-tab menu.
 type NewTabRow = (
     &'static str,
     MenuMark,
-    &'static str,
-    &'static str,
+    String,
+    String,
     WorkspaceAction,
 );
 
@@ -403,8 +417,8 @@ fn terminal_rows() -> Vec<NewTabRow> {
     let terminal = (
         "newtab_terminal",
         MenuMark::Icon(AppIcon::Terminal),
-        "Terminal",
-        "A shell in this workspace",
+        crate::i18n::translate("workspace.render_picker.terminal", "Terminal"),
+        crate::i18n::translate("workspace.render_picker.shell-hint", "A shell in this workspace").to_string(),
         WorkspaceAction::NewWorkspaceTab,
     );
     if !cfg!(windows) {
@@ -422,8 +436,8 @@ fn terminal_rows() -> Vec<NewTabRow> {
         rows.push((
             "newtab_git_bash",
             MenuMark::Icon(AppIcon::Terminal),
-            "Git Bash",
-            "A Git Bash shell in this workspace",
+            "Git Bash".to_string(),
+            crate::i18n::translate_fmt("workspace.render_picker.shell-in-workspace", "A {shell} shell in this workspace", &[("shell", "Git Bash")]),
             WorkspaceAction::NewShellWorkspaceTab { shell },
         ));
     }
@@ -433,8 +447,8 @@ fn terminal_rows() -> Vec<NewTabRow> {
         rows.push((
             "newtab_powershell",
             MenuMark::Icon(AppIcon::Terminal),
-            "PowerShell",
-            "A PowerShell shell in this workspace",
+            "PowerShell".to_string(),
+            crate::i18n::translate_fmt("workspace.render_picker.shell-in-workspace", "A {shell} shell in this workspace", &[("shell", "PowerShell")]),
             WorkspaceAction::NewShellWorkspaceTab { shell },
         ));
     }
@@ -460,38 +474,47 @@ pub(crate) fn render_header_new_tab_menu(
         (
             "newtab_browser",
             MenuMark::Icon(AppIcon::Globe),
-            "Browser",
-            "Opens in the right sidebar",
+            crate::i18n::translate("workspace.render_picker.browser", "Browser"),
+            crate::i18n::translate("workspace.render_picker.opens-in-right-sidebar", "Opens in the right sidebar"),
             WorkspaceAction::NewBrowserWorkspaceTab,
         ),
         (
             "newtab_dragent_cli",
             MenuMark::Image("icons/dragent-mark.png"),
-            "Dragent CLI",
-            "Script workspaces, agents and automations",
+            crate::i18n::translate("workspace.render_picker.dragent-cli", "Dragent CLI"),
+            crate::i18n::translate("workspace.render_picker.dragent-cli-hint", "Script workspaces, agents and automations").to_string(),
             WorkspaceAction::NewDragentCliTab,
         ),
         (
             "newtab_past_sessions",
             MenuMark::Icon(AppIcon::Asset("icons/history.svg")),
-            "Past sessions",
-            "Continue an earlier agent conversation",
+            crate::i18n::translate("workspace.render_picker.past-sessions-row", "Past sessions"),
+            crate::i18n::translate("workspace.render_picker.past-sessions-hint", "Continue an earlier agent conversation").to_string(),
             WorkspaceAction::OpenPastSessions,
         ),
         (
             "newtab_team",
             MenuMark::Icon(AppIcon::Layers),
-            "Agent coordination",
-            "A lead agent plans it; workers build it in parallel",
+            crate::i18n::translate("workspace.render_picker.agent-coordination-row", "Agent coordination").to_string(),
+            crate::i18n::translate("workspace.render_picker.agent-coordination-hint", "A lead agent plans it; workers build it in parallel").to_string(),
             WorkspaceAction::OpenTeamPrompt,
         ),
     ]);
+    if crate::chat::tab::enabled() {
+        rows.push((
+            "newtab_agent_chat",
+            MenuMark::Icon(AppIcon::MessageSquare),
+            crate::i18n::translate("workspace.render_picker.agent-chat-lower", "Agent chat"),
+            crate::i18n::translate("workspace.render_picker.agent-chat-hint", "Talk with Claude Code or Codex here"),
+            WorkspaceAction::AgentChat(super::chat_tabs::ChatTabAction::New),
+        ));
+    }
     if work_items {
         rows.push((
             "newtab_work_item",
             MenuMark::Icon(AppIcon::TaskList),
-            "Work item",
-            "The earlier Shape → Coordinate → Review workflow",
+            crate::i18n::translate("workspace.render_picker.work-item", "Work item"),
+            crate::i18n::translate("workspace.render_picker.work-item-hint", "The earlier Shape → Coordinate → Review workflow").to_string(),
             WorkspaceAction::NewWorkItemTab,
         ));
     }
@@ -501,8 +524,8 @@ pub(crate) fn render_header_new_tab_menu(
             ui_font,
             picker_mouse(mouse_states, key.to_string()),
             mark,
-            title,
-            Some(detail),
+            &title,
+            Some(&detail),
             None,
             workspace_view_id,
             action,
@@ -513,7 +536,7 @@ pub(crate) fn render_header_new_tab_menu(
         rows.into_iter().partition(|(key, ..)| {
             matches!(
                 *key,
-                "newtab_past_sessions" | "newtab_team" | "newtab_work_item"
+                "newtab_past_sessions" | "newtab_team" | "newtab_work_item" | "newtab_agent_chat"
             )
         });
     popover_card(

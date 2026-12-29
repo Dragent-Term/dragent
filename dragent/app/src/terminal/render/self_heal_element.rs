@@ -120,18 +120,30 @@ pub fn build_fix_card(
 }
 
 fn fix_card_header(accent: ColorU, theme: Theme, mono: FamilyId) -> Box<dyn Element> {
-    let dot = Container::new(
-        ConstrainedBox::new(Empty::new().finish())
-            .with_width(6.0)
-            .with_height(6.0)
-            .finish(),
-    )
-    .with_background_color(accent)
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
-    .finish();
+    // The agent that looked into it, by name and icon.
+    #[cfg(not(target_family = "wasm"))]
+    let agent = crate::agent::terminal_helper::agent();
+    #[cfg(target_family = "wasm")]
+    let agent: Option<crate::workspace::PromptAgent> = None;
+    let dot = match agent {
+        Some(agent) => crate::workspace::prompt_agent_image(agent, &theme, 14.0, 1.0),
+        None => Container::new(
+            ConstrainedBox::new(Empty::new().finish())
+                .with_width(6.0)
+                .with_height(6.0)
+                .finish(),
+        )
+        .with_background_color(accent)
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
+        .finish(),
+    };
+    let label = match agent {
+        Some(agent) => crate::i18n::translate_fmt("terminal.helper.found", "What {agent} found", &[("agent", agent.label())]),
+        None => crate::i18n::translate(crate::terminal::ids::SELF_HEAL_HEADER, "Fix · Dragent"),
+    };
 
     let label_el = Text::new(
-        "Fix · Dragent".to_string(),
+        label,
         crate::fonts::ui_role(mono),
         crate::theme::type_scale::body(),
     )
@@ -171,19 +183,33 @@ fn fix_button(
     mono: FamilyId,
 ) -> Box<dyn Element> {
     let base_bg = if is_primary {
-        theme.accent
+        theme.solid_button_background()
     } else {
         theme.surface_3()
     };
     let text_color = if is_primary {
-        theme.accent_text()
+        theme.solid_button_text()
     } else {
         theme.main_text()
     };
 
     let btn_inner = Container::new(
         Text::new(
-            label.to_string(),
+            match label {
+                "Rerun command" => {
+                    crate::i18n::translate(crate::terminal::ids::SELF_HEAL_RERUN, "Rerun command")
+                }
+                "Open in Agent" => {
+                    crate::i18n::translate(crate::terminal::ids::SELF_HEAL_OPEN_AGENT, "Open in Agent")
+                }
+                "Dismiss" => {
+                    crate::i18n::translate(crate::terminal::ids::SELF_HEAL_DISMISS, "Dismiss")
+                }
+                "Fix with agent" => {
+                    crate::i18n::translate(crate::terminal::ids::SELF_HEAL_FIX_AGENT, "Fix with agent")
+                }
+                _ => label.to_string(),
+            },
             crate::fonts::ui_role(mono),
             crate::theme::type_scale::small(),
         )
@@ -200,7 +226,7 @@ fn fix_button(
     .with_padding_bottom(4.0)
     .with_background_color(base_bg)
     .with_border(Border::all(1.0).with_border_color(theme.outline()))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
+    .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
     .finish();
 
     // The button LABEL reflects the diagnosis (rerun a command vs edit code),
@@ -297,7 +323,7 @@ pub fn build_fix_available_card(
     .finish();
 
     let label = Text::new(
-        "Fix available".to_string(),
+        crate::i18n::translate(crate::terminal::ids::SELF_HEAL_AVAILABLE, "Fix available"),
         crate::fonts::ui_role(mono),
         crate::theme::type_scale::body(),
     )
@@ -307,7 +333,7 @@ pub fn build_fix_available_card(
     let view_btn: Box<dyn Element> = {
         let btn_inner = Container::new(
             Text::new(
-                "View fix".to_string(),
+                crate::i18n::translate(crate::terminal::ids::SELF_HEAL_VIEW, "View fix").to_string(),
                 crate::fonts::ui_role(mono),
                 crate::theme::type_scale::small(),
             )

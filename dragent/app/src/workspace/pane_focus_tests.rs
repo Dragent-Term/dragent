@@ -237,6 +237,47 @@ fn isolated_workspace_command_pane_focus() {
                 .read(&app, |view, _| view.current_running_command.clone()),
             Some("printf pane-command".into())
         );
+
+        // A terminal's picture covers the whole window as soon as it opens,
+        // and Escape closes it. Nothing here asks the window to redraw.
+        let dark = warpui::elements::Fill::Solid(crate::theme::Theme::dark().scrim(224));
+        let covered = || {
+            let presenter = presenter.borrow();
+            let layers = presenter.scene().unwrap().layers();
+            let covers = |size: Vector2F| size.x() > 700.0 && size.y() > 500.0;
+            let mut rects = layers.flat_map(|layer| &layer.rects);
+            let found = rects.any(|rect| rect.background == dark && covers(rect.bounds.size()));
+            drop(rects);
+            found
+        };
+        assert!(!covered());
+        panes[1].1.update(&mut app, |terminal, ctx| {
+            use crate::agent::attachments::{LoadedAttachment, MessageAttachment};
+            terminal.pending_attachments.push(LoadedAttachment::Image(MessageAttachment {
+                name: "shot.png".into(),
+                media_type: "image/png".into(),
+                data_b64: String::new(),
+                source_path: Some(root.join("shot.png")),
+            }));
+            terminal.open_pictures(0, ctx);
+        });
+        assert!(covered(), "the picture must cover the window at once");
+        app.update(|ctx| {
+            let escape = warpui_core::Event::KeyDown {
+                keystroke: warpui_core::keymap::Keystroke::parse("escape").unwrap(),
+                chars: String::new(),
+                details: Default::default(),
+                is_composing: false,
+            };
+            presenter.borrow_mut().dispatch_event(escape, ctx);
+        });
+        for _ in 0..100 {
+            if !covered() {
+                break;
+            }
+            warpui::r#async::Timer::after(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(!covered(), "Escape must close the picture");
     });
 }
 
@@ -250,7 +291,7 @@ fn switching_back_from_an_opened_worker_settles_without_a_feedback_loop() {
 
 /// Run one ignored test in a child process with a private DRAGENT_HOME,
 /// failing (instead of hanging) if it never finishes.
-fn run_isolated(test: &str, what: &str) {
+pub(super) fn run_isolated(test: &str, what: &str) {
     let sandbox = tempfile::tempdir().unwrap();
     let output = sandbox.path().join("test.log");
     let stdout = std::fs::File::create(&output).unwrap();
@@ -596,6 +637,18 @@ fn isolated_select_tab_leaves_full_window_screen() {
             view.park_new_surface(worker_root.clone(), "worker".into(), worker_tab);
             (lead_id, worker_id)
         });
+        // Made for a team this window hasn't heard of yet: no row, from the start.
+        workspace.update(&mut app, |view, ctx| {
+            crate::teams::workers::note_folder(&worker_root, "team-1");
+            assert!(view.coordination_groups.is_empty());
+            view.sync_left_panel(ctx);
+            let without = view.left_panel_view.read(ctx, |panel, _| {
+                assert_eq!(panel.tabs.len(), 2);
+                panel.without_rows.clone()
+            });
+            assert_eq!(without, std::collections::HashSet::from([worker_id]));
+        });
+
         workspace.update(&mut app, |view, ctx| view.open_teams(None, ctx));
         assert!(workspace.read(&app, |view, _| view.full_window_screen()));
 
@@ -628,5 +681,204 @@ fn isolated_select_tab_leaves_full_window_screen() {
             );
             assert_eq!(view.active_tab_id, lead_id);
         });
+
+        // The lead's Board is the Agent Coordination page, a worker opened
+        // from it leads back there, and one opened from the lead to the lead.
+        use super::action::WorkspaceAction;
+        use super::team_place::TeamPlaceAction;
+        workspace.update(&mut app, |view, ctx| {
+            let pane = |id: usize| {
+                let mut all = view.tabs.iter().chain(view.parked_workspace_tabs.iter().flat_map(|s| s.panes.iter()));
+                all.find(|tab| tab.id == id).unwrap().pane.pane_uuid(ctx).to_string()
+            };
+            let (lead, worker) = (pane(lead_id), pane(worker_id));
+            view.coordination_groups = serde_json::from_value(serde_json::json!([{
+                "id": "team-1", "title": "Invites", "status": "running", "needs_you": 0, "lead_pane": lead,
+                "tasks": [{"id": "t1", "title": "API", "status": "running", "review": false,
+                    "workspace": null, "worker_pane": worker, "agent": "codex"}],
+            }]))
+            .unwrap();
+            let go = |view: &mut WorkspaceView, action, ctx: &mut warpui::ViewContext<WorkspaceView>| {
+                view.handle_action(&WorkspaceAction::TeamPlace(action), ctx)
+            };
+            let at = |view: &WorkspaceView| (view.active_tab_id, view.teams_open);
+            let team = || "team-1".to_string();
+            go(view, TeamPlaceAction::Board(team()), ctx);
+            assert_eq!(at(view), (lead_id, true));
+            assert!(view.worker_in_front(ctx).is_none());
+
+            view.open_worker(&worker, None, Some(team()), ctx);
+            assert_eq!(at(view), (worker_id, false));
+            assert_eq!(view.worker_in_front(ctx).unwrap().1.title, "API");
+            assert!(view.only_workers_here(ctx));
+            go(view, TeamPlaceAction::Back, ctx);
+            assert_eq!(at(view), (lead_id, true));
+            assert!(!view.only_workers_here(ctx));
+
+            // The lead's own tab shows the lead again.
+            view.handle_action(&WorkspaceAction::SelectTab { tab_id: lead_id }, ctx);
+            assert_eq!(at(view), (lead_id, false));
+            view.open_worker(&worker, None, None, ctx);
+            go(view, TeamPlaceAction::Back, ctx);
+            assert_eq!(at(view), (lead_id, false));
+
+            // Gone elsewhere meanwhile, the board isn't there on the way back.
+            go(view, TeamPlaceAction::Board(team()), ctx);
+            view.handle_action(&WorkspaceAction::SelectTab { tab_id: worker_id }, ctx);
+            go(view, TeamPlaceAction::Lead(team()), ctx);
+            assert_eq!(at(view), (lead_id, false));
+
+            // Led by the agent in a terminal: its lead is that terminal, also
+            // once the agent there began another conversation.
+            let (chat, later) = (uuid::Uuid::from_u128(41), uuid::Uuid::from_u128(42));
+            view.coordination_groups[0].lead_pane = Some(chat.to_string());
+            assert_eq!(view.tab_with_pane(&chat.to_string(), ctx), None);
+            let mut all = view.tabs.iter().chain(view.parked_workspace_tabs.iter().flat_map(|s| s.panes.iter()));
+            let super::pane::WorkspacePane::Terminal(terminal) = &all.find(|tab| tab.id == lead_id).unwrap().pane else {
+                panic!("the lead has a terminal")
+            };
+            let terminal = terminal.clone();
+            terminal.update(ctx, |terminal, _| {
+                use crate::terminal::suggestion::{Stage, Suggestion};
+                let mut card = Suggestion::new(None, Stage::Ready);
+                card.work.at = Some((chat, chat));
+                terminal.suggestion = Some(card);
+            });
+            view.open_worker(&worker, None, None, ctx);
+            go(view, TeamPlaceAction::Back, ctx);
+            assert_eq!(at(view), (lead_id, false));
+            terminal.update(ctx, |terminal, _| {
+                let card = terminal.suggestion.as_mut().unwrap();
+                card.work.at = Some((later, later));
+                card.crews = vec![crate::chat::workers::Crew {
+                    team: team(),
+                    running: true,
+                    done: 0,
+                    total: 1,
+                    messages: 0,
+                    workers: Vec::new(),
+                    asks: Vec::new(),
+                    over: None,
+                }];
+            });
+            // The page's "Open lead", from another tab of the window.
+            view.handle_action(&WorkspaceAction::SelectTab { tab_id: worker_id }, ctx);
+            view.open_teams(Some(team()), ctx);
+            view.open_team_pane(&chat.to_string(), Some(root.clone()), ctx);
+            assert_eq!(at(view), (lead_id, false));
+
+            // Nobody leads here: the page with every coordination.
+            view.coordination_groups[0].lead_pane = None;
+            go(view, TeamPlaceAction::Board(team()), ctx);
+            assert!(view.full_window_screen());
+        });
+    });
+}
+
+#[test]
+fn a_browser_moved_from_the_main_panes_switches_sidebar_tabs() {
+    run_isolated(
+        "workspace::pane_focus_tests::isolated_moved_browser_switches_sidebar_tabs",
+        "switching from a moved browser did not settle",
+    );
+}
+
+/// Two browsers saved as main tabs by an older build move into the right
+/// sidebar at launch. Their tab strip must work from either of them.
+#[test]
+#[ignore = "launched by a_browser_moved_from_the_main_panes_switches_sidebar_tabs in a private DRAGENT_HOME"]
+fn isolated_moved_browser_switches_sidebar_tabs() {
+    App::test(dragent_assets::DragentAssets, |mut app| async move {
+        let root = dragent_paths::home().join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        app.update(|ctx| {
+            ctx.add_singleton_model(crate::auth::AuthManager::preview);
+            ctx.add_singleton_model(crate::settings::AccountStore::new);
+            ctx.add_singleton_model(crate::settings::OrgStore::new);
+            ctx.add_singleton_model(crate::organisation_context::OrganisationContext::preview);
+            ctx.add_singleton_model(crate::settings::machines_store::MachinesStore::preview);
+            ctx.add_singleton_model(crate::automations::AutomationRuntime::preview);
+            ctx.add_singleton_model(crate::cli::inbox::CliInbox::preview);
+            ctx.add_singleton_model(|_| SessionManager {
+                session: None,
+                forwards: Vec::new(),
+                forward_error: None,
+                forward_busy: false,
+                #[cfg(not(target_family = "wasm"))]
+                _forward_tunnel: None,
+                idle_epoch: 0,
+                share_busy: None,
+                viewer_theme_id: None,
+            });
+        });
+        let browser_tab = |id: usize| {
+            let uuid = uuid::Uuid::new_v4();
+            dragent_persistence::SerializedTab {
+                id,
+                title: "Browser".into(),
+                custom_label: None,
+                color: None,
+                root_layout: dragent_persistence::SerializedPaneLayout::Single {
+                    cwd: root.clone(),
+                    uuid,
+                    shell_title: None,
+                    is_active: false,
+                    clear_gap_height_px: 0.0,
+                    clear_gap_before_block_id: None,
+                    clear_gap_after_all: false,
+                    agent_id: None,
+                    browser_url: Some("about:blank".into()),
+                },
+                hidden_from_sidebar: false,
+                owner_pane_uuid: Some(uuid),
+            }
+        };
+        let fixture = dragent_persistence::PersistedSession {
+            session: dragent_persistence::SerializedSession {
+                tabs: vec![browser_tab(1), browser_tab(2)],
+                active_tab_id: 1,
+                active_pane_uuid: None,
+                chrome: Default::default(),
+                layouts: Default::default(),
+                document: dragent_persistence::SerializedDocumentSession {
+                    root: root.clone(),
+                    ..Default::default()
+                },
+            },
+            blocks: Default::default(),
+            agent_blocks: Default::default(),
+            working_copies: Vec::new(),
+            workspace_work_items: Vec::new(),
+            workspace_events: Vec::new(),
+            canonical_workspace_events: Vec::new(),
+        };
+        let (_window, workspace) = app.add_window(WindowStyle::NotStealFocus, |ctx| {
+            WorkspaceView::build_prepared(
+                ctx,
+                true,
+                (Some(fixture), dragent_persistence::WriterHandles::noop()),
+            )
+        });
+        let ids = workspace.update(&mut app, |view, _| {
+            view.persists_session_snapshot = false;
+            view.project_start_visible = false;
+            view.dock_browsers
+                .iter()
+                .map(|tab| tab.id)
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(ids.len(), 2, "both browsers move to the sidebar");
+        for (from, to) in [(ids[0], ids[1]), (ids[1], ids[0])] {
+            let browser = workspace.update(&mut app, |view, ctx| {
+                view.show_dock_browser(from, false, ctx);
+                view.dock_browser(from).unwrap()
+            });
+            browser.update(&mut app, |browser, ctx| {
+                browser.handle_action(&crate::browser::BrowserAction::DockSelect(to), ctx);
+            });
+            let shown =
+                workspace.read(&app, |view, _| view.active_dock_browser().map(|(id, _)| id));
+            assert_eq!(shown, Some(to));
+        }
     });
 }

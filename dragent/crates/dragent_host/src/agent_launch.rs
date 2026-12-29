@@ -579,7 +579,8 @@ pub fn run_if_requested() -> Option<i32> {
     }
     if mode == agent_user_hooks::ANCESTRY_HOOK_ARG {
         // Runs for every agent that has the user-level hook, inside Dragent
-        // or not: never fail or print, the agent may surface hook errors.
+        // or not: never fail, the agent may surface hook errors. Prints only
+        // what an agent Dragent started reads (`agent_told`).
         let _ = ancestry_hook();
         return Some(0);
     }

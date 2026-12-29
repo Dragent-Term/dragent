@@ -145,7 +145,7 @@ impl TerminalView {
             0,
             (
                 crate::settings::AUTO_MODEL_ID.to_string(),
-                "Auto".to_string(),
+                crate::i18n::translate_static("terminal.panels.auto-model", "Auto").to_string(),
             ),
         );
         let settings = crate::settings::AppSettings::global();
@@ -269,7 +269,7 @@ impl TerminalView {
         // direction) would run off the bottom of the window.
         let trigger = if trigger_hovered && !open {
             let tooltip = Tooltip::new(
-                "Session history".to_string(),
+                crate::i18n::translate("terminal.panels.session-history", "Session history"),
                 self.branch_diff_tooltip_styles(),
             )
             .build()
@@ -300,7 +300,10 @@ impl TerminalView {
             list = list.with_child(
                 Container::new(Box::new(
                     Text::new(
-                        "No past conversations yet".to_string(),
+                        crate::i18n::translate(
+                            crate::terminal::ids::PANEL_NO_HISTORY,
+                            "No past conversations yet",
+                        ).to_string(),
                         crate::fonts::ui_role(mono),
                         crate::theme::type_scale::small(),
                     )
@@ -442,7 +445,7 @@ impl TerminalView {
             .read(app, |e, _| e.get_text().to_string());
         let host_empty = host_text.is_empty();
         let label = if host_empty {
-            "View only — request edit to type".to_string()
+            crate::i18n::translate("terminal.panels.view-only", "View only — request edit to type")
         } else {
             host_text
         };
@@ -482,7 +485,7 @@ impl TerminalView {
         self.with_chip_tooltip(
             field,
             hovered,
-            "You're viewing this session — use \u{201C}Request edit\u{201D} to type.",
+            crate::i18n::translate_static("terminal.panels.viewing-session", "You're viewing this session — use \u{201C}Request edit\u{201D} to type."),
         )
     }
 
@@ -517,9 +520,9 @@ impl TerminalView {
                         },
                         theme.ansi_blue(),
                         if pulling {
-                            "Pulling from origin…".to_string()
+                            crate::i18n::translate("terminal.panels.pulling", "Pulling from origin…")
                         } else {
-                            format!("{} commit(s) to pull — click to pull from origin", g.behind)
+                            crate::i18n::translate_fmt("terminal.panels.commits-to-pull", "{n} commit(s) to pull — click to pull from origin", &[("n", &g.behind.to_string())])
                         }
                         .as_str(),
                         pulling,
@@ -545,7 +548,7 @@ impl TerminalView {
         // when the panes sit side by side. A rule on top parts it from the
         // output above.
         let chips_header = input_bar::input_band(
-            chips,
+            self.with_ask_button(chips, app),
             input_bar::INPUT_HEADER_HEIGHT,
             theme.pane_surface(),
             Some(theme.outline()),
@@ -564,13 +567,13 @@ impl TerminalView {
             // socket still in flight — NOT recording yet). Recording: red.
             let (icon_color, border_color) = match self.voice_ui {
                 crate::voice::VoiceUiState::Idle => (theme.sub_text(), None),
-                crate::voice::VoiceUiState::Connecting => (theme.accent, Some(theme.accent)),
+                crate::voice::VoiceUiState::Connecting | crate::voice::VoiceUiState::Finishing => (theme.accent, Some(theme.accent)),
                 crate::voice::VoiceUiState::Recording => (theme.ui_red(), Some(theme.ui_red())),
             };
             // While connecting the mic glyph is REPLACED by a spinner —
             // a recoloured mic still reads as "recording now", which is
             // exactly the wrong thing to say before any audio flows.
-            let glyph = if self.voice_ui == crate::voice::VoiceUiState::Connecting {
+            let glyph = if self.voice_ui.waits() {
                 crate::icons::render_spinner(
                     self.voice_spin,
                     icon_color,
@@ -594,7 +597,7 @@ impl TerminalView {
             if let Some(bc) = border_color {
                 mic = mic.with_border(Border::all(1.0).with_border_color(bc));
             }
-            let mic_btn = EventHandler::new(mic.finish())
+            let mic_btn = EventHandler::new(crate::voice::mic(mic.finish()))
                 .on_left_mouse_down(|event_ctx, _app, _pos| {
                     event_ctx.dispatch_typed_action(TerminalAction::ToggleVoiceInput);
                     DispatchEventResult::StopPropagation
@@ -866,9 +869,13 @@ impl TerminalView {
                 },
                 TerminalAction::OpenFilePicker,
             ));
-            controls = controls.with_child(self.render_mode_selector(app, &theme, mono));
-            controls = controls.with_child(self.render_model_selector(app, &theme, mono));
-            controls = controls.with_child(self.render_history_panel(app, &theme, mono));
+            // The person's own agent is chosen in Settings, not here.
+            if self.helper_answers() {
+            } else {
+                controls = controls.with_child(self.render_mode_selector(app, &theme, mono));
+                controls = controls.with_child(self.render_model_selector(app, &theme, mono));
+                controls = controls.with_child(self.render_history_panel(app, &theme, mono));
+            }
             if let Some(meter) = self.render_context_meter(app, &theme, mono) {
                 controls = controls.with_child(meter);
             }
@@ -954,6 +961,7 @@ impl TerminalView {
                 None,
             )
         };
+        let composer = crate::voice::place(self.pane_view_id, composer);
         let editor_container = EventHandler::new(composer)
             .on_middle_mouse_down(|event_ctx, _app, _pos| {
                 event_ctx.dispatch_typed_action(TerminalAction::Paste);
@@ -967,7 +975,8 @@ impl TerminalView {
             inner_col = inner_col.with_child(chips_header);
         }
 
-        if !self.attached_blocks.is_empty() {
+        // An open box to the agent shows them itself.
+        if !self.attached_blocks.is_empty() && !self.agent_box_is_open() {
             let mut attached_row = warpui::elements::Wrap::row()
                 .with_main_axis_size(warpui::elements::MainAxisSize::Max)
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -989,7 +998,7 @@ impl TerminalView {
                     ))
                     .with_child(Box::new(
                         Text::new(
-                            format!("Block #{}", block_id),
+                            crate::i18n::translate_fmt("terminal.panels.block-number", "Block #{id}", &[("id", &block_id.to_string())]),
                             crate::fonts::ui_role(mono),
                             crate::theme::type_scale::small(),
                         )
@@ -1185,20 +1194,53 @@ impl TerminalView {
 pub(crate) fn effort_words(level: Option<&str>) -> (String, &'static str) {
     match level {
         None => (
-            "Agent default".into(),
-            "Uses the agent's own setting until you pick a level.",
+            crate::i18n::translate("terminal.panels.effort.agent-default", "Agent default"),
+            crate::i18n::translate_static(
+                "terminal.panels.effort.agent-default-about",
+                "Uses the agent's own setting until you pick a level.",
+            ),
         ),
-        Some("minimal") => ("Minimal".into(), "Answers straight away, barely thinking."),
-        Some("low") => ("Light".into(), "Quick answers for simple, clear tasks."),
-        Some("medium") => ("Balanced".into(), "Good for most tasks."),
+        Some("minimal") => (
+            crate::i18n::translate("terminal.panels.effort.minimal", "Minimal"),
+            crate::i18n::translate_static(
+                "terminal.panels.effort.minimal-about",
+                "Answers straight away, barely thinking.",
+            ),
+        ),
+        Some("low") => (
+            crate::i18n::translate("terminal.panels.effort.low", "Light"),
+            crate::i18n::translate_static(
+                "terminal.panels.effort.low-about",
+                "Quick answers for simple, clear tasks.",
+            ),
+        ),
+        Some("medium") => (
+            crate::i18n::translate("terminal.panels.effort.medium", "Balanced"),
+            crate::i18n::translate_static(
+                "terminal.panels.effort.medium-about",
+                "Good for most tasks.",
+            ),
+        ),
         Some("high") => (
-            "Thorough".into(),
-            "Thinks harder and checks its work. Slower.",
+            crate::i18n::translate("terminal.panels.effort.high", "Thorough"),
+            crate::i18n::translate_static(
+                "terminal.panels.effort.high-about",
+                "Thinks harder and checks its work. Slower.",
+            ),
         ),
-        Some("xhigh") => ("Deep".into(), "Careful reasoning for tricky problems."),
+        Some("xhigh") => (
+            crate::i18n::translate("terminal.panels.effort.xhigh", "Deep"),
+            crate::i18n::translate_static(
+                "terminal.panels.effort.xhigh-about",
+                "Careful reasoning for tricky problems.",
+            ),
+        ),
         Some("max") => (
-            "Maximum".into(),
-            "The hardest problems. Slowest, uses the most.",
+            crate::i18n::translate("terminal.panels.effort.max", "Maximum"),
+            crate::i18n::translate_static(
+                "terminal.panels.effort.max-about",
+                "The hardest problems. Slowest, uses the most.",
+            ),
         ),
         Some(other) => {
             let mut chars = other.chars();

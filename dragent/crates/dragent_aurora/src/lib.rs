@@ -1,27 +1,22 @@
-//! The night sky behind the start screens: aurora curtains waving over a
-//! star field, drawn as a field of small round dots.
+//! What moves behind the start screens and the set-up screens.
 //!
-//! The picture is made procedurally, nothing is loaded. The screen is cut
-//! into [`CELL`]-point cells; every cell gets a brightness from the scene
-//! (the curtains, then the stars) and an 8×8 ordered dither turns that
-//! brightness into "dot here or not", so soft light reads as a denser or
-//! thinner sprinkle of dots, the way a halftone print does.
+//! Here: the night sky, small round stars and a word written among them. In
+//! [`marks`]: the field of terminal prompt marks that rolls like hills along
+//! the foot of the screen. In [`fold`]: Dragent's mark, drawn large as many
+//! threads that turn together.
 //!
-//! The result is one RGBA buffer at one pixel per point, holding one lit
-//! pixel per cell. Drawn at the screen's size (and smoothly scaled up on a
+//! Everything is made procedurally, nothing is loaded. The sky is one RGBA
+//! buffer at one pixel per point, cut into [`CELL`]-point cells with one lit
+//! pixel each. Drawn at the screen's size (and smoothly scaled up on a
 //! high-density display), each lit pixel becomes a small soft round dot.
 //! The rest of the cell keeps the dot's colour at zero alpha, so the
 //! scaling never pulls in a dark fringe.
-//!
-//! Cost: a few sines per column, a handful of multiply-adds per cell, one
-//! integer hash per cell for the stars. The buffer covers the
-//! whole screen ([`FIELD_DEPTH`]); quiet zones keep the content readable.
+
+pub mod fold;
+pub mod marks;
 
 /// Size of a dot's cell, in points.
 pub const CELL: u32 = 2;
-/// How far down the screen the sky reaches (fraction of the height): all of
-/// it. The content keeps its calm through the quiet zones behind it.
-pub const FIELD_DEPTH: f32 = 1.0;
 
 /// Colours, as straight RGB.
 pub type Rgb = [u8; 3];
@@ -29,18 +24,14 @@ pub type Rgb = [u8; 3];
 /// What the theme gives the sky.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
-    /// The three curtains' colours, brightest curtain first.
-    pub curtains: [Rgb; 3],
+    /// The written word's colours: it sweeps from the first to the second.
+    pub word: [Rgb; 2],
     pub stars: Rgb,
-    /// A full-strength curtain dot's alpha.
-    pub curtain_alpha: f32,
     /// The brightest star's alpha.
     pub star_alpha: f32,
-    /// A soft glow under the dots where the curtains are bright: the
-    /// whole cell at this alpha at full brightness.
+    /// A soft glow under the written word: the whole cell at this alpha.
     pub haze_alpha: f32,
-    /// Light themes: ink on paper. Fewer, softer dots, and no stars low in
-    /// the sky.
+    /// Light themes: ink on paper, without the brightest stars' crosses.
     pub light: bool,
 }
 
@@ -69,7 +60,7 @@ pub struct Frame<'a> {
     /// Seconds since the sky started moving.
     pub time: f32,
     pub zones: &'a [Zone],
-    /// A word written in the sky near the top, in the aurora's dots
+    /// A word written in the sky near the top, in small dots
     /// (letters outside [`glyph`]'s set are left as gaps).
     pub banner: Option<&'a str>,
 }
@@ -81,69 +72,6 @@ pub struct Raster {
     pub height: u32,
     pub pixels: Vec<u8>,
 }
-
-/// One curtain. Heights are fractions of the screen's height, `x` positions
-/// fractions of its width.
-struct Curtain {
-    /// Where the bright lower hem rests.
-    hem: f32,
-    /// The hem's waves: amplitude, waves across the screen, period in
-    /// seconds, phase.
-    waves: [(f32, f32, f32, f32); 3],
-    /// How tall the rays reach above the hem.
-    reach: f32,
-    /// Where along the screen the curtain shows (it fades in and out over
-    /// [`CURTAIN_EDGE`]).
-    span: (f32, f32),
-    strength: f32,
-    /// Shifts the rays' pattern so curtains don't share one.
-    seed: f32,
-    /// Which of the palette's curtain colours it takes.
-    color: usize,
-    /// A ridge rising from the bottom: its light hangs down from the wavy
-    /// hem toward the screen's foot, like a range of mountains, instead of
-    /// reaching up from it.
-    ridge: bool,
-}
-
-const CURTAIN_EDGE: f32 = 0.22;
-
-const CURTAINS: [Curtain; 2] = [
-    // The upper sky keeps only its stars: no curtains hang from the top,
-    // so the field of small dots reads on its own above the ridges.
-    // The water mirrored at the foot of the screen: a ridge in the
-    // accent rising from the right...
-    Curtain {
-        hem: 0.66,
-        waves: [
-            (0.07, 0.9, 53.0, 3.1),
-            (0.035, 2.1, 31.0, 5.2),
-            (0.014, 4.9, 19.0, 0.4),
-        ],
-        reach: 0.4,
-        span: (0.22, 1.15),
-        strength: 0.95,
-        seed: 311.0,
-        color: 0,
-        ridge: true,
-    },
-    // ...and a lower one in the mixed colour from the left, so the two
-    // overlap like near and far mountains.
-    Curtain {
-        hem: 0.8,
-        waves: [
-            (0.05, 1.4, 61.0, 0.9),
-            (0.025, 3.2, 41.0, 2.8),
-            (0.01, 6.7, 25.0, 4.6),
-        ],
-        reach: 0.3,
-        span: (-0.15, 0.7),
-        strength: 0.8,
-        seed: 523.0,
-        color: 2,
-        ridge: true,
-    },
-];
 
 /// The banner's dot-matrix letters: 5 columns by 9 rows (capitals use rows
 /// 0-6, lowercase rows 2-6, descenders reach row 8), `#` lit.
@@ -205,8 +133,8 @@ impl Banner {
     }
 
     /// How brightly the banner lights the point (x, y): 0 off the letters.
-    /// Each letter pixel is a round blob; the word sways gently like the
-    /// curtains, and a soft shimmer sweeps across it.
+    /// Each letter pixel is a round blob; the word sways gently,
+    /// and a soft shimmer sweeps across it.
     #[cfg(test)]
     fn light(&self, x: f32, y: f32, t: f32) -> f32 {
         self.light_with(x, y, Self::sway(x, t), || Self::shimmer(x, t))
@@ -251,8 +179,8 @@ impl Banner {
         0.85 + 0.15 * shimmer()
     }
 
-    /// How much of the sky shows behind the word at (x, y): the curtains
-    /// and stars fall quiet in a soft patch around it so the letters read.
+    /// How much of the sky shows behind the word at (x, y): the
+    /// stars fall quiet in a soft patch around it so the letters read.
     fn hush(&self, x: f32, y: f32) -> f32 {
         let width = (self.letters.len() * BANNER_ADVANCE - 1) as f32 * self.pixel;
         let pad = self.pixel * 1.5;
@@ -276,14 +204,6 @@ impl Banner {
         ((x - self.x0) / width).clamp(0.0, 1.0)
     }
 }
-
-/// Brightness where nothing is lit: the ordered dither needs some floor or
-/// isolated single dots pepper the dark.
-const DENSITY_FLOOR: f32 = 0.035;
-/// The densest the field gets: a fully packed grid looks like a block.
-const MAX_DENSITY: f32 = 0.9;
-/// How much more of the curtain a light theme fills with dots.
-const LIGHT_DENSITY_BOOST: f32 = 1.8;
 
 /// Ordered-dither thresholds: an 8×8 Bayer matrix (standard construction).
 const BAYER: [[u8; 8]; 8] = [
@@ -315,27 +235,6 @@ fn hash(x: i32, y: i32, salt: u32) -> f32 {
     (h >> 8) as f32 / (1u32 << 24) as f32
 }
 
-/// Smooth 1D value noise in [0, 1].
-fn noise1(x: f32, salt: u32) -> f32 {
-    let i = x.floor();
-    let f = x - i;
-    let a = hash(i as i32, 0, salt);
-    let b = hash(i as i32 + 1, 0, salt);
-    a + (b - a) * (f * f * (3.0 - 2.0 * f))
-}
-
-/// Smooth 2D value noise in [0, 1].
-fn noise2(x: f32, y: f32, salt: u32) -> f32 {
-    let (ix, iy) = (x.floor(), y.floor());
-    let (fx, fy) = (x - ix, y - iy);
-    let (ix, iy) = (ix as i32, iy as i32);
-    let (sx, sy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
-    let top = hash(ix, iy, salt) + (hash(ix + 1, iy, salt) - hash(ix, iy, salt)) * sx;
-    let bottom =
-        hash(ix, iy + 1, salt) + (hash(ix + 1, iy + 1, salt) - hash(ix, iy + 1, salt)) * sx;
-    top + (bottom - top) * sy
-}
-
 /// How much a quiet zone dims the sky at a point: 1 is untouched.
 fn quiet(zones: &[Zone], x: f32, y: f32) -> f32 {
     let mut keep: f32 = 1.0;
@@ -358,93 +257,10 @@ fn quiet(zones: &[Zone], x: f32, y: f32) -> f32 {
     keep
 }
 
-/// A curtain at one column of the screen, worked out once per column.
-#[derive(Clone, Copy)]
-struct Column {
-    /// The hem's height, in points from the top.
-    hem: f32,
-    /// How tall the rays at this column reach, in points.
-    reach: f32,
-    /// The rays' brightness at this column (the streaks), times the
-    /// curtain's strength and its fade at the ends.
-    glow: f32,
-    /// Where this column's light pulses sit along the ray.
-    pulse: f32,
-}
-
-fn column(curtain: &Curtain, index: u32, x: f32, frame: &Frame) -> Column {
-    let (w, h, t) = (frame.width, frame.height, frame.time);
-    let u = x / w;
-    let tau = std::f32::consts::TAU;
-    let wave: f32 = curtain
-        .waves
-        .iter()
-        .map(|&(amplitude, count, period, phase)| {
-            amplitude * (tau * (count * u + t / period) + phase).sin()
-        })
-        .sum();
-    let salt = 7 + index * 13;
-    // Rays: fine vertical streaks a few points wide, slowly sliding along
-    // the curtain and shimmering, over broader bands that come and go.
-    let fine = noise2(x / 5.0 + curtain.seed + t * 0.25, t * 0.4, salt);
-    let broad = noise2(x / 19.0 + curtain.seed - t * 0.09, t * 0.15, salt + 1);
-    let rays = smoothstep(0.3, 0.8, 0.5 * fine + 0.5 * broad);
-    // Some stretches of the curtain glow brighter, drifting slowly.
-    let swell = 0.55 + 0.45 * noise1(u * 3.2 + curtain.seed + t / 41.0, salt + 2);
-    let ends = smoothstep(curtain.span.0, curtain.span.0 + CURTAIN_EDGE, u)
-        * (1.0 - smoothstep(curtain.span.1 - CURTAIN_EDGE, curtain.span.1, u));
-    // Ray heights vary, which gives the curtain its ragged top.
-    let tall = 0.55 + 0.8 * noise1(x / 38.0 + curtain.seed * 0.5, salt + 3);
-    Column {
-        hem: (curtain.hem + wave) * h,
-        reach: curtain.reach * h * tall,
-        glow: curtain.strength * ends * swell * (0.3 + 0.9 * rays),
-        pulse: tau * noise1(x / 11.0 + curtain.seed, salt + 4) * 3.0 - t * 0.9,
-    }
-}
-
-/// `e^-x` for `x >= 0`, close enough for light falloff and far cheaper
-/// than `exp` in the per-cell loop.
-fn fast_exp_neg(x: f32) -> f32 {
-    let x2 = x * x;
-    1.0 / (1.0 + x + 0.5 * x2 + x2 * x / 6.0 + x2 * x2 / 24.0)
-}
-
-/// `sin` for any angle, to within about 0.1%: a wrapped parabola,
-/// refined once.
-fn fast_sin(x: f32) -> f32 {
-    use std::f32::consts::{PI, TAU};
-    let x = x - TAU * ((x + PI) / TAU).floor();
-    let y = (4.0 / PI) * x - (4.0 / (PI * PI)) * x * x.abs();
-    0.225 * (y * y.abs() - y) + y
-}
-
-/// A curtain's brightness `above` points over its hem (negative: below).
-fn curtain_light(column: &Column, above: f32) -> f32 {
-    if above < 0.0 {
-        // The hem is sharp underneath, a glow of a few points.
-        if above < -21.0 {
-            return 0.0;
-        }
-        let d = above / 7.0;
-        return column.glow * fast_exp_neg(d * d);
-    }
-    if above >= column.reach {
-        return 0.0;
-    }
-    let up = above / column.reach;
-    // Brightest just above the hem, fading upward to nothing, with soft
-    // pulses of light running up each ray.
-    let body = (1.0 - up) * (1.0 - 0.3 * up);
-    let pulse = 0.78 + 0.22 * fast_sin(above / 15.0 + column.pulse);
-    let hem = fast_exp_neg(above / 9.0);
-    (column.glow * (0.8 * body * pulse + 0.9 * hem)).min(1.0)
-}
-
 /// Draws one frame of the sky.
 pub fn render(frame: &Frame, palette: &Palette) -> Raster {
     let cols = (frame.width.max(0.0) / CELL as f32).ceil() as u32;
-    let rows = (frame.height.max(0.0) * FIELD_DEPTH / CELL as f32).ceil() as u32;
+    let rows = (frame.height.max(0.0) / CELL as f32).ceil() as u32;
     let (width, height) = (cols * CELL, rows * CELL);
     let mut pixels = vec![0u8; (width * height * 4) as usize];
     if cols == 0 || rows == 0 {
@@ -456,16 +272,9 @@ pub fn render(frame: &Frame, palette: &Palette) -> Raster {
     }
     let cell = CELL as f32;
     let h = frame.height;
-    let columns: Vec<[Column; CURTAINS.len()]> = (0..cols)
-        .map(|cx| {
-            let x = (cx as f32 + 0.5) * cell;
-            std::array::from_fn(|i| column(&CURTAINS[i], i as u32, x, frame))
-        })
-        .collect();
-    let curtain_rgb = palette.curtains.map(|c| c.map(f32::from));
+    let word_rgb = palette.word.map(|c| c.map(f32::from));
     let star_rgb = palette.stars;
-    // Only the very top eases in; the sky runs to the bottom edge.
-    let fade_top = 0.03 * h;
+    // The sky runs to the bottom edge.
     let star_low = h * 1.05;
     let stride = (width * 4) as usize;
     let mut bright_stars = Vec::new();
@@ -481,79 +290,22 @@ pub fn render(frame: &Frame, palette: &Palette) -> Raster {
 
     for cy in 0..rows {
         let y = (cy as f32 + 0.5) * cell;
-        let vertical = smoothstep(0.0, fade_top, y);
         let star_fade = 1.0 - smoothstep(star_low * 0.8, star_low, y);
         let row = (cy * CELL) as usize * stride;
         for cx in 0..cols {
             let x = (cx as f32 + 0.5) * cell;
-            let mut dark = 1.0;
-            let mut rgb = [0.0f32; 3];
-            let mut weight = 0.0;
-            for (i, col) in columns[cx as usize].iter().enumerate() {
-                let curtain = &CURTAINS[i];
-                // Up from the hem for the sky's curtains, down from it for
-                // the ridges at the foot.
-                let from_hem = if curtain.ridge {
-                    y - col.hem
-                } else {
-                    col.hem - y
-                };
-                let light = curtain_light(col, from_hem);
-                if light > 0.0 {
-                    dark *= 1.0 - light.min(1.0);
-                    for k in 0..3 {
-                        rgb[k] += curtain_rgb[curtain.color][k] * light;
-                    }
-                    weight += light;
-                }
-            }
-            let calm = if frame.zones.is_empty() {
-                1.0
-            } else {
-                quiet(frame.zones, x, y)
-            };
-            let hush = banner.as_ref().map_or(1.0, |b| b.hush(x, y));
-            let aurora = (1.0 - dark) * vertical * calm * hush;
             let at = row + (cx * CELL * 4) as usize;
-            if weight > 0.0 {
-                let rgb = rgb.map(|v| (v / weight).round().clamp(0.0, 255.0) as u8);
-                // On a pale page ink reads weaker than light does in the
-                // dark, so light themes fill more cells.
-                let density = (aurora
-                    * MAX_DENSITY
-                    * if palette.light {
-                        LIGHT_DENSITY_BOOST
-                    } else {
-                        1.0
-                    })
-                .min(MAX_DENSITY);
-                let threshold = (BAYER[(cy & 7) as usize][(cx & 7) as usize] as f32 + 0.5) / 64.0;
-                let dot = if density > DENSITY_FLOOR && density > threshold {
-                    let base = if palette.light { 0.8 } else { 0.6 };
-                    palette.curtain_alpha * (base + (1.0 - base) * aurora.sqrt())
-                } else {
-                    0.0
-                };
-                paint_cell(
-                    &mut pixels,
-                    at,
-                    stride,
-                    rgb,
-                    dot,
-                    palette.haze_alpha * aurora,
-                );
-            }
-            // The word in the sky: denser than the curtains, its colour
-            // sweeping from the first curtain's to the second's.
+            // The word in the sky, its colour sweeping across it.
             let written = banner.as_ref().map_or(0.0, |b| {
                 b.light_with(x, y, sways[cx as usize], || Banner::shimmer(x, frame.time))
-            }) * calm;
+            });
+            let written = if written > 0.0 { written * quiet(frame.zones, x, y) } else { 0.0 };
             if written > 0.0 {
                 let threshold = (BAYER[(cy & 7) as usize][(cx & 7) as usize] as f32 + 0.5) / 64.0;
                 if written > threshold {
                     let mix = banner.as_ref().map_or(0.0, |b| b.across(x));
                     let rgb = [0, 1, 2].map(|k| {
-                        (curtain_rgb[0][k] + (curtain_rgb[1][k] - curtain_rgb[0][k]) * mix)
+                        (word_rgb[0][k] + (word_rgb[1][k] - word_rgb[0][k]) * mix)
                             .round()
                             .clamp(0.0, 255.0) as u8
                     });
@@ -562,13 +314,13 @@ pub fn render(frame: &Frame, palette: &Palette) -> Raster {
                         at,
                         stride,
                         rgb,
-                        palette.curtain_alpha * (0.75 + 0.25 * written),
+                        0.75 + 0.25 * written,
                         palette.haze_alpha * written,
                     );
                 }
                 continue;
             }
-            // Stars, where the aurora leaves the sky dark.
+            // Stars, dimmer where the prompt marks are bright.
             let pick = hash(cx as i32, cy as i32, 1);
             if pick < 0.0045 && star_fade > 0.0 {
                 let size = hash(cx as i32, cy as i32, 2);
@@ -576,12 +328,15 @@ pub fn render(frame: &Frame, palette: &Palette) -> Raster {
                 let twinkle_phase = std::f32::consts::TAU * hash(cx as i32, cy as i32, 4);
                 let twinkle = 0.72 + 0.28 * (frame.time * twinkle_speed + twinkle_phase).sin();
                 let shine = (0.3 + 0.7 * size * size * size) * twinkle;
+                let calm = quiet(frame.zones, x, y);
+                let hush = banner.as_ref().map_or(1.0, |b| b.hush(x, y));
+                let hills = marks::Field::foot(frame).level(x, y).min(1.0) * calm;
                 let alpha = palette.star_alpha
                     * shine
                     * star_fade
                     * calm
                     * hush
-                    * (1.0 - 0.85 * aurora).max(0.0);
+                    * (1.0 - 0.85 * hills);
                 if alpha > 0.04 && alpha > pixel_alpha(&pixels, at) {
                     paint_cell(&mut pixels, at, stride, star_rgb, alpha, 0.0);
                 }
@@ -642,9 +397,8 @@ mod tests {
 
     fn palette() -> Palette {
         Palette {
-            curtains: [[0, 200, 255], [190, 220, 255], [100, 210, 255]],
+            word: [[0, 200, 255], [190, 220, 255]],
             stars: [240, 240, 255],
-            curtain_alpha: 0.8,
             star_alpha: 0.9,
             haze_alpha: 0.1,
             light: false,
@@ -699,8 +453,8 @@ mod tests {
         );
         let cells = (raster.width / CELL * raster.height / CELL) as usize;
         let dots = lit(&raster);
-        assert!(dots > cells / 40, "too empty: {dots} of {cells}");
-        assert!(dots < cells / 3, "too busy: {dots} of {cells}");
+        assert!(dots > cells / 1000, "too empty: {dots} of {cells}");
+        assert!(dots < cells / 50, "too busy: {dots} of {cells}");
     }
 
     #[test]
@@ -802,29 +556,17 @@ mod tests {
             },
             &p,
         );
-        let mut allowed: Vec<Rgb> = p.curtains.to_vec();
+        let mut allowed: Vec<Rgb> = p.word.to_vec();
         allowed.push(p.stars);
         for px in raster.pixels.chunks(4).filter(|px| px[3] > 0) {
             let rgb = [px[0], px[1], px[2]];
-            // Curtain overlaps mix their colours; each channel stays within
-            // the palette's range.
+            // The word mixes its two colours; each channel stays within the
+            // palette's range.
             for k in 0..3 {
                 let lo = allowed.iter().map(|c| c[k]).min().unwrap();
                 let hi = allowed.iter().map(|c| c[k]).max().unwrap();
                 assert!(rgb[k] >= lo && rgb[k] <= hi, "{rgb:?}");
             }
-        }
-    }
-
-    #[test]
-    fn fast_maths_is_close() {
-        for i in -200..200 {
-            let x = i as f32 * 0.37;
-            assert!((fast_sin(x) - x.sin()).abs() < 0.002, "{x}");
-        }
-        for i in 0..100 {
-            let x = i as f32 * 0.05;
-            assert!((fast_exp_neg(x) - (-x).exp()).abs() < 0.012, "{x}");
         }
     }
 

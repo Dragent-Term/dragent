@@ -108,8 +108,7 @@ fn cloud_step(
     // split tool-result ownership and could duplicate provider work.
     if response.header("X-Dragent-Execution-Owner") != Some("desktop") {
         return Err(StreamError::Network(
-            "the server does not support private desktop-owned agent runs yet; update the server before using this app build"
-                .to_string(),
+            crate::i18n::translate(crate::agent::ids::STREAM_SERVER_OLD_UPDATE, "the server does not support private desktop-owned agent runs yet; update the server before using this app build"),
         ));
     }
 
@@ -578,9 +577,10 @@ pub(crate) fn run_local_checkpoint(
                         Ok(_) => {}
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                         Err(mpsc::RecvTimeoutError::Disconnected) => {
-                            return Err(StreamError::Network(
-                                "local tool-result channel closed".to_string(),
-                            ));
+                            return Err(StreamError::Network(crate::i18n::translate(
+                                crate::agent::ids::STREAM_CHANNEL_CLOSED,
+                                "local tool-result channel closed",
+                            )));
                         }
                     }
                 }

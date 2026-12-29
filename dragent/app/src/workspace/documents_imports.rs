@@ -35,16 +35,13 @@ pub fn update_imports_for_rename(
     for absolute_path in files {
         let relative_path = relative_to_root(&root, &absolute_path)?;
         let text = fs::read_to_string(&absolute_path)
-            .map_err(|error| format!("Read import source {}: {error}", relative_path.display()))?;
+            .map_err(|error| crate::i18n::translate_fmt("workspace.documents_imports.read-import-source", "Read import source {path}: {error}", &[("path", &relative_path.display().to_string()), ("error", &error.to_string())]))?;
         let updated = rewrite_module_specifiers(&root, &relative_path, &text, &source, destination);
         let Some(updated) = updated else {
             continue;
         };
         if protected_paths.contains(&relative_path) {
-            return Err(format!(
-                "Save {} before renaming so its imports can be updated safely.",
-                relative_path.display()
-            ));
+            return Err(crate::i18n::translate_fmt("workspace.documents_imports.save-before-renaming", "Save {path} before renaming so its imports can be updated safely.", &[("path", &relative_path.display().to_string())]));
         }
         save_text(&root, &relative_path, &updated, None)?;
         changed.push(relative_path);
@@ -57,11 +54,11 @@ pub(crate) fn collect_import_source_files(
     directory: &Path,
     files: &mut Vec<PathBuf>,
 ) -> Result<(), String> {
-    for entry in fs::read_dir(directory).map_err(|error| format!("Read project folder: {error}"))? {
-        let entry = entry.map_err(|error| format!("Read project entry: {error}"))?;
+    for entry in fs::read_dir(directory).map_err(|error| crate::i18n::translate_fmt("workspace.documents_imports.read-project-folder", "Read project folder: {error}", &[("error", &error.to_string())]))? {
+        let entry = entry.map_err(|error| crate::i18n::translate_fmt("workspace.documents_imports.read-project-entry", "Read project entry: {error}", &[("error", &error.to_string())]))?;
         let file_type = entry
             .file_type()
-            .map_err(|error| format!("Read project entry type: {error}"))?;
+            .map_err(|error| crate::i18n::translate_fmt("workspace.documents_imports.read-project-entry-type", "Read project entry type: {error}", &[("error", &error.to_string())]))?;
         if file_type.is_symlink() {
             continue;
         }
@@ -78,7 +75,10 @@ pub(crate) fn collect_import_source_files(
             continue;
         }
         if files.len() >= 25_000 {
-            return Err("Project is too large for the local import-update fallback".to_string());
+            return Err(crate::i18n::translate(
+                "workspace.documents_imports.project-is-too-large-for-the-local-import-update",
+                "Project is too large for the local import-update fallback",
+            ));
         }
         let supported = path
             .extension()

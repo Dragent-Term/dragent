@@ -304,6 +304,8 @@ pub(crate) fn note_rendered(view: &WorkspaceView, app: &AppContext) {
             for tab in panes {
                 let (kind, agent_kind) = match &tab.pane {
                     WorkspacePane::Browser(_) => (TabKind::Browser, None),
+                    // Phones show it as they show Dragent's own agent.
+                    WorkspacePane::Chat(_) => (TabKind::Agent, Some("dragent".to_string())),
                     WorkspacePane::Settings(_) => (TabKind::Settings, None),
                     // An agent started by hand in a terminal tab counts too,
                     // once the terminal recognises it (as the sidebar does).
@@ -314,8 +316,16 @@ pub(crate) fn note_rendered(view: &WorkspaceView, app: &AppContext) {
                             .as_deref(),
                     ),
                 };
+                let chat = match &tab.pane {
+                    WorkspacePane::Chat(chat) => Some(chat),
+                    _ => None,
+                };
                 let status = (kind == TabKind::Agent).then(|| {
                     let pane_uuid = tab.pane.pane_uuid(app);
+                    if let Some(chat) = chat {
+                        let stop = view.agent_stop_state.get(&pane_uuid);
+                        return super::chat_tabs::status(chat, stop, app);
+                    }
                     // Terminal signals first, CLI hook activity (the same
                     // source the sidebar rows use) second — mirroring
                     // `effective_pane_status` so the relay agrees with the
@@ -365,7 +375,7 @@ pub(crate) fn note_rendered(view: &WorkspaceView, app: &AppContext) {
                     } else {
                         (None, None, None)
                     };
-                if kind == TabKind::Agent && view.is_dragent_pane(tab, app) {
+                if chat.is_some() || kind == TabKind::Agent && view.is_dragent_pane(tab, app) {
                     agent_panes.push((tab.id as u64, tab.pane.pane_uuid(app)));
                 }
                 // Terminal and agent tabs: a notification names the pane.
@@ -395,6 +405,7 @@ pub(crate) fn note_rendered(view: &WorkspaceView, app: &AppContext) {
                     agent_work,
                     agent_step,
                     agent_activity,
+                    chat_agent: chat.map(|chat| chat.read(app, |chat, _| chat.agent().to_string())),
                 });
             }
         }

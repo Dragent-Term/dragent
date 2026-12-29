@@ -750,8 +750,41 @@ fn close(a: &Rect, b: &Rect) -> bool {
         && (a.height - b.height).abs() < 3.0
 }
 
+/// A normal window on screen, as the window server lists it.
+struct Shown {
+    pid: u32,
+    app: String,
+    id: u64,
+    frame: Rect,
+}
+
 /// The app's normal on-screen windows: (window number, bounds).
 fn cg_windows(pid: u32) -> Vec<(u64, Rect)> {
+    shown_windows().into_iter().filter(|w| w.pid == pid).map(|w| (w.id, w.frame)).collect()
+}
+
+/// The window in front of all others but Dragent's. Asks nothing of the
+/// Accessibility permission.
+pub fn in_front() -> Option<(AppInfo, WindowInfo)> {
+    // Helper windows of a few points lie above some apps' own.
+    const LEAST: f64 = 80.0;
+    let found = shown_windows().into_iter().find(|w| {
+        w.pid != crate::owner_pid() && w.frame.width >= LEAST && w.frame.height >= LEAST
+    })?;
+    let app = AppInfo { name: found.app, id: String::new(), pid: found.pid, active: true };
+    let window = WindowInfo {
+        id: found.id.to_string(),
+        index: 0,
+        title: String::new(),
+        frame: found.frame,
+        focused: true,
+        native: found.id,
+    };
+    Some((app, window))
+}
+
+/// Every normal window on screen, front to back.
+fn shown_windows() -> Vec<Shown> {
     use core_graphics::window::{
         copy_window_info, kCGNullWindowID, kCGWindowListExcludeDesktopElements,
         kCGWindowListOptionOnScreenOnly,
@@ -772,25 +805,25 @@ fn cg_windows(pid: u32) -> Vec<(u64, Rect)> {
             let dict: CFDictionary<CFString, CFType> = unsafe {
                 CFDictionary::wrap_under_get_rule(item.as_CFTypeRef() as CFDictionaryRef)
             };
-            if number(&dict, "kCGWindowOwnerPID")? as u32 != pid
-                || number(&dict, "kCGWindowLayer")? != 0.0
-            {
+            if number(&dict, "kCGWindowLayer")? != 0.0 {
                 return None;
             }
-            let id = number(&dict, "kCGWindowNumber")? as u64;
             let bounds = dict.find(CFString::from_static_string("kCGWindowBounds"))?;
             let bounds: CFDictionary<CFString, CFType> = unsafe {
                 CFDictionary::wrap_under_get_rule(bounds.as_CFTypeRef() as CFDictionaryRef)
             };
-            Some((
-                id,
-                Rect {
+            let app = dict.find(CFString::from_static_string("kCGWindowOwnerName"));
+            Some(Shown {
+                pid: number(&dict, "kCGWindowOwnerPID")? as u32,
+                app: app.and_then(|name| as_string(&name)).unwrap_or_default(),
+                id: number(&dict, "kCGWindowNumber")? as u64,
+                frame: Rect {
                     x: number(&bounds, "X")?,
                     y: number(&bounds, "Y")?,
                     width: number(&bounds, "Width")?,
                     height: number(&bounds, "Height")?,
                 },
-            ))
+            })
         })
         .collect()
 }

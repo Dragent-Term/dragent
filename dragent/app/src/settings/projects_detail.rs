@@ -75,7 +75,7 @@ pub(super) fn project_detail(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(5.0)
             .with_child(render_icon(AppIcon::Check, theme.ui_green(), 13.0))
-            .with_child(mui::text(ui, "Saved", 12.0, theme.sub_text()))
+            .with_child(mui::text(ui, crate::i18n::translate("settings.projects_detail.saved", "Saved"), 11.5, theme.sub_text()))
             .finish(),
         _ => warpui::elements::Empty::new().finish(),
     };
@@ -105,7 +105,7 @@ pub(super) fn project_detail(
                     .with_child(mui::line(
                         ui,
                         middle_path(&short_path(&project.path), 56),
-                        12.5,
+                        11.5,
                         theme.sub_text(),
                     ))
                     .finish(),
@@ -116,24 +116,24 @@ pub(super) fn project_detail(
         .finish();
 
     let (status, tone) = if project.hidden {
-        ("Hidden", Tone::Neutral)
+        (crate::i18n::translate("settings.projects-page.pill-hidden", "Hidden"), Tone::Neutral)
     } else if project.in_sidebar {
-        ("In sidebar", Tone::Success)
+        (crate::i18n::translate("settings.projects-page.pill-in-sidebar", "In sidebar"), Tone::Success)
     } else {
-        ("Saved", Tone::Neutral)
+        (crate::i18n::translate("settings.projects_detail.saved", "Saved").to_string(), Tone::Neutral)
     };
     let meta_item = |icon: AppIcon, text: String| {
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(6.0)
             .with_child(render_icon(icon, theme.sub_text(), 13.0))
-            .with_child(mui::text(ui, text, 12.5, theme.sub_text()))
+            .with_child(mui::text(ui, text, 11.5, theme.sub_text()))
             .finish()
     };
     let meta = Wrap::row()
         .with_spacing(16.0)
         .with_run_spacing(8.0)
-        .with_child(mui::pill(theme, ui, status, tone))
+        .with_child(mui::pill(theme, ui, &status, tone))
         .with_child(meta_item(
             if project.remote {
                 AppIcon::Monitor
@@ -143,7 +143,7 @@ pub(super) fn project_detail(
             if project.remote {
                 project.machine.clone()
             } else {
-                "This computer".into()
+                crate::i18n::translate("settings.projects-page.this-computer", "This computer").into()
             },
         ))
         .with_child(meta_item(
@@ -161,7 +161,7 @@ pub(super) fn project_detail(
             id,
             view.hover(&format!("project_open:{key}")),
             Some(AppIcon::FolderOpen),
-            "Open",
+            &crate::i18n::translate("settings.projects_detail.open", "Open"),
             Variant::Primary,
             Size::Md,
             true,
@@ -307,7 +307,7 @@ fn section_intro(view: &SettingsView, theme: &Theme, title: &str, blurb: &str) -
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(4.0)
         .with_child(mui::semibold(view.ui_font, title, 15.0, theme.main_text()))
-        .with_child(mui::text(view.ui_font, blurb, 12.5, theme.sub_text()))
+        .with_child(mui::text(view.ui_font, blurb, 11.5, theme.sub_text()))
         .finish()
 }
 
@@ -346,7 +346,7 @@ fn input(view: &SettingsView, theme: &Theme, editor_key: &str) -> Box<dyn Elemen
                 ..Default::default()
             },
         ),
-        None => mui::text(view.ui_font, "…", 12.5, theme.sub_text()),
+        None => mui::text(view.ui_font, "…", 11.5, theme.sub_text()),
     }
 }
 
@@ -382,7 +382,7 @@ fn field(
             )
         }
         None => {
-            column = column.with_child(mui::text(view.ui_font, hint, 11.5, theme.disabled_text()))
+            column = column.with_child(mui::text(view.ui_font, hint, 11.5, theme.sub_text()))
         }
     }
     column.finish()
@@ -430,7 +430,7 @@ fn chip(
 
 /// A line of guidance under an empty list.
 fn hint(view: &SettingsView, theme: &Theme, text: &str) -> Box<dyn Element> {
-    mui::text(view.ui_font, text, 12.0, theme.disabled_text())
+    mui::text(view.ui_font, text, 11.5, theme.sub_text())
 }
 
 fn add_row(
@@ -542,12 +542,12 @@ fn general(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -
     let color_field = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(8.0)
-        .with_child(mui::medium(ui, "Letter colour", 12.5, theme.sub_text()))
+        .with_child(mui::medium(ui, crate::i18n::translate("settings.projects_detail.letter-colour", "Letter colour"), 12.5, theme.sub_text()))
         .with_child(swatches.finish())
         .with_child(hint(
             view,
             theme,
-            "Tints the letter tile when the project has no picture.",
+            &crate::i18n::translate("settings.projects_detail.tints-the-letter-tile-when-the-project-has-no-pi", "Tints the letter tile when the project has no picture."),
         ))
         .finish();
 
@@ -558,15 +558,15 @@ fn general(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -
         .and_then(|settings| settings.icon_path)
         .filter(|path| !path.trim().is_empty());
     let icon_status = match &stored_icon {
-        Some(rel) => format!("Custom icon · {rel}"),
+        Some(rel) => crate::i18n::translate_fmt("settings.projects_detail.custom-icon-rel", "Custom icon · {rel}", &[("rel", rel.to_string().as_str())]),
         None => {
-            "Automatic — this project's own icon or its GitHub avatar, else the letter.".to_string()
+            crate::i18n::translate("settings.projects_detail.automatic-this-project-s-own-icon-or-its-github", "Automatic — this project's own icon or its GitHub avatar, else the letter.").to_string()
         }
     };
     let mut icon_col = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(8.0)
-        .with_child(mui::medium(ui, "Project icon", 12.5, theme.sub_text()))
+        .with_child(mui::medium(ui, crate::i18n::translate("settings.projects_detail.project-icon", "Project icon"), 12.5, theme.sub_text()))
         .with_child(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -585,7 +585,7 @@ fn general(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -
                     view.view_id,
                     view.hover(&format!("project_icon_browse:{key}")),
                     Some(AppIcon::FolderOpen),
-                    "Browse…",
+                    &crate::i18n::translate("settings.projects_detail.browse", "Browse…"),
                     Variant::Secondary,
                     Size::Md,
                     true,
@@ -598,16 +598,16 @@ fn general(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -
             theme,
             &key,
             "icon_path",
-            "Image path",
-            "PNG, JPG or SVG inside this project, e.g. assets/icon.png. Leave empty for automatic, or Browse for a file.",
+            &crate::i18n::translate("settings.projects_detail.image-path", "Image path"),
+            &crate::i18n::translate("settings.projects_detail.png-jpg-or-svg-inside-this-project-e-g-assets-ic", "PNG, JPG or SVG inside this project, e.g. assets/icon.png. Leave empty for automatic, or Browse for a file."),
         ));
     let candidates = crate::workspace::project_icons::candidates_in(&project.root);
     if !candidates.is_empty() {
         icon_col = icon_col.with_child(mui::text(
             ui,
-            "Found in this project",
+            crate::i18n::translate("settings.projects_detail.found-in-this-project", "Found in this project"),
             11.5,
-            theme.disabled_text(),
+            theme.sub_text(),
         ));
         let mut picks = Wrap::row().with_spacing(6.0).with_run_spacing(6.0);
         for candidate in &candidates {
@@ -692,7 +692,7 @@ fn general(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -
                     view.view_id,
                     view.hover(&format!("project_icon_auto:{key}")),
                     Some(AppIcon::RefreshCw),
-                    "Use automatic",
+                    &crate::i18n::translate("settings.projects_detail.use-automatic", "Use automatic"),
                     Variant::Secondary,
                     Size::Xs,
                     true,
@@ -724,8 +724,8 @@ fn general(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -
                 theme,
                 &key,
                 "display_name",
-                "Name",
-                "What the sidebar calls this project. Empty uses the folder name.",
+                &crate::i18n::translate("settings.projects_detail.name", "Name"),
+                &crate::i18n::translate("settings.projects_detail.what-the-sidebar-calls-this-project-empty-uses-t", "What the sidebar calls this project. Empty uses the folder name."),
             ),
             color_field,
         ],
@@ -749,7 +749,7 @@ fn general(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -
                     view.view_id,
                     view.hover(&format!("project_github:{key}")),
                     Some(AppIcon::GitHub),
-                    "Open on GitHub",
+                    &crate::i18n::translate("settings.projects_detail.open-on-github", "Open on GitHub"),
                     Variant::Secondary,
                     Size::Xs,
                     true,
@@ -759,8 +759,8 @@ fn general(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -
             setting_row(
                 theme,
                 ui,
-                "Repository",
-                Some("Read from git. Change the remote in git to move this project."),
+                &crate::i18n::translate("settings.projects_detail.repository", "Repository"),
+                Some(&crate::i18n::translate("settings.projects_detail.read-from-git-change-the-remote-in-git-to-move-t", "Read from git. Change the remote in git to move this project.")),
                 Flex::row()
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(12.0)
@@ -776,19 +776,19 @@ fn general(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -
         None => setting_row(
             theme,
             ui,
-            "Repository",
+            &crate::i18n::translate("settings.projects_detail.repository", "Repository"),
             Some(if project.remote {
-                "This project lives on another machine; its git remote is read there."
+                crate::i18n::intern_label(crate::i18n::translate("settings.projects_detail.this-project-lives-on-another-machine-its-git-re", "This project lives on another machine; its git remote is read there."))
             } else {
-                "No remote called origin. Add one in git to link this project to a hosted repository."
+                crate::i18n::intern_label(crate::i18n::translate("settings.projects_detail.no-remote-called-origin-add-one-in-git-to-link-t", "No remote called origin. Add one in git to link this project to a hosted repository."))
             }),
             mui::pill(
                 theme,
                 ui,
                 if project.remote {
-                    "On a machine"
+                    crate::i18n::intern_label(crate::i18n::translate("settings.projects_detail.on-a-machine", "On a machine"))
                 } else {
-                    "Not linked"
+                    crate::i18n::intern_label(crate::i18n::translate("settings.projects_detail.not-linked", "Not linked"))
                 },
                 Tone::Neutral,
             ),
@@ -798,8 +798,8 @@ fn general(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -
     let visibility = setting_row(
         theme,
         ui,
-        "Show in sidebar",
-        Some("Hidden projects stay in Dragent, under Hidden projects in the sidebar."),
+        &crate::i18n::translate("settings.projects-page.show-in-sidebar", "Show in sidebar"),
+        Some(&crate::i18n::translate("settings.projects_detail.hidden-projects-stay-in-dragent-under-hidden-pro", "Hidden projects stay in Dragent, under Hidden projects in the sidebar.")),
         mui::switch(
             theme,
             view.view_id,
@@ -814,8 +814,8 @@ fn general(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -
         section_intro(
             view,
             theme,
-            "General",
-            "Icon, name, colour and where this project comes from.",
+            &crate::i18n::translate("settings.agent.title", "General"),
+            &crate::i18n::translate("settings.projects_detail.icon-name-colour-and-where-this-project-comes-fr", "Icon, name, colour and where this project comes from."),
         ),
         identity,
         card_rows(theme, vec![repo, integrations, visibility]),
@@ -853,7 +853,7 @@ fn integrations_row(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(8.0);
     if connected.is_empty() {
-        right = right.with_child(mui::pill(theme, ui, "None connected", Tone::Neutral));
+        right = right.with_child(mui::pill(theme, ui, &crate::i18n::translate("settings.projects_detail.none-connected", "None connected"), Tone::Neutral));
     }
     for label in connected.iter().take(3) {
         right = right.with_child(mui::pill(theme, ui, label, Tone::Success));
@@ -864,7 +864,7 @@ fn integrations_row(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         view.view_id,
         view.hover("project_manage_integrations"),
         None,
-        "Manage",
+        &crate::i18n::translate("settings.integrations.manage", "Manage"),
         Variant::Secondary,
         Size::Xs,
         true,
@@ -873,8 +873,8 @@ fn integrations_row(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     setting_row(
         theme,
         ui,
-        "Code host and issue tracker",
-        Some("Connected for the whole organisation. Agents and tasks use them with this project."),
+        &crate::i18n::translate("settings.projects_detail.code-host-and-issue-tracker", "Code host and issue tracker"),
+        Some(&crate::i18n::translate("settings.projects_detail.connected-for-the-whole-organisation-agents-and", "Connected for the whole organisation. Agents and tasks use them with this project.")),
         right.finish(),
     )
 }
@@ -897,24 +897,24 @@ fn workspaces(
                 theme,
                 &key,
                 "base_ref",
-                "Start from",
-                "The branch new workspaces start from. Empty uses the branch you pick, or the current one.",
+                &crate::i18n::translate("settings.projects-page.start-from", "Start from"),
+                &crate::i18n::translate("settings.projects-page.start-from-hint", "The branch new workspaces start from. Empty uses the branch you pick, or the current one."),
             ),
             field(
                 view,
                 theme,
                 &key,
                 "base_path",
-                "Worktree folder",
-                "Where this project's worktrees are created. Empty uses Settings → General.",
+                &crate::i18n::translate("settings.projects-page.worktree-folder", "Worktree folder"),
+                &crate::i18n::translate("settings.projects-page.worktree-folder-hint", "Where this project's worktrees are created. Empty uses Settings → General."),
             ),
             field(
                 view,
                 theme,
                 &key,
                 "identity",
-                "Commit as",
-                "Set in each new worktree. Empty uses your usual git identity.",
+                &crate::i18n::translate("settings.projects-page.commit-as", "Commit as"),
+                &crate::i18n::translate("settings.projects-page.commit-as-hint", "Set in each new worktree. Empty uses your usual git identity."),
             ),
         ],
     );
@@ -922,12 +922,12 @@ fn workspaces(
     let mut shared = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(12.0)
-        .with_child(mui::medium(ui, "Shared paths", 12.5, theme.sub_text()));
+        .with_child(mui::medium(ui, crate::i18n::translate("settings.projects_detail.shared-paths", "Shared paths"), 12.5, theme.sub_text()));
     if stored.symlink_paths.is_empty() {
         shared = shared.with_child(hint(
             view,
             theme,
-            "No shared paths yet. Paths listed here are linked into each new worktree instead of being copied, like node_modules.",
+            &crate::i18n::translate("settings.projects_detail.no-shared-paths-yet-paths-listed-here-are-linked", "No shared paths yet. Paths listed here are linked into each new worktree instead of being copied, like node_modules."),
         ));
     } else {
         let mut chips = Wrap::row().with_spacing(8.0).with_run_spacing(8.0);
@@ -948,7 +948,7 @@ fn workspaces(
         theme,
         &["pdraft_shared"],
         &format!("shared_add:{key}"),
-        "Add path",
+        &crate::i18n::translate("settings.projects_detail.add-path", "Add path"),
         ProjectPageAction::AddShared,
     ));
     if let Some(problem) = draft_problem(view, theme) {
@@ -958,8 +958,8 @@ fn workspaces(
         section_intro(
             view,
             theme,
-            "Workspaces",
-            "How new workspaces for this project are created.",
+            &crate::i18n::translate("settings.projects_detail.workspaces", "Workspaces"),
+            &crate::i18n::translate("settings.projects_detail.how-new-workspaces-for-this-project-are-created", "How new workspaces for this project are created."),
         ),
         fields,
         card_body(theme, vec![shared.finish()]),
@@ -978,8 +978,8 @@ fn repositories(
     let intro = section_intro(
         view,
         theme,
-        "Repositories & folders",
-        "The repositories and folders that belong to this project, anchored at the folder it was added from.",
+        &crate::i18n::translate("settings.projects_detail.repositories-folders", "Repositories & folders"),
+        &crate::i18n::translate("settings.projects_detail.the-repositories-and-folders-that-belong-to-this", "The repositories and folders that belong to this project, anchored at the folder it was added from."),
     );
     if project.remote {
         return stack(vec![
@@ -988,10 +988,11 @@ fn repositories(
                 theme,
                 ui,
                 Tone::Info,
-                "Members belong to the machine that owns this project",
-                Some(format!(
-                    "Open it on {} to edit its members.",
-                    project.machine
+                &crate::i18n::translate("settings.projects_detail.members-belong-to-the-machine-that-owns-this-pro", "Members belong to the machine that owns this project"),
+                Some(crate::i18n::translate_fmt(
+                    "settings.projects_detail.open-it-on-machine-to-edit-members",
+                    "Open it on {machine} to edit its members.",
+                    &[("machine", project.machine.as_str())],
                 )),
                 None,
             ),
@@ -1008,15 +1009,15 @@ fn repositories(
     let anchor_row = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(4.0)
-        .with_child(mui::medium(ui, "Anchor folder", crate::theme::type_scale::body(), theme.sub_text()))
+        .with_child(mui::medium(ui, crate::i18n::translate("settings.projects_detail.anchor-folder", "Anchor folder"), crate::theme::type_scale::body(), theme.sub_text()))
         .with_child(mui::text(ui, short_path(&key), crate::theme::type_scale::body(), theme.main_text()))
         .with_child(hint(
             view,
             theme,
             if explicit {
-                "Members are saved for this project."
+                crate::i18n::intern_label(crate::i18n::translate("settings.projects_detail.members-are-saved-for-this-project", "Members are saved for this project."))
             } else {
-                "Single-repository project: this folder itself is the only member until you add more."
+                crate::i18n::intern_label(crate::i18n::translate("settings.projects_detail.single-repository-project-this-folder-itself-is", "Single-repository project: this folder itself is the only member until you add more."))
             },
         ))
         .finish();
@@ -1026,7 +1027,7 @@ fn repositories(
         .with_spacing(10.0)
         .with_child(mui::medium(
             ui,
-            "Members",
+            crate::i18n::translate("settings.org.members-title", "Members"),
             crate::theme::type_scale::body(),
             theme.sub_text(),
         ));
@@ -1034,7 +1035,7 @@ fn repositories(
         list = list.with_child(hint(
             view,
             theme,
-            "No members yet. Add a repository or folder, or re-scan the anchor folder.",
+            &crate::i18n::translate("settings.projects_detail.no-members-yet-add-a-repository-or-folder-or-re", "No members yet. Add a repository or folder, or re-scan the anchor folder."),
         ));
     }
     for (index, member) in members.iter().enumerate() {
@@ -1064,7 +1065,7 @@ fn repositories(
                 ui,
                 short_path(&member.source_path),
                 crate::theme::type_scale::small(),
-                theme.disabled_text(),
+                theme.sub_text(),
             ));
         if is_git {
             labels = labels.with_child(
@@ -1100,7 +1101,7 @@ fn repositories(
                     view.view_id,
                     view.hover(&format!("member_remove:{key}:{index}")),
                     Some(AppIcon::XClose),
-                    "Remove",
+                    &crate::i18n::translate("settings.projects_detail.remove", "Remove"),
                     Variant::Ghost,
                     Size::Xs,
                     true,
@@ -1125,7 +1126,7 @@ fn repositories(
     let mut actions = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(10.0)
-        .with_child(mui::medium(ui, "Add a member", crate::theme::type_scale::body(), theme.sub_text()))
+        .with_child(mui::medium(ui, crate::i18n::translate("settings.projects_detail.add-a-member", "Add a member"), crate::theme::type_scale::body(), theme.sub_text()))
         .with_child(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -1137,7 +1138,7 @@ fn repositories(
                     view.view_id,
                     view.hover(&format!("member_browse:{key}")),
                     Some(AppIcon::FolderOpen),
-                    "Browse…",
+                    &crate::i18n::translate("settings.projects_detail.browse", "Browse…"),
                     Variant::Secondary,
                     Size::Md,
                     true,
@@ -1149,7 +1150,7 @@ fn repositories(
                     view.view_id,
                     view.hover(&format!("member_add:{key}")),
                     Some(AppIcon::Plus),
-                    "Add",
+                    &crate::i18n::translate("settings.projects_detail.add", "Add"),
                     Variant::Primary,
                     Size::Md,
                     true,
@@ -1167,7 +1168,7 @@ fn repositories(
                     view.view_id,
                     view.hover(&format!("member_rescan:{key}")),
                     Some(AppIcon::RefreshCw),
-                    "Re-scan anchor",
+                    &crate::i18n::translate("settings.projects_detail.re-scan-anchor", "Re-scan anchor"),
                     Variant::Secondary,
                     Size::Md,
                     true,
@@ -1175,9 +1176,9 @@ fn repositories(
                 ))
                 .with_child(mui::text(
                     ui,
-                    "Finds repositories directly under the anchor folder and adds any that are new.",
+                    crate::i18n::translate("settings.projects_detail.finds-repositories-directly-under-the-anchor-fol", "Finds repositories directly under the anchor folder and adds any that are new."),
                     crate::theme::type_scale::small(),
-                    theme.disabled_text(),
+                    theme.sub_text(),
                 ))
                 .finish(),
         );
@@ -1213,7 +1214,7 @@ fn member_field(
     index: usize,
     is_remote: bool,
 ) -> Box<dyn Element> {
-    let label = if is_remote { "Remote" } else { "Base branch" };
+    let label = if is_remote { crate::i18n::translate("settings.projects_detail.remote", "Remote") } else { crate::i18n::translate("settings.projects_detail.base-branch", "Base branch") };
     let editor_key = if is_remote {
         format!("member_remote:{root_key}:{index}")
     } else {
@@ -1254,7 +1255,7 @@ fn command_editor(
             .with_padding_top(9.0)
             .with_padding_bottom(9.0)
             .finish(),
-        None => mui::text(view.ui_font, "…", 12.5, theme.sub_text()),
+        None => mui::text(view.ui_font, "…", 11.5, theme.sub_text()),
     };
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -1280,7 +1281,7 @@ fn save_bar(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(6.0)
             .with_child(render_icon(AppIcon::Info, theme.ui_yellow(), 13.0))
-            .with_child(mui::text(ui, "Unsaved changes", 12.5, theme.sub_text()))
+            .with_child(mui::text(ui, crate::i18n::translate("settings.misc.unsaved-changes", "Unsaved changes"), 11.5, theme.sub_text()))
             .finish()
     } else if state.file_saved {
         Flex::row()
@@ -1289,17 +1290,17 @@ fn save_bar(
             .with_child(render_icon(AppIcon::Check, theme.ui_green(), 13.0))
             .with_child(mui::text(
                 ui,
-                "Saved to .dragent/workspace.json",
-                12.5,
+                crate::i18n::translate("settings.projects_detail.saved-to-dragent-workspace-json", "Saved to .dragent/workspace.json"),
+                11.5,
                 theme.sub_text(),
             ))
             .finish()
     } else {
         mui::text(
             ui,
-            "Stored in .dragent/workspace.json, shared with your team.",
-            12.5,
-            theme.disabled_text(),
+            crate::i18n::translate("settings.projects_detail.stored-in-dragent-workspace-json-shared-with-you", "Stored in .dragent/workspace.json, shared with your team."),
+            11.5,
+            theme.sub_text(),
         )
     };
     let mut column = Flex::column()
@@ -1310,7 +1311,7 @@ fn save_bar(
             theme,
             ui,
             Tone::Error,
-            "These need fixing before saving",
+            &crate::i18n::translate("settings.projects_detail.these-need-fixing-before-saving", "These need fixing before saving"),
             Some(state.errors.join("\n")),
             None,
         ));
@@ -1328,7 +1329,7 @@ fn save_bar(
                         view.view_id,
                         view.hover(&format!("project_revert:{key}")),
                         Some(AppIcon::RotateCcw),
-                        "Revert",
+                        &crate::i18n::translate("settings.projects_detail.revert", "Revert"),
                         Variant::Ghost,
                         Size::Md,
                         dirty,
@@ -1342,7 +1343,7 @@ fn save_bar(
                     view.view_id,
                     view.hover(&format!("project_save:{key}")),
                     Some(AppIcon::Save),
-                    "Save",
+                    &crate::i18n::translate("settings.keyboard.save", "Save"),
                     Variant::Primary,
                     Size::Md,
                     dirty,
@@ -1367,15 +1368,15 @@ fn missing_file(
             theme,
             ui,
             AppIcon::FilePlus,
-            "No .dragent/workspace.json yet",
-            "Add one to describe setup, dev and cleanup commands, files to copy and the variables every workspace in this project needs.",
+            &crate::i18n::translate("settings.projects_detail.no-dragent-workspace-json-yet", "No .dragent/workspace.json yet"),
+            &crate::i18n::translate("settings.projects_detail.add-one-to-describe-setup-dev-and-cleanup-comman", "Add one to describe setup, dev and cleanup commands, files to copy and the variables every workspace in this project needs."),
             Some(mui::button(
                 theme,
                 ui,
                 view.view_id,
                 view.hover(&format!("project_create_file:{}", project.root.display())),
                 Some(AppIcon::FilePlus),
-                "Create file",
+                &crate::i18n::translate("settings.projects_detail.create-file", "Create file"),
                 Variant::Primary,
                 Size::Md,
                 !project.remote,
@@ -1386,8 +1387,8 @@ fn missing_file(
             theme,
             ui,
             Tone::Error,
-            "This file can't be edited here",
-            Some(format!("{error}\nFix it in your editor; nothing here overwrites it.")),
+            &crate::i18n::translate("settings.projects_detail.this-file-can-t-be-edited-here", "This file can't be edited here"),
+            Some(crate::i18n::translate_fmt("settings.projects_detail.error-fix-it-in-your-editor-nothing-here-overwri", "{error}\nFix it in your editor; nothing here overwrites it.", &[("error", error.to_string().as_str())])),
             None,
         )),
     }
@@ -1402,8 +1403,8 @@ fn commands(
     let intro = section_intro(
         view,
         theme,
-        "Commands",
-        "What runs around a workspace's life: when it is created, while it runs, and when it closes.",
+        &crate::i18n::translate("settings.projects_detail.commands", "Commands"),
+        &crate::i18n::translate("settings.projects_detail.what-runs-around-a-workspace-s-life-when-it-is-c", "What runs around a workspace's life: when it is created, while it runs, and when it closes."),
     );
     if project.remote {
         return stack(vec![
@@ -1412,10 +1413,11 @@ fn commands(
                 theme,
                 view.ui_font,
                 Tone::Info,
-                "Commands run on the machine that owns this project",
-                Some(format!(
-                    "Open it on {} to edit its commands.",
-                    project.machine
+                &crate::i18n::translate("settings.projects_detail.commands-run-on-the-machine-that-owns-this-proje", "Commands run on the machine that owns this project"),
+                Some(crate::i18n::translate_fmt(
+                    "settings.projects_detail.open-it-on-machine-to-edit-commands",
+                    "Open it on {machine} to edit its commands.",
+                    &[("machine", project.machine.as_str())],
                 )),
                 None,
             ),
@@ -1427,46 +1429,46 @@ fn commands(
     } else {
         let ui = view.ui_font;
         let mut editors = vec![
-            mui::medium(ui, "Workspace lifecycle", 13.0, theme.main_text()),
+            mui::medium(ui, crate::i18n::translate("settings.projects_detail.workspace-lifecycle", "Workspace lifecycle"), 14.0, theme.main_text()),
             hint(
                 view,
                 theme,
-                "Runs in the workspace folder, top to bottom. One command per line; leave a step empty to skip it.",
+                &crate::i18n::translate("settings.projects_detail.runs-in-the-workspace-folder-top-to-bottom-one-c", "Runs in the workspace folder, top to bottom. One command per line; leave a step empty to skip it."),
             ),
             command_editor(
                 view,
                 theme,
                 &key,
                 "setup",
-                "1 · When the workspace is created",
-                "Installs dependencies, copies .env files, and so on.",
+                &crate::i18n::translate("settings.projects_detail.1-when-the-workspace-is-created", "1 · When the workspace is created"),
+                &crate::i18n::translate("settings.projects_detail.installs-dependencies-copies-env-files-and-so-on", "Installs dependencies, copies .env files, and so on."),
             ),
             command_editor(
                 view,
                 theme,
                 &key,
                 "dev",
-                "2 · While it runs",
-                "The last line keeps running. This is what Start dev uses.",
+                &crate::i18n::translate("settings.projects_detail.2-while-it-runs", "2 · While it runs"),
+                &crate::i18n::translate("settings.projects_detail.the-last-line-keeps-running-this-is-what-start-d", "The last line keeps running. This is what Start dev uses."),
             ),
             command_editor(
                 view,
                 theme,
                 &key,
                 "cleanup",
-                "3 · When it closes",
-                "Stops servers and removes what the workspace started.",
+                &crate::i18n::translate("settings.projects_detail.3-when-it-closes", "3 · When it closes"),
+                &crate::i18n::translate("settings.projects_detail.stops-servers-and-removes-what-the-workspace-sta", "Stops servers and removes what the workspace started."),
             ),
         ];
         if let Some(ready) = view.project_page.saved.ready.as_ref() {
             editors.push(hint(
                 view,
                 theme,
-                &format!("Start dev waits for {ready} before it reports the server as running."),
+                &crate::i18n::translate_fmt("settings.projects_detail.start-dev-waits-for-ready-before-it-reports-the", "Start dev waits for {ready} before it reports the server as running.", &[("ready", ready.to_string().as_str())]),
             ));
         }
         if project_config::has_local_override(&project.root) {
-            editors.push(hint(view, theme, ".dragent/workspace.local.json also exists and wins over these where it sets the same key."));
+            editors.push(hint(view, theme, &crate::i18n::translate("settings.projects_detail.dragent-workspace-local-json-also-exists-and-win", ".dragent/workspace.local.json also exists and wins over these where it sets the same key.")));
         }
         editors.push(save_bar(view, theme, project));
         parts.push(card_body(theme, editors));
@@ -1483,19 +1485,19 @@ fn commands(
                 .with_spacing(8.0)
                 .with_child(mui::medium(
                     ui,
-                    "Fallback dev command",
-                    13.0,
+                    crate::i18n::translate("settings.projects_detail.fallback-dev-command", "Fallback dev command"),
+                    14.0,
                     theme.main_text(),
                 ))
-                .with_child(mui::pill(theme, ui, "This computer only", Tone::Neutral))
+                .with_child(mui::pill(theme, ui, &crate::i18n::translate("settings.projects_detail.this-computer-only", "This computer only"), Tone::Neutral))
                 .finish(),
             field(
                 view,
                 theme,
                 &key,
                 "dev_command",
-                "Command",
-                "Start dev runs this when the repository has no Dev command above and no dev profile of its own.",
+                &crate::i18n::translate("machines.detail.command", "Command"),
+                &crate::i18n::translate("settings.projects_detail.start-dev-runs-this-when-the-repository-has-no-d", "Start dev runs this when the repository has no Dev command above and no dev profile of its own."),
             ),
         ],
     ));
@@ -1544,7 +1546,7 @@ fn action_toggle(
                     view.ui_font,
                     hint_text,
                     11.5,
-                    theme.disabled_text(),
+                    theme.sub_text(),
                 ))
                 .finish(),
         )
@@ -1565,11 +1567,11 @@ fn action_form(
     let draft = view.project_page.action_draft.as_ref().expect("form open");
     let editing = draft.editing_id.is_some();
     let mut parts: Vec<Box<dyn Element>> = vec![
-        mui::medium(ui, if editing { "Edit action" } else { "New action" }, 13.5, theme.main_text()),
-        action_field(view, theme, "pdraft_act_name", "Name"),
+        mui::medium(ui, if editing { crate::i18n::translate("settings.projects_detail.edit-action", "Edit action") } else { crate::i18n::translate("settings.projects_detail.new-action", "New action") }, 14.0, theme.main_text()),
+        action_field(view, theme, "pdraft_act_name", &crate::i18n::translate("settings.projects_detail.name", "Name")),
         Flex::column()
             .with_spacing(7.0)
-            .with_child(mui::medium(ui, "Icon", 12.5, theme.sub_text()))
+            .with_child(mui::medium(ui, crate::i18n::translate("settings.projects_detail.icon", "Icon"), 12.5, theme.sub_text()))
             .with_child(
                 Flex::row()
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -1596,22 +1598,22 @@ fn action_form(
                     .finish(),
             )
             .finish(),
-        command_editor(view, theme, &key, "action", "Command", "Runs in a terminal at the workspace root. Several lines run in order."),
-        action_field(view, theme, "pdraft_act_description", "Description (optional)"),
-        action_field(view, theme, "pdraft_act_preview", "Preview page (optional)"),
-        action_toggle(view, theme, &key, "run_on_create", "Run automatically on worktree creation", "Saving this unclaims any other action set to run on creation.", draft.run_on_create),
-        action_toggle(view, theme, &key, "wait_for_create", "Wait for it to finish before the agent starts", if draft.run_on_create { "The first agent starts only after this action completes." } else { "Turn on “Run automatically on worktree creation” first." }, draft.wait_for_create),
-        action_toggle(view, theme, &key, "run_on_settle", "Run when the agent finishes", "Saving this unclaims any other action set to run on finish.", draft.run_on_settle),
-        action_toggle(view, theme, &key, "stop_on_settle", "Stop this action when the agent finishes", "Its terminal closes when an agent turn settles in the workspace." , draft.stop_on_settle),
-        action_toggle(view, theme, &key, "auto_open_preview", "Open preview automatically when this action runs", "Needs a preview page above.", draft.auto_open_preview),
-        hint(view, theme, "Saved in .dragent/workspace.local.json (this computer only). Bind a shortcut for it under Settings → Keyboard → Project actions."),
+        command_editor(view, theme, &key, "action", &crate::i18n::translate("settings.projects_detail.command", "Command"), &crate::i18n::translate("settings.projects_detail.runs-in-a-terminal-at-the-workspace-root-several", "Runs in a terminal at the workspace root. Several lines run in order.")),
+        action_field(view, theme, "pdraft_act_description", &crate::i18n::translate("settings.projects_detail.description-optional", "Description (optional)")),
+        action_field(view, theme, "pdraft_act_preview", &crate::i18n::translate("settings.projects_detail.preview-page-optional", "Preview page (optional)")),
+        action_toggle(view, theme, &key, "run_on_create", &crate::i18n::translate("settings.projects_detail.run-automatically-on-worktree-creation", "Run automatically on worktree creation"), &crate::i18n::translate("settings.projects_detail.saving-this-unclaims-any-other-action-set-to-run", "Saving this unclaims any other action set to run on creation."), draft.run_on_create),
+        action_toggle(view, theme, &key, "wait_for_create", crate::i18n::intern_label(crate::i18n::translate("settings.projects_detail.wait-for-it-to-finish-before-the-agent-starts", "Wait for it to finish before the agent starts")), if draft.run_on_create { crate::i18n::intern_label(crate::i18n::translate("settings.projects_detail.the-first-agent-starts-only-after-this-action-co", "The first agent starts only after this action completes.")) } else { crate::i18n::intern_label(crate::i18n::translate("settings.projects_detail.turn-on-run-automatically-on-worktree-creation-f", "Turn on “Run automatically on worktree creation” first.")) }, draft.wait_for_create),
+        action_toggle(view, theme, &key, "run_on_settle", &crate::i18n::translate("settings.projects_detail.run-when-the-agent-finishes", "Run when the agent finishes"), &crate::i18n::translate("settings.projects_detail.saving-this-unclaims-any-other-action-set-to-run-on-finish", "Saving this unclaims any other action set to run on finish."), draft.run_on_settle),
+        action_toggle(view, theme, &key, "stop_on_settle", &crate::i18n::translate("settings.projects_detail.stop-this-action-when-the-agent-finishes", "Stop this action when the agent finishes"), &crate::i18n::translate("settings.projects_detail.its-terminal-closes-when-an-agent-turn-settles-i", "Its terminal closes when an agent turn settles in the workspace.") , draft.stop_on_settle),
+        action_toggle(view, theme, &key, "auto_open_preview", &crate::i18n::translate("settings.projects_detail.open-preview-automatically-when-this-action-runs", "Open preview automatically when this action runs"), &crate::i18n::translate("settings.projects_detail.needs-a-preview-page-above", "Needs a preview page above."), draft.auto_open_preview),
+        hint(view, theme, &crate::i18n::translate("settings.projects_detail.saved-in-dragent-workspace-local-json-this-compu", "Saved in .dragent/workspace.local.json (this computer only). Bind a shortcut for it under Settings → Keyboard → Project actions.")),
     ];
     if let Some(error) = &draft.error {
         parts.push(mui::notice(
             theme,
             ui,
             Tone::Error,
-            "This action needs fixing",
+            &crate::i18n::translate("settings.projects_detail.this-action-needs-fixing", "This action needs fixing"),
             Some(error.clone()),
             None,
         ));
@@ -1624,9 +1626,9 @@ fn action_form(
             view.view_id,
             view.hover(&format!("action_delete:{key}")),
             if draft.confirm_delete {
-                "Click again to delete"
+                crate::i18n::intern_label(crate::i18n::translate("settings.projects_detail.click-again-to-delete", "Click again to delete"))
             } else {
-                "Delete action"
+                crate::i18n::intern_label(crate::i18n::translate("settings.projects_detail.delete-action", "Delete action"))
             },
             page(ProjectPageAction::DeleteEditedAction),
         ));
@@ -1639,7 +1641,7 @@ fn action_form(
             view.view_id,
             view.hover(&format!("action_cancel:{key}")),
             None,
-            "Cancel",
+            &crate::i18n::translate("settings.projects_detail.cancel", "Cancel"),
             Variant::Ghost,
             Size::Md,
             true,
@@ -1651,7 +1653,7 @@ fn action_form(
             view.view_id,
             view.hover(&format!("action_save:{key}")),
             Some(AppIcon::Save),
-            "Save action",
+            &crate::i18n::translate("settings.projects_detail.save-action", "Save action"),
             Variant::Primary,
             Size::Md,
             true,
@@ -1695,7 +1697,7 @@ fn actions_section(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(8.0)
-                .with_child(mui::medium(ui, "Actions", 13.0, theme.main_text()))
+                .with_child(mui::medium(ui, crate::i18n::translate("settings.projects_detail.actions", "Actions"), 14.0, theme.main_text()))
                 .with_child(mui::pill(
                     theme,
                     ui,
@@ -1709,7 +1711,7 @@ fn actions_section(
                     view.view_id,
                     view.hover(&format!("action_add:{key}")),
                     Some(AppIcon::Plus),
-                    "Add action",
+                    &crate::i18n::translate("settings.projects_detail.add-action", "Add action"),
                     Variant::Secondary,
                     Size::Xs,
                     state.project_actions.len() < dragent_workspace_setup::MAX_ACTIONS,
@@ -1721,7 +1723,7 @@ fn actions_section(
         column = column.with_child(hint(
             view,
             theme,
-            "No actions yet. Actions are named commands anyone can run from the sidebar's Scripts section, on creation, or when an agent finishes.",
+            &crate::i18n::translate("settings.projects_detail.no-actions-yet-actions-are-named-commands-anyone", "No actions yet. Actions are named commands anyone can run from the sidebar's Scripts section, on creation, or when an agent finishes."),
         ));
     }
     for (index, action) in state.project_actions.iter().enumerate() {
@@ -1747,7 +1749,7 @@ fn actions_section(
             line = line.with_child(mui::pill(theme, ui, "on finish", Tone::Info));
         }
         if action.stop_on_settle {
-            line = line.with_child(mui::pill(theme, ui, "stops on finish", Tone::Neutral));
+            line = line.with_child(mui::pill(theme, ui, &crate::i18n::translate("settings.projects_detail.stops-on-finish", "stops on finish"), Tone::Neutral));
         }
         if action.preview_url.is_some() {
             line = line.with_child(mui::pill(theme, ui, "preview", Tone::Neutral));
@@ -1758,7 +1760,7 @@ fn actions_section(
             view.view_id,
             view.hover(&format!("action_edit:{key}:{index}")),
             Some(AppIcon::Edit),
-            "Edit",
+            &crate::i18n::translate("settings.projects_detail.edit", "Edit"),
             Variant::Ghost,
             Size::Xs,
             true,
@@ -1779,7 +1781,7 @@ fn actions_section(
     column = column.with_child(hint(
         view,
         theme,
-        "Saved in .dragent/workspace.local.json; actions in workspace.json are shared.",
+        &crate::i18n::translate("settings.projects_detail.saved-in-dragent-workspace-local-json-actions-in", "Saved in .dragent/workspace.local.json; actions in workspace.json are shared."),
     ));
     let mut parts = vec![card_body(theme, vec![column.finish()])];
     if state.action_draft.is_some() {
@@ -1796,8 +1798,8 @@ fn files(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -> 
     let intro = section_intro(
         view,
         theme,
-        "Files & environment",
-        "Files copied into new workspaces, and the variables they need.",
+        &crate::i18n::translate("settings.projects_detail.files-environment", "Files & environment"),
+        &crate::i18n::translate("settings.projects_detail.files-copied-into-new-workspaces-and-the-variabl", "Files copied into new workspaces, and the variables they need."),
     );
     if project.remote {
         return stack(vec![
@@ -1806,8 +1808,8 @@ fn files(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -> 
                 theme,
                 ui,
                 Tone::Info,
-                "These belong to the machine that owns this project",
-                Some(format!("Open it on {} to edit them.", project.machine)),
+                &crate::i18n::translate("settings.projects_detail.these-belong-to-the-machine-that-owns-this-proje", "These belong to the machine that owns this project"),
+                Some(crate::i18n::translate_fmt("settings.projects_detail.open-it-on-machine-to-edit-them", "Open it on {machine} to edit them.", &[("machine", project.machine.as_str())])),
                 None,
             ),
         ]);
@@ -1820,12 +1822,12 @@ fn files(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -> 
     let mut copy = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(10.0)
-        .with_child(mui::medium(ui, "Files to copy", 12.5, theme.sub_text()));
+        .with_child(mui::medium(ui, crate::i18n::translate("settings.projects_detail.files-to-copy", "Files to copy"), 12.5, theme.sub_text()));
     if state.draft.copy.is_empty() {
         copy = copy.with_child(hint(
             view,
             theme,
-            "No files are copied yet. A typical one copies .env.example to .env. An existing file is never overwritten.",
+            &crate::i18n::translate("settings.projects_detail.no-files-are-copied-yet-a-typical-one-copies-env", "No files are copied yet. A typical one copies .env.example to .env. An existing file is never overwritten."),
         ));
     }
     for (index, row) in state.draft.copy.iter().enumerate() {
@@ -1846,7 +1848,7 @@ fn files(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -> 
                 .finish(),
             );
         if row.example {
-            line = line.with_child(mui::pill(theme, ui, "from example", Tone::Neutral));
+            line = line.with_child(mui::pill(theme, ui, &crate::i18n::translate("settings.projects_detail.from-example", "from example"), Tone::Neutral));
         }
         line = line.with_child(mui::button(
             theme,
@@ -1877,7 +1879,7 @@ fn files(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -> 
         theme,
         &["pdraft_copy_from", "pdraft_copy_to"],
         &format!("copy_add:{key}"),
-        "Add file",
+        &crate::i18n::translate("settings.projects_detail.add-file", "Add file"),
         ProjectPageAction::AddCopy,
     ));
     copy = copy.with_child(
@@ -1893,8 +1895,8 @@ fn files(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -> 
             ))
             .with_child(mui::text(
                 ui,
-                "The first path is a committed example the second is created from",
-                12.0,
+                crate::i18n::translate("settings.projects_detail.the-first-path-is-a-committed-example-the-second", "The first path is a committed example the second is created from"),
+                11.5,
                 theme.sub_text(),
             ))
             .finish(),
@@ -1908,7 +1910,7 @@ fn files(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -> 
         .with_spacing(10.0)
         .with_child(mui::medium(
             ui,
-            "Required environment",
+            crate::i18n::translate("settings.projects_detail.required-environment", "Required environment"),
             12.5,
             theme.sub_text(),
         ));
@@ -1916,7 +1918,7 @@ fn files(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -> 
         env = env.with_child(hint(
             view,
             theme,
-            "No variables required. Names only: values stay in your shell or .env files.",
+            &crate::i18n::translate("settings.projects_detail.no-variables-required-names-only-values-stay-in", "No variables required. Names only: values stay in your shell or .env files."),
         ));
     } else {
         let mut chips = Wrap::row().with_spacing(8.0).with_run_spacing(8.0);
@@ -1937,7 +1939,7 @@ fn files(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -> 
         theme,
         &["pdraft_env"],
         &format!("env_add:{key}"),
-        "Add name",
+        &crate::i18n::translate("settings.projects_detail.add-name", "Add name"),
         ProjectPageAction::AddEnv,
     ));
 
@@ -1948,8 +1950,8 @@ fn files(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) -> 
             vec![setting_row(
                 theme,
                 ui,
-                "Ports",
-                Some("Dragent doesn't assign ports. The dev commands decide; this is what Start dev waits for."),
+                &crate::i18n::translate("settings.projects_detail.ports", "Ports"),
+                Some(&crate::i18n::translate("settings.projects_detail.dragent-doesn-t-assign-ports-the-dev-commands-de", "Dragent doesn't assign ports. The dev commands decide; this is what Start dev waits for.")),
                 mui::pill(theme, ui, &ready.clone(), Tone::Info),
             )],
         ));
@@ -1991,7 +1993,7 @@ fn defaults(
             theme,
             ui,
             render_icon(AppIcon::Agent, theme.sub_text(), 16.0),
-            "My default agent".to_string(),
+            crate::i18n::translate("settings.projects_detail.my-default-agent", "My default agent").to_string(),
             None,
             None,
             view.hover("project_agent_btn"),
@@ -2008,19 +2010,19 @@ fn defaults(
             ui,
             id,
             view.hover("project_agent_reset"),
-            "Use my default",
+            &crate::i18n::translate("settings.projects_detail.use-my-default", "Use my default"),
             page(ProjectPageAction::DefaultAgent(None)),
         ));
     }
     stack(vec![
-        section_intro(view, theme, "Defaults", "Used when you start new work in this project."),
+        section_intro(view, theme, &crate::i18n::translate("settings.projects_detail.defaults", "Defaults"), &crate::i18n::translate("settings.projects_detail.used-when-you-start-new-work-in-this-project", "Used when you start new work in this project.")),
         card_rows(
             theme,
             vec![setting_row(
                 theme,
                 ui,
-                "Default agent",
-                Some("New workspaces and agent tabs in this project start with this agent. Empty uses the default from Settings → Agent."),
+                &crate::i18n::translate("settings.agent.default-agent", "Default agent"),
+                Some(&crate::i18n::translate("settings.projects_detail.new-workspaces-and-agent-tabs-in-this-project-st", "New workspaces and agent tabs in this project start with this agent. Empty uses the default from Settings → Agent.")),
                 control.finish(),
             )],
         ),
@@ -2055,20 +2057,29 @@ pub(super) fn render_project_agent_menu(view: &SettingsView, theme: &Theme) -> B
         favorites: &[],
         effort_stops: &[],
         current_effort: None,
-        mode_chat: false,
+        no_effort: false,
+        fast: None,
+        ultracode: None,
+        mode_chat: Some(false),
         theme,
         ui: view.ui_font,
         states: &view.hover_states,
         scroll: &view.agent_menu_scroll,
         strip_scroll: &view.agent_menu_strip_scroll,
-        close_on_model: false,
+        act: crate::workspace::agent_menu_acts_with(id, move |ectx| {
+            ectx.dispatch_typed_action_for(id, SettingsAction::TogglePicker("project_agent".to_string()))
+        }),
+        highlight: None,
         search_editor: &view.agent_menu_search_editor,
         search: &view.agent_menu_search,
         selected,
         installed: &installed,
         checking: false,
         installed_only: true,
+        signed_out: &crate::agent_offer::all_out(),
+        not_installed_from: None,
         with_dragent: true,
+        can_set_up: true,
         pick: std::rc::Rc::new(move |ectx, agent, _| {
             ectx.dispatch_typed_action_for(
                 id,
@@ -2103,14 +2114,14 @@ fn danger(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) ->
         setting_row(
             theme,
             ui,
-            "Reset project settings",
-            Some("Forget the settings on this page that live on your computer. The repository's own file is left alone."),
+            &crate::i18n::translate("settings.projects-page.reset-project-settings", "Reset project settings"),
+            Some(&crate::i18n::translate("settings.projects_detail.forget-the-settings-on-this-page-that-live-on-yo", "Forget the settings on this page that live on your computer. The repository's own file is left alone.")),
             danger_button(
                 theme,
                 ui,
                 id,
                 view.hover(&format!("repo_clear:{key}")),
-                "Reset",
+                &crate::i18n::translate("settings.general.guide-reset", "Reset"),
                 SettingsAction::ClearRepoOverride(project.root.clone()),
             ),
         ),
@@ -2119,14 +2130,14 @@ fn danger(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) ->
         rows.push(setting_row(
             theme,
             ui,
-            "Archive all workspaces",
-            Some("Closes this project's sessions and removes its linked worktrees. The project and its main checkout stay. You're asked to confirm first."),
+            &crate::i18n::translate("settings.projects_detail.archive-all-workspaces", "Archive all workspaces"),
+            Some(&crate::i18n::translate("settings.projects_detail.closes-this-project-s-sessions-and-removes-its-l", "Closes this project's sessions and removes its linked worktrees. The project and its main checkout stay. You're asked to confirm first.")),
             danger_button(
                 theme,
                 ui,
                 id,
                 view.hover(&format!("project_archive:{key}")),
-                "Archive…",
+                &crate::i18n::translate("settings.projects_detail.archive", "Archive…"),
                 project_action(ProjectSettingsAction::Archive(project.root.clone())),
             ),
         ));
@@ -2134,14 +2145,14 @@ fn danger(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) ->
     rows.push(setting_row(
         theme,
         ui,
-        "Delete project",
-        Some("Removes it and its worktrees from Dragent. The folder stays on disk. You're asked to confirm first."),
+        &crate::i18n::translate("settings.projects-page.delete-project", "Delete project"),
+        Some(&crate::i18n::translate("settings.projects_detail.removes-it-and-its-worktrees-from-dragent-the-fo", "Removes it and its worktrees from Dragent. The folder stays on disk. You're asked to confirm first.")),
         danger_button(
             theme,
             ui,
             id,
             view.hover(&format!("project_remove:{key}")),
-            "Delete…",
+            &crate::i18n::translate("settings.projects_detail.delete", "Delete…"),
             project_action(ProjectSettingsAction::Remove(project.root.clone())),
         ),
     ));
@@ -2149,8 +2160,8 @@ fn danger(view: &SettingsView, theme: &Theme, project: &ProjectSettingsEntry) ->
         section_intro(
             view,
             theme,
-            "Danger zone",
-            "Careful: these can't be undone from here.",
+            &crate::i18n::translate("settings.projects-page.danger-zone", "Danger zone"),
+            &crate::i18n::translate("settings.projects_detail.careful-these-can-t-be-undone-from-here", "Careful: these can't be undone from here."),
         ),
         card_rows(theme, rows),
     ])

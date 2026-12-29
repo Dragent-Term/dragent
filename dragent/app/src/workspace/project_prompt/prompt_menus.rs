@@ -45,6 +45,8 @@ pub(crate) fn render_prompt_menu(
     selected_model: Option<&str>,
     prompt_effort: Option<&str>,
     effort_stops: &[String],
+    no_effort: bool,
+    signed_out: &HashSet<PromptAgent>,
     prompt_access: Option<crate::terminal::view::agent_launch_choices::Access>,
     prompt_mode_chat: bool,
     // The creation screen's commit message box, shown inside the
@@ -81,20 +83,27 @@ pub(crate) fn render_prompt_menu(
             selected_model,
             effort_stops,
             current_effort: prompt_effort,
-            mode_chat: prompt_mode_chat,
+            no_effort,
+            fast: None,
+            ultracode: None,
+            mode_chat: crate::workspace::can_chat(agent).then_some(prompt_mode_chat),
             theme,
             ui,
             states,
             scroll,
             strip_scroll,
-            close_on_model: true,
+            act: prompt_agent_menu_acts(workspace_view_id),
+            highlight: None,
             search_editor: agent_search_editor,
             search: agent_search,
             selected: Some(agent),
             installed: installed_agents,
             checking: agent_checking,
             installed_only: false,
+            signed_out,
+            not_installed_from: None,
             with_dragent: true,
+            can_set_up: !active_root.is_some_and(|root| crate::remote_fs::is_remote(root)),
             pick: Rc::new(move |event_ctx, agent, installed| {
                 event_ctx.dispatch_typed_action_for(
                     workspace_view_id,
@@ -147,8 +156,8 @@ pub(crate) fn render_prompt_menu(
                 states,
                 "prompt_access_full",
                 render_icon(AppIcon::Lock, theme.sub_text(), 14.0),
-                "Full access",
-                Some("The launch config's own permissions (default)".to_string()),
+                crate::i18n::intern_label(crate::i18n::translate("workspace.share_sheet.full-access", "Full access")),
+                Some(crate::i18n::translate("workspace.project_prompt.launch-config-permissions", "The launch config's own permissions (default)")),
                 prompt_access.is_none(),
                 WorkspaceAction::SetPromptAccess { access: None },
             ));
@@ -160,7 +169,7 @@ pub(crate) fn render_prompt_menu(
                     states,
                     &format!("prompt_access_{level:?}"),
                     render_icon(AppIcon::Lock, theme.sub_text(), 14.0),
-                    level.label(),
+                    &level.label(),
                     Some(level.subtitle().to_string()),
                     prompt_access == Some(level),
                     WorkspaceAction::SetPromptAccess {
@@ -177,11 +186,11 @@ pub(crate) fn render_prompt_menu(
                 states,
                 "prompt_add_files",
                 AppIcon::Asset("icons/paperclip.svg"),
-                "Add attachments",
+                &crate::i18n::translate("workspace.project_prompt.add-attachments", "Add attachments"),
                 false,
                 WorkspaceAction::OpenPromptAttachmentPicker,
             ));
-            col = col.with_child(menu_caption(theme, ui, "LINK WORK"));
+            col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.link-work", "LINK WORK")));
             // Default source first (Tasks settings), then the rest.
             let mut link_kinds: Vec<LinkKind> = LinkKind::items()
                 .filter(|kind| connected.contains(kind))
@@ -218,9 +227,9 @@ pub(crate) fn render_prompt_menu(
                 "prompt_add_connect",
                 AppIcon::Plug,
                 if connected.len() > 1 {
-                    "Connect more…"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.connect-more", "Connect more…"))
                 } else {
-                    "Connect Linear, Jira, Slack…"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.connect-linear-jira-slack", "Connect Linear, Jira, Slack…"))
                 },
                 false,
                 WorkspaceAction::OpenSettingsSection(
@@ -234,10 +243,14 @@ pub(crate) fn render_prompt_menu(
                 col = col.with_child(menu_caption(
                     theme,
                     ui,
-                    &format!(
-                        "Connect {} in Settings → Integrations to search it.",
-                        kind.provider().label()
-                    ),
+                    &{
+                        let provider = kind.provider().label();
+                        crate::i18n::translate_fmt(
+                            "workspace.project_prompt.connect-provider-in-settings-integrations-to-sea",
+                            "Connect {provider} in Settings → Integrations to search it.",
+                            &[("provider", provider)],
+                        )
+                    },
                 ));
                 col = col.with_child(menu_row(
                     workspace_view_id,
@@ -246,22 +259,22 @@ pub(crate) fn render_prompt_menu(
                     states,
                     "prompt_links_connect",
                     AppIcon::Plug,
-                    "Open Integrations",
+                    &crate::i18n::translate("workspace.project_prompt.open-integrations", "Open Integrations"),
                     false,
                     WorkspaceAction::OpenSettingsSection(
                         crate::settings::SettingsSection::Integrations,
                     ),
                 ));
             } else if link_loading {
-                col = col.with_child(menu_caption(theme, ui, "Searching…"));
+                col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.searching", "Searching…")));
             } else if link_results.is_empty() && link_error.is_none() {
                 col = col.with_child(menu_caption(
                     theme,
                     ui,
                     if searching_needs_words && link_query_empty {
-                        "Type to search."
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.type-to-search", "Type to search."))
                     } else {
-                        "Nothing matches."
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.nothing-matches", "Nothing matches."))
                     },
                 ));
             } else {
@@ -298,7 +311,7 @@ pub(crate) fn render_prompt_menu(
             // A remote project runs on its machine; the chip names it.
             let remote = active_root.and_then(|root| crate::remote_fs::resolve(root));
             let this_device = self::device_label();
-            col = col.with_child(menu_caption(theme, ui, "Run on"));
+            col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.run-on", "Run on")));
             col = col.with_child(menu_row(
                 workspace_view_id,
                 theme,
@@ -318,13 +331,13 @@ pub(crate) fn render_prompt_menu(
                 states,
                 "prompt_device_remote",
                 AppIcon::Monitor,
-                "Remote machine",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.remote-machine", "Remote machine")),
                 false,
                 WorkspaceAction::TogglePromptRemote,
             ));
             if device_remote_open || remote.is_some() {
                 if machines.is_empty() {
-                    col = col.with_child(menu_caption(theme, ui, "No remote machines yet."));
+                    col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.no-remote-machines-yet", "No remote machines yet.")));
                 }
                 // Choosing a machine adds (or opens) a project on it.
                 for (id, name) in machines {
@@ -352,9 +365,9 @@ pub(crate) fn render_prompt_menu(
                     "prompt_device_ssh",
                     AppIcon::Settings,
                     if machines.is_empty() {
-                        "Add a machine…"
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.add-a-machine", "Add a machine…"))
                     } else {
-                        "Add or manage machines…"
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.add-or-manage-machines", "Add or manage machines…"))
                     },
                     false,
                     if machines.is_empty() {
@@ -366,12 +379,12 @@ pub(crate) fn render_prompt_menu(
             }
         }
         PromptMenu::Project => {
-            col = col.with_child(menu_caption(theme, ui, "Recent projects"));
+            col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.recent-projects", &crate::i18n::translate("workspace.project_start.recent-projects", &crate::i18n::translate("workspace.project_prompt.recent-projects", "Recent projects")))));
             for (index, path) in recent_projects.iter().enumerate() {
                 let label = path
                     .file_name()
                     .and_then(|name| name.to_str())
-                    .unwrap_or("Project");
+                    .unwrap_or(crate::i18n::intern_label(crate::i18n::translate("reviews.dialog.project", "Project")));
                 col = col.with_child(project_menu_row(
                     workspace_view_id,
                     theme,
@@ -384,7 +397,7 @@ pub(crate) fn render_prompt_menu(
                     WorkspaceAction::OpenRecentProject { root: path.clone() },
                 ));
             }
-            col = col.with_child(menu_caption(theme, ui, "Add project"));
+            col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.add_project.add-project", &crate::i18n::translate("workspace.add_project.add-project-title", "Add project"))));
             col = col.with_child(menu_row(
                 workspace_view_id,
                 theme,
@@ -392,7 +405,7 @@ pub(crate) fn render_prompt_menu(
                 states,
                 "prompt_project_open",
                 AppIcon::FolderOpen,
-                "Open project",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.render_picker.open-project", "Open project")),
                 false,
                 WorkspaceAction::OpenFolder,
             ));
@@ -403,7 +416,7 @@ pub(crate) fn render_prompt_menu(
                 states,
                 "prompt_project_create",
                 AppIcon::Plus,
-                "Create new project",
+                &crate::i18n::translate("workspace.render_picker.create-new-project", "Create new project"),
                 false,
                 WorkspaceAction::OpenCreateProject,
             ));
@@ -414,7 +427,7 @@ pub(crate) fn render_prompt_menu(
                 states,
                 "prompt_project_clone",
                 AppIcon::GitBranch,
-                "Clone repository",
+                &crate::i18n::translate("workspace.add_project.clone-repository", &crate::i18n::translate("workspace.overlays_sharing.clone-repository", "Clone repository")),
                 false,
                 WorkspaceAction::ShowAddProjectCloneForm,
             ));
@@ -427,7 +440,7 @@ pub(crate) fn render_prompt_menu(
                 crate::workspace::task_folder::worktree_creation_available(root)
             });
             if active_root.is_some() {
-                let label = format!("Local · {}", current_branch.unwrap_or("current checkout"));
+                let label = crate::i18n::translate_fmt("workspace.project_prompt.local-branch", "Local · {branch}", &[("branch", current_branch.unwrap_or_else(|| crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.current-checkout", "current checkout"))))]);
                 col = col.with_child(menu_row(
                     workspace_view_id,
                     theme,
@@ -449,7 +462,7 @@ pub(crate) fn render_prompt_menu(
                     states,
                     "prompt_worktree_new",
                     AppIcon::Plus,
-                    "Worktree · new branch and checkout",
+                    &crate::i18n::translate("workspace.project_prompt.worktree-new-branch", "Worktree · new branch and checkout"),
                     selected_worktree.is_none(),
                     WorkspaceAction::OpenNewWorktreeFromPrompt,
                 ));
@@ -464,7 +477,7 @@ pub(crate) fn render_prompt_menu(
                                 Expanded::new(
                                     1.0,
                                     Text::new(
-                                        "Worktree · available after the first commit",
+                                        crate::i18n::translate("workspace.project_prompt.worktree-available-after-the-first-commit", "Worktree · available after the first commit"),
                                         ui,
                                         crate::theme::type_scale::body(),
                                     )
@@ -497,7 +510,7 @@ pub(crate) fn render_prompt_menu(
                 branches,
                 busy: busy_branches,
                 selected: current_branch,
-                title: "Base branch for new worktree",
+                title: &crate::i18n::translate("workspace.project_prompt.base-branch-for-new-worktree", "Base branch for new worktree"),
                 width: 250.0,
                 loading: false,
                 default_label: None,
@@ -526,7 +539,7 @@ pub(crate) fn render_prompt_menu(
                 states,
                 "env_open_in_terminal",
                 AppIcon::Terminal,
-                "Terminal",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.render_picker.terminal", "Terminal")),
                 false,
                 WorkspaceAction::OpenProjectInTerminal { root: root.clone() },
             ));
@@ -537,7 +550,7 @@ pub(crate) fn render_prompt_menu(
                 states,
                 "env_open_in_editor",
                 AppIcon::Code,
-                "Editor view",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.editor-view", "Editor view")),
                 false,
                 WorkspaceAction::OpenCreationEditorView { root },
             ));
@@ -581,7 +594,7 @@ pub(crate) fn render_prompt_menu(
                 ));
             }
             if !any {
-                col = col.with_child(menu_caption(theme, ui, "No other repositories"));
+                col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.no-other-repositories", "No other repositories")));
             }
         }
         PromptMenu::CreationRepositoryGit => {
@@ -621,7 +634,7 @@ pub(crate) fn render_prompt_menu(
                 match item.disabled_reason {
                     Some(reason) => {
                         col =
-                            col.with_child(disabled_menu_row(theme, ui, icon, item.label, reason));
+                            col.with_child(disabled_menu_row(theme, ui, icon, &item.label, &reason));
                     }
                     None => {
                         col = col.with_child(menu_row(
@@ -631,7 +644,7 @@ pub(crate) fn render_prompt_menu(
                             states,
                             &key,
                             icon,
-                            item.label,
+                            &item.label,
                             false,
                             WorkspaceAction::CreationRepository(
                                 crate::workspace::action::CreationRepoAction::Run {
@@ -651,7 +664,7 @@ pub(crate) fn render_prompt_menu(
                     states,
                     "env_repo_git_publish",
                     AppIcon::ArrowUp,
-                    "Publish repository…",
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.publish-repository-menu", "Publish repository…")),
                     false,
                     WorkspaceAction::PublishRepository(
                         crate::workspace::action::PublishAction::Open { root: root.clone() },
@@ -662,11 +675,11 @@ pub(crate) fn render_prompt_menu(
                 col = col.with_child(menu_caption(
                     theme,
                     ui,
-                    "Detached HEAD: check out a branch to push or open a pull request.",
+                    &crate::i18n::translate("workspace.project_prompt.detached-head-checkout", "Detached HEAD: check out a branch to push or open a pull request."),
                 ));
             }
             if status.has_upstream && status.ahead == 0 && status.behind > 0 {
-                col = col.with_child(menu_caption(theme, ui, "Behind upstream. Pull first."));
+                col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.behind-upstream", "Behind upstream. Pull first.")));
             }
         }
         PromptMenu::CreationMemberBase => {
@@ -681,7 +694,7 @@ pub(crate) fn render_prompt_menu(
                 states,
                 "env_member_base_default",
                 AppIcon::GitBranch,
-                "Project default",
+                &crate::i18n::translate("workspace.render_overlays.project-default", "Project default"),
                 chosen.is_none(),
                 WorkspaceAction::CreationRepository(
                     crate::workspace::action::CreationRepoAction::SetBase {
@@ -696,7 +709,7 @@ pub(crate) fn render_prompt_menu(
                 .map(|(_, branches)| branches.as_ref())
             {
                 Some(Some(branches)) if branches.is_empty() => {
-                    col = col.with_child(menu_caption(theme, ui, "No branches found"));
+                    col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.no-branches-found", "No branches found")));
                 }
                 Some(Some(branches)) => {
                     for (index, branch) in branches.iter().enumerate() {
@@ -718,7 +731,7 @@ pub(crate) fn render_prompt_menu(
                         ));
                     }
                 }
-                _ => col = col.with_child(menu_caption(theme, ui, "Reading branches…")),
+                _ => col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.reading-branches", "Reading branches…"))),
             }
         }
         PromptMenu::WorkspaceRepositoriesBatch => {
@@ -781,7 +794,7 @@ pub(crate) fn render_prompt_menu(
                             ui,
                             AppIcon::RefreshCw,
                             busy.progress_label(),
-                            "Working through the included repositories.",
+                            crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.working-through-repositories", "Working through the included repositories.")),
                         ));
                     } else {
                         col = col.with_child(disabled_menu_row(
@@ -789,7 +802,7 @@ pub(crate) fn render_prompt_menu(
                             ui,
                             icon,
                             op.label(),
-                            "Another batch action is running.",
+                            crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.another-batch-running", "Another batch action is running.")),
                         ));
                     }
                 } else if count == 0 {
@@ -798,7 +811,7 @@ pub(crate) fn render_prompt_menu(
                         ui,
                         icon,
                         op.label(),
-                        "Nothing to do in the chosen repositories.",
+                        crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.nothing-to-do-repositories", "Nothing to do in the chosen repositories.")),
                     ));
                 } else {
                     col = col.with_child(menu_row(
@@ -816,7 +829,7 @@ pub(crate) fn render_prompt_menu(
                     ));
                 }
             }
-            col = col.with_child(menu_caption(theme, ui, "Include"));
+            col = col.with_child(menu_caption(theme, ui, &crate::i18n::translate("workspace.project_prompt.include", "Include")));
             for (index, repo) in repos
                 .workspace_repos
                 .iter()
@@ -879,7 +892,7 @@ pub(crate) fn render_prompt_menu(
                 states,
                 "env_git_commit",
                 AppIcon::Check,
-                "Commit",
+                crate::i18n::intern_label(crate::i18n::translate("workspace.tabs_git.commit-label", "Commit")),
                 false,
                 WorkspaceAction::CommitCreationGit { push: false },
             ));
@@ -890,7 +903,7 @@ pub(crate) fn render_prompt_menu(
                 states,
                 "env_git_commit_push",
                 AppIcon::ArrowUp,
-                "Commit & Push",
+                &crate::i18n::translate("workspace.project_sidebar.commit-push-idle", "Commit & Push"),
                 false,
                 WorkspaceAction::CommitCreationGit { push: true },
             ));
@@ -902,7 +915,7 @@ pub(crate) fn render_prompt_menu(
                     states,
                     "env_git_create_pr",
                     AppIcon::PullRequest,
-                    "Create PR",
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.header_menus.create-pr", "Create PR")),
                     false,
                     WorkspaceAction::CreateCreationPullRequest { root },
                 ));
@@ -1041,9 +1054,9 @@ pub(crate) fn render_branch_menu<A: warpui::Action + Clone + 'static>(
             theme,
             ui,
             if loading {
-                "Loading branches…"
+                crate::i18n::intern_label(crate::i18n::translate("reviews.menus.loading_branches", &crate::i18n::translate("workspace.project_prompt.loading-branches", "Loading branches…")))
             } else {
-                "No matching branches"
+                crate::i18n::intern_label(crate::i18n::translate("workspace.project_prompt.no-matching-branches", "No matching branches"))
             },
         ));
     }
@@ -1071,7 +1084,7 @@ pub(crate) fn render_branch_menu<A: warpui::Action + Clone + 'static>(
         contents = contents.with_child(menu_caption(
             theme,
             ui,
-            &format!("Scroll for more branches ↓  ·  {matches} found"),
+            &crate::i18n::translate_fmt("workspace.project_prompt.scroll-for-more-branches-count-found", "Scroll for more branches ↓ · {count} found", &[("count", &matches.to_string())]),
         ));
     }
     menu_card(
@@ -1097,7 +1110,7 @@ pub(crate) fn menu_list(
             ScrollbarWidth::Auto,
             theme.outline().into(),
             theme.sub_text().into(),
-            theme.surface_1().into(),
+            theme.float_surface().into(),
         )
         .with_overlayed_scrollbar()
         .finish(),
@@ -1110,7 +1123,7 @@ pub(crate) fn menu_list(
 pub(crate) fn menu_card(theme: &Theme, contents: Box<dyn Element>, width: f32) -> Box<dyn Element> {
     ConstrainedBox::new(
         Container::new(contents)
-            .with_background_color(theme.surface_1())
+            .with_background_color(theme.float_surface())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
             .with_padding_left(6.0)
@@ -1127,6 +1140,58 @@ pub(crate) fn menu_card(theme: &Theme, contents: Box<dyn Element>, width: f32) -
 /// installed (`true`), otherwise offer to install it.
 pub(crate) type AgentPick = Rc<dyn Fn(&mut EventContext, PromptAgent, bool)>;
 
+/// What the agent menu's other controls ask for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AgentMenuAct {
+    /// `None` is the agent's own default.
+    Model(Option<String>),
+    Favorite(crate::settings::AgentModelFavorite),
+    Account(dragent_host::agent_accounts::Selection),
+    /// The pointer pressed or dragged the effort slider at this window x.
+    EffortAt(f32),
+    /// The Fast switch, in an existing chat's menu.
+    Fast,
+    /// The Ultracode switch, in a chat's menu.
+    Ultracode,
+    /// Another screen takes over.
+    Close,
+}
+
+pub(crate) type AgentMenuTell = Rc<dyn Fn(&mut EventContext, AgentMenuAct)>;
+
+/// The menu's controls setting up what the creation screen starts.
+/// It stays open after a pick, for the effort and the account.
+pub(crate) fn prompt_agent_menu_acts(view_id: EntityId) -> AgentMenuTell {
+    Rc::new(move |event_ctx, act| {
+        event_ctx.dispatch_typed_action_for(
+            view_id,
+            match act {
+                AgentMenuAct::Model(model) => WorkspaceAction::SetPromptModel { model },
+                AgentMenuAct::Favorite(favorite) => {
+                    WorkspaceAction::TogglePromptModelFavorite { favorite }
+                }
+                AgentMenuAct::Account(account) => {
+                    WorkspaceAction::SetPromptAgentAccount { account }
+                }
+                AgentMenuAct::EffortAt(x) => WorkspaceAction::PromptEffortPointer { x },
+                // Only an existing chat's menu shows the switch.
+                AgentMenuAct::Fast | AgentMenuAct::Ultracode | AgentMenuAct::Close => {
+                    WorkspaceAction::ClosePromptMenus
+                }
+            },
+        );
+    })
+}
+
+/// The same, in a menu another page opened, which `close` closes.
+pub(crate) fn agent_menu_acts_with(view_id: EntityId, close: impl Fn(&mut EventContext) + 'static) -> AgentMenuTell {
+    let rest = prompt_agent_menu_acts(view_id);
+    Rc::new(move |event_ctx, act| match act {
+        AgentMenuAct::Close => close(event_ctx),
+        act => rest(event_ctx, act),
+    })
+}
+
 /// Everything the agent menu needs. The prompt screen and the automation
 /// form both use it, so they look and behave the same.
 pub(crate) struct AgentMenuProps<'a> {
@@ -1138,8 +1203,16 @@ pub(crate) struct AgentMenuProps<'a> {
     pub selected_model: Option<&'a str>,
     pub favorites: &'a [crate::settings::AgentModelFavorite],
     pub effort_stops: &'a [String],
-    pub mode_chat: bool,
+    /// Whether it starts as a chat; `None` leaves that choice out.
+    pub mode_chat: Option<bool>,
     pub current_effort: Option<&'a str>,
+    /// The model is known to have no levels: said in their place.
+    pub no_effort: bool,
+    /// The Fast switch's state, in an existing chat's menu; `None` in the
+    /// prompts that start one, which look and work as before.
+    pub fast: Option<bool>,
+    /// The Ultracode switch's state, in a chat's menu.
+    pub ultracode: Option<bool>,
     pub theme: &'a Theme,
     pub ui: FamilyId,
     pub states: &'a RefCell<HashMap<String, MouseStateHandle>>,
@@ -1147,9 +1220,9 @@ pub(crate) struct AgentMenuProps<'a> {
     /// The agent strip's own scroll state, so the strip caps at the same
     /// height as the models list instead of growing the popover.
     pub strip_scroll: &'a ClippedScrollStateHandle,
-    /// Picking a model closes the menu after selecting (the creation
-    /// composer); other hosts stay open for effort/account changes.
-    pub close_on_model: bool,
+    pub act: AgentMenuTell,
+    /// The model row the arrow keys are on.
+    pub highlight: Option<usize>,
     pub search_editor: &'a warpui::ViewHandle<crate::workspace::InputEditor>,
     pub search: &'a str,
     pub selected: Option<PromptAgent>,
@@ -1158,8 +1231,15 @@ pub(crate) struct AgentMenuProps<'a> {
     pub checking: bool,
     /// List only the installed agents, without the catalog to install from.
     pub installed_only: bool,
+    /// Installed, but not signed in: only a search by name shows them.
+    pub signed_out: &'a HashSet<PromptAgent>,
+    /// The agents a search may offer to install; `None`: every one.
+    pub not_installed_from: Option<&'a [PromptAgent]>,
     /// Offer Dragent's own agent too (it is always installed).
     pub with_dragent: bool,
+    /// Agents can be set up from here: what this menu starts runs on this
+    /// computer.
+    pub can_set_up: bool,
     pub pick: AgentPick,
     pub clear_search: Rc<dyn Fn(&mut EventContext)>,
 }

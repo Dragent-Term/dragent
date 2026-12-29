@@ -147,6 +147,7 @@ impl WorkspaceView {
             root
         };
 
+        let root = self.with_chat_overlays(root, theme, app);
         let root = if self.agents_panel_open {
             let modal = self.render_agents_modal(&theme);
             {
@@ -257,7 +258,7 @@ impl WorkspaceView {
             let file_name = pending_path
                 .file_name()
                 .and_then(|name| name.to_str())
-                .unwrap_or("this file")
+                .map(|n| n.to_string()).unwrap_or_else(|| crate::i18n::translate("workspace.render_sheets.this-file", "this file"))
                 .to_string();
             let modal = self.render_close_document_modal(&theme, &file_name);
             {
@@ -341,6 +342,7 @@ impl WorkspaceView {
             root
         };
 
+        let root = crate::voice::pill::over(root, &self.dictation_pill, &theme, self.ui_font, app);
         let root = self.overlay_agent_resources(root, &theme);
         let root = if self.agent_sleep_notice.is_some() {
             self.overlay_agent_sleep(root, &theme)
@@ -633,10 +635,11 @@ impl WorkspaceView {
         // Updates popover, above its status bar pill.
         #[cfg(not(target_family = "wasm"))]
         let root = if self.updates_menu_open {
-            let (tools, _, checking) = super::status_updates::tool_updates();
+            let (tools, checking) = super::status_updates::tool_updates();
             let (menu, catcher, offset) = super::status_updates::updates_menu_overlay(
                 &crate::autoupdate::update_state(),
                 &tools,
+                &self.installs,
                 checking,
                 &theme,
                 ui,

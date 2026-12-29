@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react";
 import { ThemedStatusBar } from "../../components/ThemedStatusBar";
 import { useCallback, useEffect, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
@@ -21,9 +22,9 @@ import { spacing } from "../../theme/tokens";
 
 type Panel = "files" | "tasks";
 
-const PANEL_TITLES: Record<Panel, string> = {
-  files: "Files",
-  tasks: "Workspace checklist",
+const PANEL_IDS: Record<Panel, { id: string; message: string }> = {
+  files: { id: "workspaces.files", message: "Files" },
+  tasks: { id: "workspaces.checklist", message: "Workspace checklist" },
 };
 
 function FileList({ files, selected, onSelect }: {
@@ -32,12 +33,13 @@ function FileList({ files, selected, onSelect }: {
   onSelect: (path: string) => void;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   if (files.length === 0) {
-    return <EmptyState title="No sample files" message="This workspace has no sample files yet." />;
+    return <EmptyState title={i18n._({ id: "workspaces.files.empty-title", message: "No sample files" })} message={i18n._({ id: "workspaces.files.empty-message", message: "This workspace has no sample files yet." })} />;
   }
   return (
     <View
-      accessibilityLabel="Sample files"
+      accessibilityLabel={i18n._({ id: "workspaces.files.label", message: "Sample files" })}
       style={[styles.fileList, { borderColor: theme.colors.border }]}
     >
       {files.map((file) => {
@@ -47,7 +49,7 @@ function FileList({ files, selected, onSelect }: {
             key={file.path}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
-            accessibilityLabel={`${file.path}${active ? ", selected" : ""}`}
+            accessibilityLabel={active ? i18n._({ id: "workspaces.files.selected-label", message: "{path}, selected", values: { path: file.path } }) : file.path}
             onPress={() => onSelect(file.path)}
             style={({ pressed, hovered }) => [
               styles.fileRow,
@@ -72,14 +74,15 @@ function FileList({ files, selected, onSelect }: {
 
 function FileSource({ file }: { file: WorkspaceFile | null }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   if (!file) {
-    return <EmptyState title="No file selected" message="Choose a sample file to read it here." />;
+    return <EmptyState title={i18n._({ id: "workspaces.files.none-title", message: "No file selected" })} message={i18n._({ id: "workspaces.files.none-message", message: "Choose a sample file to read it here." })} />;
   }
   return (
     <View style={[styles.plainBlock, { borderColor: theme.colors.border }]}>
       <AppText variant="caption" tone="textMuted" selectable>{file.path}</AppText>
       <AppText variant="caption" selectable style={styles.monospace}>
-        {file.content || "This sample file is empty."}
+        {file.content || i18n._({ id: "workspaces.files.empty-content", message: "This sample file is empty." })}
       </AppText>
     </View>
   );
@@ -91,13 +94,14 @@ function TaskRow({ workspaceId, task, onToggle }: {
   onToggle: (workspaceId: string, taskId: string) => void;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
   const done = task.status === "done";
   return (
     <Control
       accessibilityRole="checkbox"
       accessibilityState={{ checked: done }}
-      accessibilityLabel={`${task.title}, ${done ? "done" : "not done"}`}
-      accessibilityHint={done ? "Marks this sample task as not done." : "Marks this sample task as done."}
+      accessibilityLabel={done ? i18n._({ id: "workspaces.tasks.done-label", message: "{title}, done", values: { title: task.title } }) : i18n._({ id: "workspaces.tasks.not-done-label", message: "{title}, not done", values: { title: task.title } })}
+      accessibilityHint={done ? i18n._({ id: "workspaces.tasks.mark-not-done-hint", message: "Marks this sample task as not done." }) : i18n._({ id: "workspaces.tasks.mark-done-hint", message: "Marks this sample task as done." })}
       onPress={() => onToggle(workspaceId, task.id)}
       style={({ pressed, hovered }) => [
         styles.taskRow,
@@ -123,7 +127,7 @@ function TaskRow({ workspaceId, task, onToggle }: {
       <View style={styles.taskCopy}>
         <AppText style={done ? styles.taskDone : styles.taskTitle}>{task.title}</AppText>
         <AppText variant="caption" tone="textMuted">
-          {done ? "Done" : task.status === "doing" ? "Doing" : "To do"}
+          {done ? i18n._({ id: "workspaces.tasks.status.done", message: "Done" }) : task.status === "doing" ? i18n._({ id: "workspaces.tasks.status.doing", message: "Doing" }) : i18n._({ id: "workspaces.tasks.status.todo", message: "To do" })}
         </AppText>
       </View>
     </Control>
@@ -144,6 +148,7 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
   tabId: string;
 }) {
   const preview = usePreview();
+  const { i18n } = useLingui();
   const { theme } = useTheme();
   const { width, height, fontScale } = useWindowDimensions();
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -187,9 +192,9 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
     return (
       <View style={[styles.frame, styles.centered, { backgroundColor: theme.colors.background }]}>
         <EmptyState
-          title="Desktop not found"
-          message="This sample desktop is unavailable. It may have been reset."
-          actionLabel="Back to preview"
+          title={i18n._({ id: "workspaces.not-found.desktop-title", message: "Desktop not found" })}
+          message={i18n._({ id: "workspaces.not-found.desktop-message", message: "This sample desktop is unavailable. It may have been reset." })}
+          actionLabel={i18n._({ id: "workspaces.not-found.back-preview", message: "Back to preview" })}
           onAction={() => router.replace("/preview")}
         />
       </View>
@@ -200,9 +205,9 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
     return (
       <View style={[styles.frame, styles.centered, { backgroundColor: theme.colors.background }]}>
         <EmptyState
-          title="Project not found"
-          message="This sample project is unavailable. It may have been reset."
-          actionLabel="Back to desktop"
+          title={i18n._({ id: "workspaces.not-found.project-title", message: "Project not found" })}
+          message={i18n._({ id: "workspaces.not-found.project-message", message: "This sample project is unavailable. It may have been reset." })}
+          actionLabel={i18n._({ id: "workspaces.not-found.back-desktop", message: "Back to desktop" })}
           onAction={() => router.replace({ pathname: "/preview/desktop/[desktopId]", params: { desktopId } })}
         />
       </View>
@@ -213,9 +218,9 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
     return (
       <View style={[styles.frame, styles.centered, { backgroundColor: theme.colors.background }]}>
         <EmptyState
-          title="Workspace not found"
-          message="This sample workspace is unavailable. It may have been reset."
-          actionLabel={`Back to ${project.name} workspaces`}
+          title={i18n._({ id: "workspaces.not-found.workspace-title", message: "Workspace not found" })}
+          message={i18n._({ id: "workspaces.not-found.workspace-message", message: "This sample workspace is unavailable. It may have been reset." })}
+          actionLabel={i18n._({ id: "workspaces.not-found.back-to-workspaces", message: "Back to {projectName} workspaces", values: { projectName: project.name } })}
           onAction={() => router.replace({ pathname: "/preview/desktop/[desktopId]/project/[projectId]", params: { desktopId, projectId } })}
         />
       </View>
@@ -226,9 +231,9 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
     return (
       <View style={[styles.frame, styles.centered, { backgroundColor: theme.colors.background }]}>
         <EmptyState
-          title="Tab not found"
-          message="This open tab is unavailable. It may have been reset."
-          actionLabel={`Back to ${workspace.name} tabs`}
+          title={i18n._({ id: "workspaces.not-found.tab-title", message: "Tab not found" })}
+          message={i18n._({ id: "workspaces.not-found.tab-message", message: "This open tab is unavailable. It may have been reset." })}
+          actionLabel={i18n._({ id: "workspaces.tabs.back-label", message: "Back to {workspaceName} tabs", values: { workspaceName: workspace.name } })}
           onAction={() => router.replace({
             pathname: "/preview/desktop/[desktopId]/project/[projectId]/workspace/[workspaceId]",
             params: { desktopId, projectId, workspaceId },
@@ -240,7 +245,7 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
 
   const files = workspace.files;
   const activeFile = files.find((file) => file.path === selectedFile) ?? files[0] ?? null;
-  const panelTitle = panel ? PANEL_TITLES[panel] : null;
+  const panelTitle = panel ? i18n._(PANEL_IDS[panel]) : null;
   // Short landscape windows fold the tabs into the header's top row so the
   // canvas keeps full height; portrait keeps a separate tab row.
   const compactBar = width > height && height < 500;
@@ -273,29 +278,36 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
   };
 
   const toolbar = toolsOverflow ? (
-    <IconButton name="more" label="Open workspace tools" selected={toolsOpen || addOpen}
+    <IconButton name="more" label={i18n._({ id: "workspaces.tools.open", message: "Open workspace tools" })} selected={toolsOpen || addOpen}
       onPress={() => setToolsOpen(true)} />
   ) : (
-    <View style={styles.toolbar} accessibilityRole="toolbar" accessibilityLabel="Workspace tools">
-      <IconButton name="folder" label="Open files" selected={panel === "files"} onPress={() => openPanel("files")} />
-      <IconButton name="branch" label="Open code review" onPress={openReview} />
-      <IconButton name="tasks" label="Open workspace checklist" selected={panel === "tasks"} onPress={() => openPanel("tasks")} />
-      <IconButton name="plus" label="New tab" selected={addOpen} onPress={openAdd} />
+    <View style={styles.toolbar} accessibilityRole="toolbar" accessibilityLabel={i18n._({ id: "workspaces.tools.label", message: "Workspace tools" })}>
+      <IconButton name="folder" label={i18n._({ id: "workspaces.tools.open-files", message: "Open files" })} selected={panel === "files"} onPress={() => openPanel("files")} />
+      <IconButton name="branch" label={i18n._({ id: "workspaces.tools.open-review", message: "Open code review" })} onPress={openReview} />
+      <IconButton name="tasks" label={i18n._({ id: "workspaces.tools.open-checklist", message: "Open workspace checklist" })} selected={panel === "tasks"} onPress={() => openPanel("tasks")} />
+      <IconButton name="plus" label={i18n._({ id: "workspaces.tools.new-tab", message: "New tab" })} selected={addOpen} onPress={openAdd} />
     </View>
   );
 
   const tabStrip = (
     <TabStrip
-      label={`${workspace.name} tabs`}
+      label={i18n._({ id: "workspaces.tabs.label", message: "{workspaceName} tabs", values: { workspaceName: workspace.name } })}
       options={workspaceTabs.map((entry) => {
         const state = previewTabAgentState(preview.getTab(entry.id), preview.tabSeen[entry.id] ?? 0);
-        const live = state !== "idle" ? `, ${agentStateLabel(state)}` : "";
+        const live = state !== "idle" ? agentStateLabel(state) : null;
+        const kindLabel = entry.kind === "terminal"
+          ? i18n._({ id: "workspaces.tab.kind-terminal", message: "terminal" })
+          : i18n._({ id: "workspaces.tab.kind-browser", message: "browser" });
         return {
           id: entry.id,
           label: entry.title,
           hint: entry.kind === "agent"
-            ? `${entry.title}, ${AGENT_LABEL[entry.agent]} agent${live}`
-            : `${entry.title}, ${entry.kind}${live}`,
+            ? live !== null
+              ? i18n._({ id: "workspaces.tab.hint-agent-state", message: "{title}, {agent} agent, {state}", values: { title: entry.title, agent: AGENT_LABEL[entry.agent], state: live } })
+              : i18n._({ id: "workspaces.tab.hint-agent", message: "{title}, {agent} agent", values: { title: entry.title, agent: AGENT_LABEL[entry.agent] } })
+            : live !== null
+              ? i18n._({ id: "workspaces.tab.hint-kind-state", message: "{title}, {kind}, {state}", values: { title: entry.title, kind: kindLabel, state: live } })
+              : i18n._({ id: "workspaces.tab.hint-kind", message: "{title}, {kind}", values: { title: entry.title, kind: kindLabel } }),
           leading: (
             <View style={styles.tabLeading}>
               <AgentStateDot state={state} />
@@ -325,12 +337,12 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
     <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
       <PreviewHeader
         title={workspace.name}
-        subtitle={`${project.name} · ${workspace.branch}`}
+        subtitle={i18n._({ id: "workspaces.header.subtitle", message: "{projectName} · {branch}", values: { projectName: project.name, branch: workspace.branch } })}
         onBack={() => router.navigate({
           pathname: "/preview/desktop/[desktopId]/project/[projectId]/workspace/[workspaceId]",
           params: { desktopId, projectId, workspaceId },
         })}
-        backLabel={`Back to ${workspace.name} tabs`}
+        backLabel={i18n._({ id: "workspaces.tabs.back-label", message: "Back to {workspaceName} tabs", values: { workspaceName: workspace.name } })}
         navigation={compactBar ? tabStrip : undefined}
         actions={toolbar}
       />
@@ -373,10 +385,10 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
         <View style={styles.sheetScrim}>
           <View style={[styles.sheet, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
             {([
-              { id: "files", label: "Files", hint: "Open files", icon: "folder" },
-              { id: "review", label: "Workspace changes", hint: "Open workspace changes", icon: "branch" },
-              { id: "tasks", label: "Workspace checklist", hint: "Open workspace checklist", icon: "tasks" },
-              { id: "add", label: "New tab", hint: "Open the new tab form", icon: "plus" },
+              { id: "files", label: i18n._({ id: "workspaces.files", message: "Files" }), hint: i18n._({ id: "workspaces.tools.open-files", message: "Open files" }), icon: "folder" },
+              { id: "review", label: i18n._({ id: "workspaces.tools.changes", message: "Workspace changes" }), hint: i18n._({ id: "workspaces.tools.open-changes", message: "Open workspace changes" }), icon: "branch" },
+              { id: "tasks", label: i18n._({ id: "workspaces.checklist", message: "Workspace checklist" }), hint: i18n._({ id: "workspaces.tools.open-checklist", message: "Open workspace checklist" }), icon: "tasks" },
+              { id: "add", label: i18n._({ id: "workspaces.tools.new-tab", message: "New tab" }), hint: i18n._({ id: "workspaces.tools.open-new-tab", message: "Open the new tab form" }), icon: "plus" },
             ] as const).map((row) => (
               <Control
                 key={row.id}
@@ -398,7 +410,7 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
             ))}
             <Control
               accessibilityRole="button"
-              accessibilityLabel="Close workspace tools"
+              accessibilityLabel={i18n._({ id: "workspaces.tools.close-label", message: "Close workspace tools" })}
               onPress={() => setToolsOpen(false)}
               style={({ pressed, hovered }) => [
                 styles.sheetRow,
@@ -406,7 +418,7 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
               ]}
             >
               <Icon name="close" size={18} />
-              <AppText>Close</AppText>
+              <AppText>{i18n._({ id: "workspaces.tools.close", message: "Close" })}</AppText>
             </Control>
           </View>
         </View>
@@ -418,7 +430,7 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
             title={panelTitle ?? workspace.name}
             subtitle={workspace.name}
             onBack={() => setPanel(null)}
-            backLabel={`Back to ${detail.kind === "agent" ? `${AGENT_LABEL[detail.agent]} · ` : ""}${workspace.name}`}
+            backLabel={detail.kind === "agent" ? i18n._({ id: "workspaces.panel.back-agent", message: "Back to {agent} · {workspaceName}", values: { agent: AGENT_LABEL[detail.agent], workspaceName: workspace.name } }) : i18n._({ id: "workspaces.panel.back", message: "Back to {workspaceName}", values: { workspaceName: workspace.name } })}
           />
           <ScrollView
             style={styles.panelScroll}
@@ -438,7 +450,7 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
             {panel === "tasks" ? (
               <View key={`${workspace.id}:tasks`} style={styles.panelSection}>
                 {workspace.tasks.length === 0 ? (
-                  <EmptyState title="No sample tasks" message="This workspace has no sample tasks yet." />
+                  <EmptyState title={i18n._({ id: "workspaces.tasks.empty-title", message: "No sample tasks" })} message={i18n._({ id: "workspaces.tasks.empty-message", message: "This workspace has no sample tasks yet." })} />
                 ) : (
                   workspace.tasks.map((task) => (
                     <TaskRow key={task.id} workspaceId={workspace.id} task={task} onToggle={preview.toggleTask} />
@@ -457,10 +469,10 @@ export function WorkspaceTabScreen({ desktopId, projectId, workspaceId, tabId }:
             behavior={Platform.OS === "ios" ? "padding" : undefined}
           >
             <PreviewHeader
-              title="New tab"
+              title={i18n._({ id: "workspaces.tools.new-tab", message: "New tab" })}
               subtitle={workspace.name}
               onBack={() => setAddOpen(false)}
-              backLabel={`Back to ${workspace.name}`}
+              backLabel={i18n._({ id: "workspaces.panel.back", message: "Back to {workspaceName}", values: { workspaceName: workspace.name } })}
             />
             <ScrollView
               style={styles.panelScroll}

@@ -29,7 +29,7 @@ impl Default for AgentCommandConfig {
 }
 
 impl AgentCommandConfig {
-    pub(crate) fn validate(&self) -> Result<(), &'static str> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         super::agent_command::validate(&self.command, &self.prompt_command, &self.prompt_suffix)
     }
 
@@ -41,7 +41,7 @@ impl AgentCommandConfig {
         prompt: &str,
         shell: &str,
         local: bool,
-    ) -> Result<String, &'static str> {
+    ) -> Result<String, String> {
         use super::agent_command::PromptSource;
         self.validate()?;
         let staged = (local && (prompt.contains(['\n', '\r']) || prompt.chars().count() > 160))
@@ -83,9 +83,13 @@ pub struct UiSettings {
     pub github_cli_setup_completed: bool,
     #[serde(default)]
     pub gitlab_cli_setup_completed: bool,
-    /// The first-run guided tour has been shown (or skipped).
+    /// The guided tour's first five steps have been shown (or skipped):
+    /// they kept this one mark. Later steps are in `tour_steps_seen`.
     #[serde(default)]
     pub app_tour_seen: bool,
+    /// Ids of the guided tour's steps already shown.
+    #[serde(default)]
+    pub tour_steps_seen: Vec<String>,
     /// The sidebar's Scripts section is folded.
     #[serde(default)]
     pub scripts_collapsed: bool,
@@ -196,6 +200,7 @@ impl Default for UiSettings {
             github_cli_setup_completed: false,
             gitlab_cli_setup_completed: false,
             app_tour_seen: false,
+            tour_steps_seen: Vec::new(),
             scripts_collapsed: false,
             theme_id: default_theme_id(),
             sync_os: false,
@@ -304,7 +309,7 @@ impl UiSettings {
 
     pub fn save_checked(&self) -> std::io::Result<()> {
         let path = settings_path()
-            .ok_or_else(|| std::io::Error::other("Settings directory is unavailable"))?;
+            .ok_or_else(|| std::io::Error::other(crate::i18n::translate("setup.settings.directory-unavailable", "Settings directory is unavailable")))?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }

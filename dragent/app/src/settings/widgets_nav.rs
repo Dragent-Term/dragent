@@ -25,28 +25,18 @@ use crate::settings::widgets::NAV_ITEM_RADIUS;
 pub fn nav_section_label(theme: &Theme, ui_font: FamilyId, label: &str) -> Box<dyn Element> {
     Container::new(
         Text::new(
-            label.to_uppercase(),
+            label.to_string(),
             ui_font,
-            crate::theme::type_scale::caption(),
+            crate::theme::type_scale::body(),
         )
-        .with_color(theme.disabled_text())
+        .with_color(theme.sub_text())
         .finish(),
     )
-    .with_padding_left(20.0)
+    .with_padding_left(NAV_ITEM_H_MARGIN + 8.0)
     .with_padding_right(12.0)
-    .with_padding_top(14.0)
-    .with_padding_bottom(6.0)
+    .with_padding_top(12.0)
+    .with_padding_bottom(4.0)
     .finish()
-}
-
-pub fn nav_divider(theme: &Theme) -> Box<dyn Element> {
-    Container::new(warpui::elements::Empty::new().finish())
-        .with_margin_left(NAV_ITEM_H_MARGIN + 6.0)
-        .with_margin_right(NAV_ITEM_H_MARGIN + 6.0)
-        .with_margin_top(6.0)
-        .with_margin_bottom(6.0)
-        .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
-        .finish()
 }
 
 pub fn map_icon_str(icon: &str) -> AppIcon {
@@ -117,12 +107,12 @@ pub fn nav_umbrella_header(
     action: SettingsAction,
 ) -> Box<dyn Element> {
     let label_owned = label.to_string();
-    let chevron = if expanded { "▾" } else { "▸" };
+    let chevron = if expanded { crate::icons::AppIcon::ChevronDown } else { crate::icons::AppIcon::ChevronRight };
     Box::new(
         Hoverable::new(hover, move |state| {
             let hovered = state.is_hovered();
             let bg = if child_active {
-                theme.accent_overlay()
+                ColorU::new(0, 0, 0, 0)
             } else if hovered {
                 theme.sidebar_row_hover()
             } else {
@@ -151,23 +141,15 @@ pub fn nav_umbrella_header(
                     .finish(),
                 )
                 .with_child(
-                    Text::new(
-                        chevron.to_string(),
-                        ui_font,
-                        crate::theme::type_scale::caption(),
-                    )
-                    .with_color(theme.disabled_text())
-                    .finish(),
+                    crate::icons::render_icon(chevron, theme.disabled_text(), 12.0),
                 )
                 .finish();
 
             Container::new(row)
                 .with_margin_left(NAV_ITEM_H_MARGIN)
                 .with_margin_right(NAV_ITEM_H_MARGIN)
-                .with_margin_top(2.0)
-                .with_margin_bottom(2.0)
-                .with_padding_left(12.0)
-                .with_padding_right(12.0)
+                .with_padding_left(8.0)
+                .with_padding_right(8.0)
                 .with_padding_top(6.0)
                 .with_padding_bottom(6.0)
                 .with_background_color(bg)
@@ -199,7 +181,7 @@ fn nav_item_inner(
         Hoverable::new(hover, move |state| {
             let hovered = state.is_hovered();
             let bg = if selected {
-                theme.accent_bg()
+                theme.surface_3()
             } else if hovered {
                 theme.sidebar_row_hover()
             } else {
@@ -211,12 +193,10 @@ fn nav_item_inner(
                 theme.sub_text()
             };
 
-            let icon_color = if selected { theme.accent } else { color };
-
             let row = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(10.0)
-                .with_child(render_icon(map_icon_str(&icon_owned), icon_color, 14.0))
+                .with_spacing(8.0)
+                .with_child(render_icon(map_icon_str(&icon_owned), color, 15.0))
                 .with_child(
                     Text::new(
                         label_owned.clone(),
@@ -231,12 +211,10 @@ fn nav_item_inner(
             Container::new(row)
                 .with_margin_left(NAV_ITEM_H_MARGIN)
                 .with_margin_right(NAV_ITEM_H_MARGIN)
-                .with_margin_top(2.0)
-                .with_margin_bottom(2.0)
                 .with_padding_left(pad_left)
-                .with_padding_right(12.0)
-                .with_padding_top(7.0)
-                .with_padding_bottom(7.0)
+                .with_padding_right(8.0)
+                .with_padding_top(6.0)
+                .with_padding_bottom(6.0)
                 .with_background_color(bg)
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(NAV_ITEM_RADIUS)))
                 .finish()
@@ -266,7 +244,7 @@ pub fn nav_item(
         icon,
         SettingsAction::SelectSection(section),
         selected,
-        12.0,
+        8.0,
         13.0,
     )
 }

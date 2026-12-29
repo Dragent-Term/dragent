@@ -27,7 +27,7 @@ pub fn render_browser_auth_view(
         .with_spacing(16.0)
         .with_child(Box::new(
             Text::new(
-                "Finish in your browser".to_string(),
+                crate::i18n::translate("setup.browser-auth-view.title", "Finish in your browser").to_string(),
                 ui_font,
                 crate::theme::text_size(SUBTITLE_SIZE),
             )
@@ -35,7 +35,7 @@ pub fn render_browser_auth_view(
         ))
         .with_child(Box::new(
             Text::new(
-                "We opened a secure sign-in page. This screen will move forward when your account is connected."
+                crate::i18n::translate("setup.browser-auth-view.body", "We opened a secure sign-in page. This screen will move forward when your account is connected.")
                     .to_string(),
                 ui_font,
                 crate::theme::text_size(CAPTION_SIZE),
@@ -63,7 +63,7 @@ pub fn render_browser_auth_view(
         ui_font,
         flow_id,
         cancel_hover,
-        "← Back to setup",
+        &crate::i18n::translate("setup.browser-auth-view.back-to-setup", "← Back to setup"),
         OnboardingAction::CancelBrowserAuth,
     ));
 
@@ -80,7 +80,7 @@ pub(crate) fn render_code(theme: &Theme, ui_font: FamilyId, code: &str) -> Box<d
             .with_spacing(10.0)
             .with_child(Box::new(
                 Text::new(
-                    "YOUR CODE".to_string(),
+                    crate::i18n::translate("setup.browser-auth-view.your-code", "YOUR CODE").to_string(),
                     ui_font,
                     crate::theme::type_scale::small(),
                 )
@@ -92,7 +92,7 @@ pub(crate) fn render_code(theme: &Theme, ui_font: FamilyId, code: &str) -> Box<d
             ))
             .with_child(Box::new(
                 Text::new(
-                    "Approve in your browser only if it shows this same code.".to_string(),
+                    crate::i18n::translate("setup.browser-auth-view.approve-hint", "Approve in your browser only if it shows this same code.").to_string(),
                     ui_font,
                     crate::theme::text_size(CAPTION_SIZE),
                 )

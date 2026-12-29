@@ -1,6 +1,7 @@
 //! Project actions: the sidebar Scripts launches, their run state,
 //! and the create/settle hooks. Split from `workspace_setup.rs` (pure
 //! move first; the run-state and env changes are noted where they land).
+use crate::workspace::ErrorNotice;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -42,6 +43,8 @@ pub(crate) struct ProjectActionRow {
     pub icon: String,
     pub running: bool,
     pub state: ProjectActionState,
+    /// The tab its last run is in, while that is open.
+    pub terminal: Option<usize>,
     pub preview_url: Option<String>,
 }
 
@@ -260,7 +263,8 @@ impl WorkspaceView {
         match pane {
             super::super::pane::WorkspacePane::Terminal(terminal) => Some(terminal.clone()),
             super::super::pane::WorkspacePane::Settings(_)
-            | super::super::pane::WorkspacePane::Browser(_) => None,
+            | super::super::pane::WorkspacePane::Browser(_)
+            | super::super::pane::WorkspacePane::Chat(_) => None,
         }
     }
 
@@ -361,6 +365,10 @@ impl WorkspaceView {
             .filter(|action| !action.removed)
             .map(|action| {
                 let state = self.project_action_state(worktree, &action.id);
+                let terminal = (state != ProjectActionState::Idle)
+                    .then(|| (worktree.to_path_buf(), action.id.clone()))
+                    .and_then(|key| self.project_action_runs.get(&key))
+                    .map(|run| run.tab_id);
                 ProjectActionRow {
                     root: worktree.to_path_buf(),
                     id: action.id.clone(),
@@ -368,6 +376,7 @@ impl WorkspaceView {
                     icon: action.icon.clone(),
                     running: state == ProjectActionState::Running,
                     state,
+                    terminal,
                     preview_url: action.preview_url.clone(),
                 }
             })
@@ -442,11 +451,11 @@ impl WorkspaceView {
             );
             if !automatic {
                 let detail = if crate::remote_fs::is_remote(root) {
-                    "No workspace config could be read for this project. The machine may be disconnected, or the project has no .dragent/workspace.json."
+                    &crate::i18n::translate("workspace.workspace_setup.no-config-could-be-read", "No workspace config could be read for this project. The machine may be disconnected, or the project has no .dragent/workspace.json.")
                 } else {
-                    "No workspace config (.dragent/workspace.json) found for this project."
+                    &crate::i18n::translate("workspace.workspace_setup.no-config-found", "No workspace config (.dragent/workspace.json) found for this project.")
                 };
-                self.show_error_notice("Couldn't run script", detail, ctx);
+                self.show_error_notice(ErrorNotice::CouldntRunScript, detail, ctx);
             }
             return false;
         };
@@ -461,8 +470,8 @@ impl WorkspaceView {
             );
             if !automatic {
                 self.show_error_notice(
-                    "Couldn't run script",
-                    format!("Script \"{id}\" is not in this project's workspace config."),
+                    ErrorNotice::CouldntRunScript,
+                    crate::i18n::translate_fmt("workspace.workspace_setup.script-not-in-config", "Script \"{id}\" is not in this project's workspace config.", &[("id", id)]),
                     ctx,
                 );
             }
@@ -488,8 +497,8 @@ impl WorkspaceView {
             );
             if !automatic {
                 self.show_error_notice(
-                    "Couldn't run script",
-                    "This project is not open, so its script has nowhere to run.",
+                    ErrorNotice::CouldntRunScript,
+                    &crate::i18n::translate("workspace.workspace_setup.project-not-open", "This project is not open, so its script has nowhere to run."),
                     ctx,
                 );
             }
@@ -511,6 +520,8 @@ impl WorkspaceView {
             if let (Some(tab_id), Some(terminal)) = (tab_id, terminal) {
                 let front = !automatic && active;
                 if front {
+                    // It may be in another workspace tab: go there first.
+                    self.select_tab_with_focus(tab_id, true, ctx);
                     self.select_tab_front(tab_id, ctx);
                 }
                 self.submit_action_command(&terminal, &command, automatic, front, ctx);
@@ -551,7 +562,8 @@ impl WorkspaceView {
         let terminal = match &tab.pane {
             super::super::pane::WorkspacePane::Terminal(terminal) => Some(terminal.clone()),
             super::super::pane::WorkspacePane::Settings(_)
-            | super::super::pane::WorkspacePane::Browser(_) => None,
+            | super::super::pane::WorkspacePane::Browser(_)
+            | super::super::pane::WorkspacePane::Chat(_) => None,
         };
         if active {
             self.tabs.push(tab);

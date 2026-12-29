@@ -10,7 +10,7 @@ use warpui::platform::WindowStyle;
 use warpui::r#async::Timer;
 use warpui::{App, ReadView, TypedActionView, UpdateView, ViewHandle};
 
-fn with_terminal<F>(test: impl FnOnce(App, ViewHandle<TerminalView>) -> F + 'static)
+pub(super) fn with_terminal<F>(test: impl FnOnce(App, ViewHandle<TerminalView>) -> F + 'static)
 where
     F: std::future::Future<Output = ()> + 'static,
 {
@@ -39,7 +39,7 @@ where
     });
 }
 
-fn act(app: &mut App, terminal: &ViewHandle<TerminalView>, action: TerminalAction) {
+pub(super) fn act(app: &mut App, terminal: &ViewHandle<TerminalView>, action: TerminalAction) {
     terminal.update(app, |view, ctx| view.handle_action(&action, ctx));
 }
 

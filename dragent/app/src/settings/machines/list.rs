@@ -26,8 +26,8 @@ impl SettingsView {
             .with_child(page_header(
                 theme,
                 ui,
-                "Machines",
-                "Connect servers over SSH to open projects and run terminals and agents on them.",
+                &crate::i18n::translate("settings.projects-page.card-machine-other", "Machines"),
+                &crate::i18n::translate("machines.list.subtitle", "Connect servers over SSH to open projects and run terminals and agents on them."),
             ));
         if let Some(error) = store.load_error.as_ref().or(self.machines.notice.as_ref()) {
             page = page.with_child(
@@ -35,7 +35,7 @@ impl SettingsView {
                     theme,
                     ui,
                     mui::Tone::Error,
-                    "Something went wrong",
+                    &crate::i18n::translate("machines.detail.something-wrong", "Something went wrong"),
                     Some(error.clone()),
                     None,
                 ))
@@ -50,7 +50,7 @@ impl SettingsView {
             self.view_id,
             self.hover("machines:add"),
             Some(AppIcon::Plus),
-            "Add machine",
+            &crate::i18n::translate("machines.form.add-machine", "Add machine"),
             Variant::Primary,
             Size::Md,
             true,
@@ -62,8 +62,8 @@ impl SettingsView {
                     theme,
                     ui,
                     AppIcon::Monitor,
-                    "No machines yet",
-                    "Add a server you can reach over SSH. Its projects then open like any other project.",
+                    &crate::i18n::translate("machines.list.empty-title", "No machines yet"),
+                    &crate::i18n::translate("machines.list.empty-body", "Add a server you can reach over SSH. Its projects then open like any other project."),
                     Some(add),
                 ))
                 .finish();
@@ -121,8 +121,8 @@ impl SettingsView {
                     theme,
                     ui,
                     AppIcon::Search,
-                    "No matching machines",
-                    "Try a different name, host, or username.",
+                    &crate::i18n::translate("machines.list.no-matches", "No matching machines"),
+                    &crate::i18n::translate("machines.list.no-matches-hint", "Try a different name, host, or username."),
                     None,
                 ))
                 .finish();
@@ -131,9 +131,9 @@ impl SettingsView {
             .into_iter()
             .partition(|m| store.connection(&m.id).is_some_and(|c| c.active()));
         let other_label = if connected.is_empty() {
-            "Saved machines"
+            crate::i18n::translate("machines.list.saved-machines", "Saved machines")
         } else {
-            "Other machines"
+            crate::i18n::translate("machines.list.other-machines", "Other machines")
         };
         // The saved-machine rows below come first; the default-host
         // picker and the Advanced routing disclosure sit under the list.
@@ -148,7 +148,7 @@ impl SettingsView {
                 )
             })
             .collect();
-        for (label, group) in [("Connected", connected), (other_label, other)] {
+        for (label, group) in [(crate::i18n::translate("machines.list.connected", "Connected"), connected), (other_label.to_string(), other)] {
             if group.is_empty() {
                 continue;
             }
@@ -158,20 +158,18 @@ impl SettingsView {
                 .collect();
             page = page
                 .with_child(
-                    Container::new(mui::eyebrow(ui, theme, label))
-                        .with_padding_left(2.0)
-                        .with_padding_top(20.0)
-                        .with_padding_bottom(10.0)
+                    Container::new(mui::eyebrow(ui, theme, &label))
+                        .with_padding_top(crate::settings::widgets::SECTION_GAP)
+                        .with_padding_bottom(crate::settings::widgets::SECTION_LABEL_GAP)
                         .finish(),
                 )
                 .with_child(mui::list_card(theme, rows));
         }
         page = page
             .with_child(
-                Container::new(mui::eyebrow(ui, theme, "Hosts"))
-                    .with_padding_left(2.0)
-                    .with_padding_top(20.0)
-                    .with_padding_bottom(10.0)
+                Container::new(mui::eyebrow(ui, theme, &crate::i18n::translate("settings.tasks-hosts.hosts-2", "Hosts")))
+                    .with_padding_top(crate::settings::widgets::SECTION_GAP)
+                    .with_padding_bottom(crate::settings::widgets::SECTION_LABEL_GAP)
                     .finish(),
             )
             .with_child(
@@ -205,7 +203,7 @@ impl SettingsView {
             } else {
                 AppIcon::ChevronRight
             }),
-            "Advanced",
+            &crate::i18n::translate("machines.form.advanced", "Advanced"),
             Variant::Ghost,
             Size::Xs,
             true,
@@ -215,14 +213,9 @@ impl SettingsView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(12.0)
             .with_child(trigger)
-            .with_child(mui::text(
-                ui,
-                "When you type ssh in a terminal, Dragent can open the machine's workspace \
-                 runtime instead of a plain SSH shell. These settings choose that, which \
-                 machines always use plain SSH, and which are not probed on connect.",
-                12.0,
-                theme.sub_text(),
-            ));
+            .with_child(crate::settings::widgets::note_text(crate::i18n::translate("settings.machines.ssh-routing-blurb", "When you type ssh in a terminal, Dragent can open the machine's workspace runtime instead of a plain SSH shell. These settings choose that, which machines always use plain SSH, and which are not probed on connect."), ui)
+                    .with_color(theme.sub_text())
+                    .finish());
         if open {
             column = column.with_child(super::super::settings_tasks_hosts::render_routing_card(
                 self, theme, machines,
@@ -263,7 +256,7 @@ impl SettingsView {
                     trailing.push(mui::text(
                         ui,
                         mui::count(projects, "project", "projects"),
-                        12.0,
+                        11.5,
                         theme.sub_text(),
                     ));
                 }
@@ -277,14 +270,14 @@ impl SettingsView {
                     },
                     13.0,
                 ));
-                mui::inset_hover(
+                mui::row_hover(
                     &theme,
                     hovered,
                     mui::list_row(
                         ui,
                         &theme,
                         Some(mui::machine_avatar(&theme, status, 36.0)),
-                        mui::medium(ui, name.clone(), 13.5, theme.main_text()),
+                        mui::medium(ui, name.clone(), 14.0, theme.main_text()),
                         Some(detail.clone()),
                         trailing,
                     ),

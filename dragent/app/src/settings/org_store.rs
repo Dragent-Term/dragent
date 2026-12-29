@@ -196,11 +196,11 @@ impl OrgRole {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Owner => "Owner",
-            Self::Admin => "Admin",
-            Self::Member => "Member",
+            Self::Owner => crate::i18n::translate("settings.org.role-owner", "Owner"),
+            Self::Admin => crate::i18n::translate("settings.org.role-admin", "Admin"),
+            Self::Member => crate::i18n::translate("settings.org.role-member", "Member"),
         }
     }
 
@@ -323,7 +323,13 @@ fn get_as<T: serde::de::DeserializeOwned>(path: &str) -> Result<T, String> {
     let value = crate::api::API_CLIENT
         .get(path, 20)
         .map_err(|e| e.user_message())?;
-    serde_json::from_value(value).map_err(|e| format!("Unexpected response from {path}: {e}"))
+    serde_json::from_value(value).map_err(|e| {
+        crate::i18n::translate_fmt(
+            "settings.org-store.unexpected-response-from-path-e",
+            "Unexpected response from {path}: {e}",
+            &[("path", &path.to_string()), ("e", &e.to_string())],
+        )
+    })
 }
 
 /// List endpoints answer a bare array, or `{"<key>": [...]}` (plans, packs).
@@ -338,7 +344,13 @@ fn get_list<T: serde::de::DeserializeOwned>(path: &str, key: &str) -> Result<Vec
     if list.is_null() {
         return Ok(Vec::new());
     }
-    serde_json::from_value(list).map_err(|e| format!("Unexpected response from {path}: {e}"))
+    serde_json::from_value(list).map_err(|e| {
+        crate::i18n::translate_fmt(
+            "settings.org-store.unexpected-response-from-path-e-2",
+            "Unexpected response from {path}: {e}",
+            &[("path", &path.to_string()), ("e", &e.to_string())],
+        )
+    })
 }
 
 /// Everything the Organisation pages show, fetched in parallel where the
@@ -347,12 +359,18 @@ fn load_snapshot() -> Snapshot {
     let mut snap = Snapshot::default();
     let mut errors = Vec::new();
     std::thread::scope(|scope| {
-        let orgs = scope.spawn(|| get_list::<Organization>("/api/v1/organizations", "organizations"));
+        let orgs =
+            scope.spawn(|| get_list::<Organization>("/api/v1/organizations", "organizations"));
         let active = scope.spawn(|| get_as::<Organization>("/api/v1/me/active-organization"));
         let mine = scope.spawn(|| get_list::<Invitation>("/api/v1/me/invitations", "invitations"));
         let plans = scope.spawn(|| get_list::<Plan>("/api/v1/billing/plans", "plans"));
         let packs = scope.spawn(|| get_list::<Pack>("/api/v1/billing/packs", "packs"));
-        match orgs.join().unwrap_or_else(|_| Err("organisation request panicked".into())) {
+        match orgs.join().unwrap_or_else(|_| {
+            Err(crate::i18n::translate(
+                "settings.org-store.organisation-request-panicked",
+                "organisation request panicked",
+            ))
+        }) {
             Ok(list) => snap.organizations = Some(list),
             Err(e) => errors.push(e),
         }
@@ -378,21 +396,44 @@ fn load_snapshot() -> Snapshot {
         let org = active.id.clone();
         let can_manage = OrgRole::parse(&active.role).can_manage();
         std::thread::scope(|scope| {
-            let billing = scope.spawn(|| get_as::<OrgBilling>(&format!("/api/v1/organizations/{org}/billing")));
-            let members = scope.spawn(|| get_list::<Member>(&format!("/api/v1/organizations/{org}/members"), "members"));
-            let sent = can_manage.then(|| {
-                scope.spawn(|| get_list::<Invitation>(&format!("/api/v1/organizations/{org}/invitations"), "invitations"))
+            let billing = scope
+                .spawn(|| get_as::<OrgBilling>(&format!("/api/v1/organizations/{org}/billing")));
+            let members = scope.spawn(|| {
+                get_list::<Member>(&format!("/api/v1/organizations/{org}/members"), "members")
             });
-            match billing.join().unwrap_or_else(|_| Err("billing request panicked".into())) {
+            let sent = can_manage.then(|| {
+                scope.spawn(|| {
+                    get_list::<Invitation>(
+                        &format!("/api/v1/organizations/{org}/invitations"),
+                        "invitations",
+                    )
+                })
+            });
+            match billing.join().unwrap_or_else(|_| {
+                Err(crate::i18n::translate(
+                    "settings.org-store.billing-request-panicked",
+                    "billing request panicked",
+                ))
+            }) {
                 Ok(b) => snap.billing = Some(b),
                 Err(e) => errors.push(e),
             }
-            match members.join().unwrap_or_else(|_| Err("members request panicked".into())) {
+            match members.join().unwrap_or_else(|_| {
+                Err(crate::i18n::translate(
+                    "settings.org-store.members-request-panicked",
+                    "members request panicked",
+                ))
+            }) {
                 Ok(m) => snap.members = Some(m),
                 Err(e) => errors.push(e),
             }
             if let Some(sent) = sent {
-                match sent.join().unwrap_or_else(|_| Err("invitations request panicked".into())) {
+                match sent.join().unwrap_or_else(|_| {
+                    Err(crate::i18n::translate(
+                        "settings.org-store.invitations-request-panicked",
+                        "invitations request panicked",
+                    ))
+                }) {
                     Ok(i) => snap.invitations = Some(i),
                     Err(e) => errors.push(e),
                 }
@@ -521,7 +562,12 @@ impl OrgStore {
         });
     }
 
-    fn poll_snapshot(&mut self, rx: Reply<Snapshot>, generation: u64, ctx: &mut ModelContext<Self>) {
+    fn poll_snapshot(
+        &mut self,
+        rx: Reply<Snapshot>,
+        generation: u64,
+        ctx: &mut ModelContext<Self>,
+    ) {
         if generation != self.generation {
             return;
         }
@@ -533,7 +579,10 @@ impl OrgStore {
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.loading = false;
-                self.error = Some("Loading your organisation stopped unexpectedly.".into());
+                self.error = Some(crate::i18n::translate(
+                    "settings.org-store.loading-your-organisation-stopped-unexpectedly",
+                    "Loading your organisation stopped unexpectedly.",
+                ));
                 ctx.emit(OrgStoreEvent::Updated);
                 ctx.notify();
             }
@@ -613,7 +662,10 @@ impl OrgStore {
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.busy = None;
-                self.error = Some("That request stopped unexpectedly. Try again.".into());
+                self.error = Some(crate::i18n::translate(
+                    "settings.org-store.that-request-stopped-unexpectedly-try-again",
+                    "That request stopped unexpectedly. Try again.",
+                ));
                 ctx.notify();
             }
             Ok(Err(error)) => {
@@ -631,7 +683,10 @@ impl OrgStore {
                         }
                         _ => {
                             self.notice = None;
-                            self.error = Some("Checkout isn't available right now.".into());
+                            self.error = Some(crate::i18n::translate(
+                                "settings.org-store.checkout-isn-t-available-right-now",
+                                "Checkout isn't available right now.",
+                            ));
                         }
                     }
                 }

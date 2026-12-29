@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use dragent_automations::{Run, RunTerminal, RunWorkspace, WorkspaceMode};
+use dragent_automations::{Run, RunTerminal, RunWorkspace};
 use dragent_workspace_model::WorkItemId;
 use warpui::color::ColorU;
 use warpui::elements::{
@@ -45,7 +45,7 @@ fn compact_age(ms: i64, now_ms: i64) -> String {
     let minutes = (now_ms - ms).max(0) / 60_000;
     match minutes {
         0 => "now".into(),
-        1..=59 => format!("{minutes}m"),
+        1..=59 => crate::i18n::translate_fmt("workspace.status_awake.minutes-short", "{minutes}m", &[("minutes", &format!("{minutes}"))]),
         60..=1439 => format!("{}h", minutes / 60),
         1440..=10079 => format!("{}d", minutes / 1440),
         _ => crate::automations::format_day(ms),
@@ -55,14 +55,14 @@ fn compact_age(ms: i64, now_ms: i64) -> String {
 /// How a run workspace's agent is doing, for the run history.
 fn activity_label(status: &WorktreeAgentStatus) -> String {
     match status {
-        WorktreeAgentStatus::Idle => "Agent idle".into(),
-        WorktreeAgentStatus::Review => "Agent finished — ready for review".into(),
+        WorktreeAgentStatus::Idle => crate::i18n::translate("workspace.automation_runs.agent-idle", "Agent idle").into(),
+        WorktreeAgentStatus::Review => crate::i18n::translate("workspace.automation_runs.agent-finished-ready-for-review", "Agent finished — ready for review").into(),
         WorktreeAgentStatus::Working { label } if !label.trim().is_empty() => {
-            format!("Agent working: {label}")
+            crate::i18n::translate_fmt("workspace.automation_runs.agent-working-label", "Agent working: {label}", &[("label", &format!("{label}"))])
         }
-        WorktreeAgentStatus::Working { .. } => "Agent working".into(),
-        WorktreeAgentStatus::Permission => "Agent waiting for your input".into(),
-        WorktreeAgentStatus::Failed => "Agent stopped with an error".into(),
+        WorktreeAgentStatus::Working { .. } => crate::i18n::translate("workspace.automation_runs.agent-working", "Agent working").into(),
+        WorktreeAgentStatus::Permission => crate::i18n::translate("workspace.automation_runs.agent-waiting-for-your-input", "Agent waiting for your input").into(),
+        WorktreeAgentStatus::Failed => crate::i18n::translate("workspace.automation_runs.agent-stopped-with-an-error", "Agent stopped with an error").into(),
     }
 }
 
@@ -126,7 +126,7 @@ and then we'll look at the result together."
 }
 
 /// The folder of runs whose automation has no tags.
-const DEFAULT_RUN_FOLDER: &str = "automation";
+pub(crate) const DEFAULT_RUN_FOLDER: &str = "automation";
 
 impl WorkspaceView {
     /// Projects the page can target: everything in the sidebar but the
@@ -294,22 +294,6 @@ impl WorkspaceView {
             .map(|workspace| workspace.id)
     }
 
-    /// File a run's workspace into a folder under its project: the folder
-    /// of its first tag that already exists there, else of its first tag, or
-    /// "automation" when it has none. Every workspace a run makes is in one.
-    pub(crate) fn file_into_tag_folder(&mut self, root: &Path, run: &Run) {
-        let snapshot = &run.snapshot;
-        // The run knows its project. Asking the sidebar instead answered
-        // the new worktree itself (not worked out yet), so each run made a
-        // folder of its own under a heading nobody sees.
-        let project = if snapshot.is_session() {
-            root.to_path_buf()
-        } else {
-            snapshot.project_root.clone()
-        };
-        self.file_into_folder(root, &project, &snapshot.tags);
-    }
-
     /// File a workspace into a folder under `project`: the first of `tags`
     /// already there, else the first of `tags`, else "automation".
     pub(crate) fn file_into_folder(&mut self, root: &Path, project: &Path, tags: &[String]) {
@@ -340,15 +324,7 @@ impl WorkspaceView {
         self.workspace_trust.set_workspace_group(root, Some(group));
     }
 
-    /// Whether a run made its workspace (rather than reusing one).
-    fn run_created_workspace(run: &Run) -> bool {
-        match &run.snapshot.workspace {
-            WorkspaceMode::NewWorktree { .. } | WorkspaceMode::ExistingBranch { .. } => true,
-            WorkspaceMode::Pinned { path } => run.snapshot.is_session() && path.is_none(),
-        }
-    }
-
-    /// Put a started run's agent in the sidebar without leaving the current
+    /// Give a started run's agent a tab without leaving the current
     /// workspace: a background surface whose tab attaches to the run's
     /// terminal, in the run's workspace (added to the sidebar if needed).
     pub(crate) fn place_automation_run(&mut self, run: Run, ctx: &mut ViewContext<Self>) {
@@ -386,29 +362,32 @@ impl WorkspaceView {
                     .clone()
                     .unwrap_or_else(|| run.snapshot.name.clone());
                 self.park_new_surface(canonical.clone(), title, tab);
-                if Self::run_created_workspace(&run) {
-                    self.file_into_tag_folder(&canonical, &run);
-                }
             }
         }
         self.sync_left_panel(ctx);
         self.save_session(ctx);
     }
 
-    /// The tab (in any surface) whose terminal is pane `pane`.
+    /// The tab (in any surface) whose terminal is pane `pane`, or whose
+    /// terminal is where the person talks to the agent that is `pane`.
     pub(super) fn tab_with_pane(&self, pane: &str, ctx: &ViewContext<Self>) -> Option<usize> {
-        let pane = uuid::Uuid::parse_str(pane).ok()?;
-        self.tabs
-            .iter()
-            .chain(
-                self.parked_workspace_tabs
-                    .iter()
-                    .flat_map(|surface| surface.panes.iter()),
-            )
-            .find(|tab| {
-                matches!(tab.pane, WorkspacePane::Terminal(_)) && tab.pane.pane_uuid(ctx) == pane
-            })
-            .map(|tab| tab.id)
+        let id = uuid::Uuid::parse_str(pane).ok()?;
+        let of_its_own = super::chat_tabs::pane_of(id);
+        let all = || {
+            let parked = self.parked_workspace_tabs.iter().flat_map(|surface| surface.panes.iter());
+            self.tabs.iter().chain(parked)
+        };
+        let own = all().find(|tab| {
+            matches!(tab.pane, WorkspacePane::Terminal(_) | WorkspacePane::Chat(_))
+                && tab.pane.pane_uuid(ctx) == of_its_own
+        });
+        let led = self.coordination_groups.iter().find(|group| group.lead_pane.as_deref() == Some(pane));
+        let team = led.map(|group| group.id.as_str());
+        let talks = |tab: &&PaneTab| match &tab.pane {
+            WorkspacePane::Terminal(terminal) => terminal.read(ctx, |terminal, _| terminal.holds_agent(id, team)),
+            _ => false,
+        };
+        own.or_else(|| all().find(talks)).map(|tab| tab.id)
     }
 
     /// A background tab attached to `run`'s agent terminal.
@@ -523,7 +502,7 @@ impl WorkspaceView {
                 .workspace_path
                 .clone()
                 .filter(|path| path.is_dir())
-                .ok_or_else(|| "The run's workspace is gone.".to_string())?;
+                .ok_or_else(|| crate::i18n::translate("workspace.automation_runs.the-run-s-workspace-is-gone", "The run's workspace is gone."))?;
             let canonical = path.canonicalize().unwrap_or(path);
             if run.snapshot.continue_session {
                 if let Some(terminal) = self.previous_window_run_terminal(&run, &canonical, ctx) {
@@ -550,7 +529,7 @@ impl WorkspaceView {
             );
             tab.custom_label = Some(run.snapshot.name.clone());
             let WorkspacePane::Terminal(terminal) = &tab.pane else {
-                return Err("Couldn't open a terminal for the agent.".into());
+                return Err(crate::i18n::translate("workspace.automation_runs.couldn-t-open-a-terminal-for-the-agent", "Couldn't open a terminal for the agent.").into());
             };
             let terminal = terminal.clone();
             let pane = terminal.read(ctx, |terminal, _| terminal.pane_uuid());
@@ -568,9 +547,6 @@ impl WorkspaceView {
                         .clone()
                         .unwrap_or_else(|| run.snapshot.name.clone());
                     self.park_new_surface(canonical.clone(), title, tab);
-                    if Self::run_created_workspace(&run) {
-                        self.file_into_tag_folder(&canonical, &run);
-                    }
                 }
             }
             ctx.update_model(&runtime, |runtime, ctx| {
@@ -634,9 +610,6 @@ impl WorkspaceView {
             .clone()
             .unwrap_or_else(|| run.snapshot.name.clone());
         self.assign_surface_to_workspace(path.clone(), title.clone());
-        if Self::run_created_workspace(&run) {
-            self.file_into_tag_folder(&canonical, &run);
-        }
         let project = if run.snapshot.is_session() {
             canonical.clone()
         } else {
@@ -666,8 +639,6 @@ impl WorkspaceView {
         self.document_center_open = false;
         self.document_terminal_visible = false;
         self.project_start_visible = false;
-        self.right_panel_visible = true;
-        self.right_panel_user_closed = false;
         self.switch_workspace_work_for_tab(tab_id, ctx);
         self.update_active_pane(ctx);
         self.refresh_all_tab_titles(ctx);
@@ -689,7 +660,7 @@ impl WorkspaceView {
             log::error!("[automations] create with AI: {message}");
             ctx.update_view(&page, |page, page_ctx| {
                 page.show_error(
-                    format!("Couldn't start Create with AI: {message}"),
+                    crate::i18n::translate_fmt("workspace.automation_runs.couldnt-start-create-with-ai", "Couldn't start Create with AI: {message}", &[("message", message.as_str())]),
                     page_ctx,
                 )
             });
@@ -701,7 +672,7 @@ impl WorkspaceView {
         let cli = format!("'{}' automations", cli.display());
         if agent != PromptAgent::Dragent && super::prompt_agent_interactive_command(agent).is_none()
         {
-            return fail(format!("{} isn't installed", agent.label()), ctx);
+            return fail(crate::i18n::translate_fmt("workspace.automation_runs.agent-not-installed", "{agent} isn't installed", &[("agent", agent.label())]), ctx);
         }
         let installed: Vec<&str> = PromptAgent::ALL
             .into_iter()
@@ -709,7 +680,7 @@ impl WorkspaceView {
                 *agent != PromptAgent::Dragent && self.prompt_installed_agents.contains(agent)
             })
             .map(PromptAgent::command_key)
-            .chain(std::iter::once(PromptAgent::Dragent.command_key()))
+            .chain(crate::agent_offer::is_own(PromptAgent::Dragent).then_some(PromptAgent::Dragent.command_key()))
             .collect();
         let projects = self.automation_projects();
         let chosen = project.and_then(|project| projects.iter().find(|(root, _)| *root == project));
@@ -734,7 +705,7 @@ impl WorkspaceView {
                     ));
                 if let Err(error) = std::fs::create_dir_all(&folder) {
                     return fail(
-                        format!("couldn't create {}: {error}", folder.display()),
+                        crate::i18n::translate_fmt("workspace.automation_runs.couldnt-create-session-folder", "couldn't create {folder}: {error}", &[("folder", &folder.display().to_string()), ("error", &error.to_string())]),
                         ctx,
                     );
                 }
@@ -756,21 +727,27 @@ impl WorkspaceView {
 
     /// How `agent` starts (`None`: Dragent's own agent, which takes the
     /// prompt as a query), with `model` when one is asked for.
+    /// `full_access`: it runs without asking, however the person's own
+    /// command for it is set (an agent with no such option stays as it is).
     pub(crate) fn agent_launch(
         agent: PromptAgent,
         model: Option<&str>,
+        full_access: bool,
     ) -> Result<Option<crate::setup::settings::AgentCommandConfig>, String> {
         if agent == PromptAgent::Dragent {
             return match model {
-                Some(_) => Err("Dragent's own agent uses the model chosen in Settings".into()),
+                Some(_) => Err(crate::i18n::translate("workspace.automation_runs.dragent-s-own-agent-uses-the-model-chosen-in-set", "Dragent's own agent uses the model chosen in Settings").into()),
                 None => Ok(None),
             };
         }
         let mut config = super::prompt_agent_interactive_command(agent)
-            .ok_or_else(|| format!("{} isn't installed", agent.label()))?;
+            .ok_or_else(|| crate::i18n::translate_fmt("workspace.automation_runs.agent-not-installed", "{agent} isn't installed", &[("agent", agent.label())]))?;
         if let Some(model) = model {
             config.command = crate::cli::model::apply(&config.command, agent, model)?;
             config.prompt_command = crate::cli::model::apply(&config.prompt_command, agent, model)?;
+        }
+        if full_access {
+            super::chat_workers::give_full_access(&mut config, agent.command_key());
         }
         Ok(Some(config))
     }
@@ -784,13 +761,20 @@ impl WorkspaceView {
         agent: Option<PromptAgent>,
         prompt: &str,
         model: Option<&str>,
+        full_access: bool,
         focus: bool,
         account: &dragent_host::agent_accounts::Selection,
         ctx: &mut ViewContext<Self>,
     ) -> Result<PaneTab, String> {
         let launch = match agent {
-            Some(agent) => Some((agent, Self::agent_launch(agent, model)?)),
+            Some(agent) => Some((agent, Self::agent_launch(agent, model, full_access)?)),
             None => None,
+        };
+        use dragent_host::agent_accounts::Selection;
+        let home = super::home::is_home(&root);
+        let account = match account {
+            Selection::Inherit if home => &Selection::System,
+            chosen => chosen,
         };
         let binding = if let Some(agent) = agent {
             let registry = dragent_host::agent_accounts::Registry::load()?;
@@ -805,8 +789,8 @@ impl WorkspaceView {
         // A shell on another machine can't read a prompt file written here.
         let local = self.machine_agents(Some(&root), ctx).is_none();
         let root_hint = root.clone();
-        let tab =
-            self.create_tab_with_cwd_focus(ctx, Some(title), None, root.clone(), Some(root), focus);
+        let project = (!home).then(|| root.clone());
+        let tab = self.create_tab_with_cwd_focus(ctx, Some(title), None, root, project, focus);
         if let Some(binding) = binding {
             dragent_host::agent_sessions::stage_account(tab.pane.pane_uuid(ctx), &binding)?;
             crate::remote_agent_sync::push_state_file(
@@ -862,10 +846,10 @@ impl WorkspaceView {
     ) -> Result<uuid::Uuid, String> {
         // Fail before anything changes on screen.
         if let Some(agent) = agent {
-            Self::agent_launch(agent, model)?;
+            Self::agent_launch(agent, model, false)?;
         }
         if self.begin_fresh_surface(ctx).is_none() {
-            return Err("Couldn't open a new workspace".into());
+            return Err(crate::i18n::translate("workspace.automation_runs.couldn-t-open-a-new-workspace", "Couldn't open a new workspace").into());
         }
         self.assign_surface_to_workspace(root.clone(), title.clone());
         let tab_root = root.clone();
@@ -875,6 +859,7 @@ impl WorkspaceView {
             agent,
             prompt,
             model,
+            false,
             true,
             &Default::default(),
             ctx,
@@ -897,6 +882,7 @@ impl WorkspaceView {
         agent: PromptAgent,
         prompt: &str,
         model: Option<&str>,
+        full_access: bool,
         account: &dragent_host::agent_accounts::Selection,
         ctx: &mut ViewContext<Self>,
     ) -> Result<uuid::Uuid, String> {
@@ -906,6 +892,7 @@ impl WorkspaceView {
             Some(agent),
             prompt,
             model,
+            full_access,
             false,
             account,
             ctx,
@@ -989,7 +976,7 @@ impl WorkspaceView {
         PaneTab {
             id: tab_id,
             surface_id,
-            title: "Agent".to_string(),
+            title: crate::i18n::translate("workspace.action_menus.agent", "Agent").to_string(),
             custom_label: None,
             color: None,
             work_item_id: Some(WorkItemId::new()),
@@ -1115,13 +1102,13 @@ impl WorkspaceView {
 fn run_outcome(
     status: dragent_automations::RunStatus,
     state: Option<dragent_automations::AgentState>,
-) -> &'static str {
+) -> String {
     use dragent_automations::{AgentState, RunStatus};
     match (status, state) {
-        (RunStatus::Failed, _) | (_, Some(AgentState::Failed)) => "Failed",
-        (_, Some(AgentState::NeedsInput)) => "Waiting for you",
-        (_, Some(AgentState::TimedOut)) => "Stopped waiting for you",
-        _ => "Finished",
+        (RunStatus::Failed, _) | (_, Some(AgentState::Failed)) => crate::i18n::translate("workspace.automation_runs.failed", "Failed"),
+        (_, Some(AgentState::NeedsInput)) => crate::i18n::translate("workspace.automation_runs.waiting-for-you", "Waiting for you"),
+        (_, Some(AgentState::TimedOut)) => crate::i18n::translate("workspace.automation_runs.stopped-waiting", "Stopped waiting for you"),
+        _ => crate::i18n::translate("workspace.automation_runs.finished", "Finished"),
     }
 }
 

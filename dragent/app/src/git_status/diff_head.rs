@@ -11,10 +11,16 @@ pub enum GitDiffTarget {
 }
 
 impl GitDiffTarget {
-    pub fn labels(self) -> (&'static str, &'static str) {
+    pub fn labels(self) -> (String, String) {
         match self {
-            Self::Unstaged => ("Index", "Working Tree"),
-            Self::Staged => ("HEAD", "Index"),
+            Self::Unstaged => (
+                crate::i18n::translate("gitstatus.diff_head.index", "Index"),
+                crate::i18n::translate("gitstatus.diff_head.working-tree", "Working Tree"),
+            ),
+            Self::Staged => (
+                crate::i18n::translate("gitstatus.diff_head.head", "HEAD"),
+                crate::i18n::translate("gitstatus.diff_head.index-2", "Index"),
+            ),
         }
     }
 }
@@ -451,7 +457,14 @@ pub fn fetch_file_diff(cwd: &Path, rel_path: &str, staged: bool) -> Result<Strin
         .args(&args)
         .current_dir(&root)
         .output()
-        .map_err(|error| format!("git diff failed: {error}"))?;
+        .map_err(|error| {
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.diff_head.git-diff-failed-error",
+                "git diff failed: {error}",
+                &[("error", error_str.as_str())],
+            )
+        })?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
@@ -465,7 +478,6 @@ pub fn fetch_structured_file_diff(
     rel_path: &str,
     target: GitDiffTarget,
 ) -> Result<GitFileDiff, String> {
-    let root = crate::git_status::repo_root(cwd);
     let path = PathBuf::from(rel_path);
     if path.is_absolute()
         || path.components().any(|component| {
@@ -477,8 +489,18 @@ pub fn fetch_structured_file_diff(
             )
         })
     {
-        return Err("Git diff path must be repository-relative".to_string());
+        return Err(crate::i18n::translate(
+            "gitstatus.diff_head.git-diff-path-must-be-repository-relative",
+            "Git diff path must be repository-relative",
+        ));
     }
+    // Outside a repository the file would read as empty on both sides.
+    let root = crate::git_status::git_toplevel(cwd).ok_or_else(|| {
+        crate::i18n::translate(
+            "workspace.project_sidebar.sidebar_construct.no-git-repository",
+            "No Git repository found",
+        )
+    })?;
     let base_path = resolve_diff_base_path(&root, &path, target).unwrap_or_else(|| path.clone());
     let base_spec_path = base_path.to_string_lossy();
     let (old_bytes, new_bytes) = match target {
@@ -634,7 +656,14 @@ fn read_git_blob(root: &Path, spec: &str) -> Result<Vec<u8>, String> {
         .args(["show", spec])
         .current_dir(&root)
         .output()
-        .map_err(|error| format!("git show failed: {error}"))?;
+        .map_err(|error| {
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.diff_head.git-show-failed-error",
+                "git show failed: {error}",
+                &[("error", error_str.as_str())],
+            )
+        })?;
     // A missing side is expected for added/deleted files and unborn HEADs.
     Ok(if output.status.success() {
         output.stdout
@@ -648,7 +677,15 @@ fn read_worktree_file(root: &Path, relative_path: &Path) -> Result<Vec<u8>, Stri
     match std::fs::read(&path) {
         Ok(bytes) => Ok(bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(error) => Err(format!("failed to read {}: {error}", path.display())),
+        Err(error) => {
+            let path_str = path.display().to_string();
+            let error_str = error.to_string();
+            Err(crate::i18n::translate_fmt(
+                "gitstatus.diff_head.failed-to-read-path-error",
+                "failed to read {path}: {error}",
+                &[("path", path_str.as_str()), ("error", error_str.as_str())],
+            ))
+        }
     }
 }
 
@@ -660,18 +697,35 @@ pub fn fetch_structured_worktree_files(cwd: &Path) -> Result<GitMultiDiff, Strin
         .args(["status", "--porcelain", "-z", "--untracked-files=all"])
         .current_dir(&root)
         .output()
-        .map_err(|error| format!("git status failed: {error}"))?;
+        .map_err(|error| {
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.diff_head.git-status-failed-error",
+                "git status failed: {error}",
+                &[("error", error_str.as_str())],
+            )
+        })?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
     let changes = parse_structured_worktree_files(&output.stdout)?;
     let status_ms = started.elapsed().as_millis();
     let files = load_worktree_diffs(&root, changes)?;
-    log::info!("[git-multi-diff] prepared {} files in {}ms (status {}ms)",
-        files.len(), started.elapsed().as_millis(), status_ms);
+    log::info!(
+        "[git-multi-diff] prepared {} files in {}ms (status {}ms)",
+        files.len(),
+        started.elapsed().as_millis(),
+        status_ms
+    );
     Ok(GitMultiDiff {
-        title: "Uncommitted Changes".to_string(),
-        subtitle: Some("HEAD, index, and working tree".to_string()),
+        title: crate::i18n::translate(
+            "gitstatus.diff_head.uncommitted-changes",
+            "Uncommitted Changes",
+        ),
+        subtitle: Some(crate::i18n::translate(
+            "gitstatus.diff_head.head-index-and-working-tree",
+            "HEAD, index, and working tree",
+        )),
         read_only: false,
         files,
     })
@@ -762,7 +816,8 @@ fn read_git_blobs(
     }
     // One host request/process per batch. Keep newline-containing
     // paths on the single-object path so older Git versions remain supported.
-    let (ordinary, unusual): (Vec<_>, Vec<_>) = specs.iter()
+    let (ordinary, unusual): (Vec<_>, Vec<_>) = specs
+        .iter()
         .partition(|spec| !spec.contains('\n') && !spec.contains('\r'));
     let mut blobs = std::collections::HashMap::with_capacity(specs.len());
     if !ordinary.is_empty() {
@@ -783,27 +838,55 @@ fn read_git_blobs(
                 split.extend(read_git_blobs(root, &specs[middle..])?);
                 return Ok(split);
             }
-            Err(error) => return Err(format!("git cat-file batch failed: {error}")),
+            Err(error) => {
+                let error_str = error.to_string();
+                return Err(crate::i18n::translate_fmt(
+                    "gitstatus.diff_head.git-cat-file-batch-failed-error",
+                    "git cat-file batch failed: {error}",
+                    &[("error", error_str.as_str())],
+                ));
+            }
         };
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
         }
         let mut remaining = output.stdout.as_slice();
         for spec in ordinary {
-            let end = remaining.iter().position(|byte| *byte == b'\n')
-                .ok_or_else(|| "Incomplete Git blob header".to_string())?;
-            let header = std::str::from_utf8(&remaining[..end])
-                .map_err(|_| "Invalid Git blob header".to_string())?;
+            let end = remaining
+                .iter()
+                .position(|byte| *byte == b'\n')
+                .ok_or_else(|| {
+                    crate::i18n::translate(
+                        "gitstatus.diff_head.incomplete-git-blob-header",
+                        "Incomplete Git blob header",
+                    )
+                })?;
+            let header = std::str::from_utf8(&remaining[..end]).map_err(|_| {
+                crate::i18n::translate(
+                    "gitstatus.diff_head.invalid-git-blob-header",
+                    "Invalid Git blob header",
+                )
+            })?;
             remaining = &remaining[end + 1..];
             if header.ends_with(" missing") {
                 blobs.insert(spec.clone(), Vec::new());
                 continue;
             }
-            let size = header.rsplit(' ').next()
+            let size = header
+                .rsplit(' ')
+                .next()
                 .and_then(|value| value.parse::<usize>().ok())
-                .ok_or_else(|| "Invalid Git blob size".to_string())?;
+                .ok_or_else(|| {
+                    crate::i18n::translate(
+                        "gitstatus.diff_head.invalid-git-blob-size",
+                        "Invalid Git blob size",
+                    )
+                })?;
             if remaining.get(size) != Some(&b'\n') {
-                return Err("Incomplete Git blob body".to_string());
+                return Err(crate::i18n::translate(
+                    "gitstatus.diff_head.incomplete-git-blob-body",
+                    "Incomplete Git blob body",
+                ));
             }
             blobs.insert(spec.clone(), remaining[..size].to_vec());
             remaining = &remaining[size + 1..];
@@ -883,8 +966,12 @@ fn parse_structured_worktree_files(output: &[u8]) -> Result<Vec<GitChangedFile>,
         }
         let staged = record[0] as char;
         let unstaged = record[1] as char;
-        let path = String::from_utf8(record[3..].to_vec())
-            .map_err(|_| "Git path is not valid UTF-8".to_string())?;
+        let path = String::from_utf8(record[3..].to_vec()).map_err(|_| {
+            crate::i18n::translate(
+                "gitstatus.diff_head.git-path-is-not-valid-utf-8",
+                "Git path is not valid UTF-8",
+            )
+        })?;
         let renamed = matches!(staged, 'R' | 'C') || matches!(unstaged, 'R' | 'C');
         let base_relative_path = renamed
             .then(|| records.get(index + 1))
@@ -938,7 +1025,14 @@ pub fn fetch_commit_diff(cwd: &Path, sha: &str) -> Result<GitMultiDiff, String> 
         ])
         .current_dir(&root)
         .output()
-        .map_err(|error| format!("git diff-tree failed: {error}"))?;
+        .map_err(|error| {
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.diff_head.git-diff-tree-failed-error",
+                "git diff-tree failed: {error}",
+                &[("error", error_str.as_str())],
+            )
+        })?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
@@ -947,14 +1041,26 @@ pub fn fetch_commit_diff(cwd: &Path, sha: &str) -> Result<GitMultiDiff, String> 
         .args(["show", "-s", "--format=%s%x1f%an%x1f%ae%x1f%ar", sha])
         .current_dir(&root)
         .output()
-        .map_err(|error| format!("git show failed: {error}"))?;
+        .map_err(|error| {
+            let error_str = error.to_string();
+            crate::i18n::translate_fmt(
+                "gitstatus.diff_head.git-show-failed-error-2",
+                "git show failed: {error}",
+                &[("error", error_str.as_str())],
+            )
+        })?;
     if !metadata.status.success() {
         return Err(String::from_utf8_lossy(&metadata.stderr).trim().to_string());
     }
     let metadata = String::from_utf8_lossy(&metadata.stdout);
     let mut fields = metadata.trim().split('\u{1f}');
-    let title = fields.next().unwrap_or("Commit").to_string();
-    let author = fields.next().unwrap_or("Unknown author");
+    let title = fields
+        .next()
+        .map(str::to_string)
+        .unwrap_or_else(|| crate::i18n::translate("gitstatus.diff_head.commit", "Commit"));
+    let author = fields.next().map(str::to_string).unwrap_or_else(|| {
+        crate::i18n::translate("gitstatus.diff_head.unknown-author", "Unknown author")
+    });
     let email = fields.next().unwrap_or("");
     let time = fields.next().unwrap_or("");
     let subtitle = Some(format!("{author}  •  {time}  •  {email}"));

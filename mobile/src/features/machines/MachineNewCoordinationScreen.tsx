@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLingui } from "@lingui/react";
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { AgentMark, AppText, Button, Control, Icon, LoadingState, SelectPopover } from "../../components";
@@ -26,6 +27,9 @@ import { COORDINATION_COSTS, type CoordinationCost } from "../../coordination/ty
  */
 export function MachineNewCoordinationScreen({ deviceId }: { deviceId: string }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const machine = useMachine();
   const rpc = machine.rpc;
   const { options, error: loadError, reload } = useStartOptions(rpc, coordinationOptions);
@@ -48,11 +52,11 @@ export function MachineNewCoordinationScreen({ deviceId }: { deviceId: string })
   const toList = () => router.navigate({ pathname: back.pathname, params: { ...back.params, view: "coordination" } });
   const header = (
     <MachineHeader
-      title="New coordination"
-      subtitle="A lead agent and its workers"
+      title={t("machines.new-coordination.title", "New coordination")}
+      subtitle={t("machines.new-coordination.subtitle", "A lead agent and its workers")}
       online={machine.catalog.status === "live" ? machine.catalog.machine.online : null}
       onBack={toList}
-      backLabel="Back to Agent coordination"
+      backLabel={t("machines.new-coordination.back", "Back to Agent coordination")}
     />
   );
 
@@ -63,10 +67,10 @@ export function MachineNewCoordinationScreen({ deviceId }: { deviceId: string })
         {loadError ? (
           <View style={styles.padded}>
             <Feedback message={loadError} />
-            <Button label="Retry" size="sm" variant="ghost" onPress={reload} />
+            <Button label={t("machines.common.retry", "Retry")} size="sm" variant="ghost" onPress={reload} />
           </View>
         ) : (
-          <LoadingState label="Loading the desktop's projects and agents…" />
+          <LoadingState label={t("machines.new-session.loading", "Loading the desktop's projects and agents…")} />
         )}
       </View>
     );
@@ -86,7 +90,7 @@ export function MachineNewCoordinationScreen({ deviceId }: { deviceId: string })
   const start = async () => {
     if (!ready || rpc === null || !chosenProject || !chosenLead) return;
     if (fullGoal.length > MAX_GOAL_CHARS) {
-      setError("The goal and its links are too long. Shorten the goal or link fewer issues.");
+      setError(t("machines.new-coordination.too-long", "The goal and its links are too long. Shorten the goal or link fewer issues."));
       return;
     }
     setBusy(true);
@@ -94,9 +98,9 @@ export function MachineNewCoordinationScreen({ deviceId }: { deviceId: string })
     try {
       const result = await createCoordination(rpc, { project: chosenProject, goal: fullGoal, lead: chosenLead, workers, cost });
       if (result.started) setStarted(true);
-      else setError(result.reason ?? "The desktop didn't start it.");
+      else setError(result.reason ?? t("machines.new-session.not-started", "The desktop didn't start it."));
     } catch {
-      setError("The desktop didn't answer. Check it's online, then try again.");
+      setError(t("machines.common.no-answer-error", "The desktop didn't answer. Check it's online, then try again."));
     } finally {
       setBusy(false);
     }
@@ -107,12 +111,12 @@ export function MachineNewCoordinationScreen({ deviceId }: { deviceId: string })
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
         {header}
         <View style={styles.padded}>
-          <AppText variant="title">Started on the desktop</AppText>
+          <AppText variant="title">{t("machines.new-coordination.started-title", "Started on the desktop")}</AppText>
           <AppText tone="textMuted">
-            The lead is opening in a new workspace and will plan the work. The coordination appears in the list as soon as it has a plan.
+            {t("machines.new-coordination.started-message", "The lead is opening in a new workspace and will plan the work. The coordination appears in the list as soon as it has a plan.")}
           </AppText>
           <View style={styles.actions}>
-            <Button label="Back to Agent coordination" size="sm" onPress={toList} />
+            <Button label={t("machines.new-coordination.back", "Back to Agent coordination")} size="sm" onPress={toList} />
           </View>
         </View>
       </View>
@@ -123,10 +127,10 @@ export function MachineNewCoordinationScreen({ deviceId }: { deviceId: string })
     .map((key) => workerChoices.find((agent) => agent.key === key))
     .filter((agent): agent is NonNullable<typeof agent> => agent !== undefined);
   const workerSummary = workerLabels.length === 0
-    ? "Only the lead's kind"
+    ? t("machines.new-coordination.only-lead-kind", "Only the lead's kind")
     : workerLabels.length <= 2
       ? workerLabels.map((agent) => agent.label).join(", ")
-      : `${workerLabels[0]!.label} +${workerLabels.length - 1}`;
+      : t("machines.new-coordination.worker-summary-more", "{first} +{count}", { first: workerLabels[0]!.label, count: workerLabels.length - 1 });
   const hairline = <View style={[styles.hairline, { backgroundColor: theme.colors.border }]} />;
 
   return (
@@ -134,8 +138,8 @@ export function MachineNewCoordinationScreen({ deviceId }: { deviceId: string })
       {header}
       <ScrollScreen maxWidth={720} contentStyle={styles.content}>
         <View style={styles.intro}>
-          <AppText variant="title">What should the team get done?</AppText>
-          <AppText variant="caption" tone="textMuted">The lead plans it and hands the parts to its workers.</AppText>
+          <AppText variant="title">{t("machines.new-coordination.prompt-title", "What should the team get done?")}</AppText>
+          <AppText variant="caption" tone="textMuted">{t("machines.new-coordination.prompt-subtitle", "The lead plans it and hands the parts to its workers.")}</AppText>
         </View>
 
         <View style={styles.composer}>
@@ -143,9 +147,9 @@ export function MachineNewCoordinationScreen({ deviceId }: { deviceId: string })
             floating={false}
             value={goal}
             onChangeText={(text) => setGoal(text.slice(0, MAX_GOAL_CHARS))}
-            placeholder="Describe the goal, or link an issue…"
-            accessibilityLabel="Goal"
-            accessibilityHint="Send starts the coordination on the desktop."
+            placeholder={t("machines.new-coordination.goal-placeholder", "Describe the goal, or link an issue…")}
+            accessibilityLabel={t("machines.new-coordination.goal-label", "Goal")}
+            accessibilityHint={t("machines.new-coordination.goal-hint", "Send starts the coordination on the desktop.")}
             onSend={() => void start()}
             sending={busy}
             canSend={ready}
@@ -160,7 +164,7 @@ export function MachineNewCoordinationScreen({ deviceId }: { deviceId: string })
             }
             bottom={
               <ChatExtrasBar extras={extras}>
-                <ComposerButton icon="link" label="Link issues" onPress={() => { extras.setMenuOpen(false); setSheet("issues"); }} />
+                <ComposerButton icon="link" label={t("machines.sheets.link-issues", "Link issues")} onPress={() => { extras.setMenuOpen(false); setSheet("issues"); }} />
               </ChatExtrasBar>
             }
           />
@@ -168,50 +172,50 @@ export function MachineNewCoordinationScreen({ deviceId }: { deviceId: string })
         <Feedback message={error} />
 
         <View style={styles.section}>
-          <AppText variant="micro" tone="textSubtle" style={styles.sectionCaption}>THE TEAM</AppText>
+          <AppText variant="micro" tone="textSubtle" style={styles.sectionCaption}>{t("machines.new-coordination.team-caption", "THE TEAM")}</AppText>
           <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
             {projects.length === 0 ? (
-              <AppText tone="textMuted" style={styles.cardNote}>No projects are open on the desktop. Open one there first.</AppText>
+              <AppText tone="textMuted" style={styles.cardNote}>{t("machines.new-session.no-projects", "No projects are open on the desktop. Open one there first.")}</AppText>
             ) : (
               <SelectPopover
                 row={{ icon: "folder" }}
-                label="Project"
-                caption="PROJECT"
+                label={t("machines.new-session.project", "Project")}
+                caption={t("machines.new-session.project-caption", "PROJECT")}
                 options={projects.map((entry) => ({ id: entry.path, label: entry.label, hint: entry.path }))}
                 value={chosenProject ?? projects[0]!.path}
                 onChange={setProject}
                 open={menu === "project"}
                 onOpenChange={(open) => setMenu(open ? "project" : null)}
                 searchable={projects.length > 8}
-                searchPlaceholder="Find a project"
+                searchPlaceholder={t("machines.new-session.find-project", "Find a project")}
               />
             )}
             {hairline}
             {chosenLead ? (
               <SelectPopover
                 row={{ icon: "agent" }}
-                label="Lead"
-                caption="PLANS AND HANDS OUT THE WORK"
+                label={t("machines.new-coordination.lead", "Lead")}
+                caption={t("machines.new-coordination.lead-caption", "PLANS AND HANDS OUT THE WORK")}
                 options={options.agents.map((agent) => ({ id: agent.key, label: agent.label, leading: <AgentMark agent={agent.key} size={16} /> }))}
                 value={chosenLead}
                 onChange={setLead}
                 open={menu === "lead"}
                 onOpenChange={(open) => setMenu(open ? "lead" : null)}
                 searchable={options.agents.length > 8}
-                searchPlaceholder="Find an agent"
+                searchPlaceholder={t("machines.new-session.find-agent", "Find an agent")}
               />
             ) : null}
             {hairline}
             <Control
               accessibilityRole="button"
-              accessibilityLabel={`Workers: ${workerSummary}`}
+              accessibilityLabel={t("machines.new-coordination.workers-accessibility", "Workers: {summary}", { summary: workerSummary })}
               onPress={() => setSheet("workers")}
               style={({ pressed, hovered }) => [styles.rowTrigger, pressed || hovered ? { backgroundColor: theme.colors.surfaceRaised } : null]}
             >
               <View style={[styles.rowIcon, { backgroundColor: theme.colors.surfaceRaised }]}>
                 <Icon name="workflow" size={15} tone="textMuted" />
               </View>
-              <AppText>Workers</AppText>
+              <AppText>{t("machines.sheets.workers", "Workers")}</AppText>
               <View style={styles.rowValue}>
                 <View style={styles.marks}>
                   {workerLabels.slice(0, 3).map((agent) => <AgentMark key={agent.key} agent={agent.key} size={16} />)}
@@ -223,9 +227,13 @@ export function MachineNewCoordinationScreen({ deviceId }: { deviceId: string })
             {hairline}
             <SelectPopover
               row={{ icon: "layers" }}
-              label="Cost"
-              caption="MODELS"
-              options={COORDINATION_COSTS.map((entry) => ({ id: entry.id, label: entry.label, hint: entry.hint }))}
+              label={t("machines.new-coordination.cost", "Cost")}
+              caption={t("machines.new-coordination.cost-caption", "MODELS")}
+              options={COORDINATION_COSTS.map((entry) => entry.id === "cheapest"
+                ? { id: entry.id, label: t("machines.coordination-cost.cheapest", "Cheapest"), hint: t("machines.coordination-cost.cheapest-hint", "The cheapest model that can do each task") }
+                : entry.id === "balanced"
+                  ? { id: entry.id, label: t("machines.coordination-cost.balanced", "Balanced"), hint: t("machines.coordination-cost.balanced-hint", "Strong models where they matter") }
+                  : { id: entry.id, label: t("machines.coordination-cost.best", "Best"), hint: t("machines.coordination-cost.best-hint", "The strongest models, cost second") })}
               value={cost}
               onChange={setCost}
               open={menu === "cost"}
@@ -234,7 +242,7 @@ export function MachineNewCoordinationScreen({ deviceId }: { deviceId: string })
           </View>
         </View>
 
-        <Button label="Start coordination" loading={busy} disabled={busy || !ready} onPress={() => void start()} style={styles.cta} />
+        <Button label={t("machines.new-coordination.start", "Start coordination")} loading={busy} disabled={busy || !ready} onPress={() => void start()} style={styles.cta} />
       </ScrollScreen>
       <WorkersSheet
         visible={sheet === "workers"}

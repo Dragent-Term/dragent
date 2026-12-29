@@ -262,7 +262,7 @@ impl WorkspaceView {
             async move {
                 tokio::task::spawn_blocking(move || transfer::inspect_source(&root))
                     .await
-                    .map_err(|error| format!("Could not read this workspace: {error}"))?
+                    .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-read-workspace", "Could not read this workspace: {error}", &[("error", &error.to_string())]))?
             },
             move |view, result, ctx| {
                 if !view.dialog_matches(workspace_id, generation) {
@@ -315,7 +315,9 @@ impl WorkspaceView {
                     }
                 }
                 for workspace in &self.workspaces {
-                    if !crate::remote_fs::is_remote(&workspace.root) {
+                    if !crate::remote_fs::is_remote(&workspace.root)
+                        && !crate::workspace::home::is_home(&workspace.root)
+                    {
                         push(&workspace.root, &mut out);
                     }
                 }
@@ -376,7 +378,7 @@ impl WorkspaceView {
                     transfer::find_matching_project(&candidates, origin.as_deref())
                 })
                 .await
-                .map_err(|error| format!("Could not look for the project: {error}"))
+                .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-look-for-project", "Could not look for the project: {error}", &[("error", &error.to_string())]))
             },
             move |view, result, ctx| {
                 if !view.dialog_matches(workspace_id, generation) {
@@ -501,14 +503,14 @@ impl WorkspaceView {
                 let Response::Project { root, .. } =
                     client.development(Request::OpenProject { path })?
                 else {
-                    return Err("Could not open this folder on the machine.".to_string());
+                    return Err(crate::i18n::translate("workspace.workspace_move.could-not-open-folder", "Could not open this folder on the machine."));
                 };
                 let Response::Entries(entries) = client.development(Request::List {
                     root: root.clone(),
                     path: String::new(),
                 })?
                 else {
-                    return Err("Could not list this folder on the machine.".into());
+                    return Err(crate::i18n::translate("workspace.workspace_move.could-not-list-folder", "Could not list this folder on the machine.").into());
                 };
                 Ok::<_, String>((root, entries))
             },
@@ -580,7 +582,7 @@ impl WorkspaceView {
                     transfer::validate_destination_folder(&chosen, origin.as_deref())
                 })
                 .await
-                .map_err(|error| format!("Could not check that folder: {error}"))?
+                .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-check-folder", "Could not check that folder: {error}", &[("error", &error.to_string())]))?
             },
             move |view, result, ctx| {
                 if !view.dialog_matches(workspace_id, generation) {
@@ -627,12 +629,12 @@ impl WorkspaceView {
             source_label,
             dest_label: dest.label(),
         };
-        let progress: Arc<Mutex<String>> = Arc::new(Mutex::new("Preparing…".to_string()));
+        let progress: Arc<Mutex<String>> = Arc::new(Mutex::new(crate::i18n::translate("workspace.workspace_move.preparing", "Preparing…")));
         if let Some(dialog) = self.workspace_move.as_mut() {
             dialog.stage = MoveStage::Moving {
                 dest,
                 dest_project,
-                progress: "Preparing…".to_string(),
+                progress: crate::i18n::translate("workspace.workspace_move.preparing", "Preparing…"),
             };
         }
         let generation = self.dialog_generation();
@@ -649,7 +651,7 @@ impl WorkspaceView {
                     transfer::execute_move(&plan, &callback)
                 })
                 .await
-                .map_err(|error| format!("Could not run the move: {error}"))?
+                .map_err(|error| crate::i18n::translate_fmt("workspace.workspace_move.could-not-run-move", "Could not run the move: {error}", &[("error", &error.to_string())]))?
             },
             move |view, result, ctx| {
                 if !view.dialog_matches(workspace_id, generation) {

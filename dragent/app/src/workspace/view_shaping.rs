@@ -202,7 +202,10 @@ impl WorkspaceView {
             .map(|work| work.title.clone())
             .unwrap_or_else(|| {
                 if conversation_reply.is_some() {
-                    "New work".into()
+                    crate::i18n::translate(
+                        "workspace.project_workspace_creation.new-work",
+                        "New work",
+                    )
                 } else {
                     dragent_workspace_model::derive_work_item_title(&body)
                 }
@@ -380,7 +383,10 @@ impl WorkspaceView {
             self.shape_composer_text.clear();
         }
         self.shape_principal_pending = true;
-        self.shape_composer_notice = Some("Preparing Principal workspace context…".into());
+        self.shape_composer_notice = Some(crate::i18n::translate(
+            "workspace.view_shaping.preparing-principal-workspace-context",
+            "Preparing Principal workspace context…",
+        ));
         // The conversation itself (turn history, thinking, tool steps, todos,
         // question cards) is the work item's `AgentController` — append-only
         // and SQLite-persisted exactly like a terminal pane. Make sure it
@@ -425,7 +431,10 @@ impl WorkspaceView {
             principal_model_routes.push(super::shape_principal::PrincipalModelRoute {
                 label: route.clone(),
                 route,
-                detail: "Current account default · available for this workspace".into(),
+                detail: crate::i18n::translate(
+                    "workspace.view_shaping.current-account-default-available-for-this-works",
+                    "Current account default · available for this workspace",
+                ),
             });
         } else if !primary_model.is_empty()
             && !principal_model_routes
@@ -435,7 +444,10 @@ impl WorkspaceView {
             principal_model_routes.push(super::shape_principal::PrincipalModelRoute {
                 label: primary_model.clone(),
                 route: primary_model.clone(),
-                detail: "Current selected model · available for this workspace".into(),
+                detail: crate::i18n::translate(
+                    "workspace.view_shaping.current-selected-model-available-for-this-worksp",
+                    "Current selected model · available for this workspace",
+                ),
             });
         }
         let local_user = ActorRef::local_user(project_id, None);
@@ -615,7 +627,7 @@ impl WorkspaceView {
                                 } else {
                                     parked.principal_pending = false;
                                     parked.record_principal_error(
-                                        "Local workspace authority returned the wrong creation event"
+                                        crate::i18n::translate("workspace.view_shaping.wrong-creation-event", "Local workspace authority returned the wrong creation event")
                                             .into(),
                                     );
                                 }
@@ -639,13 +651,13 @@ impl WorkspaceView {
                                     ) {
                                         parked.principal_pending = false;
                                         parked.record_principal_error(
-                                            "The accepted work status could not be projected".into(),
+                                            crate::i18n::translate("workspace.view_shaping.the-accepted-work-status-could-not-be-projected", "The accepted work status could not be projected"),
                                         );
                                     }
                                 } else {
                                     parked.principal_pending = false;
                                     parked.record_principal_error(
-                                        "Local workspace authority returned the wrong status event"
+                                        crate::i18n::translate("workspace.view_shaping.wrong-status-event", "Local workspace authority returned the wrong status event")
                                             .into(),
                                     );
                                 }
@@ -671,7 +683,7 @@ impl WorkspaceView {
                                 } else {
                                     parked.principal_pending = false;
                                     parked.record_principal_error(
-                                        "Local workspace authority returned the wrong event".into(),
+                                        crate::i18n::translate("workspace.shaping_turn.local-workspace-authority-returned-the-wrong-eve", "Local workspace authority returned the wrong event"),
                                     );
                                 }
                             }
@@ -695,7 +707,7 @@ impl WorkspaceView {
                                     );
                                 } else {
                                     parked.record_principal_error(
-                                        "Local workspace authority returned the wrong Principal reply event"
+                                        crate::i18n::translate("workspace.view_shaping.wrong-principal-reply-event", "Local workspace authority returned the wrong Principal reply event")
                                             .into(),
                                     );
                                 }
@@ -731,10 +743,7 @@ impl WorkspaceView {
                                     }
                                     Ok(outcome) => {
                                         if outcome.events.len() != 3 {
-                                            parked.record_principal_error(format!(
-                                                "Local workspace authority returned {} events for the Principal turn; expected three",
-                                                outcome.events.len()
-                                            ));
+                                            parked.record_principal_error(crate::i18n::translate_fmt("workspace.view_shaping.authority-returned-turn-events", "Local workspace authority returned {count} events for the Principal turn; expected three", &[("count", &outcome.events.len().to_string())]));
                                         } else {
                                             for event in
                                                 outcome.events.into_iter().chain(outcome.team_events)
@@ -883,7 +892,7 @@ impl WorkspaceView {
                         view.workspace_canonical_revision = event.sequence;
                         let WorkspaceEventPayload::WorkCreated { title, .. } = event.payload else {
                             view.shape_principal_pending = false;
-                            view.record_principal_error("Local workspace authority returned the wrong creation event".into(), ctx);
+                            view.record_principal_error(crate::i18n::translate("workspace.view_shaping.local-workspace-authority-returned-the-wrong-cre", "Local workspace authority returned the wrong creation event"), ctx);
                             ctx.notify();
                             return;
                         };
@@ -901,7 +910,7 @@ impl WorkspaceView {
                         let WorkspaceEventPayload::WorkStatusChanged { current, .. } = event.payload
                         else {
                             view.shape_principal_pending = false;
-                            view.record_principal_error("Local workspace authority returned the wrong status event".into(), ctx);
+                            view.record_principal_error(crate::i18n::translate("workspace.view_shaping.local-workspace-authority-returned-the-wrong-sta", "Local workspace authority returned the wrong status event"), ctx);
                             ctx.notify();
                             return;
                         };
@@ -913,7 +922,7 @@ impl WorkspaceView {
                             Some(Ok(()))
                         ) {
                             view.shape_principal_pending = false;
-                            view.record_principal_error("The accepted work status could not be projected".into(), ctx);
+                            view.record_principal_error(crate::i18n::translate("workspace.view_shaping.the-accepted-work-status-could-not-be-projected", "The accepted work status could not be projected"), ctx);
                         }
                     }
                     ShapeTurnEvent::MessageAccepted(event) => {
@@ -927,7 +936,7 @@ impl WorkspaceView {
                         let WorkspaceEventPayload::MessagePosted { message, .. } = event.payload
                         else {
                             view.shape_principal_pending = false;
-                            view.record_principal_error("Local workspace authority returned the wrong event".into(), ctx);
+                            view.record_principal_error(crate::i18n::translate("workspace.shaping_turn.local-workspace-authority-returned-the-wrong-eve", "Local workspace authority returned the wrong event"), ctx);
                             ctx.notify();
                             return;
                         };
@@ -947,7 +956,7 @@ impl WorkspaceView {
                             view.workspace_canonical_revision.max(event.sequence);
                         let WorkspaceEventPayload::MessagePosted { message, .. } = event.payload
                         else {
-                            view.record_principal_error("Local workspace authority returned the wrong Principal reply event"
+                            view.record_principal_error(crate::i18n::translate("workspace.view_shaping.wrong-principal-reply-event", "Local workspace authority returned the wrong Principal reply event")
                                     .into(), ctx);
                             ctx.notify();
                             return;
@@ -989,10 +998,7 @@ impl WorkspaceView {
                         view.shape_composer_notice = None;
                         if outcome.events.len() != 3 {
                             view.record_principal_error(
-                                format!(
-                                    "Local workspace authority returned {} events for the Principal turn; expected three",
-                                    outcome.events.len()
-                                ),
+                                crate::i18n::translate_fmt("workspace.view_shaping.authority-returned-turn-events", "Local workspace authority returned {count} events for the Principal turn; expected three", &[("count", &outcome.events.len().to_string())]),
                                 ctx,
                             );
                         } else {
@@ -1012,7 +1018,7 @@ impl WorkspaceView {
                                         WorkspaceEventKind::ShapingRecordsUpdated { records }
                                     }
                                     _ => {
-                                        view.record_principal_error("Local workspace authority returned the wrong Principal event"
+                                        view.record_principal_error(crate::i18n::translate("workspace.view_shaping.wrong-principal-event", "Local workspace authority returned the wrong Principal event")
                                                 .into(), ctx);
                                         continue;
                                     }
@@ -1044,7 +1050,7 @@ impl WorkspaceView {
                                         WorkspaceEventKind::StructuredPlanUpdated { plan }
                                     }
                                     _ => {
-                                        view.record_principal_error("Local workspace authority returned the wrong proposed-team event"
+                                        view.record_principal_error(crate::i18n::translate("workspace.view_shaping.wrong-proposed-team-event", "Local workspace authority returned the wrong proposed-team event")
                                                 .into(), ctx);
                                         continue;
                                     }
@@ -1069,7 +1075,7 @@ impl WorkspaceView {
                                         ),
                                         Some(Ok(()))
                                     ) {
-                                        view.record_principal_error("The accepted Planning status could not be projected"
+                                        view.record_principal_error(crate::i18n::translate("workspace.view_shaping.planning-status-could-not-be-projected", "The accepted Planning status could not be projected")
                                                 .into(), ctx);
                                     }
                                 }
@@ -1135,7 +1141,8 @@ impl WorkspaceView {
         // The app stopped after the Principal's answer was saved: nothing
         // to redo. Its turns run one at a time, so an answer after the
         // person's last message is this turn's.
-        let answered = turn.accepted.is_some() && last_message_answered(self.workspace_state.events().iter());
+        let answered =
+            turn.accepted.is_some() && last_message_answered(self.workspace_state.events().iter());
         if answered {
             self.save_session(ctx);
             return;
@@ -1145,12 +1152,12 @@ impl WorkspaceView {
                 self.shape_composer_text = turn.display.clone();
                 let editor = self.shape_composer_editor.clone();
                 let text = turn.display.clone();
-                ctx.update_view(&editor, |editor, editor_ctx| editor.set_text(&text, editor_ctx));
+                ctx.update_view(&editor, |editor, editor_ctx| {
+                    editor.set_text(&text, editor_ctx)
+                });
             }
             self.shape_composer_notice = Some(
-                "Dragent closed while the Principal was working on this, and again when it resumed. \
-                 Your message is back in the box: send it to try again."
-                    .into(),
+                crate::i18n::translate("workspace.view_shaping.dragent-closed-while-working", "Dragent closed while the Principal was working on this, and again when it resumed. Your message is back in the box: send it to try again."),
             );
             self.save_session(ctx);
             ctx.notify();
@@ -1205,7 +1212,7 @@ impl WorkspaceView {
         crate::bg::detach(move || {
             let result = writer
                 .accept_workspace_command(command)
-                .map_err(|error| format!("Could not return the plan to Draft: {error:#}"));
+                .map_err(|error| crate::i18n::translate_fmt("workspace.view_shaping.could-not-return-plan-to-draft", "Could not return the plan to Draft: {error}", &[("error", &format!("{error:#}"))]));
             let _ = tx.send_blocking(result);
         });
         ctx.spawn_stream_local(
@@ -1226,13 +1233,12 @@ impl WorkspaceView {
                             }
                         }
                         view.shape_recovery_notice = Some(
-                            "Model changed — the plan returned to Draft. Re-approve it to coordinate."
-                                .into(),
+                            crate::i18n::translate("workspace.view_shaping.model-changed-plan-to-draft", "Model changed — the plan returned to Draft. Re-approve it to coordinate."),
                         );
                     }
                     Ok(_) => {
                         view.shape_coordination_error =
-                            Some("The authority returned no plan reset events".into());
+                            Some(crate::i18n::translate("workspace.view_shaping.the-authority-returned-no-plan-reset-events", "The authority returned no plan reset events"));
                     }
                     Err(error) => view.shape_coordination_error = Some(error),
                 }
@@ -1251,7 +1257,10 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
     ) -> Result<(), String> {
         let Some(plan) = self.workspace_state.latest_structured_plan() else {
-            return Err("A structured dependency plan is required before coordination.".into());
+            return Err(crate::i18n::translate(
+                "workspace.view_exec_control.a-structured-dependency-plan-is-required-before",
+                "A structured dependency plan is required before coordination.",
+            ));
         };
         let (catalog, locked) = shape_model_route_catalog(ctx);
         let catalog_routes = catalog
@@ -1291,9 +1300,7 @@ impl WorkspaceView {}
 /// Whether the Principal answered the person's latest message: an answer or
 /// a shape after it. Its turns run one at a time, so that answer is the
 /// latest turn's.
-fn last_message_answered<'a>(
-    events: impl DoubleEndedIterator<Item = &'a WorkspaceEvent>,
-) -> bool {
+fn last_message_answered<'a>(events: impl DoubleEndedIterator<Item = &'a WorkspaceEvent>) -> bool {
     events
         .rev()
         .take_while(|event| !matches!(event.kind, WorkspaceEventKind::UserMessagePosted { .. }))

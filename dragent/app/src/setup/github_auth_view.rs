@@ -33,15 +33,15 @@ pub fn render_git_auth_view(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_spacing(8.0)
         .with_child(Box::new(
-            Text::new(format!("Sign in to {}", provider.label()), ui_font, crate::theme::type_scale::display())
+            Text::new(crate::i18n::translate_fmt("setup.github-auth-view.sign-in-to", "Sign in to {provider}", &[("provider", provider.label())]), ui_font, crate::theme::type_scale::display())
                 .with_color(theme.foreground),
         ))
         .with_child(Box::new(
             Text::new(
                 if provider == GitProvider::Gitlab {
-                    "Choose GitLab.com or your own GitLab host below, then follow its sign-in prompts. Credentials stay on this machine."
+                    crate::i18n::translate("setup.github-auth-view.subtitle-gitlab", "Choose GitLab.com or your own GitLab host below, then follow its sign-in prompts. Credentials stay on this machine.")
                 } else {
-                    "Follow the prompts below. GitHub will open in your browser to finish sign-in."
+                    crate::i18n::translate("setup.github-auth-view.subtitle-github", "Follow the prompts below. GitHub will open in your browser to finish sign-in.")
                 }
                     .to_string(),
                 ui_font,
@@ -61,11 +61,11 @@ pub fn render_git_auth_view(
                     ui_font,
                     crate::theme::type_scale::headline(),
                 )
-                .with_color(theme.accent),
+                .with_color(theme.accent_ink()),
             ))
             .with_child(Box::new(
                 Text::new(
-                    "Copied · paste on GitHub".to_string(),
+                    crate::i18n::translate("setup.github-auth-view.copied-hint", "Copied · paste on GitHub").to_string(),
                     ui_font,
                     crate::theme::type_scale::body(),
                 )
@@ -76,7 +76,7 @@ pub fn render_git_auth_view(
                 ui_font,
                 flow_id,
                 copy_hover,
-                "Copy again",
+                &crate::i18n::translate("setup.github-auth-view.copy-again", "Copy again"),
                 OnboardingAction::CopyGitCode,
                 false,
             ))
@@ -85,10 +85,10 @@ pub fn render_git_auth_view(
         Box::new(
             Text::new(
                 message
-                    .unwrap_or(if provider == GitProvider::Gitlab {
-                        "Waiting for the GitLab CLI prompt…"
+                    .unwrap_or(&if provider == GitProvider::Gitlab {
+                        crate::i18n::translate("setup.github-auth-view.waiting-gitlab", "Waiting for the GitLab CLI prompt…")
                     } else {
-                        "Waiting for the GitHub CLI prompt…"
+                        crate::i18n::translate("setup.github-auth-view.waiting-github", "Waiting for the GitHub CLI prompt…")
                     })
                     .to_string(),
                 ui_font,
@@ -120,7 +120,7 @@ pub fn render_git_auth_view(
             ui_font,
             flow_id,
             cancel_hover,
-            "Cancel",
+            &crate::i18n::translate("setup.github-auth-view.cancel", "Cancel"),
             OnboardingAction::CancelGitAuth,
         ))
         .with_child(render_secondary_button(
@@ -128,7 +128,7 @@ pub fn render_git_auth_view(
             ui_font,
             flow_id,
             retry_hover,
-            "Restart sign-in",
+            &crate::i18n::translate("setup.github-auth-view.restart-sign-in", "Restart sign-in"),
             OnboardingAction::RetryGitAuth,
             false,
         ))
@@ -137,7 +137,7 @@ pub fn render_git_auth_view(
             ui_font,
             flow_id,
             verify_hover,
-            "Check connection",
+            &crate::i18n::translate("setup.github-auth-view.check-connection", "Check connection"),
             OnboardingAction::CheckGitCli,
             false,
         ))

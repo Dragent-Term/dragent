@@ -20,6 +20,7 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
     let filtered: Vec<&TabData> = props
         .tabs
         .iter()
+        .filter(|t| !crate::workspace::home::is_home(std::path::Path::new(&t.cwd)))
         .filter(|t| tab_matches_search(t, &search))
         .filter(|t| crate::workspace::machine_sidebar::keeps_tab(&props.machine_filter, t))
         .collect();
@@ -56,7 +57,47 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
             at(&preview.source)? < at(&preview.target)?,
         ))
     });
+    // A worker's workspace has no row: its lead's is lit. A search finds it.
+    let (without_rows, active_row) = match search.is_empty() {
+        true => (
+            props.without_rows.clone(),
+            super::super::coordination_row::row_of(props.coordination, props.active_tab_id),
+        ),
+        false => (std::collections::HashSet::new(), props.active_tab_id),
+    };
     let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
+    // Chats belong to no one project, so they come before the Projects
+    // heading. The heading scrolls with its rows; while searching it stays at
+    // the top, since what is typed there filters the chats too.
+    let chats_section = crate::workspace::chat_list::render_chats_section(
+        crate::workspace::chat_list::SectionProps {
+            shown: props.chats,
+            search: &search,
+            folded: props.chats_folded,
+            state: props.chats_state,
+            filter: props.machine_filter,
+            renaming: match props.sidebar_focus {
+                SidebarFocus::RenameChat(key) => Some((key, props.rename_editor)),
+                _ => None,
+            },
+            custom_agents: props.custom_agents,
+            now_ms: crate::workspace::worktree_status::now_ms(),
+            ui_font: ui,
+            theme,
+            width: panel_width,
+            mouse_states: props.sidebar_mouse_states,
+        },
+    );
+    let chats_section_present = chats_section.is_some();
+    if let Some(section) = chats_section {
+        list = list.with_child(section);
+    }
+    let fixed_header = if props.projects_search_expanded {
+        Some(projects_header)
+    } else {
+        list = list.with_child(projects_header);
+        None
+    };
     // Pinned workspaces live here, above the project lists, and nowhere
     // else (single residence). The section is omitted entirely when empty.
     // Pin order is the person's order: activity never re-sorts it.
@@ -82,7 +123,7 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                     .with_spacing(6.0)
                     .with_child(render_icon(AppIcon::PinFilled, theme.accent, 11.0))
                     .with_child(
-                        Text::new("Pinned".to_string(), ui, crate::theme::type_scale::small())
+                        Text::new(crate::i18n::translate("workspace.left_panel.pinned", "Pinned"), ui, crate::theme::type_scale::small())
                             .with_color(theme.sub_text())
                             .with_style(
                                 warpui::fonts::Properties::default()
@@ -100,11 +141,10 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
         );
         for tab in &pinned_tabs {
             let tab_id = tab.id;
-            let is_active = Some(tab.id) == props.active_tab_id;
+            let is_active = Some(tab.id) == active_row;
             let is_renaming =
                 matches!(props.sidebar_focus, SidebarFocus::Rename(id) if id == tab_id);
             let menu_open = props.menu_tab_id == Some(tab_id);
-            let accent = tab_accent_color(tab, is_active, theme.accent);
             // A pinned workspace on an offline machine dims like its project.
             let dim_theme;
             let row_theme = if crate::workspace::machine_sidebar::project_offline(app, &tab.cwd) {
@@ -121,7 +161,6 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                 is_active,
                 is_renaming,
                 menu_open,
-                accent,
                 props.view_mode,
                 props.rename_editor,
                 tab_mouse(props.tab_mouse_states, tab_id),
@@ -142,10 +181,12 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
     }
     if !props.projects_collapsed {
         if filtered.is_empty() && filtered_projects.is_empty() {
+            // Chats alone may be what a search found.
+            if search.is_empty() || !chats_section_present {
             list = list.with_child(
                 Container::new(Box::new(
                     Text::new(
-                        "No sessions".to_string(),
+                        crate::i18n::translate("workspace.left_panel.no-sessions", "No sessions").to_string(),
                         ui,
                         crate::theme::text_size(FONT_EMPTY),
                     )
@@ -157,6 +198,7 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                 .with_padding_bottom(18.0)
                 .finish(),
             );
+            }
         } else {
             let mut groups: Vec<(Option<&str>, Option<&str>, Vec<&TabData>)> = Vec::new();
             for project in filtered_projects {
@@ -168,7 +210,7 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
             }
             for tab in filtered {
                 // Pinned workspaces show only in the Pinned section.
-                if tab_is_pinned(tab, props.pinned_workspace_roots) {
+                if tab_is_pinned(tab, props.pinned_workspace_roots) || without_rows.contains(&tab.id) {
                     continue;
                 }
                 let key = tab.project_key.as_deref();
@@ -215,7 +257,7 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                                 store
                                     .machine(&remote.machine_id)
                                     .map(|m| m.name())
-                                    .unwrap_or_else(|| "Remote machine".into()),
+                                    .unwrap_or_else(|| crate::i18n::translate("workspace.left_panel.remote-machine", "Remote machine").into()),
                                 store.status(&remote.machine_id),
                             )
                         });
@@ -257,51 +299,24 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                     ));
                     continue;
                 }
-                // The project's blocks — coordination groups, the
-                // ungrouped workspaces and its named folders — hang
-                // together in one order the person can drag among (pinned
-                // coordination groups float first, as before). Default:
-                // coordination groups, ungrouped, then folders.
-                let in_coordination: std::collections::HashSet<usize> = props
-                    .coordination
-                    .iter()
-                    .filter(|group| group.project_key.as_deref() == project_key)
-                    .flat_map(|group| group.members.iter().map(|member| member.tab_id))
-                    .collect();
-                let project_groups: Vec<super::super::panel_coordination::SidebarCoordination> =
-                    order_coordination_groups(
-                        props
-                            .coordination
-                            .iter()
-                            .filter(|group| group.project_key.as_deref() == project_key)
-                            .cloned()
-                            .collect(),
-                        props.pinned_coordination,
-                        props.coordination_order,
-                    );
+                // The project's blocks — the ungrouped workspaces and its named
+                // folders — hang together in one order the person can drag
+                // among. Default: ungrouped, then folders.
                 let named_groups = project_key
                     .and_then(|key| props.projects.iter().find(|project| project.key == key))
                     .map(|project| project.groups.as_slice())
                     .unwrap_or(&[]);
-                let coord_tabs = tabs.clone();
-                tabs.retain(|tab| !in_coordination.contains(&tab.id));
-
                 enum ProjBlock<'x> {
-                    Coord(&'x super::super::panel_coordination::SidebarCoordination),
                     Ungrouped,
                     Folder(&'x str),
                 }
                 fn block_id(block: &ProjBlock<'_>) -> String {
                     match block {
-                        ProjBlock::Coord(group) => format!("coord:{}", group.team_id),
                         ProjBlock::Ungrouped => "ungrouped".to_string(),
                         ProjBlock::Folder(name) => format!("folder:{name}"),
                     }
                 }
-                let mut blocks: Vec<ProjBlock<'_>> = project_groups
-                    .iter()
-                    .map(ProjBlock::Coord)
-                    .chain(std::iter::once(ProjBlock::Ungrouped))
+                let mut blocks: Vec<ProjBlock<'_>> = std::iter::once(ProjBlock::Ungrouped)
                     .chain(
                         named_groups
                             .iter()
@@ -311,82 +326,12 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                 if let Some(saved) = project_key.and_then(|key| props.project_child_order.get(key))
                 {
                     blocks.sort_by_key(|block| {
-                        let pinned_rank = match block {
-                            ProjBlock::Coord(group)
-                                if props
-                                    .pinned_coordination
-                                    .iter()
-                                    .any(|pinned| pinned == &group.team_id) =>
-                            {
-                                0
-                            }
-                            _ => 1,
-                        };
                         let id = block_id(block);
-                        (
-                            pinned_rank,
-                            saved
-                                .iter()
-                                .position(|known| known == &id)
-                                .unwrap_or(usize::MAX),
-                        )
+                        saved.iter().position(|known| known == &id).unwrap_or(usize::MAX)
                     });
                 }
                 for block in &blocks {
                     match block {
-                        ProjBlock::Coord(group) => {
-                            // Members keep plan order unless the person dragged
-                            // them into their own order within the group.
-                            let mut group = (*group).clone();
-                            if let Some(order) = props.coordination_member_order.get(&group.team_id)
-                            {
-                                group.members.sort_by_key(|member| {
-                                    order
-                                        .iter()
-                                        .position(|tab_id| *tab_id == member.tab_id)
-                                        .unwrap_or(usize::MAX)
-                                });
-                            }
-                            let members: Vec<&TabData> = coord_tabs
-                                .iter()
-                                .copied()
-                                .filter(|tab| {
-                                    group.members.iter().any(|member| member.tab_id == tab.id)
-                                })
-                                .collect();
-                            if members.is_empty() {
-                                continue;
-                            }
-                            project_column = project_column.with_child(
-                                super::super::panel_coordination::render_group(
-                                    &group,
-                                    &super::super::panel_coordination::CoordinationRender {
-                                        ui_font: ui,
-                                        theme: row_theme,
-                                        workspace_id,
-                                        tabs: &members,
-                                        active_tab_id: props.active_tab_id,
-                                        menu_tab_id: props.menu_tab_id,
-                                        collapsed: search.is_empty()
-                                            && props
-                                                .collapsed_coordination
-                                                .contains(&group.team_id),
-                                        pinned: props
-                                            .pinned_coordination
-                                            .iter()
-                                            .any(|pinned| pinned == &group.team_id),
-                                        drag_state: Some(project_drag(
-                                            props.coordination_drag_states,
-                                            &group.team_id,
-                                        )),
-                                        panel_width,
-                                        tab_mouse_states: props.tab_mouse_states,
-                                        tab_drag_states: props.tab_drag_states,
-                                        sidebar_mouse_states: props.sidebar_mouse_states,
-                                    },
-                                ),
-                            );
-                        }
                         ProjBlock::Ungrouped | ProjBlock::Folder(_) => {
                             let bucket: Option<&str> = match block {
                                 ProjBlock::Folder(name) => Some(name),
@@ -402,7 +347,21 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                                         )
                                     })
                                 });
-                            if bucket_hidden {
+                            // Runs used to be filed into folders; one with
+                            // nothing else in it has nothing to show.
+                            let only_runs = search.is_empty()
+                                && bucket.is_some_and(|name| {
+                                    let within = |tab: &TabData| tab.group.as_deref() == Some(name);
+                                    let run = |tab: &TabData| {
+                                        within(tab)
+                                            && tab.project_key.as_deref() == project_key
+                                            && without_rows.contains(&tab.id)
+                                    };
+                                    !tabs.iter().any(|tab| within(tab))
+                                        && (name == crate::workspace::automation_runs::DEFAULT_RUN_FOLDER
+                                            || props.tabs.iter().any(run))
+                                });
+                            if bucket_hidden || only_runs {
                                 continue;
                             }
                             let bucket_collapsed = bucket.is_some_and(|name| {
@@ -509,10 +468,9 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                                 }
                                 for tab in lane_tabs {
                                     let tab_id = tab.id;
-                                    let is_active = Some(tab.id) == props.active_tab_id;
+                                    let is_active = Some(tab.id) == active_row;
                                     let is_renaming = matches!(props.sidebar_focus, SidebarFocus::Rename(id) if id == tab_id);
                                     let menu_open = props.menu_tab_id == Some(tab_id);
-                                    let accent = tab_accent_color(tab, is_active, theme.accent);
                                     let mouse_state = tab_mouse(props.tab_mouse_states, tab_id);
                                     let drag_state = tab_drag(props.tab_drag_states, tab_id);
 
@@ -524,7 +482,6 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                                         is_active,
                                         is_renaming,
                                         menu_open,
-                                        accent,
                                         props.view_mode,
                                         props.rename_editor,
                                         mouse_state,
@@ -617,7 +574,7 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                         ))
                         .with_child(
                             Text::new(
-                                format!("Hidden projects ({hidden_count})"),
+                                crate::i18n::translate_fmt("workspace.left_panel.hidden-projects", "Hidden projects ({count})", &[("count", &hidden_count.to_string())]),
                                 ui,
                                 crate::theme::type_scale::body(),
                             )
@@ -674,7 +631,7 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                                 )
                                 .with_child(
                                     Text::new(
-                                        "Show".to_string(),
+                                        crate::i18n::translate("teams.details.show", &crate::i18n::translate("workspace.left_panel.show", "Show")).to_string(),
                                         ui,
                                         crate::theme::type_scale::small(),
                                     )
@@ -749,7 +706,7 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_child(nav)
-            .with_child(projects_header)
+            .with_children(fixed_header)
             .finish(),
     )
     .with_width(panel_width.max(1.0))
@@ -761,20 +718,7 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
         .with_child(top);
     // The list takes the remaining height so the organisation area stays
     // pinned to the bottom of the sidebar.
-    root_column = root_column.with_child(
-        Expanded::new(
-            1.0,
-            if !props.projects_collapsed
-                || !props.hidden_projects.is_empty()
-                || pinned_section_present
-            {
-                scroll
-            } else {
-                Empty::new().finish()
-            },
-        )
-        .finish(),
-    );
+    root_column = root_column.with_child(Expanded::new(1.0, scroll).finish());
     // The active workspace's setup script card sits at the bottom of
     // the sidebar (below the scrolling list, always in view): review
     // an untrusted script, run a trusted one, author one from scratch.

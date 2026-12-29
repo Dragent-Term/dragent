@@ -25,10 +25,10 @@ use crate::workspace::editor_render::{
     self, EDITOR_BREAKPOINT_ZONE_WIDTH, EDITOR_CONTENT_PADDING_LEFT, EDITOR_FOLD_ZONE_WIDTH,
 };
 use dragent_document::{
-    capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow,
+    capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow, TextStore,
 };
 use dragent_editor::{
-    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldParser, FoldRegion,
+    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldRegion,
     FoldState, Language, LineChangeKind, ResolvedDiagnostic,
 };
 use std::cell::RefCell;
@@ -117,6 +117,7 @@ impl InputEditor {
         match &self.mode {
             InputMode::Search => format!("input_editor_search_{id}"),
             InputMode::RenameTab(tab_id) => format!("input_editor_rename_{tab_id}_{id}"),
+            InputMode::RenameChat(_) => format!("input_editor_rename_chat_{id}"),
             InputMode::RenameGroup { root, group } => {
                 format!("input_editor_rename_group_{root}_{group}_{id}")
             }
@@ -148,115 +149,33 @@ impl InputEditor {
         let text_width = self.text_layout_width(bounds.width());
         self.layout_width.set(text_width);
         self.available_width.set(text_width);
-        if self.is_source_editor()
-            && self.document_capabilities.large_file
-            && self.git_diff_projection.is_none()
-        {
-            let index = self.large_source_index();
-            let scroll_y = self.scroll_state.scroll_start().as_f32().max(0.0);
-            let row = ((click_pos.y() - bounds.origin().y() + scroll_y).max(0.0)
-                / self.line_height())
-            .floor() as usize;
-            let line_number = row.min(index.line_count().saturating_sub(1));
-            if let Some(line) =
-                self.large_source_visual_line(&index, line_number, ctx.font_cache(), true)
-            {
-                let horizontal_scroll = self.rendered_horizontal_scroll_offset();
-                let relative_x = source_content_x(
-                    click_pos.x(),
-                    bounds.origin().x(),
-                    self.source_gutter_width(),
-                    horizontal_scroll,
-                );
-                return Some(
-                    line.abs_char_offset
-                        + char_col_at_x_in_layout(&line.text, &line.layout, relative_x),
-                );
-            }
-            return Some(self.buffer.chars().count());
+        if self.is_source_editor() {
+            return self.source_char_at(click_pos, bounds, ctx);
         }
         Some(match self.mode {
             InputMode::TerminalCommand | InputMode::MultiLine { .. } => {
-                let visual_lines = self.visual_line_map(text_width, ctx.font_cache());
+                let wrapped = self.wrapped_text(text_width, ctx.font_cache());
                 let scroll_y = self.scroll_state.scroll_start().as_f32().max(0.0);
                 let relative_y = (click_pos.y() - bounds.origin().y() + scroll_y).max(0.0);
                 let display_row = (relative_y / self.line_height()).floor() as usize;
-                let row_index = if self.source_path.is_some() {
-                    if let Some(projection) = self.git_diff_projection.as_ref() {
-                        let Some(GitDiffDisplayRow::Current { line, .. }) =
-                            projection.rows.get(display_row)
-                        else {
-                            // Deleted and collapsed rows have no current-buffer
-                            // coordinate. Clicking them must not move the caret.
-                            return None;
-                        };
-                        visual_lines
-                            .iter()
-                            .position(|visual| !visual.continuation && visual.source_line == *line)
-                            .unwrap_or_else(|| visual_lines.len().saturating_sub(1))
-                    } else {
-                        let fold_index = self.fold_index();
-                        let indices =
-                            self.visible_visual_indices(&visual_lines, &fold_index, text_width);
-                        indices
-                            .get(display_row)
-                            .copied()
-                            .unwrap_or_else(|| indices.last().copied().unwrap_or(0))
-                    }
-                } else {
-                    display_row.min(visual_lines.len().saturating_sub(1))
-                };
-
-                let Some(line) = visual_lines.get(row_index) else {
-                    // A resize may invalidate the visual map between pointer
-                    // events. Clamp to the document tail instead of allowing a
-                    // stale drag row to index past the rebuilt layout.
-                    return Some(self.buffer.chars().count());
-                };
-                let gutter_offset = if self.source_path.is_some()
-                    && matches!(self.mode, InputMode::MultiLine { .. })
-                {
-                    self.source_gutter_width()
-                } else {
-                    0.0
-                };
-                let horizontal_scroll = if self.is_source_editor() {
-                    self.rendered_horizontal_scroll_offset()
-                } else {
-                    0.0
-                };
-                let relative_x = if self.is_source_editor() {
-                    source_content_x(
-                        click_pos.x(),
-                        bounds.origin().x(),
-                        self.source_gutter_width(),
-                        horizontal_scroll,
-                    )
-                } else {
-                    (click_pos.x() - bounds.origin().x() - gutter_offset).max(0.0)
-                };
-                if self.is_source_editor() {
-                    // Source lines are deliberately unwrapped, and their
-                    // layout is built from only `line.text`. Convert the
-                    // layout byte position into our character coordinate.
-                    line.abs_char_offset
-                        + char_col_at_x_in_layout(&line.text, &line.layout, relative_x)
-                } else {
-                    // A wrapped terminal-input row retains caret offsets from
-                    // its complete physical line. `abs_char_offset` already
-                    // contains this visual row's start, so first normalize the
-                    // layout result to the row before adding the absolute base.
-                    // Treating this result as a byte offset counted the wrapped
-                    // row start twice and broke click/drag selection below row 1.
-                    let row_start = line
-                        .layout
-                        .caret_positions
-                        .first()
-                        .map(|caret| caret.start_offset)
-                        .unwrap_or(0);
-                    let line_index = line.layout.caret_index_for_x_unbounded(relative_x);
-                    wrapped_row_absolute_index(line.abs_char_offset, row_start, line_index)
-                }
+                let row = display_row.min(wrapped.len().saturating_sub(1));
+                let (start, layout) = wrapped.row(row).map(|(_, _, chars)| chars.start).zip(
+                    self.wrapped_row_layout(row, ctx.font_cache()),
+                )?;
+                let relative_x = (click_pos.x() - bounds.origin().x()).max(0.0);
+                // A wrapped terminal-input row retains caret offsets from
+                // its complete physical line. `start` already
+                // contains this visual row's start, so first normalize the
+                // layout result to the row before adding the absolute base.
+                // Treating this result as a byte offset counted the wrapped
+                // row start twice and broke click/drag selection below row 1.
+                let row_start = layout
+                    .caret_positions
+                    .first()
+                    .map(|caret| caret.start_offset)
+                    .unwrap_or(0);
+                let line_index = layout.caret_index_for_x_unbounded(relative_x);
+                wrapped_row_absolute_index(start, row_start, line_index)
             }
             _ => {
                 let scroll_x = self.scroll_state.scroll_start().as_f32();
@@ -278,6 +197,46 @@ impl InputEditor {
                 )
             }
         })
+    }
+
+    /// The character under a point of a source file: its row says the line,
+    /// and only that line is laid out.
+    fn source_char_at(
+        &self,
+        click_pos: Vector2F,
+        bounds: RectF,
+        ctx: &ViewContext<Self>,
+    ) -> Option<usize> {
+        let scroll_y = self.scroll_state.scroll_start().as_f32().max(0.0);
+        let relative_y = (click_pos.y() - bounds.origin().y() + scroll_y).max(0.0);
+        let clicked = (relative_y / self.line_height()).floor() as usize;
+        // A large file always shows its own lines, never a diff's.
+        let projection = self
+            .git_diff_projection
+            .as_ref()
+            .filter(|_| !self.document_capabilities.large_file);
+        let last = self.buffer.line_count() - 1;
+        let line = match projection {
+            Some(projection) => match projection.rows.get(clicked) {
+                Some(GitDiffDisplayRow::Current { line, .. }) => line.saturating_sub(1).min(last),
+                // Deleted and collapsed rows have no current-buffer
+                // coordinate. Clicking them must not move the caret.
+                _ => return None,
+            },
+            None => {
+                let shown = self.shown_rows(ctx.font_cache());
+                shown.hidden.row_of(clicked.min(shown.len().saturating_sub(1)))
+            }
+        };
+        let text = self.source_line_text(line);
+        let layout = self.source_line_layout(&text, ctx.font_cache());
+        let relative_x = source_content_x(
+            click_pos.x(),
+            bounds.origin().x(),
+            self.source_gutter_width(),
+            self.rendered_horizontal_scroll_offset(),
+        );
+        Some(self.buffer.line_start(line) + char_col_at_x_in_layout(&text, &layout, relative_x))
     }
 
     pub(crate) fn handle_gutter_click(
@@ -306,18 +265,14 @@ impl InputEditor {
             // source rows by the normal gutter handler.
             return true;
         }
+        if self.press_comment_mark(click_pos, relative_x, ctx) {
+            return true;
+        }
         let relative_y = click_pos.y() - bounds.origin().y()
             + self.scroll_state.scroll_start().as_f32().max(0.0);
         let row = (relative_y.max(0.0) / self.line_height()).floor() as usize;
         if self.document_capabilities.large_file {
-            let index = self.large_source_index();
-            let line = index.line_for_char(
-                index
-                    .starts
-                    .get(row.min(index.line_count().saturating_sub(1)))
-                    .map(|(_, start)| *start)
-                    .unwrap_or(0),
-            ) + 1;
+            let line = row.min(self.buffer.line_count() - 1) + 1;
             if relative_x > EDITOR_BREAKPOINT_ZONE_WIDTH {
                 return true;
             }
@@ -334,19 +289,14 @@ impl InputEditor {
             ctx.notify();
             return true;
         }
-        let visual_lines = self.visual_line_map(self.layout_width.get(), ctx.font_cache());
         let fold_index = self
             .document_capabilities
             .folding
             .then(|| self.fold_index());
-        let visible_indices = fold_index
-            .as_ref()
-            .map(|index| self.visible_visual_indices(&visual_lines, index, self.layout_width.get()))
-            .unwrap_or_else(|| Rc::new((0..visual_lines.len()).collect()));
-        let Some(line) = visible_indices
+        let Some(line) = self
+            .shown_rows(ctx.font_cache())
             .get(row)
-            .and_then(|index| visual_lines.get(*index))
-            .map(|line| line.source_line)
+            .map(|row| row.source_line)
         else {
             return true;
         };
@@ -359,7 +309,6 @@ impl InputEditor {
                 .as_ref()
                 .expect("fold index exists for fold control");
             self.fold_state.toggle(line, index);
-            self.fold_visibility_cache.get_mut().take();
             ctx.notify();
             return true;
         }
@@ -387,7 +336,7 @@ impl InputEditor {
 
     pub(crate) fn active_selection_range(&self) -> Option<(usize, usize)> {
         let anchor = self.selection_anchor.or(self.drag_anchor)?;
-        let len = self.buffer.chars().count();
+        let len = self.buffer.len_chars();
         let anchor = anchor.min(len);
         let cursor = self.cursor.min(len);
         if anchor == cursor {
@@ -398,7 +347,8 @@ impl InputEditor {
 
     pub(crate) fn context_menu_entries(&self) -> Vec<ContextMenuEntry> {
         let has_selection = self.active_selection_range().is_some();
-        let editable = !matches!(self.mode, InputMode::Search | InputMode::Settings(_));
+        let editable = !self.kept_as_it_is()
+            && !matches!(self.mode, InputMode::Search | InputMode::Settings(_));
         let navigation = if self.document_capabilities.language_server {
             self.language_navigation_capabilities
         } else {
@@ -417,98 +367,98 @@ impl InputEditor {
 
         let mut entries = vec![
             ContextMenuEntry::Action {
-                label: "Go to Definition",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.go-to-definition", "Go to Definition")),
                 shortcut: Some("F12"),
                 command: EditorContextMenuCommand::GoToDefinition,
                 enabled: self.is_source_editor() && navigation.definition,
             },
             ContextMenuEntry::Action {
-                label: "Go to Type Definition",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.go-to-type-definition", "Go to Type Definition")),
                 shortcut: None,
                 command: EditorContextMenuCommand::GoToTypeDefinition,
                 enabled: self.is_source_editor() && navigation.type_definition,
             },
             ContextMenuEntry::Action {
-                label: "Go to Source Definition",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.go-to-source-definition", "Go to Source Definition")),
                 shortcut: None,
                 command: EditorContextMenuCommand::GoToSourceDefinition,
                 enabled: self.is_source_editor() && navigation.definition,
             },
             ContextMenuEntry::Action {
-                label: "Go to Implementations",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.go-to-implementations", "Go to Implementations")),
                 shortcut: Some("⌘ F12"),
                 command: EditorContextMenuCommand::GoToImplementation,
                 enabled: self.is_source_editor() && navigation.implementation,
             },
             ContextMenuEntry::Action {
-                label: "Go to References",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.go-to-references", "Go to References")),
                 shortcut: Some("⇧ F12"),
                 command: EditorContextMenuCommand::GoToReferences,
                 enabled: self.is_source_editor() && navigation.references,
             },
             ContextMenuEntry::Action {
-                label: "Add Symbol to Chat",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.add-symbol-to-chat", "Add Symbol to Chat")),
                 shortcut: Some("⌘ L"),
                 command: EditorContextMenuCommand::AddSymbolToChat,
                 enabled: self.is_source_editor(),
             },
             ContextMenuEntry::Separator,
             ContextMenuEntry::Action {
-                label: "Find All References",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.find-all-references", "Find All References")),
                 shortcut: Some("⌥ ⇧ F12"),
                 command: EditorContextMenuCommand::FindAllReferences,
                 enabled: self.is_source_editor() && navigation.references,
             },
             ContextMenuEntry::Unavailable {
-                label: "Find All Implementations",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.find-all-implementations", "Find All Implementations")),
                 shortcut: None,
                 submenu: false,
             },
             ContextMenuEntry::Separator,
             ContextMenuEntry::Action {
-                label: "Rename Symbol",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.rename-symbol", "Rename Symbol")),
                 shortcut: Some("F2"),
                 command: EditorContextMenuCommand::RenameSymbol,
-                enabled: self.is_source_editor() && self.document_capabilities.language_server,
+                enabled: editable && self.is_source_editor() && self.document_capabilities.language_server,
             },
             ContextMenuEntry::Unavailable {
-                label: "Change All Occurrences",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.change-all-occurrences", "Change All Occurrences")),
                 shortcut: Some("⌘ F2"),
                 submenu: false,
             },
             ContextMenuEntry::Action {
-                label: "Format Document",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.format-document", "Format Document")),
                 shortcut: Some("⌥ ⇧ F"),
                 command: EditorContextMenuCommand::FormatDocument,
-                enabled: self.is_source_editor() && self.document_capabilities.language_server,
+                enabled: editable && self.is_source_editor() && self.document_capabilities.language_server,
             },
             ContextMenuEntry::Action {
-                label: "Source Action…",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.source-action", "Source Action…")),
                 shortcut: Some(context_menu_shortcut("⌘ .", "Ctrl .")),
                 command: EditorContextMenuCommand::ShowCodeActions,
-                enabled: self.is_source_editor() && self.document_capabilities.language_server,
+                enabled: editable && self.is_source_editor() && self.document_capabilities.language_server,
             },
             ContextMenuEntry::Action {
-                label: "Toggle Line Comment",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.toggle-line-comment", "Toggle Line Comment")),
                 shortcut: Some(context_menu_shortcut("⌘ /", "Ctrl /")),
                 command: EditorContextMenuCommand::ToggleLineComment,
-                enabled: self.is_source_editor() && self.source_language.comment_style().is_some(),
+                enabled: editable && self.is_source_editor() && self.source_language.comment_style().is_some(),
             },
             ContextMenuEntry::Separator,
             ContextMenuEntry::Action {
-                label: "Cut",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.cut", "Cut")),
                 shortcut: Some(context_menu_shortcut("⌘ X", "Ctrl X")),
                 command: EditorContextMenuCommand::Cut,
                 enabled: editable && has_selection,
             },
             ContextMenuEntry::Action {
-                label: "Copy",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.copy", "Copy")),
                 shortcut: Some(context_menu_shortcut("⌘ C", "Ctrl C")),
                 command: EditorContextMenuCommand::Copy,
                 enabled: has_selection,
             },
             ContextMenuEntry::Action {
-                label: "Paste",
+                label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.paste", "Paste")),
                 shortcut: Some(context_menu_shortcut("⌘ V", "Ctrl V")),
                 command: EditorContextMenuCommand::Paste,
                 // Clipboard contents are intentionally read only when the
@@ -528,7 +478,7 @@ impl InputEditor {
             let mut tail: Vec<ContextMenuEntry> = Vec::new();
             if is_markdown {
                 tail.push(ContextMenuEntry::Action {
-                    label: "Open Markdown Preview",
+                    label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.open-markdown-preview", "Open Markdown Preview")),
                     shortcut: None,
                     command: EditorContextMenuCommand::ToggleMarkdownPreview,
                     enabled: true,
@@ -536,7 +486,7 @@ impl InputEditor {
             }
             if !self.is_source_editor() {
                 tail.push(ContextMenuEntry::Action {
-                    label: "Open in Terminal",
+                    label: crate::i18n::intern_label(crate::i18n::translate("workspace.input_editor.open-in-terminal", "Open in Terminal")),
                     shortcut: None,
                     command: EditorContextMenuCommand::ToggleDocumentTerminal,
                     enabled: true,
@@ -819,6 +769,9 @@ impl InputEditor {
     }
 
     pub(crate) fn copy_selection(&self, ctx: &mut ViewContext<Self>) {
+        if self.copy_with_chips(ctx) {
+            return;
+        }
         if let Some(text) = self.selected_text() {
             ctx.clipboard().write(ClipboardContent::plain_text(text));
         }
@@ -828,14 +781,22 @@ impl InputEditor {
         let Some(text) = self.selected_text() else {
             return;
         };
-        ctx.clipboard().write(ClipboardContent::plain_text(text));
-        if let Some((start, end)) = self.active_selection_range() {
+        if !self.copy_with_chips(ctx) {
+            ctx.clipboard().write(ClipboardContent::plain_text(text));
+        }
+        if let Some((start, end)) = self.active_selection_range().filter(|_| !self.kept_as_it_is()) {
             self.delete_range(start, end, ctx);
         }
     }
 
     pub(crate) fn paste_clipboard(&mut self, ctx: &mut ViewContext<Self>) {
+        if self.kept_as_it_is() {
+            return;
+        }
         let text = ctx.clipboard().read().plain_text;
+        if self.paste_with_chips(&text, ctx) {
+            return;
+        }
         if !text.is_empty() {
             self.insert_text_at_cursor(&text, ctx);
         }
@@ -847,19 +808,16 @@ impl InputEditor {
         }
         self.selection_anchor = Some(0);
         self.drag_anchor = None;
-        self.cursor = self.buffer.chars().count();
+        self.cursor = self.buffer.len_chars();
         self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
         ctx.notify();
     }
 
     pub(crate) fn copy_and_trim_selection(&self, ctx: &mut ViewContext<Self>) {
-        let Some((start, end)) = self.active_selection_range() else {
+        let Some(text) = self.selection_to_copy() else {
             return;
         };
-        let chars: Vec<char> = self.buffer.chars().collect();
-        let selected: String = chars[start..end].iter().collect();
-        let trimmed = trim_copy_indentation(&chars, start, end).unwrap_or(selected);
-        ctx.clipboard().write(ClipboardContent::plain_text(trimmed));
+        ctx.clipboard().write(ClipboardContent::plain_text(text));
     }
 }

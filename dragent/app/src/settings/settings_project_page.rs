@@ -212,7 +212,7 @@ impl SettingsView {
                     "dev" => &mut view.project_page.draft.dev,
                     _ => &mut view.project_page.draft.cleanup,
                 };
-                *target = text.clone();
+                *target = text.to_string();
                 view.project_page.file_saved = false;
                 ctx.notify();
             });
@@ -246,9 +246,9 @@ impl SettingsView {
             ("copy_to", ".env"),
             ("shared", "node_modules"),
             ("member", "/path/to/repository-or-folder"),
-            ("act_name", "Action name"),
+            ("act_name", &crate::i18n::translate("settings.settings_project_page.action-name", "Action name")),
             ("act_preview", "https://localhost:3000"),
-            ("act_description", "What this action does (optional)"),
+            ("act_description", &crate::i18n::translate("settings.settings_project_page.what-this-action-does-optional", "What this action does (optional)")),
         ] {
             let map_key = format!("pdraft_{field}");
             if !self.repo_editors.contains_key(&map_key) {
@@ -294,7 +294,7 @@ impl SettingsView {
                 if !self.repo_editors.contains_key(&base_key) {
                     let initial = member.base_branch.clone().unwrap_or_default();
                     let editor =
-                        self.make_text_editor(ctx, "Default branch", &base_key, &initial, false);
+                        self.make_text_editor(ctx, &crate::i18n::translate("settings.settings_project_page.default-branch", "Default branch"), &base_key, &initial, false);
                     self.repo_editors.insert(base_key, editor);
                 }
             }
@@ -314,7 +314,7 @@ impl SettingsView {
         let Some(member) = project_members::member_at_path(Path::new(&path)) else {
             self.project_page.field_errors.insert(
                 "member",
-                "Choose an existing folder to add as a member.".into(),
+                crate::i18n::translate("settings.settings_project_page.choose-an-existing-folder-to-add-as-a-member", "Choose an existing folder to add as a member.").into(),
             );
             ctx.notify();
             return;
@@ -334,7 +334,7 @@ impl SettingsView {
         });
         self.project_page.field_errors.remove("member");
         self.project_page.member_note = Some(if added {
-            format!("Added {} ({})", member.name(), member.kind.label())
+            crate::i18n::translate_fmt("settings.settings_project_page.added", "Added {value1} ({value2})", &[("value1", &(member.name()).to_string()), ("value2", &(member.kind.label()).to_string())])
         } else {
             format!("{} is already a member.", member.name())
         });
@@ -422,7 +422,7 @@ impl SettingsView {
         use crate::settings::project_members;
         if scanned.is_empty() {
             self.project_page.member_note =
-                Some("No repositories found under this anchor folder.".into());
+                Some(crate::i18n::translate("settings.settings_project_page.no-repositories-found-under-this-anchor-folder", "No repositories found under this anchor folder.").into());
         } else {
             let anchor = root.to_path_buf();
             let found = scanned.len();
@@ -440,9 +440,7 @@ impl SettingsView {
             let total = RepoSettingsStore::get(root)
                 .map(|s| s.members.len())
                 .unwrap_or(found);
-            self.project_page.member_note = Some(format!(
-                "Anchor scanned: {found} found, {total} members listed."
-            ));
+            self.project_page.member_note = Some(crate::i18n::translate_fmt("settings.settings_project_page.anchor-scanned-found-found-total-members-listed", "Anchor scanned: {found} found, {total} members listed.", &[("found", found.to_string().as_str()), ("total", total.to_string().as_str())]));
             self.refresh_member_editors(ctx, root);
             self.note_project_saved(root, "member");
             ctx.emit(SettingsEvent::Project(
@@ -509,7 +507,7 @@ impl SettingsView {
                     Err(_) => {
                         self.project_page
                             .field_errors
-                            .insert("icon_path", "Choose an image inside this project.".into());
+                            .insert("icon_path", crate::i18n::translate("settings.settings_project_page.choose-an-image-inside-this-project", "Choose an image inside this project.").into());
                     }
                 }
             }
@@ -552,7 +550,7 @@ impl SettingsView {
                 if !project_config::valid_env_name(&name) {
                     self.project_page.field_errors.insert(
                         "draft",
-                        "Use letters, digits and underscores, starting with a letter.".into(),
+                        crate::i18n::translate("settings.settings_project_page.use-letters-digits-and-underscores-starting-with", "Use letters, digits and underscores, starting with a letter.").into(),
                     );
                 } else {
                     if !self.project_page.draft.env.contains(&name) {
@@ -585,7 +583,7 @@ impl SettingsView {
                 {
                     self.project_page.field_errors.insert(
                         "draft",
-                        "Use paths inside the repository, like .env.example.".into(),
+                        crate::i18n::translate("settings.settings_project_page.use-paths-inside-the-repository-like-env-example", "Use paths inside the repository, like .env.example.").into(),
                     );
                 } else {
                     let row = CopyRow {
@@ -614,7 +612,7 @@ impl SettingsView {
                 if !project_config::valid_repo_path(&path) {
                     self.project_page.field_errors.insert(
                         "draft",
-                        "Use a path inside the repository, like node_modules.".into(),
+                        crate::i18n::translate("settings.settings_project_page.use-a-path-inside-the-repository-like-node-modul", "Use a path inside the repository, like node_modules.").into(),
                     );
                 } else {
                     RepoSettingsStore::mutate(&root, |settings| {
@@ -676,7 +674,7 @@ impl SettingsView {
                         settings.members.remove(*index);
                     }
                 });
-                self.project_page.member_note = Some("Member removed.".into());
+                self.project_page.member_note = Some(crate::i18n::translate("settings.org-settings.member-removed", "Member removed.").into());
                 self.refresh_member_editors(ctx, &root);
                 self.note_project_saved(&root, "member");
                 ctx.emit(SettingsEvent::Project(
@@ -688,7 +686,7 @@ impl SettingsView {
                 if crate::remote_fs::is_remote(&root) {
                     // Scanning a remote anchor is an SSH round trip per
                     // child: run it in the background and merge on landing.
-                    self.project_page.member_note = Some("Scanning the machine…".into());
+                    self.project_page.member_note = Some(crate::i18n::translate("settings.settings_project_page.scanning-the-machine", "Scanning the machine…").into());
                     let scan_root = root.clone();
                     let done_root = root.clone();
                     ctx.spawn(
@@ -861,10 +859,10 @@ impl SettingsView {
                 ctx.notify();
             };
         if name.trim().is_empty() {
-            return fail(self, "Give the action a name.".into(), ctx);
+            return fail(self, crate::i18n::translate("settings.settings_project_page.give-the-action-a-name", "Give the action a name.").into(), ctx);
         }
         if command.trim().is_empty() {
-            return fail(self, "Give the action a command to run.".into(), ctx);
+            return fail(self, crate::i18n::translate("settings.settings_project_page.give-the-action-a-command-to-run", "Give the action a command to run.").into(), ctx);
         }
         let preview = preview.trim();
         let preview_url = if preview.is_empty() {
@@ -874,7 +872,7 @@ impl SettingsView {
         } else {
             return fail(
                 self,
-                "The preview page must start with http:// or https://.".into(),
+                crate::i18n::translate("settings.settings_project_page.the-preview-page-must-start-with-http-or-https", "The preview page must start with http:// or https://.").into(),
                 ctx,
             );
         };

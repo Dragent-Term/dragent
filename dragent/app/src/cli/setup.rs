@@ -68,7 +68,10 @@ fn json_mode(args: &[String]) -> bool {
 
 fn invalid(code: &str, message: impl Into<String>) -> String {
     Failure::new(Status::InvalidInput, code, message)
-        .next("`dragent setup help` shows the commands.")
+        .next(crate::i18n::translate(
+            "cli.setup.dragent-setup-help-shows-the-commands",
+            "`dragent setup help` shows the commands.",
+        ))
         .encode()
 }
 
@@ -88,9 +91,14 @@ fn resolve_worktree(arg: Option<&str>) -> Result<PathBuf, String> {
                 std::env::current_dir().unwrap_or_default().join(path)
             };
             if !path.exists() {
+                let missing = path.display().to_string();
                 return Err(invalid(
                     "no_such_path",
-                    format!("{} doesn't exist", path.display()),
+                    crate::i18n::translate_fmt(
+                        "cli.setup.path-doesn-t-exist",
+                        "{path} doesn't exist",
+                        &[("path", &missing)],
+                    ),
                 ));
             }
             path.canonicalize().unwrap_or(path)
@@ -98,14 +106,23 @@ fn resolve_worktree(arg: Option<&str>) -> Result<PathBuf, String> {
         None => std::env::current_dir().map_err(|error| {
             invalid(
                 "no_working_directory",
-                format!("could not read the current directory: {error}"),
+                crate::i18n::translate_fmt(
+                    "cli.setup.could-not-read-the-current-directory-error",
+                    "could not read the current directory: {error}",
+                    &[("error", &error.to_string())],
+                ),
             )
         })?,
     };
     if !base.is_dir() {
+        let display = base.display().to_string();
         return Err(invalid(
             "not_a_directory",
-            format!("{} isn't a directory", base.display()),
+            crate::i18n::translate_fmt(
+                "cli.setup.base-isn-t-a-directory",
+                "{base} isn't a directory",
+                &[("base", &display)],
+            ),
         ));
     }
     // A remote workspace's folder here is an empty stand-in: running its
@@ -113,8 +130,14 @@ fn resolve_worktree(arg: Option<&str>) -> Result<PathBuf, String> {
     crate::cli::scope::refuse_remote(
         &base,
         "remote_workspace",
-        "workspace setup runs only on this computer in this build",
-        "Run the repository's own setup commands in a terminal of that workspace (it runs on that machine).",
+        &crate::i18n::translate(
+            "cli.setup.workspace-setup-runs-only-on-this-computer-in",
+            "workspace setup runs only on this computer in this build",
+        ),
+        &crate::i18n::translate(
+            "cli.setup.run-the-repository-s-own-setup-commands-in-a-ter",
+            "Run the repository's own setup commands in a terminal of that workspace (it runs on that machine).",
+        ),
     )?;
     Ok(dragent_workspace_setup::paths::resolve_worktree(&base))
 }
@@ -134,15 +157,20 @@ fn is_trusted_project(worktree: &Path) -> bool {
 }
 
 fn needs_approval(worktree: &Path) -> String {
+    let display = worktree.display().to_string();
     Failure::new(
         Status::NeedsApproval,
         "untrusted_project",
-        format!(
-            "{} isn't a trusted project, so nothing ran. Open it in Dragent and trust it (the trust prompt), then run again.",
-            worktree.display()
+        crate::i18n::translate_fmt(
+            "cli.setup.worktree-isn-t-a-trusted-project-so-nothing-ra",
+            "{worktree} isn't a trusted project, so nothing ran. Open it in Dragent and trust it (the trust prompt), then run again.",
+            &[("worktree", &display)],
         ),
-    )
-    .next("Trust the project in Dragent first; there is no flag to bypass this.")
+   )
+    .next(crate::i18n::translate(
+        "cli.setup.trust-the-project-in-dragent-first-there-is-no",
+        "Trust the project in Dragent first; there is no flag to bypass this.",
+    ))
     .encode()
 }
 
@@ -150,14 +178,16 @@ fn load_config(
     worktree: &Path,
 ) -> Result<Option<dragent_workspace_setup::WorkspaceConfig>, String> {
     load_merged(worktree).map_err(|error| {
+        let path = error.path.clone();
         Failure::new(
             Status::InvalidInput,
             "invalid_config",
             format!("{}: {}", error.path, error.message),
         )
-        .next(format!(
-            "Fix {} (see `dragent setup check --text`), then run again.",
-            error.path
+        .next(crate::i18n::translate_fmt(
+            "cli.setup.fix-path-see-dragent-setup-check-text-then-run",
+            "Fix {path} (see `dragent setup check --text`), then run again.",
+            &[("path", &path)],
         ))
         .encode()
     })
@@ -180,20 +210,31 @@ pub fn run(args: &[String]) -> Result<String, String> {
         {
             if let Some(name) = arg.strip_prefix("--") {
                 if !name.contains('=') {
+                    let option = name.to_string();
                     return Err(invalid(
                         "usage",
-                        format!("unknown option `--{name}` (see `dragent setup help`)"),
+                        crate::i18n::translate_fmt(
+                            "cli.setup.unknown-option-name-see-dragent-setup-hel",
+                            "unknown option `--{name}` (see `dragent setup help`)",
+                            &[("name", &option)],
+                        ),
                     ));
                 }
             }
         }
     }
     match subcommand {
-        "help" | "--help" | "-h" => Ok(HELP.trim_end().to_string()),
+        "help" | "--help" | "-h" => Ok(super::help_output("cli.setup.help", HELP.trim_end())),
         "check" => {
             let path = rest.first().map(|path| path.as_str());
             if rest.len() > 1 {
-                return Err(invalid("usage", "usage: dragent setup check [PATH]"));
+                return Err(invalid(
+                    "usage",
+                    crate::i18n::translate(
+                        "cli.setup.usage-dragent-setup-check-path",
+                        "usage: dragent setup check [PATH]",
+                    ),
+                ));
             }
             let output = check(path)?;
             Ok(render(&output, json))
@@ -201,7 +242,13 @@ pub fn run(args: &[String]) -> Result<String, String> {
         "init" => {
             let path = rest.first().map(|path| path.as_str());
             if rest.len() > 1 {
-                return Err(invalid("usage", "usage: dragent setup init [PATH]"));
+                return Err(invalid(
+                    "usage",
+                    crate::i18n::translate(
+                        "cli.setup.usage-dragent-setup-init-path",
+                        "usage: dragent setup init [PATH]",
+                    ),
+                ));
             }
             let output = init(path)?;
             Ok(render(&output, json))
@@ -211,7 +258,10 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 [] => {
                     return Err(invalid(
                         "usage",
-                        "usage: dragent setup launch PROFILE [PATH]",
+                        crate::i18n::translate(
+                            "cli.setup.usage-dragent-setup-launch-profile-path",
+                            "usage: dragent setup launch PROFILE [PATH]",
+                        ),
                     ))
                 }
                 [profile] => (profile.as_str(), None),
@@ -219,7 +269,10 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 _ => {
                     return Err(invalid(
                         "usage",
-                        "usage: dragent setup launch PROFILE [PATH]",
+                        crate::i18n::translate(
+                            "cli.setup.usage-dragent-setup-launch-profile-path-2",
+                            "usage: dragent setup launch PROFILE [PATH]",
+                        ),
                     ))
                 }
             };
@@ -229,7 +282,13 @@ pub fn run(args: &[String]) -> Result<String, String> {
         "status" => {
             let path = rest.first().map(|path| path.as_str());
             if rest.len() > 1 {
-                return Err(invalid("usage", "usage: dragent setup status [PATH]"));
+                return Err(invalid(
+                    "usage",
+                    crate::i18n::translate(
+                        "cli.setup.usage-dragent-setup-status-path",
+                        "usage: dragent setup status [PATH]",
+                    ),
+                ));
             }
             let output = status(path)?;
             Ok(render(&output, json))
@@ -258,7 +317,10 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 _ => {
                     return Err(invalid(
                         "usage",
-                        "usage: dragent setup stop [PROFILE] [PATH]",
+                        crate::i18n::translate(
+                            "cli.setup.usage-dragent-setup-stop-profile-path",
+                            "usage: dragent setup stop [PROFILE] [PATH]",
+                        ),
                     ))
                 }
             };
@@ -268,15 +330,28 @@ pub fn run(args: &[String]) -> Result<String, String> {
         "cleanup" => {
             let path = rest.first().map(|path| path.as_str());
             if rest.len() > 1 {
-                return Err(invalid("usage", "usage: dragent setup cleanup [PATH]"));
+                return Err(invalid(
+                    "usage",
+                    crate::i18n::translate(
+                        "cli.setup.usage-dragent-setup-cleanup-path",
+                        "usage: dragent setup cleanup [PATH]",
+                    ),
+                ));
             }
             let output = cleanup(path)?;
             Ok(render(&output, json))
         }
-        other => Err(invalid(
-            "usage",
-            format!("unknown setup command `{other}` (see `dragent setup help`)"),
-        )),
+        other => {
+            let other_msg = other.to_string();
+            Err(invalid(
+                "usage",
+                crate::i18n::translate_fmt(
+                    "cli.setup.unknown-setup-command-other-see-dragent-set",
+                    "unknown setup command `{other}` (see `dragent setup help`)",
+                    &[("other", &other_msg)],
+                ),
+            ))
+        }
     }
 }
 
@@ -290,30 +365,49 @@ fn render(value: &Value, json: bool) -> String {
 fn render_text(value: &Value) -> String {
     let mut out = String::new();
     if let Some(worktree) = value.get("worktree").and_then(Value::as_str) {
-        out.push_str(&format!("Worktree: {worktree}\n"));
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.setup.worktree-worktree",
+            "Worktree: {worktree}",
+            &[("worktree", worktree)],
+        ));
+        out.push('\n');
     }
     if let Some(trusted) = value.get("trusted").and_then(Value::as_bool) {
-        out.push_str(&format!(
-            "Trusted: {}\n",
-            if trusted {
-                "yes"
-            } else {
-                "no — open it in Dragent and trust it"
-            }
+        let yes = crate::i18n::translate("cli.setup.yes", "yes");
+        let no = crate::i18n::translate(
+            "cli.setup.no-open-it-in-dragent-and-trust-it",
+            "no — open it in Dragent and trust it",
+        );
+        let current = if trusted { yes } else { no };
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.setup.trusted-current",
+            "Trusted: {current}",
+            &[("current", &current)],
         ));
+        out.push('\n');
     }
     if let Some(config) = value.get("has_config").and_then(Value::as_bool) {
-        out.push_str(&format!(
-            "Config: {}\n",
-            if config {
-                "yes"
-            } else {
-                "none (.dragent/workspace.json)"
-            }
+        let yes = crate::i18n::translate("cli.setup.yes-2", "yes");
+        let none = crate::i18n::translate(
+            "cli.setup.none-dragent-workspace-json",
+            "none (.dragent/workspace.json)",
+        );
+        let current = if config { yes } else { none };
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.setup.config-current",
+            "Config: {current}",
+            &[("current", &current)],
         ));
+        out.push('\n');
     }
     if let Some(steps) = value.get("init_steps").and_then(Value::as_array) {
-        out.push_str(&format!("Init steps ({}):\n", steps.len()));
+        let count = steps.len().to_string();
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.setup.init-steps-count",
+            "Init steps ({count}):",
+            &[("count", &count)],
+        ));
+        out.push('\n');
         for step in steps {
             out.push_str(&format!(
                 "  [{}] {}\n",
@@ -324,9 +418,17 @@ fn render_text(value: &Value) -> String {
     }
     if let Some(missing) = value.get("missing_env").and_then(Value::as_array) {
         if missing.is_empty() {
-            out.push_str("Required env: all set\n");
+            out.push_str(&crate::i18n::translate(
+                "cli.setup.required-env-all-set",
+                "Required env: all set",
+            ));
+            out.push('\n');
         } else {
-            out.push_str("Missing env (names only):\n");
+            out.push_str(&crate::i18n::translate(
+                "cli.setup.missing-env-names-only",
+                "Missing env (names only):",
+            ));
+            out.push('\n');
             for name in missing.iter().filter_map(Value::as_str) {
                 out.push_str(&format!("  {name}\n"));
             }
@@ -334,7 +436,8 @@ fn render_text(value: &Value) -> String {
     }
     if let Some(copies) = value.get("copy").and_then(Value::as_array) {
         if !copies.is_empty() {
-            out.push_str("Copy:\n");
+            out.push_str(&crate::i18n::translate("cli.setup.copy", "Copy:"));
+            out.push('\n');
             for entry in copies.iter().filter_map(Value::as_str) {
                 out.push_str(&format!("  {entry}\n"));
             }
@@ -342,30 +445,59 @@ fn render_text(value: &Value) -> String {
     }
     if let Some(profiles) = value.get("launch_profiles").and_then(Value::as_array) {
         if !profiles.is_empty() {
-            out.push_str("Launch profiles:\n");
+            out.push_str(&crate::i18n::translate(
+                "cli.setup.launch-profiles",
+                "Launch profiles:",
+            ));
+            out.push('\n');
             for profile in profiles.iter().filter_map(Value::as_str) {
                 out.push_str(&format!("  {profile}\n"));
             }
         }
     }
     if let Some(ok) = value.get("ok").and_then(Value::as_bool) {
-        out.push_str(&format!("Result: {}\n", if ok { "ok" } else { "failed" }));
+        let ok_text = crate::i18n::translate("cli.setup.ok", "ok");
+        let failed_text = crate::i18n::translate("cli.setup.failed", "failed");
+        let current = if ok { ok_text } else { failed_text };
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.setup.result-current",
+            "Result: {current}",
+            &[("current", &current)],
+        ));
+        out.push('\n');
     }
     if let Some(detail) = value.get("message").and_then(Value::as_str) {
         out.push_str(&format!("{detail}\n"));
     }
     if let Some(ready) = value.get("ready") {
-        out.push_str(&format!(
-            "Ready: {} — {}\n",
-            ready["ready"].as_bool().unwrap_or(false),
-            ready["detail"].as_str().unwrap_or("")
+        let ready_bool = ready["ready"].as_bool().unwrap_or(false);
+        let detail = ready["detail"].as_str().unwrap_or("");
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.setup.ready-ready-detail",
+            "Ready: {ready} — {detail}",
+            &[
+                ("ready", if ready_bool { "true" } else { "false" }),
+                ("detail", detail),
+            ],
         ));
+        out.push('\n');
     }
     if let Some(pid) = value.get("pid").and_then(Value::as_u64) {
-        out.push_str(&format!("Pid: {pid}\n"));
+        let pid_text = pid.to_string();
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.setup.pid-pid",
+            "Pid: {pid}",
+            &[("pid", &pid_text)],
+        ));
+        out.push('\n');
     }
     if let Some(log) = value.get("log_path").and_then(Value::as_str) {
-        out.push_str(&format!("Log: {log}\n"));
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.setup.log-log",
+            "Log: {log}",
+            &[("log", log)],
+        ));
+        out.push('\n');
     }
     out.trim_end().to_string()
 }
@@ -410,15 +542,20 @@ fn init(path: Option<&str>) -> Result<Value, String> {
         return Err(needs_approval(&worktree));
     }
     let Some(config) = load_config(&worktree)? else {
+        let display = worktree.display().to_string();
         return Err(Failure::new(
             Status::InvalidInput,
             "no_config",
-            format!(
-                "no .dragent/workspace.json in {} (check `dragent setup check`)",
-                worktree.display()
+            crate::i18n::translate_fmt(
+                "cli.setup.no-dragent-workspace-json-in-worktree-check-d",
+                "no .dragent/workspace.json in {worktree} (check `dragent setup check`)",
+                &[("worktree", &display)],
             ),
         )
-        .next("Add .dragent/workspace.json, or run `dragent setup check` to see the plan.")
+        .next(crate::i18n::translate(
+            "cli.setup.add-dragent-workspace-json-or-run-dragent-set",
+            "Add .dragent/workspace.json, or run `dragent setup check` to see the plan.",
+        ))
         .encode());
     };
     let main = main_checkout_of(&worktree);
@@ -430,15 +567,20 @@ fn init(path: Option<&str>) -> Result<Value, String> {
         Some(&dragent_workspace_setup::config::config_hash(&config)),
     );
     if !outcome.missing_env.is_empty() {
+        let env = outcome.missing_env.join(", ");
         return Err(Failure::new(
             Status::Failed,
             "missing_env",
-            format!(
-                "missing required environment: {} (names only; values are never printed)",
-                outcome.missing_env.join(", ")
+            crate::i18n::translate_fmt(
+                "cli.setup.missing-required-environment-env-names-only",
+                "missing required environment: {env} (names only; values are never printed)",
+                &[("env", &env)],
             ),
         )
-        .next("Set the named variables in the environment, then run again.")
+        .next(crate::i18n::translate(
+            "cli.setup.set-the-named-variables-in-the-environment-th",
+            "Set the named variables in the environment, then run again.",
+        ))
         .encode());
     }
     if !outcome.ok {
@@ -448,35 +590,56 @@ fn init(path: Option<&str>) -> Result<Value, String> {
             .find(|step| !step.ok)
             .expect("a failing step");
         if failed.timed_out {
+            let index = failed.index.to_string();
+            let timeout = config
+                .init
+                .get(failed.index)
+                .map(|step| step.timeout_secs_or_default())
+                .unwrap_or(600)
+                .to_string();
             return Err(Failure::new(
                 Status::Timeout,
                 "step_timeout",
-                format!(
-                    "init step {} ({}) timed out after {}s; only that step's process tree was killed\n{}",
-                    failed.index,
-                    failed.description,
-                    config.init.get(failed.index).map(|step| step.timeout_secs_or_default()).unwrap_or(600),
-                    failed.output_tail
+                crate::i18n::translate_fmt(
+                    "cli.setup.init-step-index-description-timed-out-after",
+                    "init step {index} ({description}) timed out after {timeout}s; only that step's process tree was killed\n{tail}",
+                    &[
+                        ("index", &index),
+                        ("description", &failed.description),
+                        ("timeout", &timeout),
+                        ("tail", &failed.output_tail),
+                    ],
                 ),
             )
-            .next("Raise its timeout_secs or make the step faster, then run again.")
+            .next(crate::i18n::translate(
+                "cli.setup.raise-its-timeout-secs-or-make-the-step-faster",
+                "Raise its timeout_secs or make the step faster, then run again.",
+            ))
             .encode());
         }
+        let index = failed.index.to_string();
+        let exit = failed
+            .exit_code
+            .map(|code| format!(" with exit {code}"))
+            .unwrap_or_default();
         return Err(Failure::new(
             Status::Failed,
             "step_failed",
-            format!(
-                "init step {} ({}) failed{}:\n{}",
-                failed.index,
-                failed.description,
-                failed
-                    .exit_code
-                    .map(|code| format!(" with exit {code}"))
-                    .unwrap_or_default(),
-                failed.output_tail
+            crate::i18n::translate_fmt(
+                "cli.setup.init-step-index-description-failedexit-tail",
+                "init step {index} ({description}) failed{exit}:\n{tail}",
+                &[
+                    ("index", &index),
+                    ("description", &failed.description),
+                    ("exit", &exit),
+                    ("tail", &failed.output_tail),
+                ],
             ),
         )
-        .next("Fix the step (or the repository), then run again. Steps before it already ran.")
+        .next(crate::i18n::translate(
+            "cli.setup.fix-the-step-or-the-repository-then-run-again-s",
+            "Fix the step (or the repository), then run again. Steps before it already ran.",
+        ))
         .encode());
     }
     Ok(json!({
@@ -500,30 +663,43 @@ fn launch(profile: &str, path: Option<&str>) -> Result<Value, String> {
         return Err(needs_approval(&worktree));
     }
     let Some(config) = load_config(&worktree)? else {
+        let display = worktree.display().to_string();
         return Err(Failure::new(
             Status::InvalidInput,
             "no_config",
-            format!("no .dragent/workspace.json in {}", worktree.display()),
+            crate::i18n::translate_fmt(
+                "cli.setup.no-dragent-workspace-json-in-worktree-2",
+                "no .dragent/workspace.json in {worktree}",
+                &[("worktree", &display)],
+            ),
         )
-        .next("Add .dragent/workspace.json with a launch profile, then run again.")
+        .next(crate::i18n::translate(
+            "cli.setup.add-dragent-workspace-json-with-a-launch-profil",
+            "Add .dragent/workspace.json with a launch profile, then run again.",
+        ))
         .encode());
     };
     if !config.launch.contains_key(profile) {
         let mut names: Vec<&String> = config.launch.keys().collect();
         names.sort();
+        let have = names
+            .iter()
+            .map(|name| name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
         return Err(Failure::new(
             Status::InvalidInput,
             "unknown_profile",
-            format!(
-                "unknown launch profile \"{profile}\" (have: {})",
-                names
-                    .iter()
-                    .map(|name| name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
+            crate::i18n::translate_fmt(
+                "cli.setup.unknown-launch-profile-profile-have-have",
+                "unknown launch profile \"{profile}\" (have: {have})",
+                &[("profile", profile), ("have", &have)],
             ),
         )
-        .next("Pick a profile from `dragent setup check`.")
+        .next(crate::i18n::translate(
+            "cli.setup.pick-a-profile-from-dragent-setup-check",
+            "Pick a profile from `dragent setup check`.",
+        ))
         .encode());
     }
     match dragent_workspace_setup::orchestrate::launch_profile(
@@ -544,7 +720,10 @@ fn launch(profile: &str, path: Option<&str>) -> Result<Value, String> {
         })),
         Err(message) if message.starts_with("launch setup step") => {
             Err(Failure::new(Status::Failed, "step_failed", message)
-                .next("Fix the profile's setup step, then run again.")
+                .next(crate::i18n::translate(
+                    "cli.setup.fix-the-profile-s-setup-step-then-run-again",
+                    "Fix the profile's setup step, then run again.",
+                ))
                 .encode())
         }
         Err(message) => Err(Failure::new(Status::Failed, "launch_failed", message).encode()),
@@ -604,7 +783,10 @@ fn stop(profile: Option<&str>, path: Option<&str>) -> Result<Value, String> {
                     "pid": outcome.pid,
                 })),
                 Err(message) => Err(Failure::new(Status::InvalidTarget, "not_running", message)
-                    .next("`dragent setup status` lists running launches.")
+                    .next(crate::i18n::translate(
+                        "cli.setup.dragent-setup-status-lists-running-launches",
+                        "`dragent setup status` lists running launches.",
+                    ))
                     .encode()),
             }
         }
@@ -679,28 +861,39 @@ fn cleanup(path: Option<&str>) -> Result<Value, String> {
             .find(|step| !step.ok)
             .expect("a failing step");
         if failed.timed_out {
+            let index = failed.index.to_string();
             return Err(Failure::new(
                 Status::Timeout,
                 "step_timeout",
-                format!(
-                    "cleanup step {} ({}) timed out; only that step's process tree was killed\n{}",
-                    failed.index, failed.description, failed.output_tail
+                crate::i18n::translate_fmt(
+                    "cli.setup.cleanup-step-index-description-timed-out-on",
+                    "cleanup step {index} ({description}) timed out; only that step's process tree was killed\n{tail}",
+                    &[
+                        ("index", &index),
+                        ("description", &failed.description),
+                        ("tail", &failed.output_tail),
+                    ],
                 ),
             )
             .encode());
         }
+        let index = failed.index.to_string();
+        let exit = failed
+            .exit_code
+            .map(|code| format!(" with exit {code}"))
+            .unwrap_or_default();
         return Err(Failure::new(
             Status::Failed,
             "step_failed",
-            format!(
-                "cleanup step {} ({}) failed{}:\n{}",
-                failed.index,
-                failed.description,
-                failed
-                    .exit_code
-                    .map(|code| format!(" with exit {code}"))
-                    .unwrap_or_default(),
-                failed.output_tail
+            crate::i18n::translate_fmt(
+                "cli.setup.cleanup-step-index-description-failedexit-ta",
+                "cleanup step {index} ({description}) failed{exit}:\n{tail}",
+                &[
+                    ("index", &index),
+                    ("description", &failed.description),
+                    ("exit", &exit),
+                    ("tail", &failed.output_tail),
+                ],
             ),
         )
         .encode());

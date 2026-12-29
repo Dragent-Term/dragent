@@ -42,9 +42,9 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
 
     let has_session = crate::realtime::manager::SessionManager::as_ref(app).is_active();
     let subtitle = if has_session {
-        "You have 1 shared session.".to_string()
+        crate::i18n::translate("settings.logout.you-have-1-shared-session", "You have 1 shared session.").to_string()
     } else {
-        "You'll be signed out on this device.".to_string()
+        crate::i18n::translate("settings.logout.you-ll-be-signed-out-on-this-device", "You'll be signed out on this device.").to_string()
     };
 
     let icon = ConstrainedBox::new(
@@ -96,11 +96,7 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
                     .with_spacing(9.0)
                     .with_child(inner.finish())
                     .with_child(
-                        Text::new(
-                            "Don't ask again".to_string(),
-                            ui,
-                            crate::theme::type_scale::body(),
-                        )
+                        crate::settings::widgets::title_text(crate::i18n::translate("settings.logout.don-t-ask-again", "Don't ask again").to_string(), ui)
                         .with_color(theme.main_text())
                         .finish(),
                     )
@@ -115,17 +111,17 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
     let confirm = Box::new(
         Hoverable::new(hover("logout_confirm"), move |st| {
             let bg = if st.is_hovered() {
-                theme.accent_hover()
+                theme.solid_button_hover()
             } else {
-                theme.accent
+                theme.solid_button_background()
             };
             Container::new(
                 Text::new(
-                    "Yes, log out".to_string(),
+                    crate::i18n::translate("settings.logout.yes-log-out", "Yes, log out").to_string(),
                     ui,
                     crate::theme::type_scale::body(),
                 )
-                .with_color(theme.accent_text())
+                .with_color(theme.solid_button_text())
                 .finish(),
             )
             .with_padding_left(16.0)
@@ -133,7 +129,7 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
             .with_padding_top(9.0)
             .with_padding_bottom(9.0)
             .with_background_color(bg)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(999.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .finish()
         })
         .on_click(move |ectx, _, _| ectx.dispatch_typed_action_for(id, confirm.clone())),
@@ -146,7 +142,7 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
             .with_child(icon)
             .with_child(
                 Text::new(
-                    "Log out?".to_string(),
+                    crate::i18n::translate("settings.logout.log-out", "Log out?").to_string(),
                     ui,
                     crate::theme::type_scale::title(),
                 )
@@ -154,7 +150,7 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
                 .finish(),
             )
             .with_child(
-                Text::new(subtitle, ui, crate::theme::type_scale::body())
+                crate::settings::widgets::note_text(subtitle, ui)
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -168,7 +164,7 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
                         ui,
                         id,
                         hover("logout_cancel"),
-                        "Cancel",
+                        &crate::i18n::translate("settings.logout.cancel", "Cancel"),
                         cancel,
                     ))
                     .with_child(confirm)

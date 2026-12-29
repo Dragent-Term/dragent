@@ -5,7 +5,11 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use warpui_core::clipboard::ImageData;
 
 impl BrowserView {
-    pub(crate) fn set_design_targets(&mut self, targets: Vec<AgentTarget>, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn set_design_targets(
+        &mut self,
+        targets: Vec<AgentTarget>,
+        ctx: &mut ViewContext<Self>,
+    ) {
         self.design.targets = targets;
         let listed = self
             .design
@@ -38,12 +42,10 @@ impl BrowserView {
             self.design.sending.clear();
         }
         self.sync_design();
-        self.design_status(
-            result
-                .err()
-                .as_deref()
-                .unwrap_or("Feedback sent to your agent."),
-        );
+        self.design_status(result.err().as_deref().unwrap_or(&crate::i18n::translate(
+            crate::browser::ids::DESIGN_SENT,
+            "Feedback sent to your agent.",
+        )));
         ctx.notify();
     }
 
@@ -143,11 +145,19 @@ impl BrowserView {
                 if let Err(error) = result {
                     Err(error)
                 } else if self.design.capturing || self.design.notes.len() >= design::MAX_NOTES {
-                    Err("Finish the current capture or send some notes first.".into())
+                    Err(crate::i18n::translate(
+                        crate::browser::ids::DESIGN_NEEDS_CONTENT,
+                        "Finish the current capture or send some notes first.",
+                    ))
                 } else {
                     let png = image
                         .strip_prefix("data:image/png;base64,")
-                        .ok_or_else(|| "The marked capture isn't a PNG.".to_string())
+                        .ok_or_else(|| {
+                            crate::i18n::translate(
+                                crate::browser::ids::DESIGN_BAD_CAPTURE,
+                                "The marked capture isn't a PNG.",
+                            )
+                        })
                         .and_then(|data| STANDARD.decode(data).map_err(|e| e.to_string()));
                     match png {
                         Ok(png) => {
@@ -166,9 +176,15 @@ impl BrowserView {
                 if comment.len() > 8192
                     || !["change", "fix", "question", "remove"].contains(&intent.as_str())
                 {
-                    Err("The feedback is too long or has an unknown intent.".into())
+                    Err(crate::i18n::translate(
+                        crate::browser::ids::DESIGN_TOO_LONG,
+                        "The feedback is too long or has an unknown intent.",
+                    ))
                 } else if self.design.sending.contains(&id) {
-                    Err("Wait for this feedback to finish sending before editing it.".into())
+                    Err(crate::i18n::translate(
+                        crate::browser::ids::DESIGN_EDITING,
+                        "Wait for this feedback to finish sending before editing it.",
+                    ))
                 } else {
                     if let Some(note) = self.design.notes.iter_mut().find(|n| n.id == id) {
                         note.comment = comment;
@@ -180,7 +196,10 @@ impl BrowserView {
             }
             DesignEvent::Remove { id } => {
                 if self.design.sending.contains(&id) {
-                    Err("This feedback is being sent.".into())
+                    Err(crate::i18n::translate(
+                        crate::browser::ids::DESIGN_SENDING,
+                        "This feedback is being sent.",
+                    ))
                 } else {
                     self.design.notes.retain(|n| n.id != id);
                     self.design.save();
@@ -190,7 +209,10 @@ impl BrowserView {
             }
             DesignEvent::Clear => {
                 if !self.design.sending.is_empty() {
-                    Err("Wait for feedback to finish sending before clearing it.".into())
+                    Err(crate::i18n::translate(
+                        crate::browser::ids::DESIGN_CLEAR_GUARD,
+                        "Wait for feedback to finish sending before clearing it.",
+                    ))
                 } else {
                     self.design.notes.clear();
                     self.design.save();
@@ -201,7 +223,10 @@ impl BrowserView {
             DesignEvent::Copy => {
                 ctx.clipboard()
                     .write(ClipboardContent::plain_text(self.design.context()));
-                self.design_status("Copied every note with its page context.");
+                self.design_status(&crate::i18n::translate(
+                    crate::browser::ids::DESIGN_COPIED_ALL,
+                    "Copied every note with its page context.",
+                ));
                 Ok(())
             }
             DesignEvent::CopyNote { id } => {
@@ -209,23 +234,37 @@ impl BrowserView {
                     Some(index) => {
                         let text = self.design.note_context(index, &self.design.notes[index]);
                         ctx.clipboard().write(ClipboardContent::plain_text(text));
-                        self.design_status("Copied this note with its page context.");
+                        self.design_status(&crate::i18n::translate(
+                            crate::browser::ids::DESIGN_COPIED_ONE,
+                            "Copied this note with its page context.",
+                        ));
                         Ok(())
                     }
-                    None => Err("That note was deleted.".into()),
+                    None => Err(crate::i18n::translate(
+                        crate::browser::ids::DESIGN_DELETED,
+                        "That note was deleted.",
+                    )),
                 }
             }
             DesignEvent::CopyElement { selection } => selection.validate().map(|()| {
                 ctx.clipboard()
-                    .write(ClipboardContent::plain_text(design::selection_context(&selection)));
-                self.design_status("Copied the element's HTML, CSS, and location.");
+                    .write(ClipboardContent::plain_text(design::selection_context(
+                        &selection,
+                    )));
+                self.design_status(&crate::i18n::translate(
+                    crate::browser::ids::DESIGN_COPIED_ELEMENT,
+                    "Copied the element's HTML, CSS, and location.",
+                ));
             }),
             DesignEvent::CopyImage { id } => {
                 if self.design.notes.iter().any(|n| n.id == id && n.screenshot) {
                     self.copy_design_image(id, ctx);
                     Ok(())
                 } else {
-                    Err("This note has no screenshot.".into())
+                    Err(crate::i18n::translate(
+                        crate::browser::ids::DESIGN_NO_SCREENSHOT,
+                        "This note has no screenshot.",
+                    ))
                 }
             }
             DesignEvent::Flushed { request } => {
@@ -260,9 +299,10 @@ impl BrowserView {
         ctx.spawn(Timer::after(Duration::from_secs(3)), move |view, _, ctx| {
             if view.design.send_request == Some(request) {
                 view.design.send_request = None;
-                view.design_status(
+                view.design_status(&crate::i18n::translate(
+                    crate::browser::ids::DESIGN_PAGE_CHANGED,
                     "The page changed before feedback could be sent. Open Design and try again.",
-                );
+                ));
                 ctx.notify();
             }
         });
@@ -277,7 +317,10 @@ impl BrowserView {
         else {
             self.design_menu_open = true;
             ctx.emit(BrowserEvent::DesignTargetsRequested);
-            self.design_status("Choose an agent to send your notes to.");
+            self.design_status(&crate::i18n::translate(
+                crate::browser::ids::DESIGN_NO_TARGET,
+                "Choose an agent to send your notes to.",
+            ));
             return;
         };
         if let Some(index) = self
@@ -290,9 +333,11 @@ impl BrowserView {
                 let id = self.design.notes[index].id;
                 let _ = engine.script(&format!("window.__dragentDesign?.open('{id}')"));
             });
-            self.design_status(&format!(
-                "Note {} has no request yet. Describe the change, then send.",
-                index + 1
+            let note_n = (index + 1).to_string();
+            self.design_status(&crate::i18n::translate_fmt(
+                crate::browser::ids::DESIGN_NO_REQUEST,
+                "Note {n} has no request yet. Describe the change, then send.",
+                &[("n", note_n.as_str())],
             ));
             return;
         }
@@ -314,7 +359,14 @@ impl BrowserView {
                 }
                 std::fs::write(path, context)
             })()
-            .map_err(|e| format!("Couldn't save the full feedback: {e}"));
+            .map_err(|e| {
+                let e_s = e.to_string();
+                crate::i18n::translate_fmt(
+                    crate::browser::ids::DESIGN_SAVE_FAILED,
+                    "Couldn't save the full feedback: {e}",
+                    &[("e", e_s.as_str())],
+                )
+            });
             let _ = tx.send(result);
         });
         ctx.spawn(rx, move |view, result, ctx| match result {
@@ -324,7 +376,10 @@ impl BrowserView {
                 files,
             }),
             _ => view.finish_design_send(
-                Err("Couldn't save the feedback context. Your notes are still here.".into()),
+                Err(crate::i18n::translate(
+                    crate::browser::ids::DESIGN_CONTEXT_LOST,
+                    "Couldn't save the feedback context. Your notes are still here.",
+                )),
                 ctx,
             ),
         });
@@ -339,7 +394,10 @@ impl BrowserView {
         if !cfg!(target_os = "macos") {
             ctx.clipboard()
                 .write(ClipboardContent::plain_text(path.display().to_string()));
-            self.design_status("Copied the screenshot's file path.");
+            self.design_status(&crate::i18n::translate(
+                crate::browser::ids::DESIGN_COPIED_PATH,
+                "Copied the screenshot's file path.",
+            ));
             return;
         }
         let (tx, rx) = futures::channel::oneshot::channel();
@@ -356,9 +414,15 @@ impl BrowserView {
                     }]),
                     ..Default::default()
                 });
-                view.design_status("Copied the screenshot.");
+                view.design_status(&crate::i18n::translate(
+                    crate::browser::ids::DESIGN_COPIED_IMAGE,
+                    "Copied the screenshot.",
+                ));
             }
-            _ => view.design_status("Couldn't read the screenshot."),
+            _ => view.design_status(&crate::i18n::translate(
+                crate::browser::ids::DESIGN_UNREADABLE,
+                "Couldn't read the screenshot.",
+            )),
         });
     }
 
@@ -374,10 +438,16 @@ impl BrowserView {
             .zip(url::Url::parse(self.session.url.as_str()).ok())
             .is_some_and(|(picked, current)| picked.origin() == current.origin());
         if !same_origin {
-            return Err("The page changed. Pick the element again.".into());
+            return Err(crate::i18n::translate(
+                crate::browser::ids::DESIGN_STALE_ELEMENT,
+                "The page changed. Pick the element again.",
+            ));
         }
         if self.design.capturing || self.design.notes.len() >= design::MAX_NOTES {
-            return Err("Finish the current capture or send some notes first.".into());
+            return Err(crate::i18n::translate(
+                crate::browser::ids::DESIGN_NEEDS_CONTENT,
+                "Finish the current capture or send some notes first.",
+            ));
         }
         let sequence = self.begin_design_capture(ctx);
         let token = self.design.token.clone();
@@ -387,7 +457,10 @@ impl BrowserView {
         });
         match self.surface.borrow().engine.as_ref() {
             Some(engine) => engine.screenshot(capture),
-            None => capture(Err("The page is no longer visible.".into())),
+            None => capture(Err(crate::i18n::translate(
+                crate::browser::ids::DESIGN_GONE,
+                "The page is no longer visible.",
+            ))),
         }
         ctx.spawn(rx, move |view, result, ctx| {
             if token != view.design.token
@@ -396,7 +469,12 @@ impl BrowserView {
             {
                 return;
             }
-            let result = result.unwrap_or_else(|_| Err("The page capture was interrupted.".into()));
+            let result = result.unwrap_or_else(|_| {
+                Err(crate::i18n::translate(
+                    crate::browser::ids::DESIGN_INTERRUPTED,
+                    "The page capture was interrupted.",
+                ))
+            });
             if markup {
                 view.design.capturing = false;
                 match result {
@@ -427,7 +505,10 @@ impl BrowserView {
             if view.design.capture_sequence == sequence && view.design.capturing {
                 view.design.capturing = false;
                 view.design.capture_sequence = view.design.capture_sequence.wrapping_add(1);
-                view.design_status("The page capture timed out. Try again.");
+                view.design_status(&crate::i18n::translate(
+                    crate::browser::ids::DESIGN_TIMED_OUT,
+                    "The page capture timed out. Try again.",
+                ));
                 ctx.notify();
             }
         });
@@ -460,7 +541,12 @@ impl BrowserView {
                 return;
             }
             view.design.capturing = false;
-            let result = result.unwrap_or_else(|_| Err("The capture worker stopped.".into()));
+            let result = result.unwrap_or_else(|_| {
+                Err(crate::i18n::translate(
+                    crate::browser::ids::DESIGN_WORKER_STOPPED,
+                    "The capture worker stopped.",
+                ))
+            });
             let (preview, capture_error) = match result {
                 Ok(preview) => (preview, None),
                 Err(error) => (String::new(), Some(error)),

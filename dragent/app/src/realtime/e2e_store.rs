@@ -54,18 +54,18 @@ impl ResetNotice {
     /// The §9 text.
     pub fn message(&self) -> &'static str {
         match self {
-            ResetNotice::KeychainItemLost => {
-                "Phone access was reset because this computer's security key was lost. \
-                 Pair your phones again."
-            }
-            ResetNotice::RecordsUnverified(_) => {
-                "Dragent's security records on this device couldn't be verified, so paired \
-                 devices were reset. Pair again."
-            }
-            ResetNotice::KeysReset => {
-                "Pair each phone again now. Until you do, someone holding the old key could \
-                 pretend to be this computer to them."
-            }
+            ResetNotice::KeychainItemLost => crate::i18n::translate_static(
+                "realtime.e2e.reset-key-lost",
+                "Phone access was reset because this computer's security key was lost. Pair your phones again.",
+            ),
+            ResetNotice::RecordsUnverified(_) => crate::i18n::translate_static(
+                "realtime.e2e.reset-unverified",
+                "Dragent's security records on this device couldn't be verified, so paired devices were reset. Pair again.",
+            ),
+            ResetNotice::KeysReset => crate::i18n::translate_static(
+                "realtime.e2e.reset-keys",
+                "Pair each phone again now. Until you do, someone holding the old key could pretend to be this computer to them.",
+            ),
         }
     }
 }
@@ -86,7 +86,7 @@ impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             OpenError::Keys(e) => write!(f, "{e}"),
-            OpenError::Io(e) => write!(f, "couldn't read Dragent's phone security records: {e}"),
+            OpenError::Io(e) => write!(f, "{}", crate::i18n::translate_fmt("realtime.e2e.records-io", "couldn't read Dragent's phone security records: {error}", &[("error", e)])),
             OpenError::BadDeviceId => f.write_str("this install's device id is not valid"),
         }
     }

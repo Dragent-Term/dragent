@@ -168,31 +168,8 @@ impl WorkspaceView {
             }
             WorkspaceAction::SelectOpenDocument { relative_path } => {
                 if self.document_open_paths.contains(relative_path) {
-                    if let Some((rel_path, staged)) =
-                        Self::parse_git_file_diff_tab_path(relative_path)
-                    {
-                        self.handle_action(&WorkspaceAction::OpenGitDiff { rel_path, staged }, ctx);
-                    } else if let Some(attempt_id) =
-                        Self::parse_workspace_attempt_diff_tab_path(relative_path)
-                    {
-                        self.handle_action(
-                            &WorkspaceAction::OpenWorkspaceAttemptChanges { attempt_id },
-                            ctx,
-                        );
-                    } else if relative_path == std::path::Path::new(".git-diff/Uncommitted Changes")
-                    {
-                        self.handle_action(&WorkspaceAction::OpenGitWorktreeDiff, ctx);
-                    } else if relative_path == std::path::Path::new(".search/Search Results") {
-                        self.handle_action(&WorkspaceAction::OpenProjectSearchResults, ctx);
-                    } else if let Ok(short_sha) = relative_path.strip_prefix(".git-history") {
-                        let short_sha = short_sha.to_string_lossy().trim_matches('/').to_string();
-                        self.handle_action(
-                            &WorkspaceAction::OpenGitCommitDiff {
-                                sha: short_sha.clone(),
-                                short_sha,
-                            },
-                            ctx,
-                        );
+                    if let Some(action) = Self::made_up_tab_action(relative_path) {
+                        self.handle_action(&action, ctx);
                     } else {
                         self.open_document_path(relative_path.clone(), false, ctx);
                     }
@@ -609,6 +586,11 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
     ) {
         use crate::agent::TabSessionKind;
+        #[cfg(not(target_family = "wasm"))]
+        if new_chat && !dragent_agent::autonomy::DRAGENT_OFFERED {
+            self.ask_new_chat_about(&path, line, end_line, ctx);
+            return;
+        }
         if new_chat {
             let new_tab = self.create_agent_tab(ctx);
             new_tab.pane.set_agent_id(ctx, Some("dragent".to_string()));
@@ -616,7 +598,8 @@ impl WorkspaceView {
             let terminal = match &new_tab.pane {
                 super::pane::WorkspacePane::Terminal(handle) => Some(handle.clone()),
                 super::pane::WorkspacePane::Settings(_)
-                | super::pane::WorkspacePane::Browser(_) => None,
+                | super::pane::WorkspacePane::Browser(_)
+                | super::pane::WorkspacePane::Chat(_) => None,
             };
             self.active_tab_id = target_id;
             self.split_tree = None;
@@ -644,7 +627,8 @@ impl WorkspaceView {
                         || tab.pane.tab_session_kind(ctx) == TabSessionKind::Agent
                 }
                 super::pane::WorkspacePane::Settings(_)
-                | super::pane::WorkspacePane::Browser(_) => false,
+                | super::pane::WorkspacePane::Browser(_)
+                | super::pane::WorkspacePane::Chat(_) => false,
             }
         };
         let target_id = self
@@ -678,7 +662,8 @@ impl WorkspaceView {
             .and_then(|tab| match &tab.pane {
                 super::pane::WorkspacePane::Terminal(handle) => Some(handle.clone()),
                 super::pane::WorkspacePane::Settings(_)
-                | super::pane::WorkspacePane::Browser(_) => None,
+                | super::pane::WorkspacePane::Browser(_)
+                | super::pane::WorkspacePane::Chat(_) => None,
             });
         let Some(terminal) = terminal else {
             return;

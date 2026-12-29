@@ -38,7 +38,9 @@ fn agent_prompt(prompt: &str) -> String {
 
 /// The catalog agent a stored key names, Dragent's own included.
 pub(crate) fn prompt_agent(key: &str) -> Option<PromptAgent> {
-    PromptAgent::ALL.into_iter().find(|agent| agent.command_key() == key)
+    PromptAgent::ALL
+        .into_iter()
+        .find(|agent| agent.command_key() == key)
 }
 
 pub(crate) fn agent_for_key(key: &str) -> Option<PromptAgent> {
@@ -52,9 +54,17 @@ pub(crate) fn agent_for_key(key: &str) -> Option<PromptAgent> {
 fn skip_approval_flags(agent: PromptAgent) -> &'static [&'static str] {
     use PromptAgent as A;
     match agent {
-        A::Claude | A::CodeBuddy => &["--dangerously-skip-permissions", "--permission-mode bypassPermissions"],
+        A::Claude | A::CodeBuddy => &[
+            "--dangerously-skip-permissions",
+            "--permission-mode bypassPermissions",
+        ],
         A::Codex => &["--dangerously-bypass-approvals-and-sandbox"],
-        A::Gemini | A::Qwen => &["--yolo", "-y", "--approval-mode=yolo", "--approval-mode yolo"],
+        A::Gemini | A::Qwen => &[
+            "--yolo",
+            "-y",
+            "--approval-mode=yolo",
+            "--approval-mode yolo",
+        ],
         A::Copilot => &["--allow-all-tools", "--allow-all", "--yolo"],
         A::Cursor => &["--force", "-f"],
         A::Amp => &["--dangerously-allow-all"],
@@ -72,8 +82,13 @@ fn skip_approval_flags(agent: PromptAgent) -> &'static [&'static str] {
 
 /// Whether `command` passes one of `flags` (each a word, or words, of its own).
 fn has_flag(command: &str, flags: &[&str]) -> bool {
-    let words = format!(" {} ", command.split_whitespace().collect::<Vec<_>>().join(" "));
-    flags.iter().any(|flag| words.contains(&format!(" {flag} ")))
+    let words = format!(
+        " {} ",
+        command.split_whitespace().collect::<Vec<_>>().join(" ")
+    );
+    flags
+        .iter()
+        .any(|flag| words.contains(&format!(" {flag} ")))
 }
 
 /// Whether `agent`, launched the way Settings → Agents says, works through a
@@ -137,7 +152,10 @@ pub(crate) fn execute(
         Ok(outcome) => outcome,
         Err(error) => {
             if let Err(write) = scheduler.mark_failed(&store, &run.id, error, now_ms()) {
-                log::error!("[automations] could not record run {} failure: {write:#}", run.id);
+                log::error!(
+                    "[automations] could not record run {} failure: {write:#}",
+                    run.id
+                );
             }
             Outcome::Done
         }
@@ -146,6 +164,14 @@ pub(crate) fn execute(
 
 fn store_error(error: anyhow::Error) -> RunError {
     RunError::new(RunStep::Run, "store").with_message(format!("{error:#}"))
+}
+
+fn project_missing_message(path: &std::path::Path) -> String {
+    crate::i18n::translate_fmt(
+        "automations.executor.project-missing",
+        "{path} is no longer available.",
+        &[("path", &path.display().to_string())],
+    )
 }
 
 fn execute_inner(
@@ -159,14 +185,18 @@ fn execute_inner(
     let project = (!snapshot.is_session()).then(|| snapshot.project_root.clone());
     if let Some(project) = &project {
         if crate::remote_fs::resolve(project).is_some() {
-            return Err(RunError::new(RunStep::Workspace, "remote_project")
-                .with_message(super::REMOTE_PROJECT_MESSAGE));
+            return Err(
+                RunError::new(RunStep::Workspace, "remote_project").with_message(
+                    crate::i18n::translate(
+                        "automations.remote-project.message",
+                        super::REMOTE_PROJECT_MESSAGE,
+                    ),
+                ),
+            );
         }
         if !project.is_dir() {
-            return Err(RunError::new(RunStep::Workspace, "project_missing").with_message(format!(
-                "{} is no longer available.",
-                project.display()
-            )));
+            return Err(RunError::new(RunStep::Workspace, "project_missing")
+                .with_message(project_missing_message(project)));
         }
     }
 
@@ -275,9 +305,10 @@ fn prepare_workspace(
             }
             // The pinned workspace is gone: this run gets a fresh one.
             let mut prepared = new_worktree(run, project, None, false, store)?;
-            prepared.warning = Some(format!(
-                "{} no longer exists, so this run used a new worktree.",
-                pinned.display()
+            prepared.warning = Some(crate::i18n::translate_fmt(
+                "automations.executor.pinned-gone",
+                "{path} no longer exists, so this run used a new worktree.",
+                &[("path", &pinned.display().to_string())],
             ));
             Ok(prepared)
         }
@@ -293,7 +324,8 @@ fn prepare_workspace(
                     warning: None,
                 });
             }
-            let path = creation::checkout_existing_branch(project, branch).map_err(workspace_failed)?;
+            let path =
+                creation::checkout_existing_branch(project, branch).map_err(workspace_failed)?;
             copy_ignored(project, &path, store);
             Ok(Prepared {
                 path,
@@ -315,6 +347,7 @@ fn new_worktree(
     push: bool,
     store: &Store,
 ) -> Result<Prepared, RunError> {
+    // Branch-name derivation: `automation/<name>` for the worktree.
     let start = creation::latest_start_point(project, base_branch).map_err(workspace_failed)?;
     let desired = format!("automation/{}", run.name);
     let (path, branch) =
@@ -328,7 +361,13 @@ fn new_worktree(
                 .or_else(|| creation_branch(project));
             creation::publish_branch(&path, &branch, base.as_deref())
                 .err()
-                .map(|reason| format!("The branch wasn't published: {reason}"))
+                .map(|reason| {
+                    crate::i18n::translate_fmt(
+                        "automations.executor.publish-failed",
+                        "The branch wasn't published: {reason}",
+                        &[("reason", &reason.to_string())],
+                    )
+                })
         })
         .flatten();
     Ok(Prepared {
@@ -349,7 +388,11 @@ fn copy_ignored(project: &Path, worktree: &Path, store: &Store) {
     let candidates = creation::ignored_files(&main);
     let copied = copy_files::copy_selected(&main, worktree, &candidates, &patterns);
     if !copied.is_empty() {
-        log::info!("[automations] copied {} ignored files into {}", copied.len(), worktree.display());
+        log::info!(
+            "[automations] copied {} ignored files into {}",
+            copied.len(),
+            worktree.display()
+        );
     }
 }
 
@@ -359,7 +402,14 @@ fn prepare_session(run: &Run, org_dir: &Path) -> Result<Prepared, RunError> {
         _ => sessions_root(org_dir).join(&run.name),
     };
     std::fs::create_dir_all(&path).map_err(|error| {
-        workspace_failed(format!("Could not create {}: {error}", path.display()))
+        workspace_failed(crate::i18n::translate_fmt(
+            "automations.executor.create-failed",
+            "Could not create {path}: {detail}",
+            &[
+                ("path", &path.display().to_string()),
+                ("detail", &error.to_string()),
+            ],
+        ))
     })?;
     Ok(Prepared {
         path,
@@ -371,7 +421,11 @@ fn prepare_session(run: &Run, org_dir: &Path) -> Result<Prepared, RunError> {
 /// The terminal the latest earlier run of this automation started in the
 /// same workspace, if its agent is still running, and whether that agent
 /// is waiting for a person.
-fn live_previous_terminal(run: &Run, store: &Store, workspace: &Path) -> Option<(RunTerminal, bool)> {
+fn live_previous_terminal(
+    run: &Run,
+    store: &Store,
+    workspace: &Path,
+) -> Option<(RunTerminal, bool)> {
     let previous = store.started_runs(&run.automation_id, 20).ok()?;
     let earlier = previous
         .into_iter()
@@ -382,13 +436,20 @@ fn live_previous_terminal(run: &Run, store: &Store, workspace: &Path) -> Option<
     });
     let terminal = earlier.terminal?;
     let client = dragent_host::HostClient::connect_existing().ok()?;
-    let session = client.terminal(&terminal.workspace_id, &terminal.session_id).ok()?;
-    matches!(session.state, dragent_host::protocol::TerminalState::Running).then_some((terminal, waiting))
+    let session = client
+        .terminal(&terminal.workspace_id, &terminal.session_id)
+        .ok()?;
+    matches!(
+        session.state,
+        dragent_host::protocol::TerminalState::Running
+    )
+    .then_some((terminal, waiting))
 }
 
 /// Type the prompt into a running agent as one paste, then submit it.
 fn deliver_prompt(terminal: &RunTerminal, prompt: &str) -> Result<(), RunError> {
-    let failed = |error: String| RunError::new(RunStep::Agent, "continue_failed").with_message(error);
+    let failed =
+        |error: String| RunError::new(RunStep::Agent, "continue_failed").with_message(error);
     let client = dragent_host::HostClient::connect_existing().map_err(failed)?;
     let mut input = Vec::with_capacity(prompt.len() + 16);
     input.extend_from_slice(b"\x1b[200~");
@@ -406,13 +467,17 @@ fn deliver_prompt(terminal: &RunTerminal, prompt: &str) -> Result<(), RunError> 
 
 fn start_agent(run: &Run, project: &Path, cwd: &Path) -> Result<RunTerminal, RunError> {
     let agent = agent_for_key(&run.snapshot.agent).ok_or_else(|| {
-        RunError::new(RunStep::Agent, "unknown_agent")
-            .with_message(format!("Unknown agent “{}”.", run.snapshot.agent))
+        RunError::new(RunStep::Agent, "unknown_agent").with_message(crate::i18n::translate_fmt(
+            "automations.executor.unknown-agent",
+            "Unknown agent “{agent}”.",
+            &[("agent", run.snapshot.agent.as_str())],
+        ))
     })?;
     let config = crate::workspace::prompt_agent_interactive_command(agent).ok_or_else(|| {
-        RunError::new(RunStep::Agent, "agent_unavailable").with_message(format!(
-            "{} isn't installed or its command isn't configured.",
-            agent.label()
+        RunError::new(RunStep::Agent, "agent_unavailable").with_message(crate::i18n::translate_fmt(
+            "automations.executor.agent-unavailable",
+            "{agent} isn't installed or its command isn't configured.",
+            &[("agent", agent.label())],
         ))
     })?;
     let shell = default_shell();
@@ -439,7 +504,9 @@ pub(crate) fn start_command(
     let client = dragent_host::HostClient::ensure_host().map_err(host_error)?;
     let project = project.to_string_lossy().to_string();
     let cwd = cwd.to_string_lossy().to_string();
-    let workspace_id = client.create_local_workspace(&project).map_err(host_error)?;
+    let workspace_id = client
+        .create_local_workspace(&project)
+        .map_err(host_error)?;
     let home = client
         .ensure_terminal_home(&workspace_id, &project, &cwd)
         .map_err(host_error)?;
@@ -471,27 +538,60 @@ fn close_terminal(terminal: &RunTerminal) {
 /// Human wording for a recorded failure or skip.
 pub(crate) fn describe_error(error: &RunError) -> String {
     match error.code.as_str() {
-        codes::MISSED_WINDOW => "Skipped: it couldn't start before its next scheduled time".into(),
-        codes::AUTOMATION_PAUSED => "Skipped: the automation was paused".into(),
-        codes::AUTOMATION_DELETED => "Skipped: the automation was deleted".into(),
-        codes::ALREADY_RUNNING => "Skipped: the previous run was still starting".into(),
-        codes::CANCELLED => "Skipped by you".into(),
-        codes::NOTHING_NEW | codes::WATCH_LIMIT | codes::WATCH_FAILED => error
-            .message
-            .clone()
-            .unwrap_or_else(|| "Its search found nothing new".into()),
-        codes::INTERRUPTED => "Stopped: Dragent closed while the run was starting".into(),
-        codes::PREVIOUS_WAITING => {
-            "Skipped: the session it continues is still waiting for you".into()
+        codes::MISSED_WINDOW => crate::i18n::translate(
+            "automations.error.missed-window",
+            "Skipped: it couldn't start before its next scheduled time",
+        ),
+        codes::AUTOMATION_PAUSED => crate::i18n::translate(
+            "automations.error.automation-paused",
+            "Skipped: the automation was paused",
+        ),
+        codes::AUTOMATION_DELETED => crate::i18n::translate(
+            "automations.error.automation-deleted",
+            "Skipped: the automation was deleted",
+        ),
+        codes::ALREADY_RUNNING => crate::i18n::translate(
+            "automations.error.already-running",
+            "Skipped: the previous run was still starting",
+        ),
+        codes::CANCELLED => crate::i18n::translate("automations.error.cancelled", "Skipped by you"),
+        codes::NOTHING_NEW | codes::WATCH_LIMIT | codes::WATCH_FAILED => {
+            error.message.clone().unwrap_or_else(|| {
+                crate::i18n::translate(
+                    "automations.error.nothing-new",
+                    "Its search found nothing new",
+                )
+            })
         }
-        codes::PLAN_LIMIT => {
-            "Skipped: the free plan runs 4 automations. Upgrade to Pro to run them all".into()
-        }
-        "no_window" => "Couldn't start: Dragent's agent needs an open Dragent window".into(),
+        codes::INTERRUPTED => crate::i18n::translate(
+            "automations.error.interrupted",
+            "Stopped: Dragent closed while the run was starting",
+        ),
+        codes::PREVIOUS_WAITING => crate::i18n::translate(
+            "automations.error.previous-waiting",
+            "Skipped: the session it continues is still waiting for you",
+        ),
+        codes::PLAN_LIMIT => crate::i18n::translate(
+            "automations.error.plan-limit",
+            "Skipped: the free plan runs 4 automations. Upgrade to Pro to run them all",
+        ),
+        "no_window" => crate::i18n::translate(
+            "automations.error.no-window",
+            "Couldn't start: Dragent's agent needs an open Dragent window",
+        ),
         _ => error.message.clone().unwrap_or_else(|| match error.step {
-            RunStep::Workspace => "Couldn't prepare the workspace".into(),
-            RunStep::Agent => "Couldn't start the agent".into(),
-            RunStep::Queue | RunStep::Run => format!("Failed ({})", error.code),
+            RunStep::Workspace => crate::i18n::translate(
+                "automations.error.workspace",
+                "Couldn't prepare the workspace",
+            ),
+            RunStep::Agent => {
+                crate::i18n::translate("automations.error.agent", "Couldn't start the agent")
+            }
+            RunStep::Queue | RunStep::Run => crate::i18n::translate_fmt(
+                "automations.error.failed-code",
+                "Failed ({code})",
+                &[("code", error.code.as_str())],
+            ),
         }),
     }
 }
@@ -513,11 +613,15 @@ mod tests {
         // A customised command decides.
         let mut gemini = crate::workspace::default_agent_command_config(PromptAgent::Gemini);
         gemini.prompt_command = "gemini --approval-mode yolo".into();
-        settings.agent_command_configs.insert("gemini".into(), gemini);
+        settings
+            .agent_command_configs
+            .insert("gemini".into(), gemini);
         assert!(runs_unattended(PromptAgent::Gemini, &settings));
         let mut claude = crate::workspace::default_agent_command_config(PromptAgent::Claude);
         claude.prompt_command = "claude --model opus".into();
-        settings.agent_command_configs.insert("claude".into(), claude);
+        settings
+            .agent_command_configs
+            .insert("claude".into(), claude);
         assert!(!runs_unattended(PromptAgent::Claude, &settings));
     }
 
@@ -525,7 +629,10 @@ mod tests {
     fn flags_match_whole_words() {
         assert!(has_flag("cursor-agent -f -p", &["--force", "-f"]));
         assert!(!has_flag("cursor-agent --fast", &["--force", "-f"]));
-        assert!(has_flag("qwen  --approval-mode   yolo -i", &["--approval-mode yolo"]));
+        assert!(has_flag(
+            "qwen  --approval-mode   yolo -i",
+            &["--approval-mode yolo"]
+        ));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Terminal agent query submission.
 //!
 //! Blocks here are impl TerminalView: same type, same behavior.
+use crate::workspace::ErrorNotice;
 
 use super::terminal_helpers::*;
 use super::terminal_side_shell::*;
@@ -163,18 +164,22 @@ impl TerminalView {
             if self.remote_read_only {
                 self.show_error_notice(
                     (
-                        "Agent request failed".to_string(),
-                        "Request edit access to use the agent.".to_string(),
-                    ),
+                        ErrorNotice::AgentRequestFailed,
+                        crate::i18n::translate(
+                            crate::terminal::ids::ERR_AGENT_READONLY,
+                            "Request edit access to use the agent.",
+                        ),                    ),
                     ctx,
                 );
                 ctx.notify();
                 return;
             }
             if system_context.is_some() || !self.pending_attachments.is_empty() {
-                self.show_error_notice(("Agent request failed".to_string(),
-                    "Shared agent messages currently support text only; remove attachments and try again."
-                        .to_string()), ctx);
+                self.show_error_notice((ErrorNotice::AgentRequestFailed,
+                    crate::i18n::translate(
+                            crate::terminal::ids::ERR_AGENT_TEXT_ONLY,
+                            "Shared agent messages currently support text only; remove attachments and try again.",
+                        )                        .to_string()), ctx);
                 ctx.notify();
                 return;
             }
@@ -190,6 +195,34 @@ impl TerminalView {
             });
             return;
         }
+
+        // In a terminal the person's own agent answers; a tab of Dragent's own
+        // agent, and an automation's run, keep that one.
+        #[cfg(not(target_family = "wasm"))]
+        let helper = if self.is_builtin_agent_tab() || unattended {
+            None
+        } else {
+            use crate::agent::terminal_helper;
+            let folder = self.cwd(ctx);
+            match terminal_helper::of(self.pane_uuid, &folder, false) {
+                Ok(helper) => Some(helper),
+                Err(why) => {
+                    let settings = crate::settings::AppSettings::global();
+                    let own_key =
+                        crate::agent::pipeline::step_direct::select_transport(&settings.selected_model, &settings);
+                    // Never past the agent that was chosen.
+                    let chosen = &settings.agent.terminal_agent;
+                    if own_key.is_none() || (chosen.enabled && chosen.agent.is_some()) {
+                        self.show_error_notice((ErrorNotice::AgentRequestFailed, why), ctx);
+                        ctx.notify();
+                        return;
+                    }
+                    None
+                }
+            }
+        };
+        #[cfg(target_family = "wasm")]
+        let helper: Option<()> = None;
 
         // Drain pending attachments: text files inline into the query body,
         // images ride as multimodal attachments on the user message.
@@ -210,6 +243,7 @@ impl TerminalView {
         // An automation's prompt is a task, never a one-command request that
         // waits for the user to approve the command.
         let command_action_request = !unattended
+            && helper.is_none()
             && crate::agent::is_command_action_request(&query)
             && ctx.read_model(&self.agent_controller, |controller, _| {
                 !controller.is_streaming()
@@ -247,7 +281,10 @@ impl TerminalView {
 
         // Read the selected model from persistent settings; fall back to env var for
         // dev overrides, then to the default model if neither is set.
-        let model_name = if command_action_request {
+        let model_name = if helper.is_some() {
+            // Its own model is chosen in its settings.
+            String::new()
+        } else if command_action_request {
             // Command-intent requests use the fast, reliable structured-command
             // path. The approval UI still guards execution.
             "gpt-4o".to_string()
@@ -316,12 +353,46 @@ impl TerminalView {
         let cwd_bg = cwd.clone();
         let query_bg = query.clone();
         let model_name_bg = model_name.clone();
-        let system_context = system_context.clone();
+        #[cfg(not(target_family = "wasm"))]
+        let failures: Vec<_> = if helper.is_some() {
+            let found = system_context.clone();
+            self.attached_blocks
+                .iter()
+                .map(|block| {
+                    let fix = query == super::terminal_agent_reply::fix_words(&block.snapshot.command);
+                    crate::agent::terminal_helper::Failure::of(&block.snapshot, found.clone(), fix)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let system_context = if helper.is_some() || self.attached_blocks.is_empty() {
+            system_context
+        } else {
+            let blocks = self.attached_blocks.iter().map(|block| {
+                let shown = &block.snapshot;
+                format!(
+                    "Command: `{}`\nWorking directory: `{}`\nExit code: {:?}\nOutput:\n```text\n{}\n```",
+                    shown.command,
+                    shown.cwd.display(),
+                    shown.exit_code,
+                    shown.output_text,
+                )
+            });
+            Some(blocks.chain(system_context).collect::<Vec<_>>().join("\n\n"))
+        };
         let command_action_request = command_action_request;
         let pane_uuid = self.pane_uuid;
         let os = std::env::consts::OS.to_string();
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "sh".to_string());
+        #[cfg(not(target_family = "wasm"))]
+        let is_helper = helper.is_some();
         let system_builder = Box::new(move || {
+            #[cfg(not(target_family = "wasm"))]
+            if is_helper {
+                // It has its own instructions and finds its own way around.
+                return crate::agent::terminal_helper::told(&failures).packed();
+            }
             // A tab that leads coordinated work is told how, every turn.
             #[cfg(not(target_family = "wasm"))]
             let lead_brief = crate::cli::team::led_by(&pane_uuid.to_string())
@@ -477,6 +548,8 @@ request is ambiguous or unsafe, ask one clarifying question instead of guessing.
             controller.set_next_query_unattended(unattended);
             controller.set_next_query_service_writes(service_writes);
             controller.set_turn_pane(pane_uuid);
+            #[cfg(not(target_family = "wasm"))]
+            controller.set_helper(helper);
             controller.start_streaming_query(
                 query.clone(),
                 image_attachments,
@@ -491,6 +564,18 @@ request is ambiguous or unsafe, ask one clarifying question instead of guessing.
         self.last_submit_was_agent = true;
         self.pin_to_bottom(ctx);
         self.clear_input_after_submit(ctx);
+    }
+
+    /// Who answers in this tab: the person's own agent in a terminal, else
+    /// Dragent's.
+    pub(crate) fn agent_speaker(&self, _ctx: &ViewContext<Self>) -> &'static str {
+        #[cfg(not(target_family = "wasm"))]
+        if !self.is_builtin_agent_tab() {
+            if let Some(agent) = crate::agent::terminal_helper::agent() {
+                return agent.label();
+            }
+        }
+        "Dragent"
     }
 
     /// Desktop notifications, with their sound, for the moments of Dragent's
@@ -540,13 +625,14 @@ request is ambiguous or unsafe, ask one clarifying question instead of guessing.
         if unattended || self.is_automation_run_pane(ctx) {
             return;
         }
+        let speaker = self.agent_speaker(ctx);
         let moment = match event {
             AgentControllerEvent::ConsentRequested { .. } => Some((
                 Kind::AgentNeedsYou,
-                "Wants your approval to continue".to_string(),
+                crate::i18n::translate("terminal.agent.wants-approval", "Wants your approval to continue"),
             )),
             AgentControllerEvent::QuestionOpened { .. } => {
-                Some((Kind::AgentNeedsYou, "Has a question for you".to_string()))
+                Some((Kind::AgentNeedsYou, crate::i18n::translate("terminal.agent.has-question", "Has a question for you")))
             }
             // The turn ended: well, or with an error.
             _ if was_busy && !busy => Some(match failure {
@@ -560,15 +646,19 @@ request is ambiguous or unsafe, ask one clarifying question instead of guessing.
                     (
                         Kind::AgentError,
                         if first.is_empty() {
-                            "Stopped with an error".to_string()
+                            crate::i18n::translate("terminal.agent.stopped-error", "Stopped with an error")
                         } else {
-                            format!("Stopped with an error: {first}")
+                            crate::i18n::translate_fmt(
+                                "terminal.agent.stopped-error-detail",
+                                "Stopped with an error: {first}",
+                                &[("first", first.as_str())],
+                            )
                         },
                     )
                 }
                 None => {
                     let (_, said) = crate::notifications::agent_alert(
-                        "Dragent",
+                        speaker,
                         "",
                         Kind::AgentFinished,
                         last_reply.as_deref(),
@@ -581,7 +671,7 @@ request is ambiguous or unsafe, ask one clarifying question instead of guessing.
         if let Some((kind, what)) = moment {
             // "Dragent · <tab>", like every agent's (the phone shows its icon).
             let (title, _) =
-                crate::notifications::agent_alert("Dragent", &self.display_title(ctx), kind, None);
+                crate::notifications::agent_alert(speaker, &self.display_title(ctx), kind, None);
             // Its pane, so a tap on the phone opens this tab — and so does
             // a click on the desktop alert. A finish watched in the
             // focused window still rings, without the desktop alert.

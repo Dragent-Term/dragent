@@ -1,4 +1,5 @@
 import { FlatList, StyleSheet, View } from "react-native";
+import { useLingui } from "@lingui/react";
 import { router, useLocalSearchParams } from "expo-router";
 import { Button, EmptyState, IconButton, LoadingState, TabStrip, RefreshButton } from "../../components";
 import { useTheme } from "../../theme";
@@ -29,12 +30,7 @@ import { unpairDesktop } from "../../transport/e2ee/native";
 import { machineWorkspacePath } from "../../machines/routes";
 
 /** The desktop's live areas: every workspace (grouped by project), and agent coordination. */
-const LIVE_MACHINE_VIEWS = [
-  { id: "projects", label: "Workspaces", hint: "Every workspace on this desktop, grouped by project" },
-  { id: "coordination", label: "Coordination", hint: "Agent coordination on this desktop" },
-  { id: "tasks", label: "Tasks", hint: "Your organisation's tasks" },
-  { id: "usage", label: "Usage", hint: "What the agents on this desktop used, and their plan limits" },
-] as const;
+const LIVE_MACHINE_VIEW_IDS = ["projects", "coordination", "tasks", "usage"] as const;
 
 /**
  * Live machine: real projects from the catalog subscription plus readonly
@@ -44,18 +40,27 @@ const LIVE_MACHINE_VIEWS = [
  */
 export function MachineScreen({ deviceId }: { deviceId: string }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const machine = useMachine();
   const { view: rawView, show } = useLocalSearchParams<{ view?: string | string[]; show?: string | string[] }>();
   const rawId = Array.isArray(rawView) ? rawView[0] : rawView;
   // Usage is a live-only area (no sample version), so it isn't a preview view.
   const parsed: string = rawId === "usage" ? "usage" : parseMachineView(rawId);
   // Only areas that show live data are offered; others open the workspaces.
-  const view = LIVE_MACHINE_VIEWS.some((entry) => entry.id === parsed) ? parsed : "projects";
+  const liveViews = [
+    { id: "projects", label: t("machines.screen.view.workspaces", "Workspaces"), hint: t("machines.screen.view.workspaces-hint", "Every workspace on this desktop, grouped by project") },
+    { id: "coordination", label: t("machines.screen.view.coordination", "Coordination"), hint: t("machines.screen.view.coordination-hint", "Agent coordination on this desktop") },
+    { id: "tasks", label: t("machines.screen.view.tasks", "Tasks"), hint: t("machines.screen.view.tasks-hint", "Your organisation's tasks") },
+    { id: "usage", label: t("machines.screen.view.usage", "Usage"), hint: t("machines.screen.view.usage-hint", "What the agents on this desktop used, and their plan limits") },
+  ] as const;
+  const view = LIVE_MACHINE_VIEW_IDS.some((entry) => entry === parsed) ? parsed : "projects";
   const { catalog } = machine;
   // The name from pairing first: the server knows no names after the E2EE
   // cut-over, and an id is never a useful title.
   const pairedName = pairedDesktopName(deviceId);
-  const desktopName = pairedName || catalog.machine?.name || "your desktop";
+  const desktopName = pairedName || catalog.machine?.name || t("machines.screen.your-desktop", "your desktop");
   const security = useSecurityState({
     secure: machine.socket.secure ?? null,
     socketError: machine.socket.error,
@@ -66,24 +71,24 @@ export function MachineScreen({ deviceId }: { deviceId: string }) {
     <MachineHeader
       title={
         catalog.status === "live"
-          ? (catalog.catalog.machine?.name || pairedName || catalog.machine.name || "Desktop")
-          : (pairedName ?? "Desktop")
+          ? (catalog.catalog.machine?.name || pairedName || catalog.machine.name || t("machines.screen.desktop", "Desktop"))
+          : (pairedName ?? t("machines.screen.desktop", "Desktop"))
       }
       subtitle={
         catalog.status === "live"
           ? [catalog.catalog.machine?.platform || catalog.machine.platform, catalog.catalog.machine?.version ?? catalog.machine.version]
-              .filter(Boolean).map((part, i) => (i === 1 ? `v${part}` : part)).join(" · ")
+              .filter(Boolean).map((part, i) => (i === 1 ? t("machines.screen.version-part", "v{version}", { version: String(part) }) : part)).join(" · ")
           : ""
       }
       online={catalog.status === "live" ? catalog.machine.online : null}
       onBack={() => router.navigate("/")}
-      backLabel="Back to home"
+      backLabel={t("machines.screen.back-home", "Back to home")}
       actions={
         catalog.status === "live" && !catalog.machine.online ? undefined : (
           <>
-            <IconButton name="plus" label="New agent session" onPress={() => router.push(machineNewSessionPath(deviceId))} />
+            <IconButton name="plus" label={t("machines.screen.new-session", "New agent session")} onPress={() => router.push(machineNewSessionPath(deviceId))} />
             <RefreshButton
-              label="Refresh this desktop"
+              label={t("machines.screen.refresh", "Refresh this desktop")}
               onPress={machine.reconnect}
               refreshing={catalog.status === "loading"}
             />
@@ -97,7 +102,7 @@ export function MachineScreen({ deviceId }: { deviceId: string }) {
     return (
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
         {header}
-        <LoadingState label="Loading this machine's live catalog…" />
+        <LoadingState label={t("machines.screen.loading-catalog", "Loading this machine's live catalog…")} />
       </View>
     );
   }
@@ -124,7 +129,7 @@ export function MachineScreen({ deviceId }: { deviceId: string }) {
         {header}
         <View style={styles.padded}>
           <Feedback message={catalog.reason} />
-          <Button label={machine.socket.sessionStatus === "ended" ? "Start new session" : "Retry"} size="sm" variant="ghost" onPress={machine.reconnect} />
+          <Button label={machine.socket.sessionStatus === "ended" ? t("machines.common.start-new-session", "Start new session") : t("machines.common.retry", "Retry")} size="sm" variant="ghost" onPress={machine.reconnect} />
         </View>
       </View>
     );
@@ -135,9 +140,9 @@ export function MachineScreen({ deviceId }: { deviceId: string }) {
       <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
         {header}
         <EmptyState
-          title="This machine is offline"
-          message="Its live catalog resumes when the desktop reconnects. Controls stay disabled while offline."
-          actionLabel="Retry"
+          title={t("machines.common.offline-title", "This machine is offline")}
+          message={t("machines.screen.offline-message", "Its live catalog resumes when the desktop reconnects. Controls stay disabled while offline.")}
+          actionLabel={t("machines.common.retry", "Retry")}
           onAction={machine.reconnect}
         />
       </View>
@@ -152,8 +157,8 @@ export function MachineScreen({ deviceId }: { deviceId: string }) {
     <View style={[styles.frame, { backgroundColor: theme.colors.background }]}>
       {header}
       <TabStrip
-        label="Machine sections"
-        options={LIVE_MACHINE_VIEWS}
+        label={t("machines.screen.sections-label", "Machine sections")}
+        options={liveViews}
         value={view}
         onChange={(next) => router.setParams({ view: next })}
       />
@@ -173,8 +178,8 @@ export function MachineScreen({ deviceId }: { deviceId: string }) {
         <MachineUsageSection />
       ) : (
         <EmptyState
-          title={`${MACHINE_VIEWS.find((entry) => entry.id === view)?.label ?? "This area"} isn't available live yet`}
-          message="Only workspaces, agent coordination and tasks browse live data today. This area shows nothing rather than sample content."
+          title={t("machines.screen.unavailable-title", "{label} isn't available live yet", { label: MACHINE_VIEWS.find((entry) => entry.id === view)?.label ?? t("machines.screen.this-area", "This area") })}
+          message={t("machines.screen.unavailable-message", "Only workspaces, agent coordination and tasks browse live data today. This area shows nothing rather than sample content.")}
         />
       )}
     </View>

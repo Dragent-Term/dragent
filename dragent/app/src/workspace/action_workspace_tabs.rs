@@ -7,9 +7,10 @@
 //! The ACTIVE surface's state always lives in the `WorkspaceView` live
 //! fields, so every pane helper below keeps working untouched — switching
 //! only parks the live fields and restores the target's.
+use crate::workspace::ErrorNotice;
 
 use super::agent_launch_picker::{
-    picker_effort_at, picker_effort_stops, picker_provider_key, AgentLaunchExtras,
+    picker_effort_at, picker_provider_key, AgentLaunchExtras,
     AgentLaunchPicker,
 };
 use super::pane::WorkspacePane;
@@ -27,13 +28,10 @@ use warpui::r#async::Timer;
 use warpui::{TypedActionView, UpdateView, ViewContext};
 
 mod launch;
-pub(crate) use launch::{agent_launch_line, apply_picker_launch_flags, prefix_remote_launch_line};
-
-/// How often a launched agent's tab is checked for its CLI being up.
-const AGENT_READY_POLL: Duration = Duration::from_millis(150);
-/// How long that check waits before running the after-launch steps anyway,
-/// so a CLI that never reports still gets what the fixed delay gave it.
-const AGENT_READY_TIMEOUT: Duration = Duration::from_secs(3);
+pub(crate) use launch::{
+    agent_launch_line, apply_picker_effort, apply_picker_launch_flags, picker_launch_flags, picker_launch_variable,
+    prefix_remote_launch_line,
+};
 
 impl WorkspaceView {
     pub(crate) fn handle_workspace_tab_action(
@@ -134,7 +132,7 @@ impl WorkspaceView {
                 self.open_new_workspace_tab_in(None, None, Some(shell.clone()), ctx)
             }
             WorkspaceAction::NewDragentCliTab => {
-                self.open_new_workspace_tab(Some("Dragent CLI"), Some("dragent --help"), ctx)
+                self.open_new_workspace_tab(Some(&crate::i18n::translate("workspace.action_workspace_tabs.dragent-cli", "Dragent CLI")), Some("dragent --help"), ctx)
             }
             WorkspaceAction::NewWorkItemTab => self.open_new_work_item_tab(ctx),
             WorkspaceAction::OpenTeamPrompt => self.open_team_prompt(ctx),
@@ -515,23 +513,19 @@ impl WorkspaceView {
                 ) else {
                     return;
                 };
-                let stops =
-                    picker_effort_stops(&picker_provider_key(&definition), picker.model.as_deref());
+                let stops = crate::teams::efforts::levels(
+                    &picker_provider_key(&definition),
+                    picker.model.as_deref(),
+                );
                 let Some(track) = ctx.element_position_by_id("agent-picker-effort-track") else {
                     return;
                 };
                 if let Some(level) = picker_effort_at(&stops, *x, track) {
                     if let Some(picker) = self.agent_account_picker.as_mut() {
-                        picker.effort = if level.is_empty() { None } else { Some(level) };
+                        picker.effort = Some(level);
                     }
                     ctx.notify();
                 }
-            }
-            WorkspaceAction::AgentPickerResetEffort => {
-                if let Some(picker) = self.agent_account_picker.as_mut() {
-                    picker.effort = None;
-                }
-                ctx.notify();
             }
             WorkspaceAction::AgentPickerToggleFavorite { favorite } => {
                 crate::teams::models::toggle_favorite(favorite.clone());
@@ -580,9 +574,37 @@ impl WorkspaceView {
                     return;
                 };
                 let extras = AgentLaunchExtras {
-                    chat: *chat,
                     model: picker.model.clone(),
                     effort: picker.effort.clone(),
+                };
+                let definition = super::agent_definition::definition_by_id(
+                    &picker.agent_id,
+                    &self.cached_custom_agents,
+                    false,
+                );
+                let provider = definition.as_ref().map(picker_provider_key).unwrap_or_default();
+                let builtin = definition.as_ref().and_then(|definition| definition.builtin);
+                if let Some(agent) = builtin.filter(|agent| *agent != super::action::PromptAgent::Dragent) {
+                    super::prompt_picks::keep(
+                        agent,
+                        super::prompt_picks::Picked { model: extras.model.clone(), effort: extras.effort.clone() },
+                    );
+                }
+                let chatter = definition
+                .and_then(|definition| definition.builtin)
+                .filter(|agent| *chat && super::can_chat(*agent));
+                if let Some(agent) = chatter {
+                    self.launch_chat(agent, &picker.account, extras, ctx);
+                    return;
+                }
+                // The card showed a level: the agent must work at that one.
+                let extras = AgentLaunchExtras {
+                    effort: crate::teams::efforts::to_start(
+                        &provider,
+                        extras.model.as_deref(),
+                        extras.effort.as_deref(),
+                    ),
+                    ..extras
                 };
                 self.open_agent_in_new_surface(
                     picker.agent_id.clone(),
@@ -613,6 +635,13 @@ impl WorkspaceView {
     ) -> Option<std::path::PathBuf> {
         if self.closing_worktree_tab.is_some() {
             return None;
+        }
+        // Made for exactly this and still empty.
+        if self.waiting_place().is_some() {
+            self.new_tab_picker_open = false;
+            self.project_start_visible = false;
+            self.refresh_prompt_agents(ctx);
+            return self.active_workspace_root();
         }
         let cwd = (!self.project_start_visible)
             .then(|| {
@@ -645,20 +674,20 @@ impl WorkspaceView {
         self.new_tab_picker_open = false;
         self.project_start_visible = false;
         if owner.is_none() {
-            self.assign_surface_to_workspace(cwd.clone(), "Workspace".into());
+            self.assign_surface_to_workspace(cwd.clone(), crate::i18n::translate("workspace.action_workspace_tabs.workspace", "Workspace").into());
         }
         self.refresh_prompt_agents(ctx);
         Some(cwd)
     }
 
     /// Open the launch picker for a rail agent: fresh state (account
-    /// inherited, agent-default model/effort), a search editor wired to
+    /// inherited, the model and effort last picked for it), a search editor wired to
     /// the picker's query, and a remote account refresh when the project
     /// lives on another machine.
     fn open_agent_launch_picker(&mut self, agent_id: String, ctx: &mut ViewContext<Self>) {
         let editor = ctx.add_typed_action_view(|c| {
             InputEditor::new(
-                "Search models...",
+                &crate::i18n::translate("workspace.action_workspace_tabs.search-models", "Search models..."),
                 self.ui_font,
                 crate::theme::scaled(13.0),
                 self.theme.main_text(),
@@ -674,7 +703,7 @@ impl WorkspaceView {
         ctx.subscribe_to_view(&editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
                 if let Some(picker) = view.agent_account_picker.as_mut() {
-                    picker.search = text.clone();
+                    picker.search = text.to_string();
                 }
                 ctx.notify();
             }
@@ -682,21 +711,23 @@ impl WorkspaceView {
         ctx.update_view(&editor, |_, editor_ctx| {
             editor_ctx.focus_self();
         });
-        let model =
+        let builtin =
             super::agent_definition::definition_by_id(&agent_id, &self.cached_custom_agents, false)
-                .and_then(|definition| {
-                    (definition.builtin == Some(super::action::PromptAgent::Dragent)).then(|| {
-                        crate::settings::AppSettings::global()
-                            .selected_model
-                            .clone()
-                    })
-                });
+                .and_then(|definition| definition.builtin);
+        let last = match builtin {
+            Some(super::action::PromptAgent::Dragent) => super::prompt_picks::Picked {
+                model: Some(crate::settings::AppSettings::global().selected_model.clone()),
+                effort: None,
+            },
+            Some(agent) => super::prompt_picks::last(agent),
+            None => Default::default(),
+        };
         self.agent_picker_scroll = warpui::elements::ClippedScrollStateHandle::new();
         self.agent_account_picker = Some(AgentLaunchPicker {
             agent_id: agent_id.clone(),
             account: dragent_host::agent_accounts::Selection::Inherit,
-            model,
-            effort: None,
+            model: last.model,
+            effort: last.effort,
             search: String::new(),
             editor,
         });
@@ -704,70 +735,6 @@ impl WorkspaceView {
             self.refresh_machine_accounts(machine.machine_id.clone(), machine.machine.clone(), ctx);
         }
         ctx.notify();
-    }
-
-    /// After a picker launch's CLI boots: switch its tab to the chat view
-    /// when asked, and type Claude's effort (the one level with no launch
-    /// flag here) the way its own prompt takes it.
-    fn apply_picker_after_launch(
-        &mut self,
-        terminal: warpui::ViewHandle<crate::terminal::TerminalView>,
-        extras: &AgentLaunchExtras,
-        provider_key: &str,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let claude_effort = (provider_key == "claude")
-            .then(|| extras.effort.clone())
-            .flatten();
-        if !extras.chat && claude_effort.is_none() {
-            return;
-        }
-        let chat = extras.chat;
-        self.apply_picker_when_agent_ready(
-            terminal,
-            chat,
-            claude_effort,
-            web_time::Instant::now(),
-            ctx,
-        );
-    }
-
-    /// [`Self::apply_picker_after_launch`]'s steps, run when the agent's CLI
-    /// is actually up instead of on a fixed delay from the click:
-    /// `active_ai_tool` is the terminal's readiness signal (for a TUI agent
-    /// its screen is drawing; a REPL agent counts once it runs). Polled,
-    /// because readiness is state, not an event; after
-    /// [`AGENT_READY_TIMEOUT`] the steps run anyway, as the old timer did.
-    fn apply_picker_when_agent_ready(
-        &mut self,
-        terminal: warpui::ViewHandle<crate::terminal::TerminalView>,
-        chat: bool,
-        claude_effort: Option<String>,
-        started: web_time::Instant,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        ctx.spawn(Timer::after(AGENT_READY_POLL), move |view, _, ctx| {
-            let ready = terminal.read(ctx, |terminal, terminal_ctx| {
-                terminal.active_ai_tool(terminal_ctx).is_some()
-            });
-            if !ready && started.elapsed() < AGENT_READY_TIMEOUT {
-                view.apply_picker_when_agent_ready(terminal, chat, claude_effort, started, ctx);
-                return;
-            }
-            if chat {
-                let window_id = ctx.window_id();
-                ctx.dispatch_typed_action_for_view(
-                    window_id,
-                    terminal.id(),
-                    &crate::terminal::view::actions::TerminalAction::SetChatView { chat: true },
-                );
-            }
-            if let Some(level) = claude_effort {
-                ctx.update_view(&terminal, |view, view_ctx| {
-                    view.switch_cli_effort(level, view_ctx);
-                });
-            }
-        });
     }
 
     /// Agent-rail launch: open an installed agent on a brand-new workspace
@@ -837,6 +804,12 @@ impl WorkspaceView {
             );
             return;
         }
+        // Home belongs to no project whose account it could use.
+        let system = dragent_host::agent_accounts::Selection::System;
+        let account = match account {
+            dragent_host::agent_accounts::Selection::Inherit if self.home_in_front() => &system,
+            picked => picked,
+        };
         // Resolve the account binding. An inherited default that points
         // at a since-deleted profile must not block the launch: fall
         // back to the system login (what picking "System" in the picker
@@ -857,12 +830,12 @@ impl WorkspaceView {
                     match resolve_with(&dragent_host::agent_accounts::Selection::System) {
                         Ok(binding) => Some(binding),
                         Err(_) => {
-                            self.show_error_notice("Provider accounts", error, ctx);
+                            self.show_error_notice(ErrorNotice::ProviderAccounts, error, ctx);
                             return;
                         }
                     }
                 } else {
-                    self.show_error_notice("Provider accounts", error, ctx);
+                    self.show_error_notice(ErrorNotice::ProviderAccounts, error, ctx);
                     return;
                 }
             }
@@ -927,7 +900,7 @@ impl WorkspaceView {
             if let Err(error) =
                 dragent_host::agent_sessions::stage_account(new_tab.pane.pane_uuid(ctx), &binding)
             {
-                self.show_error_notice("Provider accounts", error, ctx);
+                self.show_error_notice(ErrorNotice::ProviderAccounts, error, ctx);
                 return;
             }
             crate::remote_agent_sync::push_state_file(
@@ -939,20 +912,16 @@ impl WorkspaceView {
         new_tab.pane.set_agent_id(ctx, Some(definition.id));
         let terminal = match &new_tab.pane {
             super::pane::WorkspacePane::Terminal(terminal) => Some(terminal.clone()),
-            super::pane::WorkspacePane::Settings(_) | super::pane::WorkspacePane::Browser(_) => {
+            super::pane::WorkspacePane::Settings(_) | super::pane::WorkspacePane::Browser(_) | super::pane::WorkspacePane::Chat(_) => {
                 None
             }
         };
         self.tabs.push(new_tab);
         self.active_tab_id = new_tab_id;
-        let terminal_handle = terminal.clone();
         if let Some(terminal) = terminal {
             ctx.update_view(&terminal, |terminal, terminal_ctx| {
                 terminal.submit_shell_command(&command, terminal_ctx);
             });
-        }
-        if let Some(handle) = terminal_handle {
-            self.apply_picker_after_launch(handle, extras, &provider_key, ctx);
         }
         self.after_agent_surface_created(ctx);
         crate::terminal::launch_timing::mark(timed_pane, "click_handled");

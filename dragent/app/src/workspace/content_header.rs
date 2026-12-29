@@ -306,7 +306,7 @@ pub fn share_menu_overlay(
     if sharing {
         rows = rows
             .with_child(share_menu_row(
-                "View link",
+                &crate::i18n::translate("workspace.panel_tabs.view-link", "View link"),
                 AppIcon::Share,
                 WorkspaceAction::OpenShareSheet,
                 theme,
@@ -315,7 +315,7 @@ pub fn share_menu_overlay(
                 states,
             ))
             .with_child(share_menu_row(
-                "Stop session",
+                &crate::i18n::translate("workspace.panel_tabs.stop-session", "Stop session"),
                 AppIcon::XClose,
                 WorkspaceAction::RequestStopSharing,
                 theme,
@@ -325,7 +325,7 @@ pub fn share_menu_overlay(
             ));
     } else if sharing_allowed {
         rows = rows.with_child(share_menu_row(
-            "Share session",
+            &crate::i18n::translate("workspace.share_sheet.share-session", "Share session"),
             AppIcon::Share,
             WorkspaceAction::ShareSession {
                 tab_id: active_tab_id,
@@ -337,15 +337,15 @@ pub fn share_menu_overlay(
         ));
     } else {
         rows = rows.with_child(share_disabled_row(
-            "Sharing disabled",
-            "Enable in Settings → Skills → Sharing",
+            &crate::i18n::translate("workspace.content_header.sharing-disabled", "Sharing disabled"),
+            &crate::i18n::translate("workspace.content_header.enable-sharing", "Enable in Settings → Skills → Sharing"),
             theme,
             ui_font,
         ));
     }
     let menu = ConstrainedBox::new(
         Container::new(rows.finish())
-            .with_background_color(theme.surface_2())
+            .with_background_color(theme.popover_background())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
             .with_padding_left(4.0)
@@ -539,7 +539,7 @@ pub fn participants_menu_overlay(
         .with_child(
             Container::new(
                 Text::new(
-                    "In this session".to_string(),
+                    crate::i18n::translate("workspace.content_header.in-this-session", "In this session").to_string(),
                     ui_font,
                     crate::theme::type_scale::small(),
                 )
@@ -556,7 +556,7 @@ pub fn participants_menu_overlay(
     }
     let menu = ConstrainedBox::new(
         Container::new(col.finish())
-            .with_background_color(theme.surface_2())
+            .with_background_color(theme.popover_background())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
             .with_padding_left(4.0)
@@ -594,7 +594,7 @@ fn participant_row(
     let access: Box<dyn Element> = if p.is_host {
         Container::new(
             Text::new(
-                "Host".to_string(),
+                crate::i18n::translate("workspace.content_header.host", "Host").to_string(),
                 ui_font,
                 crate::theme::type_scale::body(),
             )
@@ -643,9 +643,9 @@ fn access_chip(
         .or_default()
         .clone();
     let (label, icon) = if p.control {
-        ("Can edit", AppIcon::Edit)
+        (crate::i18n::translate("workspace.share_sheet.can-edit", "Can edit"), AppIcon::Edit)
     } else {
-        ("Can view", AppIcon::Eye)
+        (crate::i18n::translate("workspace.share_sheet.can-view", "Can view"), AppIcon::Eye)
     };
     let color = theme.sub_text();
     let hover_bg = theme.surface_3();
@@ -701,7 +701,7 @@ pub fn participant_access_overlay(
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_child(access_row(
             AppIcon::Eye,
-            "Can view",
+            &crate::i18n::translate("workspace.share_sheet.can-view", "Can view"),
             !participant.control,
             theme.main_text(),
             WorkspaceAction::SetParticipantAccess {
@@ -715,7 +715,7 @@ pub fn participant_access_overlay(
         ))
         .with_child(access_row(
             AppIcon::Edit,
-            "Can edit",
+            &crate::i18n::translate("workspace.share_sheet.can-edit", "Can edit"),
             participant.control,
             theme.main_text(),
             WorkspaceAction::SetParticipantAccess {
@@ -738,7 +738,7 @@ pub fn participant_access_overlay(
         )
         .with_child(access_row(
             AppIcon::XClose,
-            "Remove from session",
+            &crate::i18n::translate("workspace.share_sheet.remove-from-session", "Remove from session"),
             false,
             theme.ui_red(),
             WorkspaceAction::RemoveParticipant {
@@ -751,7 +751,7 @@ pub fn participant_access_overlay(
         ));
     let menu = ConstrainedBox::new(
         Container::new(col.finish())
-            .with_background_color(theme.surface_2())
+            .with_background_color(theme.popover_background())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
             .with_padding_left(4.0)
@@ -893,7 +893,7 @@ fn sharing_chip(
                     .with_child(dot)
                     .with_child(Box::new(
                         Text::new(
-                            "Live".to_string(),
+                            crate::i18n::translate("workspace.content_header.live", "Live").to_string(),
                             ui_font,
                             crate::theme::type_scale::small(),
                         )
@@ -902,7 +902,7 @@ fn sharing_chip(
                     .with_child(render_icon(AppIcon::XClose, green, 11.0))
                     .with_child(Box::new(
                         Text::new(
-                            "Stop sharing".to_string(),
+                            crate::i18n::translate("workspace.content_header.stop-sharing", "Stop sharing").to_string(),
                             ui_font,
                             crate::theme::type_scale::small(),
                         )

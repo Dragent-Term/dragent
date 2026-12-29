@@ -18,10 +18,16 @@ use warpui_core::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, Radius};
 use warpui_core::text_layout::ClipConfig;
 
-use super::widgets::{page_header, segmented_control, setting_group, toggle_row, SegmentOption};
+use super::app_settings::RailUsageWindow;
+use super::widgets::{
+    first_setting_group, group_label_note, page_header, segmented_control, setting_row, setting_row_with_icon, toggle_row,
+    toggle_row_with_icon, SegmentOption,
+};
 use super::{SettingsAction, SettingsEvent, SettingsView};
+use crate::workspace::spread_row::SpreadRow;
+use crate::workspace::usage_words::window_name;
 use crate::theme::{text_size, Theme};
-use crate::workspace::PromptAgent;
+use crate::workspace::{usage_ring, PromptAgent};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum UsageAction {
@@ -35,6 +41,13 @@ pub enum UsageAction {
     /// Count work done in temporary folders (tests, scratch, background jobs).
     IncludeTemporary(bool),
     Refresh,
+    /// Show or hide an account's ring in the sidebar rail.
+    RailRing {
+        key: String,
+        shown: bool,
+    },
+    /// Which limits the rail's rings show.
+    RailWindow(RailUsageWindow),
     /// Make an account the one new sessions of its agent use.
     UseAccount {
         provider: String,
@@ -92,6 +105,18 @@ impl SettingsView {
             UsageAction::ShowCost(cost) => self.usage.show_cost = *cost,
             UsageAction::IncludeTemporary(include) => self.usage.include_temporary = *include,
             UsageAction::Refresh => self.refresh_usage(ctx),
+            UsageAction::RailRing { key, shown } => {
+                let keys = self.rail_ring_keys();
+                self.app_settings.rail_usage_accounts =
+                    Some(usage_ring::toggled(keys, key, *shown));
+                self.app_settings.save();
+                ctx.emit(SettingsEvent::AppSettingsChanged);
+            }
+            UsageAction::RailWindow(window) => {
+                self.app_settings.rail_usage_window = *window;
+                self.app_settings.save();
+                ctx.emit(SettingsEvent::AppSettingsChanged);
+            }
             UsageAction::UseAccount { provider, account } => {
                 if let Err(error) = dragent_host::agent_usage::set_default(provider, account) {
                     log::warn!("[settings] switching {provider} account: {error}");
@@ -100,6 +125,14 @@ impl SettingsView {
             }
         }
         ctx.notify();
+    }
+
+    fn rail_ring_keys(&self) -> Vec<String> {
+        usage_ring::rail_keys(
+            self.app_settings.rail_usage_accounts.as_deref(),
+            &self.usage.accounts,
+            super::agent_accounts::now_secs(),
+        )
     }
 
     /// Read the plan limits, and — when usage tracking is on — every
@@ -150,9 +183,9 @@ fn agent_for(key: &str) -> Option<PromptAgent> {
 
 fn agent_name(key: &str) -> String {
     match key {
-        "mimo" => "MiMo Code".into(),
-        "copilot" => "GitHub Copilot".into(),
-        "qwen" => "Qwen Code".into(),
+        "mimo" => crate::i18n::translate("settings.usage-page.mimo-code", "MiMo Code").into(),
+        "copilot" => crate::i18n::translate("settings.usage-page.github-copilot", "GitHub Copilot").into(),
+        "qwen" => crate::i18n::translate("settings.usage-page.qwen-code", "Qwen Code").into(),
         _ => agent_for(key).map_or_else(|| key.to_string(), |agent| agent.label().to_string()),
     }
 }
@@ -267,7 +300,7 @@ fn cost_text(totals: &Totals) -> String {
     if totals.cost > 0.0 {
         dollars(totals.cost)
     } else if totals.unpriced_tokens > 0 {
-        "No price".into()
+        crate::i18n::translate("settings.usage-page.no-price", "No price").into()
     } else {
         "$0.00".into()
     }
@@ -355,10 +388,10 @@ fn chart(
             theme.disabled_text(),
         ))
         .with_child(label(
-            if count == 1 {
+            &if count == 1 {
                 String::new()
             } else {
-                "Today".to_string()
+                crate::i18n::translate("settings.usage-page.today", "Today").to_string()
             },
             font,
             10.5,
@@ -405,16 +438,16 @@ fn chart(
                     .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
                     .with_child(label(
                         if cost {
-                            "Estimated cost per day"
+                            crate::i18n::translate("settings.usage-page.estimated-cost-per-day", "Estimated cost per day")
                         } else {
-                            "Tokens per day"
+                            crate::i18n::translate("settings.usage-page.tokens-per-day", "Tokens per day")
                         },
                         font,
                         12.0,
                         theme.main_text(),
                     ))
                     .with_child(label(
-                        format!("Busiest day: {peak_text}"),
+                        crate::i18n::translate_fmt("settings.usage-page.busiest-day-peak-text", "Busiest day: {peak_text}", &[("peak_text", peak_text.to_string().as_str())]),
                         font,
                         11.0,
                         theme.disabled_text(),
@@ -527,7 +560,7 @@ fn limit_card(view: &SettingsView, theme: &Theme, account: &AccountUsage) -> Box
         title = title.with_child(super::widgets::status_badge(
             theme,
             font,
-            "Used for new sessions",
+            &crate::i18n::translate("settings.usage-page.used-for-new-sessions", "Used for new sessions"),
             true,
         ));
     } else {
@@ -544,7 +577,7 @@ fn limit_card(view: &SettingsView, theme: &Theme, account: &AccountUsage) -> Box
                 )),
                 move |state| {
                     Container::new(label(
-                        "Use for new sessions",
+                        crate::i18n::translate("settings.usage-page.use-for-new-sessions", "Use for new sessions"),
                         font,
                         11.5,
                         if state.is_hovered() {
@@ -575,8 +608,7 @@ fn limit_card(view: &SettingsView, theme: &Theme, account: &AccountUsage) -> Box
     let windows: Vec<_> = account
         .usage
         .iter()
-        .flat_map(|usage| usage.windows.iter())
-        .filter(|window| window.resets_at.is_none_or(|at| at > now))
+        .flat_map(|usage| usage.windows_at(now))
         .collect();
     if windows.is_empty() {
         let note = account.usage.as_ref().and_then(|usage| usage.note.clone());
@@ -598,52 +630,24 @@ fn limit_card(view: &SettingsView, theme: &Theme, account: &AccountUsage) -> Box
         };
         let resets = window
             .resets_at
-            .map(|at| format!("resets {}", resets_in(at, now)))
+            .map(|at| crate::i18n::translate_fmt("settings.usage.resets-when", "resets {when}", &[("when", resets_in(at, now).as_str())]))
             .unwrap_or_default();
+        let used = crate::i18n::translate_fmt("settings.usage.percent-used", "{percent}% used", &[("percent", &format!("{:.0}", window.used_percent))]);
+        // The words go over the bar: beside it they'd need a fixed width
+        // each, which longer languages overrun.
         card = card.with_child(
-            Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(10.0)
-                .with_child(
-                    ConstrainedBox::new(clipped(
-                        window.label.clone(),
-                        font,
-                        11.5,
-                        theme.sub_text(),
-                    ))
-                    .with_width(140.0)
-                    .finish(),
-                )
-                .with_child(
-                    Expanded::new(
-                        1.0,
-                        bar(theme, (window.used_percent / 100.0) as f32, color, 6.0),
-                    )
-                    .finish(),
-                )
-                .with_child(
-                    ConstrainedBox::new(
-                        Align::new(label(
-                            format!("{:.0}% used", window.used_percent),
-                            font,
-                            11.5,
-                            theme.main_text(),
-                        ))
-                        .right()
-                        .finish(),
-                    )
-                    .with_width(70.0)
-                    .finish(),
-                )
-                .with_child(
-                    ConstrainedBox::new(
-                        Align::new(label(resets, font, 11.0, theme.disabled_text()))
-                            .right()
-                            .finish(),
-                    )
-                    .with_width(110.0)
-                    .finish(),
-                )
+            Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_spacing(4.0)
+                .with_child(Box::new(SpreadRow::apart(
+                    Box::new(SpreadRow::together(
+                        label(window_name(&window.label), font, 11.5, theme.sub_text()),
+                        label(used, font, 11.5, theme.main_text()),
+                        10.0,
+                    )),
+                    label(resets, font, 11.0, theme.disabled_text()),
+                )))
+                .with_child(bar(theme, (window.used_percent / 100.0) as f32, color, 6.0))
                 .finish(),
         );
     }
@@ -693,11 +697,20 @@ fn group_projects(projects: &[(String, Totals)]) -> Vec<(String, String, Totals)
     }
     if let Some(totals) = temporary {
         rows.push((
-            "Temporary folders".into(),
-            format!(
-                "{temporary_count} scratch, test and background-job folder{}",
-                if temporary_count == 1 { "" } else { "s" }
-            ),
+            crate::i18n::translate("settings.usage-page.temporary-folders", "Temporary folders").into(),
+            if temporary_count == 1 {
+                crate::i18n::translate_fmt(
+                    "settings.usage-page.temporary-folder-one",
+                    "{count} scratch, test and background-job folder",
+                    &[("count", temporary_count.to_string().as_str())],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "settings.usage-page.temporary-folder-other",
+                    "{count} scratch, test and background-job folders",
+                    &[("count", temporary_count.to_string().as_str())],
+                )
+            },
             totals,
         ));
         rows.sort_by(|a, b| b.2.tokens().cmp(&a.2.tokens()));
@@ -705,7 +718,6 @@ fn group_projects(projects: &[(String, Totals)]) -> Vec<(String, String, Totals)
     rows
 }
 
-/// "in 2h 10m", "in 3d 4h", "in 45m", "now".
 /// A scan time for the status line: "Dec 13, 06:43".
 fn scan_clock(unix_seconds: i64) -> String {
     chrono::DateTime::from_timestamp(unix_seconds, 0)
@@ -713,26 +725,102 @@ fn scan_clock(unix_seconds: i64) -> String {
         .unwrap_or_default()
 }
 
-pub fn resets_in(resets_at: i64, now: i64) -> String {
-    let seconds = resets_at - now;
-    if seconds <= 60 {
-        return "now".into();
-    }
-    let (days, hours, minutes) = (
-        seconds / 86_400,
-        seconds % 86_400 / 3_600,
-        seconds % 3_600 / 60,
-    );
-    if days > 0 {
-        format!("in {days}d {hours}h")
-    } else if hours > 0 {
-        format!("in {hours}h {minutes}m")
-    } else {
-        format!("in {minutes}m")
-    }
-}
+pub(crate) use crate::workspace::usage_words::resets_in;
 
 // ── Page ─────────────────────────────────────────────────────────────────────
+
+/// Which accounts have a ring in the sidebar rail, and what the rings show.
+fn rail_rings_group(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
+    let (font, id) = (view.ui_font, view.view_id);
+    let shown = view.rail_ring_keys();
+    let full = shown.len() >= usage_ring::MAX_RAIL_RINGS;
+    let accounts = &view.usage.accounts;
+    let mut rows: Vec<_> = accounts
+        .iter()
+        .map(|account| {
+            let key = usage_ring::account_key(&account.provider, &account.account);
+            let on = shown.contains(&key);
+            let several = accounts
+                .iter()
+                .filter(|other| other.provider == account.provider)
+                .count()
+                > 1;
+            let name = if several {
+                format!("{} · {}", agent_name(&account.provider), account.label)
+            } else {
+                agent_name(&account.provider)
+            };
+            let icon = Some(agent_icon(&account.provider, theme, 16.0));
+            if full && !on {
+                let hint = label(crate::i18n::translate("settings.usage.turn-one-off-first", "Turn one off first"), font, 11.5, theme.disabled_text());
+                return setting_row_with_icon(theme, font, icon, &name, None, hint);
+            }
+            toggle_row_with_icon(
+                theme,
+                font,
+                id,
+                view.hover(&format!("usage-ring-{key}")),
+                icon,
+                &name,
+                None,
+                on,
+                SettingsAction::Usage(UsageAction::RailRing { key, shown: !on }),
+            )
+        })
+        .collect();
+    let window = view.app_settings.rail_usage_window;
+    let options = [
+        ("Both", RailUsageWindow::Both),
+        ("5-hour", RailUsageWindow::FiveHour),
+        ("Weekly", RailUsageWindow::Weekly),
+    ];
+    let control = segmented_control(
+        theme,
+        font,
+        id,
+        options
+            .iter()
+            .map(|(name, option)| SegmentOption {
+                label: match *name {
+                    "Both" => crate::i18n::translate("settings.usage-page.both", "Both"),
+                    "Weekly" => crate::i18n::translate("settings.usage-page.weekly", "Weekly"),
+                    _ => name.to_string(),
+                },
+                selected: window == *option,
+                hover: view.hover(&format!("usage-ring-window-{name}")),
+                action: SettingsAction::Usage(UsageAction::RailWindow(*option)),
+            })
+            .collect(),
+    );
+    rows.push(setting_row(
+        theme,
+        font,
+        &crate::i18n::translate("settings.usage.limits-shown", "Limits shown"),
+        Some(&crate::i18n::translate("settings.usage.both-draws-two-rings-weekly-outside-5-hour-insid", "Both draws two rings: weekly outside, 5-hour inside. Agents without these limits show their tightest one.")),
+        control,
+    ));
+    let title = crate::i18n::translate_fmt(
+        "settings.usage-page.rings-title",
+        "Usage rings in the sidebar (up to {count})",
+        &[("count", usage_ring::MAX_RAIL_RINGS.to_string().as_str())],
+    );
+    section(theme, font, &title, rows)
+}
+
+/// A labelled card, in a page whose parts already sit [`PAGE_GAP`] apart.
+fn section(
+    theme: &Theme,
+    font: FamilyId,
+    title: &str,
+    rows: Vec<Box<dyn Element>>,
+) -> Box<dyn Element> {
+    Container::new(first_setting_group(theme, font, title, rows))
+        .with_padding_top(super::widgets::SECTION_GAP - PAGE_GAP)
+        .finish()
+}
+
+/// Between the parts of the page.
+const PAGE_GAP: f32 = 14.0;
 
 pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     let state = &view.usage;
@@ -741,39 +829,44 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     let mut page = Flex::column()
         .with_main_axis_size(MainAxisSize::Min)
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_spacing(14.0)
-        .with_child(page_header(
+        .with_spacing(PAGE_GAP)
+        .with_child(super::widgets::page_header_over(
             theme,
             font,
-            "Usage",
-            "Tokens your coding agents used on this computer, what the same work would cost at API prices, and how close each account is to its plan limits. Read from each agent's own records; nothing leaves this computer.",
+            &crate::i18n::translate("settings.usage-page.title", "Usage"),
+            &crate::i18n::translate("settings.usage-page.subtitle", "Tokens your coding agents used on this computer, what the same work would cost at API prices, and how close each account is to its plan limits. Read from each agent's own records; nothing leaves this computer."),
+            PAGE_GAP,
         ));
 
     // The records scan is opt-in (like other apps' usage screens): until
     // this is on, the page shows only the plan limits below and none of
     // the agents' local files are read.
     let tracking = view.app_settings.usage_tracking_enabled;
-    page = page.with_child(setting_group(
+    page = page.with_child(first_setting_group(
         theme,
         font,
-        "Usage tracking",
+        &crate::i18n::translate("settings.usage.usage-tracking", "Usage tracking"),
         vec![toggle_row(
             theme,
             font,
             id,
             view.hover("usage-tracking-toggle"),
-            "Read local agent records",
-            Some("Reads your coding agents' local records on this computer to show token, model, and session stats. Nothing is scanned until this is on."),
+            &crate::i18n::translate("settings.usage.read-local-agent-records", "Read local agent records"),
+            Some(&crate::i18n::translate("settings.usage.reads-your-coding-agents-local-records-on-this-c", "Reads your coding agents' local records on this computer to show token, model, and session stats. Nothing is scanned until this is on.")),
             tracking,
             SettingsAction::Usage(UsageAction::SetTrackingEnabled(!tracking)),
         )],
     ));
 
+    if !state.accounts.is_empty() {
+        page = page.with_child(rail_rings_group(view, theme));
+    }
+
     let ranges = [
-        (1, "Today"),
-        (7, "7 days"),
-        (30, "30 days"),
-        (90, "90 days"),
+        (1, &crate::i18n::translate("settings.usage-page.today", "Today")),
+        (7, &crate::i18n::translate("settings.usage.7-days", "7 days")),
+        (30, &crate::i18n::translate("settings.usage.30-days", "30 days")),
+        (90, &crate::i18n::translate("settings.usage.90-days", "90 days")),
     ];
     let range_control = segmented_control(
         theme,
@@ -793,7 +886,7 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         theme,
         font,
         id,
-        [("Tokens", false), ("Cost", true)]
+        [(crate::i18n::translate("settings.usage-page.tokens", "Tokens"), false), (crate::i18n::translate("settings.usage-page.cost", "Cost"), true)]
             .iter()
             .map(|(name, cost)| SegmentOption {
                 label: name.to_string(),
@@ -807,7 +900,7 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         theme,
         font,
         id,
-        [("Include temporary folders", true), ("Hide them", false)]
+        [(crate::i18n::translate("settings.usage-page.include-temporary", "Include temporary folders"), true), (crate::i18n::translate("settings.usage-page.hide-temporary", "Hide them"), false)]
             .iter()
             .map(|(name, include)| SegmentOption {
                 label: name.to_string(),
@@ -822,17 +915,17 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         font,
         id,
         view.hover("usage-refresh"),
-        if state.loading {
-            "Reading…"
+        &if state.loading {
+            crate::i18n::translate("settings.usage-page.reading", "Reading…")
         } else {
-            "Refresh"
+            crate::i18n::translate("settings.usage-page.refresh", "Refresh")
         },
         SettingsAction::Usage(UsageAction::Refresh),
     );
     if tracking {
         if let Some(at) = state.last_scan_at {
             page = page.with_child(label(
-                &format!("Updated {}", scan_clock(at)),
+                &crate::i18n::translate_fmt("settings.usage-page.updated-at", "Updated {when}", &[("when", scan_clock(at).as_str())]),
                 font,
                 11.5,
                 theme.sub_text(),
@@ -841,9 +934,17 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         if let Some(error) = state.scan_errors.first() {
             let extra = state.scan_errors.len() - 1;
             let text = if extra > 0 {
-                format!("Last scan error: {error} (+{extra} more)")
+                crate::i18n::translate_fmt(
+                    "settings.usage-page.last-scan-error-more",
+                    "Last scan error: {error} (+{extra} more)",
+                    &[("error", error.as_str()), ("extra", extra.to_string().as_str())],
+                )
             } else {
-                format!("Last scan error: {error}")
+                crate::i18n::translate_fmt(
+                    "settings.usage-page.last-scan-error",
+                    "Last scan error: {error}",
+                    &[("error", error.as_str())],
+                )
             };
             page = page.with_child(label(&text, font, 11.5, theme.ui_red()));
         }
@@ -863,7 +964,7 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     if tracking && !state.loaded {
         return page
             .with_child(label(
-                "Reading your agents' records… The first time can take a little while; after that it's quick.",
+                crate::i18n::translate("settings.usage-page.reading-records", "Reading your agents' records… The first time can take a little while; after that it's quick."),
                 font,
                 12.0,
                 theme.sub_text(),
@@ -891,9 +992,9 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             0.0
         };
         let unpriced = if total.unpriced_tokens > 0 {
-            format!("+{} tokens unpriced", short_count(total.unpriced_tokens))
+            crate::i18n::translate_fmt("settings.usage-page.tokens-unpriced", "+{count} tokens unpriced", &[("count", short_count(total.unpriced_tokens).as_str())])
         } else {
-            "At API list prices. Subscriptions aren't billed per token.".to_string()
+            crate::i18n::translate("settings.usage-page.at-api-list-prices-subscriptions-aren-t-billed-p", "At API list prices. Subscriptions aren't billed per token.").to_string()
         };
         page = page.with_child(
             Flex::row()
@@ -904,7 +1005,7 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                         tile(
                             theme,
                             font,
-                            "Tokens",
+                            &crate::i18n::translate("settings.usage-page.tile-tokens", "Tokens"),
                             short_count(total.tokens()),
                             format!(
                                 "{} input · {} output",
@@ -921,7 +1022,7 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                         tile(
                             theme,
                             font,
-                            "Estimated API cost",
+                            &crate::i18n::translate("settings.usage-page.tile-cost", "Estimated API cost"),
                             dollars(total.cost),
                             unpriced,
                         ),
@@ -934,12 +1035,12 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                         tile(
                             theme,
                             font,
-                            "Read from cache",
+                            &crate::i18n::translate("settings.usage-page.tile-cache", "Read from cache"),
                             format!("{cache_share:.0}%"),
                             if total.cache_savings > 0.0 {
-                                format!("Caching saved about {}", dollars(total.cache_savings))
+                                crate::i18n::translate_fmt("settings.usage-page.caching-saved", "Caching saved about {amount}", &[("amount", dollars(total.cache_savings).as_str())])
                             } else {
-                                "of all tokens".into()
+                                crate::i18n::translate("settings.usage-page.of-all-tokens", "of all tokens").into()
                             },
                         ),
                     )
@@ -951,7 +1052,7 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                         tile(
                             theme,
                             font,
-                            "Replies",
+                            &crate::i18n::translate("settings.usage-page.tile-replies", "Replies"),
                             short_count(total.replies),
                             format!(
                                 "from {} agent{}",
@@ -969,8 +1070,8 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             page = page.with_child(super::widgets::empty_state(
             theme,
             font,
-            "No agent activity in this period",
-            "Claude Code, Codex, OpenCode, MiMo Code, GitHub Copilot, Gemini CLI and Qwen Code are counted once they reply.",
+            &crate::i18n::translate("settings.usage-page.empty-title", "No agent activity in this period"),
+            &crate::i18n::translate("settings.usage-page.empty-body", "Claude Code, Codex, OpenCode, MiMo Code, GitHub Copilot, Gemini CLI and Qwen Code are counted once they reply."),
         ));
         } else {
             let agents: Vec<String> = summary
@@ -1007,7 +1108,7 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                     )
                 })
                 .collect();
-            page = page.with_child(setting_group(theme, font, "By agent", rows));
+            page = page.with_child(section(theme, font, &crate::i18n::translate("settings.usage-page.by-agent", "By agent"), rows));
 
             let top_model = largest(
                 &mut summary
@@ -1033,7 +1134,7 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                     )
                 })
                 .collect();
-            page = page.with_child(setting_group(theme, font, "By model", rows));
+            page = page.with_child(section(theme, font, &crate::i18n::translate("settings.usage-page.by-model", "By model"), rows));
 
             let projects = group_projects(&summary.projects);
             if !projects.is_empty() {
@@ -1059,7 +1160,7 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                         )
                     })
                     .collect();
-                page = page.with_child(setting_group(theme, font, "By project", rows));
+                page = page.with_child(section(theme, font, &crate::i18n::translate("settings.usage-page.by-project", "By project"), rows));
             }
         }
     }
@@ -1071,13 +1172,16 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         .collect();
     if !limits.is_empty() {
         page = page
-            .with_child(label("Plan limits", font, 13.0, theme.main_text()))
-            .with_child(label(
-                "How much of each Claude Code and Codex subscription is used, and which account new sessions start with.",
-                font,
-                11.5,
-                theme.sub_text(),
-            ));
+            .with_child(
+                Container::new(group_label_note(
+                    theme,
+                    font,
+                    &crate::i18n::translate("settings.usage-page.plan-limits", "Plan limits"),
+                    &crate::i18n::translate("settings.usage.how-much-of-each-agent-subscription-is-used-and", "How much of each agent subscription is used, and which account new sessions start with."),
+                ))
+                .with_padding_top(super::widgets::SECTION_GAP - PAGE_GAP)
+                .finish(),
+            );
         for card in limits {
             page = page.with_child(card);
         }
@@ -1167,7 +1271,7 @@ pub(crate) fn preview_state() -> UsageState {
         accounts: vec![
             account(
                 "claude",
-                "System login",
+                &crate::i18n::translate("settings.agent-accounts.system-login", "System login"),
                 true,
                 "max",
                 vec![window("5-hour", 42.0, 3), window("Weekly", 83.0, 76)],

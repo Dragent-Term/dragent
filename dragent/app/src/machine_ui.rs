@@ -7,6 +7,9 @@
 //! padded [`ROW_PAD_X`] × [`ROW_PAD_Y`], radii from [`RADIUS_CONTROL`] up to
 //! [`RADIUS_DIALOG`]. Every helper dispatches a caller-supplied typed action,
 //! so the settings view and the workspace view share them.
+mod cards;
+pub use cards::{card, list_card, list_row};
+
 use crate::icons::{render_icon, AppIcon};
 use crate::settings::machines_store::MachineStatus;
 use crate::theme::Theme;
@@ -25,16 +28,31 @@ use warpui_core::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, DropShadow, Radius};
 use warpui_core::text_layout::ClipConfig;
 
+/// Stable catalog IDs for the machines surfaces.
+pub mod ids {
+    pub const HOST_KEY_DETAIL: &str = "machines.host-key.detail";
+    pub const HOST_KEY_COMMAND_HINT: &str = "machines.host-key.command-hint";
+    pub const HOST_KEY_TITLE: &str = "machines.host-key.title";
+    pub const STATUS_CONNECTED: &str = "machines.status.connected";
+    pub const STATUS_RECONNECTING: &str = "machines.status.reconnecting";
+    pub const STATUS_RECONNECTING_TOOLTIP: &str = "machines.status.reconnecting-tooltip";
+    pub const STATUS_CONNECTING: &str = "machines.status.connecting";
+    pub const STATUS_UNREACHABLE: &str = "machines.status.unreachable";
+    pub const STATUS_NOT_CONNECTED: &str = "machines.status.not-connected";
+    pub const STATUS_CONNECTING_TOOLTIP: &str = "machines.status.connecting-tooltip";
+    pub const STATUS_TOOLTIP: &str = "machines.status.tooltip";
+}
+
 /// Height shared by buttons, selects, segmented controls and text inputs.
 pub const CONTROL_HEIGHT: f32 = 34.0;
 /// Compact controls inside list rows.
 pub const CONTROL_HEIGHT_SM: f32 = 28.0;
 pub const RADIUS_CONTROL: f32 = 8.0;
-pub const RADIUS_CARD: f32 = 12.0;
+pub const RADIUS_CARD: f32 = crate::theme::CARD_RADIUS;
 pub const RADIUS_DIALOG: f32 = 16.0;
 /// Inner padding of list rows and card sections.
-pub const ROW_PAD_X: f32 = 16.0;
-pub const ROW_PAD_Y: f32 = 12.0;
+pub const ROW_PAD_X: f32 = crate::settings::widgets::ROW_INSET_X;
+pub const ROW_PAD_Y: f32 = crate::settings::widgets::ROW_INSET_Y;
 /// Horizontal padding of dialog header, body and footer.
 pub const DIALOG_PAD: f32 = 24.0;
 /// The smallest gap a dialog keeps from the window's top and bottom edges.
@@ -141,9 +159,9 @@ pub fn button<A: warpui::Action + Clone>(
 ) -> Box<dyn Element> {
     let theme = *theme;
     let label = label.to_string();
-    let (height, pad_x, font, icon_size, radius) = match size {
-        Size::Xs => (CONTROL_HEIGHT_SM, 10.0, 12.0, 13.0, 7.0),
-        Size::Md => (CONTROL_HEIGHT, 14.0, 13.0, 14.0, RADIUS_CONTROL),
+    let (height, pad_x, font, icon_size) = match size {
+        Size::Xs => (CONTROL_HEIGHT_SM, 11.0, 12.0, 13.0),
+        Size::Md => (CONTROL_HEIGHT, 15.0, 13.0, 14.0),
     };
     let icon_only = label.is_empty();
     let mut hoverable = Hoverable::new(hover, move |state| {
@@ -237,7 +255,7 @@ pub fn button<A: warpui::Action + Clone>(
         };
         let mut container = Container::new(content)
             .with_background_color(bg)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(radius)));
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL));
         if let Some(border) = border {
             container = container.with_border(Border::all(1.0).with_border_color(border));
         }
@@ -408,74 +426,6 @@ pub fn pill(theme: &Theme, ui: FamilyId, label: &str, tone: Tone) -> Box<dyn Ele
     .finish())
 }
 
-/// A bordered card, matching Dragent's border-only settings cards.
-pub fn card(theme: &Theme, child: Box<dyn Element>) -> Box<dyn Element> {
-    Container::new(child)
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(RADIUS_CARD)))
-        .with_padding_left(20.0)
-        .with_padding_right(20.0)
-        .with_padding_top(18.0)
-        .with_padding_bottom(18.0)
-        .finish()
-}
-
-/// A bordered card of rows separated by hairlines; rows bring their own
-/// padding (see [`list_row`]).
-pub fn list_card(theme: &Theme, rows: Vec<Box<dyn Element>>) -> Box<dyn Element> {
-    let mut column = Flex::column()
-        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_main_axis_size(MainAxisSize::Min);
-    for (index, row) in rows.into_iter().enumerate() {
-        column = column.with_child(if index == 0 {
-            row
-        } else {
-            Container::new(row)
-                .with_border(Border::top(1.0).with_border_color(theme.outline()))
-                .finish()
-        });
-    }
-    Container::new(column.finish())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(RADIUS_CARD)))
-        .finish()
-}
-
-/// One list row: leading visual, title over an optional detail line, and
-/// trailing controls, padded on the shared row scale.
-pub fn list_row(
-    ui: FamilyId,
-    theme: &Theme,
-    leading: Option<Box<dyn Element>>,
-    title: Box<dyn Element>,
-    detail: Option<String>,
-    trailing: Vec<Box<dyn Element>>,
-) -> Box<dyn Element> {
-    let mut labels = Flex::column()
-        .with_cross_axis_alignment(CrossAxisAlignment::Start)
-        .with_spacing(3.0)
-        .with_child(title);
-    if let Some(detail) = detail {
-        labels = labels.with_child(line(ui, detail, 12.0, theme.sub_text()));
-    }
-    let mut row = Flex::row()
-        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_spacing(12.0);
-    if let Some(leading) = leading {
-        row = row.with_child(leading);
-    }
-    row = row.with_child(Expanded::new(1.0, labels.finish()).finish());
-    for control in trailing {
-        row = row.with_child(control);
-    }
-    Container::new(row.finish())
-        .with_padding_left(ROW_PAD_X)
-        .with_padding_right(ROW_PAD_X - 4.0)
-        .with_padding_top(ROW_PAD_Y)
-        .with_padding_bottom(ROW_PAD_Y)
-        .finish()
-}
-
 /// A softly filled inset (resolved SSH details, logs).
 pub fn sunken(theme: &Theme, child: Box<dyn Element>) -> Box<dyn Element> {
     Container::new(child)
@@ -499,7 +449,6 @@ pub fn divider(theme: &Theme) -> Box<dyn Element> {
     .finish()
 }
 
-/// Uppercase eyebrow label, as Dragent's settings group labels.
 /// One tab of a [`tab_strip`]: icon, label, an optional count, and an accent
 /// underline while it's the open one.
 #[allow(clippy::too_many_arguments)]
@@ -612,8 +561,9 @@ pub fn tab_strip(theme: &Theme, tabs: Vec<Box<dyn Element>>) -> Box<dyn Element>
         .finish()
 }
 
+/// The label over a card, as Dragent's settings group labels.
 pub fn eyebrow(ui: FamilyId, theme: &Theme, label: &str) -> Box<dyn Element> {
-    medium(ui, label.to_uppercase(), 10.5, theme.disabled_text())
+    crate::settings::widgets::section_title(theme, ui, label)
 }
 
 /// A section title with an optional description and a trailing control
@@ -628,13 +578,13 @@ pub fn section_header(
     let mut labels = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_spacing(4.0)
-        .with_child(semibold(ui, title, 14.0, theme.main_text()));
+        .with_child(medium(ui, title, 14.0, theme.main_text()));
     if let Some(description) = description {
-        labels = labels.with_child(text(ui, description, 12.5, theme.sub_text()));
+        labels = labels.with_child(crate::settings::widgets::row_note(theme, ui, description));
     }
     let mut row = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_spacing(16.0)
+        .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
         .with_child(Expanded::new(1.0, labels.finish()).finish());
     if let Some(trailing) = trailing {
         row = row.with_child(trailing);
@@ -655,20 +605,20 @@ pub fn settings_row(
     let mut title = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(10.0)
-        .with_child(medium(ui, label, 13.5, theme.main_text()));
+        .with_child(medium(ui, label, 14.0, theme.main_text()));
     for badge in badges {
         title = title.with_child(badge);
     }
     let mut left = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
-        .with_spacing(5.0)
+        .with_spacing(4.0)
         .with_child(title.finish());
     if let Some(description) = description {
         left = left.with_child(description);
     }
     let mut row = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_spacing(16.0)
+        .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
         .with_child(Expanded::new(1.0, left.finish()).finish());
     if let Some(control) = control {
         row = row.with_child(control);
@@ -718,37 +668,7 @@ pub fn switch<A: warpui::Action + Clone>(
     action: A,
 ) -> Box<dyn Element> {
     let theme = *theme;
-    Hoverable::new(hover, move |_| {
-        let knob = dot(
-            if on {
-                theme.accent_text()
-            } else {
-                theme.main_text()
-            },
-            14.0,
-            None,
-        );
-        let track = if on {
-            Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-                .with_child(knob)
-        } else {
-            Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_child(knob)
-        };
-        ConstrainedBox::new(
-            Container::new(track.finish())
-                .with_background_color(if on { theme.accent } else { theme.surface_3() })
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
-                .with_uniform_padding(3.0)
-                .finish(),
-        )
-        .with_width(36.0)
-        .with_height(20.0)
-        .finish()
-    })
+    Hoverable::new(hover, move |_| crate::settings::widgets::switch_look(&theme, on))
     .with_cursor(Cursor::PointingHand)
     .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, action.clone()))
     .finish()
@@ -907,9 +827,9 @@ pub fn host_key_notice(
     key: &dragent_host::remote::UnknownHostKey,
     action: Box<dyn Element>,
 ) -> Box<dyn Element> {
-    let mut detail = String::from(
-        "This is the first connection to it. Trust it only if this fingerprint matches the one \
-         the machine itself reports:\n",
+    let mut detail = crate::i18n::translate(
+        ids::HOST_KEY_DETAIL,
+        "This is the first connection to it. Trust it only if this fingerprint matches the one the machine itself reports:\n",
     );
     for fingerprint in &key.fingerprints {
         detail.push('\n');
@@ -924,15 +844,21 @@ pub fn host_key_notice(
         }
     });
     if let Some(file) = file {
-        detail.push_str(&format!(
-            "\n\nOn the machine, `ssh-keygen -lf /etc/ssh/{file}` shows it."
+        detail.push_str(&crate::i18n::translate_fmt(
+            ids::HOST_KEY_COMMAND_HINT,
+            "\n\nOn the machine, `ssh-keygen -lf /etc/ssh/{file}` shows it.",
+            &[("file", file)],
         ));
     }
     notice(
         theme,
         ui,
         Tone::Warning,
-        &format!("Check it's really {machine}"),
+        &crate::i18n::translate_fmt(
+            ids::HOST_KEY_TITLE,
+            "Check it's really {machine}",
+            &[("machine", machine)],
+        ),
         Some(detail),
         Some(action),
     )
@@ -1290,7 +1216,7 @@ pub fn empty_state(
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(icon_tile(theme, icon, 44.0, None))
         .with_child(spacer(14.0))
-        .with_child(semibold(ui, title, 14.0, theme.main_text()))
+        .with_child(medium(ui, title, 13.0, theme.main_text()))
         .with_child(spacer(6.0))
         .with_child(text(ui, body, 12.5, theme.sub_text()));
     if let Some(action) = action {
@@ -1301,8 +1227,8 @@ pub fn empty_state(
             .with_min_height(220.0)
             .finish(),
     )
-    .with_border(Border::all(1.0).with_border_color(theme.outline()))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(RADIUS_CARD)))
+    .with_background_color(theme.surface_1())
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
     .with_uniform_padding(24.0)
     .finish()
 }
@@ -1321,11 +1247,21 @@ pub fn first_line(error: &str) -> String {
 /// A machine's connection state as a badge, worded for people.
 pub fn status_pill(theme: &Theme, ui: FamilyId, status: MachineStatus) -> Box<dyn Element> {
     match status {
-        MachineStatus::Connected => pill(theme, ui, "Connected", Tone::Success),
-        MachineStatus::Connecting => pill(theme, ui, "Connecting", Tone::Info),
-        MachineStatus::Reconnecting => pill(theme, ui, "Reconnecting", Tone::Info),
-        MachineStatus::Error => pill(theme, ui, "Unreachable", Tone::Error),
-        MachineStatus::Idle => pill(theme, ui, "Not connected", Tone::Neutral),
+        MachineStatus::Connected => pill(
+            theme,
+            ui,
+            &crate::i18n::translate(ids::STATUS_CONNECTED, "Connected"),
+            Tone::Success,
+        ),
+        MachineStatus::Connecting => pill(theme, ui, &&crate::i18n::translate(ids::STATUS_CONNECTING, "Connecting"), Tone::Info),
+        MachineStatus::Reconnecting => pill(
+            theme,
+            ui,
+            &crate::i18n::translate(ids::STATUS_RECONNECTING, "Reconnecting"),
+            Tone::Info,
+        ),
+        MachineStatus::Error => pill(theme, ui, &&crate::i18n::translate(ids::STATUS_UNREACHABLE, "Unreachable"), Tone::Error),
+        MachineStatus::Idle => pill(theme, ui, &&crate::i18n::translate(ids::STATUS_NOT_CONNECTED, "Not connected"), Tone::Neutral),
     }
 }
 
@@ -1355,21 +1291,17 @@ pub fn count(n: usize, singular: &str, plural: &str) -> String {
     }
 }
 
-/// A clickable row inside a [`list_card`]: the hover highlight is inset and
-/// rounded so it never collides with the card's own corners.
-pub fn inset_hover(theme: &Theme, hovered: bool, row: Box<dyn Element>) -> Box<dyn Element> {
-    Container::new(
-        Container::new(row)
-            .with_background_color(if hovered {
-                theme.sidebar_row_hover()
-            } else {
-                ColorU::transparent_black()
-            })
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(RADIUS_CONTROL)))
-            .finish(),
-    )
-    .with_uniform_padding(4.0)
-    .finish()
+/// A clickable row inside a [`list_card`]: the hover highlight fills the
+/// row, rounded like the card.
+pub fn row_hover(theme: &Theme, hovered: bool, row: Box<dyn Element>) -> Box<dyn Element> {
+    Container::new(row)
+        .with_background_color(if hovered {
+            theme.sidebar_row_hover()
+        } else {
+            ColorU::transparent_black()
+        })
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(RADIUS_CARD)))
+        .finish()
 }
 
 /// Overlay a small text tooltip under `child` while `hovered`.
@@ -1419,14 +1351,28 @@ pub fn with_tooltip(
 
 /// Hover text for a machine's status dot: "Test server · Connected".
 pub fn status_tooltip(machine: &str, status: MachineStatus) -> String {
-    let state = match status {
-        MachineStatus::Connected => "Connected",
-        MachineStatus::Connecting => "Connecting…",
-        MachineStatus::Reconnecting => "Reconnecting…",
-        MachineStatus::Error => "Unreachable",
-        MachineStatus::Idle => "Not connected",
+    let state: &str = match status {
+        MachineStatus::Connected => {
+            crate::i18n::translate_static(ids::STATUS_CONNECTED, "Connected")
+        }
+        MachineStatus::Connecting => {
+            crate::i18n::translate_static(ids::STATUS_CONNECTING_TOOLTIP, "Connecting…")
+        }
+        MachineStatus::Reconnecting => {
+            crate::i18n::translate_static(ids::STATUS_RECONNECTING_TOOLTIP, "Reconnecting…")
+        }
+        MachineStatus::Error => {
+            crate::i18n::translate_static(ids::STATUS_UNREACHABLE, "Unreachable")
+        }
+        MachineStatus::Idle => {
+            crate::i18n::translate_static(ids::STATUS_NOT_CONNECTED, "Not connected")
+        }
     };
-    format!("{machine} · {state}")
+    crate::i18n::translate_fmt(
+        ids::STATUS_TOOLTIP,
+        "{machine} · {state}",
+        &[("machine", machine), ("state", state)],
+    )
 }
 
 #[cfg(test)]

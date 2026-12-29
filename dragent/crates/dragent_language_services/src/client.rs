@@ -48,7 +48,7 @@ mod tests {
         let document = SyncedDocument {
             project_root: PathBuf::from("/tmp/project"),
             relative_path: PathBuf::from("LICENSE"),
-            text: String::new(),
+            text: Default::default(),
         };
         assert!(document.keys(&LanguageServerCatalog::built_in()).is_empty());
     }
@@ -59,12 +59,12 @@ mod tests {
         let javascript = SyncedDocument {
             project_root: root.clone(),
             relative_path: PathBuf::from("src/app.js"),
-            text: String::new(),
+            text: Default::default(),
         };
         let typescript = SyncedDocument {
             project_root: root,
             relative_path: PathBuf::from("src/app.ts"),
-            text: String::new(),
+            text: Default::default(),
         };
         let catalog = LanguageServerCatalog::built_in();
         assert_eq!(javascript.keys(&catalog)[0], typescript.keys(&catalog)[0]);
@@ -216,7 +216,7 @@ mod tests {
             .open(SyncedDocument {
                 project_root: std::env::temp_dir(),
                 relative_path: PathBuf::from("LICENSE"),
-                text: "plain text".to_string(),
+                text: "plain text".into(),
             })
             .unwrap();
         drop(client);
@@ -264,7 +264,7 @@ cat > /dev/null
             .open(SyncedDocument {
                 project_root: root.clone(),
                 relative_path: file.1.clone(),
-                text: "pub fn value() {}\n".to_string(),
+                text: "pub fn value() {}\n".into(),
             })
             .unwrap();
         client.set_visible(Some(file.clone())).unwrap();
@@ -348,14 +348,14 @@ cat > lsp-messages.log
             .open(SyncedDocument {
                 project_root: root.clone(),
                 relative_path: PathBuf::from("src/lib.rs"),
-                text: "pub fn value() {}\n".to_string(),
+                text: "pub fn value() {}\n".into(),
             })
             .unwrap();
         client
             .open(SyncedDocument {
                 project_root: root.clone(),
                 relative_path: PathBuf::from("src/second.rs"),
-                text: "pub fn second() {}\n".to_string(),
+                text: "pub fn second() {}\n".into(),
             })
             .unwrap();
 
@@ -403,7 +403,7 @@ cat > lsp-messages.log
             .change(SyncedDocument {
                 project_root: root.clone(),
                 relative_path: PathBuf::from("src/lib.rs"),
-                text: "pub fn changed() {}\n".to_string(),
+                text: "pub fn changed() {}\n".into(),
             })
             .unwrap();
         let change_deadline = Instant::now() + Duration::from_secs(3);
@@ -468,7 +468,7 @@ cat > lsp-messages.log
             .open(SyncedDocument {
                 project_root: root.clone(),
                 relative_path: PathBuf::from("src/lib.rs"),
-                text: "pub fn value() {}\n".to_string(),
+                text: "pub fn value() {}\n".into(),
             })
             .unwrap();
 
@@ -516,7 +516,7 @@ cat > lsp-messages.log
             .open(SyncedDocument {
                 project_root: root.clone(),
                 relative_path: PathBuf::from("src/lib.rs"),
-                text: source.to_string(),
+                text: source.into(),
             })
             .unwrap();
 

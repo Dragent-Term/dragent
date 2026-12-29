@@ -84,7 +84,7 @@ impl WorkspaceView {
         PaneTab {
             id: tab_id,
             surface_id,
-            title: "Browser".to_string(),
+            title: crate::i18n::translate("workspace.browser_tabs.browser", "Browser").to_string(),
             custom_label: None,
             color: None,
             // Like Settings, a browser is not a unit of agent work.
@@ -132,6 +132,28 @@ impl WorkspaceView {
         match in_app {
             Some(url) => self.open_link_beside(url, ctx),
             None => ctx.open_url(url),
+        }
+    }
+
+    /// Open what other apps sent here as the default browser: beside the
+    /// workspace on screen. With no project open there is nowhere to show a
+    /// page, so another browser gets it (never Dragent again: see
+    /// `open_url` in the window backend).
+    pub(crate) fn open_incoming_links(&mut self, ctx: &mut ViewContext<Self>) {
+        let active = ctx.windows().active_window();
+        if active.is_some_and(|window| window != ctx.window_id()) {
+            return;
+        }
+        for text in crate::chat::prompt_links::take() {
+            self.open_prompt_link(&text, ctx);
+        }
+        for link in crate::browser::incoming::take() {
+            match BrowserUrl::parse(&link) {
+                Ok(url) if !self.project_start_visible && !refuses_embedded_browsers(&link) => {
+                    self.open_link_beside(url, ctx)
+                }
+                _ => ctx.open_url(&link),
+            }
         }
     }
 
@@ -324,7 +346,7 @@ impl WorkspaceView {
         match &tab.pane {
             WorkspacePane::Terminal(handle) => Some((tab.id, handle.clone())),
             WorkspacePane::Settings(_) => None,
-            WorkspacePane::Browser(_) => {
+            WorkspacePane::Browser(_) | WorkspacePane::Chat(_) => {
                 let terminals = self
                     .tabs
                     .iter()
@@ -486,7 +508,7 @@ impl WorkspaceView {
                         opened = true;
                         found
                     }
-                    None => return reply(Err("Dragent couldn't open a browser here.".into())),
+                    None => return reply(Err(crate::i18n::translate("workspace.browser_tabs.dragent-couldn-t-open-a-browser-here", "Dragent couldn't open a browser here.").into())),
                 }
             }
             None => {
@@ -521,9 +543,31 @@ impl WorkspaceView {
                 .find(|(_, owned)| owned.persisted_session_id() == Some(terminal))
                 .map(|(tab_id, _)| *tab_id)
         });
-        let is_caller = |tab: &PaneTab| {
-            terminal_tab == Some(tab.id) || pane.is_some_and(|pane| tab.pane.pane_uuid(ctx) == pane)
+        let runs_in = |held: &WorkspacePane| match held {
+            // An agent in a chat goes by the chat's id.
+            WorkspacePane::Chat(chat) => {
+                pane.is_some() && chat.read(ctx, |view, _| view.chat_id()) == pane
+            }
+            #[cfg(not(target_family = "wasm"))]
+            // So does the one that helps in a terminal.
+            WorkspacePane::Terminal(terminal)
+                if pane.is_some() && terminal.read(ctx, |view, _| view.agent_chat_id()) == pane =>
+            {
+                true
+            }
+            held => pane.is_some_and(|pane| held.pane_uuid(ctx) == pane),
         };
+        let is_caller = |tab: &PaneTab| terminal_tab == Some(tab.id) || runs_in(&tab.pane);
+        #[cfg(not(target_family = "wasm"))]
+        let below = self.document_terminals.iter().find(|tab| {
+            let hosted = terminal_tab.and_then(|id| self.host_owned_tabs.get(&id));
+            hosted.is_some_and(|owned| owned.pane.id() == tab.pane.id()) || runs_in(&tab.pane)
+        });
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(tab) = below {
+            let id = dragent_host::open_now::DOCK_IDS + tab.id;
+            return self.surface_of_dock(id).map(|surface| (surface, id));
+        }
         self.surfaces().find_map(|(surface, panes)| {
             panes
                 .iter()

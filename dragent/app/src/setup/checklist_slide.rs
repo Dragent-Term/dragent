@@ -1,22 +1,20 @@
-//! A two-panel setup screen, using Dragent's theme and Stellar artwork.
+//! A two-panel setup screen, with Dragent's mark drawn large beside the steps.
 
 use warpui::color::ColorU;
 use warpui::elements::{
     Align, Border, ChildView, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty,
-    Expanded, Flex, Image, MainAxisSize, ParentElement, Shrinkable, Stack, Text,
+    Expanded, Flex, MainAxisSize, ParentElement, Shrinkable, Stack, Text,
 };
 use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::{EntityId, ViewHandle};
-use warpui_core::assets::asset_cache::AssetSource;
 use warpui_core::elements::{Clipped, Hoverable, MouseStateHandle};
-use warpui_core::image_cache::CacheOption;
 use warpui_core::scene::{CornerRadius, Radius};
 
 use crate::theme::Theme;
 use crate::workspace::InputEditor;
 
+use super::backdrop::Backdrop;
 use super::browser_auth_view::render_browser_auth_view;
-use super::chrome::render_logo;
 use super::git_provider::GitProvider;
 use super::onboarding_flow::{GitCliState, OnboardingAction};
 
@@ -46,7 +44,7 @@ pub fn render_checklist(
     Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_child(Expanded::new(0.9, story_panel(theme, font, ready)).finish())
+        .with_child(Expanded::new(0.9, story_panel(theme, font, &format!("0{ready} / 02  CONNECTIONS · OPTIONAL"))).finish())
         .with_child(
             Expanded::new(
                 1.3,
@@ -65,34 +63,27 @@ pub fn render_checklist(
         .finish()
 }
 
-fn story_panel(theme: &Theme, font: FamilyId, ready: u8) -> Box<dyn Element> {
-    let image = Image::new(
-        AssetSource::Bundled {
-            path: "dragent/stellar_bg.jpg",
-        },
-        CacheOption::Original,
-    )
-    .cover()
-    .finish();
-    let tint = Container::new(Empty::new().finish())
-        .with_background_color(ColorU::new(
-            theme.background.r,
-            theme.background.g,
-            theme.background.b,
-            170,
-        ))
-        .finish();
+/// Another step's `content` in the place of the checklist.
+pub(crate) fn beside_the_story(theme: &Theme, font: FamilyId, note: &str, content: Box<dyn Element>) -> Box<dyn Element> {
+    Flex::row()
+        .with_main_axis_size(MainAxisSize::Max)
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_child(Expanded::new(0.9, story_panel(theme, font, note)).finish())
+        .with_child(Expanded::new(1.3, content).finish())
+        .finish()
+}
+
+fn story_panel(theme: &Theme, font: FamilyId, note: &str) -> Box<dyn Element> {
     let content = Container::new(
         Flex::column()
             .with_main_axis_size(MainAxisSize::Max)
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
-            .with_child(render_logo(52.0))
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-            .with_child(label("Everything", font, 35.0, theme.foreground))
-            .with_child(label("starts here.", font, 35.0, theme.foreground))
+            .with_child(label(&crate::i18n::translate("setup.checklist-slide.everything", "Everything"), font, 35.0, theme.foreground))
+            .with_child(label(&crate::i18n::translate("setup.checklist-slide.starts-here", "starts here."), font, 35.0, theme.foreground))
             .with_child(
                 Container::new(label(
-                    "Connect the essentials, then make this workspace yours.",
+                    &crate::i18n::translate("setup.checklist-slide.tagline", "Connect the essentials, then make this workspace yours."),
                     font,
                     14.0,
                     theme.sub_text(),
@@ -102,7 +93,7 @@ fn story_panel(theme: &Theme, font: FamilyId, ready: u8) -> Box<dyn Element> {
             )
             .with_child(
                 Container::new(label(
-                    &format!("0{ready} / 02  CONNECTIONS · OPTIONAL"),
+                    note,
                     font,
                     11.0,
                     theme.accent,
@@ -120,8 +111,7 @@ fn story_panel(theme: &Theme, font: FamilyId, ready: u8) -> Box<dyn Element> {
     Container::new(
         Clipped::new(
             Stack::new()
-                .with_child(image)
-                .with_child(tint)
+                .with_child(Backdrop::beside(theme).finish())
                 .with_child(content)
                 .finish(),
         )
@@ -145,10 +135,10 @@ fn setup_panel(
     let header = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_spacing(8.0)
-        .with_child(label("SETUP", font, 11.0, theme.accent))
-        .with_child(strong("Ready your workspace", font, 26.0, theme.foreground))
+        .with_child(label(&crate::i18n::translate("setup.checklist-slide.eyebrow", "SETUP"), font, 11.0, theme.accent))
+        .with_child(strong(&crate::i18n::translate("setup.checklist-slide.title", "Ready your workspace"), font, 26.0, theme.foreground))
         .with_child(label(
-            "Connect what you need. Everything here is optional.",
+            &crate::i18n::translate("setup.checklist-slide.subtitle", "Connect what you need. Everything here is optional."),
             font,
             13.0,
             theme.sub_text(),
@@ -162,7 +152,7 @@ fn setup_panel(
             font,
             flow_id,
             back_hover,
-            "← Back",
+            &crate::i18n::translate("setup.checklist-slide.back", "← Back"),
             OnboardingAction::Back,
             false,
         ))
@@ -172,7 +162,7 @@ fn setup_panel(
             font,
             flow_id,
             finish_hover,
-            "Open Dragent  →",
+            &crate::i18n::translate("setup.checklist-slide.open-dragent", "Open Dragent  →"),
             OnboardingAction::Finish,
             true,
         ))
@@ -187,7 +177,7 @@ fn setup_panel(
         .with_child(provider_card(theme, font, flow_id, state, hover_for))
         .with_child(
             Container::new(label(
-                "You can connect GitHub or GitLab later in Settings → Integrations.",
+                &crate::i18n::translate("setup.checklist-slide.later-note", "You can connect GitHub or GitLab later in Settings → Integrations."),
                 font,
                 12.0,
                 theme.sub_text(),
@@ -215,23 +205,23 @@ fn account_card(
     hover_for: &impl Fn(&str) -> MouseStateHandle,
 ) -> Box<dyn Element> {
     let description = if state.account_connected {
-        "Signed in on this machine."
+        crate::i18n::translate("setup.checklist-slide.signed-in", "Signed in on this machine.")
     } else if state.browser_auth_active {
-        "Finish signing in through your browser."
+        crate::i18n::translate("setup.checklist-slide.account-waiting", "Finish signing in through your browser.")
     } else {
-        "Sign in to sync your work and cloud agents."
+        crate::i18n::translate("setup.checklist-slide.sign-in-to-sync", "Sign in to sync your work and cloud agents.")
     };
     let action = if state.account_connected {
-        status_pill(theme, font, "Connected", true)
+        status_pill(theme, font, &crate::i18n::translate("setup.checklist-slide.pill-connected", "Connected"), true)
     } else if state.browser_auth_active {
-        status_pill(theme, font, "Waiting", false)
+        status_pill(theme, font, &crate::i18n::translate("setup.checklist-slide.pill-waiting", "Waiting"), false)
     } else {
         action_button(
             theme,
             font,
             flow_id,
             hover_for("signin"),
-            "Sign in  ↗",
+            &crate::i18n::translate("setup.checklist-slide.sign-in", "Sign in  ↗"),
             OnboardingAction::StartBrowserAuth,
             true,
         )
@@ -245,8 +235,8 @@ fn account_card(
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(3.0)
-                    .with_child(strong("Dragent account", font, 13.0, theme.foreground))
-                    .with_child(label(description, font, 12.0, theme.sub_text()))
+                    .with_child(strong(&crate::i18n::translate("setup.checklist-slide.account-title", "Dragent account"), font, 13.0, theme.foreground))
+                    .with_child(label(&description, font, 12.0, theme.sub_text()))
                     .finish(),
             )
             .finish(),
@@ -284,64 +274,65 @@ fn provider_card(
     let name = provider.label();
     let (description, action) = match state.git {
         GitCliState::Checking => (
-            format!("Checking for {name} CLI on this machine."),
-            status_pill(theme, font, "Checking", false),
+            crate::i18n::translate_fmt("setup.checklist-slide.checking-desc", "Checking for {name} CLI on this machine.", &[("name", name.to_string().as_str())]),
+            status_pill(theme, font, &crate::i18n::translate("setup.checklist-slide.pill-checking", "Checking"), false),
         ),
         GitCliState::Missing => (
-            format!(
-                "Install {} to connect your {name} repositories.",
-                provider.cli()
+            crate::i18n::translate_fmt(
+                "setup.checklist-slide.install-to-connect",
+                "Install {cli} to connect your {name} repositories.",
+                &[("cli", provider.cli()), ("name", name.to_string().as_str())],
             ),
             action_button(
                 theme,
                 font,
                 flow_id,
                 hover_for("github_action"),
-                "Install",
+                &crate::i18n::translate("setup.checklist-slide.install", "Install"),
                 OnboardingAction::InstallGitCli,
                 true,
             ),
         ),
         GitCliState::Installing => (
-            format!("Installing {name} CLI. This may take a moment."),
-            status_pill(theme, font, "Installing", false),
+            crate::i18n::translate_fmt("setup.checklist-slide.installing-desc", "Installing {name} CLI. This may take a moment.", &[("name", name.to_string().as_str())]),
+            status_pill(theme, font, &crate::i18n::translate("setup.checklist-slide.pill-installing", "Installing"), false),
         ),
         GitCliState::ReadyToConnect => (
-            "Sign in through the built-in terminal on this machine.".into(),
+            crate::i18n::translate("setup.checklist-slide.ready-desc", "Sign in through the built-in terminal on this machine.").into(),
             action_button(
                 theme,
                 font,
                 flow_id,
                 hover_for("github_action"),
-                "Connect",
+                &crate::i18n::translate("setup.checklist-slide.connect", "Connect"),
                 OnboardingAction::ConnectGitCli,
                 true,
             ),
         ),
         GitCliState::AwaitingAuthentication => (
-            format!("Finish {name} sign-in, then check your connection."),
+            crate::i18n::translate_fmt("setup.checklist-slide.awaiting-desc", "Finish {name} sign-in, then check your connection.", &[("name", name.to_string().as_str())]),
             action_button(
                 theme,
                 font,
                 flow_id,
                 hover_for("github_action"),
-                "Verify",
+                &crate::i18n::translate("setup.checklist-slide.verify", "Verify"),
                 OnboardingAction::CheckGitCli,
                 true,
             ),
         ),
         GitCliState::Connected => (
-            format!("Your {name} repositories are connected on this machine."),
-            status_pill(theme, font, "Connected", true),
+            crate::i18n::translate_fmt("setup.checklist-slide.connected-desc", "Your {name} repositories are connected on this machine.", &[("name", name.to_string().as_str())]),
+            status_pill(theme, font, &crate::i18n::translate("setup.checklist-slide.pill-connected-2", "Connected"), true),
         ),
         GitCliState::Error(_) => (
-            format!("{name} setup needs attention."),
+            crate::i18n::translate_fmt("setup.checklist-slide.error-desc", "{name} setup needs attention.", &[("name", name.to_string().as_str())]),
             action_button(
                 theme,
                 font,
                 flow_id,
                 hover_for("github_action"),
-                "Retry",
+                &crate::i18n::translate("setup.checklist-slide.retry", "Retry"),
                 OnboardingAction::CheckGitCli,
                 true,
             ),
@@ -372,7 +363,7 @@ fn provider_card(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(12.0)
         .with_child(
-            Shrinkable::new(1.0, strong("Git provider", font, 13.0, theme.foreground)).finish(),
+            Shrinkable::new(1.0, strong(&crate::i18n::translate("setup.checklist-slide.provider-title", "Git provider"), font, 13.0, theme.foreground)).finish(),
         )
         .with_child(segmented)
         .finish();
@@ -383,7 +374,7 @@ fn provider_card(
             theme,
             font,
             true,
-            &format!("{name} CLI"),
+            &crate::i18n::translate_fmt("setup.checklist-slide.cli-title", "{name} CLI", &[("name", name.to_string().as_str())]),
             &description,
         ))
         .with_child(
@@ -400,14 +391,14 @@ fn provider_card(
         .with_child(cli);
     if provider == GitProvider::Github && matches!(state.git, GitCliState::Missing) {
         body = body.with_child(divider(theme)).with_child(label(
-            "Personal access token sign-in needs the GitHub CLI. Install it above first.",
+            &crate::i18n::translate("setup.checklist-slide.token-needs-cli", "Personal access token sign-in needs the GitHub CLI. Install it above first."),
             font,
             12.0,
             theme.sub_text(),
         ));
     } else if provider == GitProvider::Github {
         let token_status = if state.token_busy {
-            Some(label("Connecting…", font, 12.0, theme.sub_text()))
+            Some(label(&crate::i18n::translate("setup.checklist-slide.connecting", "Connecting…"), font, 12.0, theme.sub_text()))
         } else {
             state
                 .token_status
@@ -421,7 +412,7 @@ fn provider_card(
                 font,
                 flow_id,
                 hover_for("token_connect"),
-                "Connect token  →",
+                &crate::i18n::translate("setup.checklist-slide.connect-token", "Connect token  →"),
                 OnboardingAction::ConnectWithToken,
                 false,
             ));
@@ -434,15 +425,15 @@ fn provider_card(
                 theme,
                 font,
                 false,
-                "Personal access token",
-                "Paste a token with repo access. The GitHub CLI stores it for you.",
+                &crate::i18n::translate("setup.checklist-slide.personal-access-token", "Personal access token"),
+                &crate::i18n::translate("setup.checklist-slide.paste-token-help", "Paste a token with repo access. The GitHub CLI stores it for you."),
             ))
             .with_child(token_input(theme, font, state))
             .with_child(token_row.finish());
     }
     if provider == GitProvider::Gitlab {
         body = body.with_child(label(
-            "Supports GitLab.com and self-managed GitLab. Choose your host in the sign-in prompts.",
+            &crate::i18n::translate("setup.checklist-slide.gitlab-note", "Supports GitLab.com and self-managed GitLab. Choose your host in the sign-in prompts."),
             font,
             12.0,
             theme.sub_text(),
@@ -524,8 +515,8 @@ fn token_input(theme: &Theme, font: FamilyId, state: &ChecklistViewState<'_>) ->
 fn surface(theme: &Theme, content: Box<dyn Element>) -> Box<dyn Element> {
     Container::new(content)
         .with_background_color(theme.surface_1())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+        .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
         .with_padding_left(16.0)
         .with_padding_right(16.0)
         .with_padding_top(16.0)
@@ -622,9 +613,9 @@ fn action_button(
         Hoverable::new(hover, move |state| {
             let background = if primary {
                 if state.is_hovered() {
-                    theme.foreground
+                    theme.solid_button_hover()
                 } else {
-                    theme.accent
+                    theme.solid_button_background()
                 }
             } else if state.is_hovered() {
                 theme.surface_2()
@@ -632,7 +623,7 @@ fn action_button(
                 ColorU::transparent_black()
             };
             let foreground = if primary {
-                theme.accent_text()
+                theme.solid_button_text()
             } else if state.is_hovered() {
                 theme.foreground
             } else {
@@ -644,7 +635,7 @@ fn action_button(
                 .with_padding_right(if primary { 16.0 } else { 8.0 })
                 .with_padding_top(10.0)
                 .with_padding_bottom(10.0)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+                .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
                 .finish()
         })
         .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(flow_id, action.clone())),

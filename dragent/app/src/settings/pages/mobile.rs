@@ -64,9 +64,9 @@ fn pair_card_stacks(pane_width: f32) -> bool {
 pub(crate) fn platform_label(platform: &str) -> String {
     match platform.trim().to_lowercase().as_str() {
         "ios" => "iOS".to_string(),
-        "android" => "Android".to_string(),
-        "web" => "Web".to_string(),
-        other if other.is_empty() => "Phone".to_string(),
+        "android" => crate::i18n::translate("settings.mobile.android", "Android").to_string(),
+        "web" => crate::i18n::translate("settings.mobile.web", "Web").to_string(),
+        other if other.is_empty() => crate::i18n::translate("settings.mobile.phone", "Phone").to_string(),
         other => {
             let mut chars = other.chars();
             chars
@@ -183,8 +183,8 @@ pub fn render_mobile(view: &SettingsView, theme: &Theme, app: &AppContext) -> Bo
         .with_child(page_header(
             theme,
             ui,
-            "Mobile",
-            "Reach your terminals and agents from your phone.",
+            &crate::i18n::translate("settings.mobile.title", "Mobile"),
+            &crate::i18n::translate("settings.mobile.subtitle", "Reach your terminals and agents from your phone."),
         ));
 
     // Phone pairing needs the relay: a Dev build pairs only when it runs
@@ -251,7 +251,7 @@ fn render_dismissible_banner(
             view.view_id,
             view.hover("mobile_dismiss_notice"),
             None,
-            "Dismiss",
+            &crate::i18n::translate("settings.mobile.dismiss", "Dismiss"),
             false,
             MobileAction::DismissNotice,
         ))
@@ -267,13 +267,14 @@ fn render_access_off(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dy
         .mobile
         .e2ee_off
         .as_deref()
-        .unwrap_or("Phone access is off on this computer.");
+        .map(str::to_string)
+        .unwrap_or_else(|| crate::i18n::translate("settings.mobile.access-off-default", "Phone access is off on this computer."));
     let body = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(6.0)
-        .with_child(label(theme, ui, "Can't pair a phone here", 14.0))
-        .with_child(muted(theme, ui, text, 12.5))
+        .with_child(label(theme, ui, &crate::i18n::translate("settings.mobile.cant-pair", "Can't pair a phone here"), 14.0))
+        .with_child(muted(theme, ui, &text, 12.5))
         .finish();
     card_rows(
         theme,
@@ -287,7 +288,7 @@ fn render_signed_out(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dy
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(icon_tile(theme, AppIcon::Smartphone, 44.0))
         .with_child(
-            Container::new(label(theme, ui, "Sign in to pair a phone", 14.0))
+            Container::new(label(theme, ui, &crate::i18n::translate("settings.mobile.sign-in-title", "Sign in to pair a phone"), 14.0))
                 .with_padding_top(14.0)
                 .finish(),
         )
@@ -295,7 +296,7 @@ fn render_signed_out(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dy
             Container::new(muted(
                 theme,
                 ui,
-                "Your phone connects through your Dragent account, so sign in on this computer first.",
+                &crate::i18n::translate("settings.mobile.sign-in-desc", "Your phone connects through your Dragent account, so sign in on this computer first."),
                 12.5,
             ))
             .with_padding_top(4.0)
@@ -307,7 +308,7 @@ fn render_signed_out(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dy
             ui,
             view.view_id,
             view.hover("mobile_sign_in"),
-            "Sign in",
+            &crate::i18n::translate("settings.mobile.sign-in", "Sign in"),
             SettingsAction::SignIn,
         ))
         .finish();
@@ -362,27 +363,27 @@ fn render_steps(theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(20.0)
-        .with_child(label(theme, ui, "Pair your phone", 15.0))
+        .with_child(label(theme, ui, &crate::i18n::translate("settings.mobile.pair-title", "Pair your phone"), 15.0))
         .with_child(render_step(
             theme,
             ui,
             "1",
-            "Get the Dragent app",
-            "Install it on your phone.",
+            &crate::i18n::translate("settings.mobile.step1-title", "Get the Dragent app"),
+            &crate::i18n::translate("settings.mobile.step1-body", "Install it on your phone."),
         ))
         .with_child(render_step(
             theme,
             ui,
             "2",
-            "Tap Scan QR code",
-            "It's on the app's home screen. Point your camera at the code here.",
+            &crate::i18n::translate("settings.mobile.step2-title", "Tap Scan QR code"),
+            &crate::i18n::translate("settings.mobile.step2-body", "It's on the app's home screen. Point your camera at the code here."),
         ))
         .with_child(render_step(
             theme,
             ui,
             "3",
-            "You're connected",
-            "No sign-in on the phone. Keep Dragent open on this computer to reach it.",
+            &crate::i18n::translate("settings.mobile.step3-title", "You're connected"),
+            &crate::i18n::translate("settings.mobile.step3-body", "No sign-in on the phone. Keep Dragent open on this computer to reach it."),
         ))
         .finish()
 }
@@ -456,11 +457,11 @@ fn render_qr_column(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn
             )
             .finish()
     };
-    let validity = format!("Single use, valid for {} minutes", PAIRING_TTL_SECS / 60);
+    let validity = crate::i18n::translate_fmt("settings.mobile.single-use-valid-for-minutes", "Single use, valid for {value} minutes", &[("value", &(PAIRING_TTL_SECS / 60).to_string())]);
 
     if state.creating {
         return column
-            .with_child(qr_frame(theme, muted(theme, ui, "Creating a code…", 12.5)))
+            .with_child(qr_frame(theme, muted(theme, ui, &crate::i18n::translate("settings.mobile.creating", "Creating a code…"), 12.5)))
             .with_child(muted(theme, ui, &validity, 12.0))
             .finish();
     }
@@ -469,7 +470,7 @@ fn render_qr_column(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn
         PairingStatus::Idle => column
             .with_child(qr_frame(
                 theme,
-                frame_action(None, "Show QR code", "mobile_generate"),
+                frame_action(None, &crate::i18n::translate("settings.mobile.show-qr", "Show QR code"), "mobile_generate"),
             ))
             .with_child(muted(theme, ui, &validity, 12.0))
             .finish(),
@@ -477,8 +478,8 @@ fn render_qr_column(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn
             .with_child(qr_frame(
                 theme,
                 frame_action(
-                    Some("This code expired"),
-                    "Show a new code",
+                    Some(&crate::i18n::translate("settings.mobile.code-expired", "This code expired")),
+                    &crate::i18n::translate("settings.mobile.new-code", "Show a new code"),
                     "mobile_regenerate",
                 ),
             ))
@@ -497,7 +498,7 @@ fn render_qr_column(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn
                     muted(
                         theme,
                         ui,
-                        "Couldn't draw this QR. Paste the code instead.",
+                        &crate::i18n::translate("settings.mobile.qr-fallback", "Couldn't draw this QR. Paste the code instead."),
                         12.5,
                     ),
                 )),
@@ -509,7 +510,7 @@ fn render_qr_column(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn
                 .with_child(muted(
                     theme,
                     ui,
-                    &format!("Expires in {}", format_pairing_countdown(remaining)),
+                    &crate::i18n::translate_fmt("settings.mobile.expires-in", "Expires in {value}", &[("value", &(format_pairing_countdown(remaining)).to_string())]),
                     12.0,
                 ))
                 .with_child(
@@ -529,7 +530,7 @@ fn render_qr_column(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn
                     id,
                     view.hover("mobile_enlarge"),
                     Some(AppIcon::Maximize2),
-                    "Enlarge",
+                    &crate::i18n::translate("settings.mobile.enlarge", "Enlarge"),
                     false,
                     MobileAction::EnlargeQr,
                 ));
@@ -540,7 +541,7 @@ fn render_qr_column(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn
                 id,
                 view.hover("mobile_new_code"),
                 Some(AppIcon::RefreshCw),
-                "New code",
+                &crate::i18n::translate("settings.mobile.fresh-code", "New code"),
                 false,
                 MobileAction::CreatePairing,
             ));
@@ -642,11 +643,11 @@ fn render_code_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(2.0)
-        .with_child(label(theme, ui, "Can't scan it?", 13.0))
+        .with_child(label(theme, ui, &crate::i18n::translate("settings.mobile.cant-scan", "Can't scan it?"), 13.0))
         .with_child(muted(
             theme,
             ui,
-            "Paste this code into the app instead.",
+            &crate::i18n::translate("settings.mobile.paste-code", "Paste this code into the app instead."),
             12.0,
         ))
         .finish();
@@ -674,7 +675,7 @@ fn render_code_row(
             } else {
                 AppIcon::Copy
             }),
-            if copied { "Copied" } else { "Copy" },
+            &if copied { crate::i18n::translate("settings.mobile.copied-link", "Copied") } else { crate::i18n::translate("settings.mobile.copy", "Copy") },
             false,
             MobileAction::CopyCode,
         ))
@@ -719,11 +720,11 @@ fn render_link_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(2.0)
-        .with_child(label(theme, ui, "Can't scan it?", 13.0))
+        .with_child(label(theme, ui, &crate::i18n::translate("settings.mobile.cant-scan-link", "Can't scan it?"), 13.0))
         .with_child(muted(
             theme,
             ui,
-            "Paste this link into the app instead.",
+            &crate::i18n::translate("settings.mobile.paste-link", "Paste this link into the app instead."),
             12.0,
         ))
         .finish();
@@ -751,7 +752,7 @@ fn render_link_row(
             } else {
                 AppIcon::Copy
             }),
-            if copied { "Copied" } else { "Copy link" },
+            &if copied { crate::i18n::translate("settings.mobile.copied", "Copied").to_string() } else { crate::i18n::translate("settings.mobile.copy-link", "Copy link") },
             false,
             MobileAction::CopyLink,
         ))
@@ -774,30 +775,25 @@ fn render_link_row(
 
 fn render_devices_header(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
     let refreshing = view.mobile.devices_loading;
-    Flex::row()
-        .with_cross_axis_alignment(CrossAxisAlignment::End)
-        .with_main_axis_size(MainAxisSize::Max)
-        .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-        .with_child(group_label(theme, ui, "Paired phones"))
-        .with_child(
-            Container::new(quiet_button(
-                theme,
-                ui,
-                view.view_id,
-                view.hover("mobile_refresh_devices"),
-                Some(AppIcon::RefreshCw),
-                if refreshing {
-                    "Refreshing…"
-                } else {
-                    "Refresh"
-                },
-                false,
-                MobileAction::RefreshDevices,
-            ))
-            .with_padding_bottom(3.0)
-            .finish(),
-        )
-        .finish()
+    super::super::widgets::group_label_with(
+        theme,
+        ui,
+        &crate::i18n::translate("settings.mobile.paired-phones", "Paired phones"),
+        quiet_button(
+            theme,
+            ui,
+            view.view_id,
+            view.hover("mobile_refresh_devices"),
+            Some(AppIcon::RefreshCw),
+            &if refreshing {
+                crate::i18n::translate("settings.mobile.refreshing", "Refreshing…")
+            } else {
+                crate::i18n::translate("settings.mobile.refresh", "Refresh")
+            },
+            false,
+            MobileAction::RefreshDevices,
+        ),
+    )
 }
 
 fn render_devices(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
@@ -817,12 +813,12 @@ fn render_devices(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn E
                 .with_color(theme.ui_red())
                 .finish()
         } else if state.devices_loading {
-            muted(theme, ui, "Loading…", 12.5)
+            muted(theme, ui, &crate::i18n::translate("settings.mobile.loading", "Loading…"), 12.5)
         } else {
             muted(
                 theme,
                 ui,
-                "No phones yet. Pair one above and it shows up here.",
+                &crate::i18n::translate("settings.mobile.no-phones", "No phones yet. Pair one above and it shows up here."),
                 12.5,
             )
         };
@@ -847,12 +843,8 @@ fn render_devices(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn E
                 .finish(),
         ),
         None => column.with_child(
-            Text::new(
-                "A removed phone loses access right away.".to_string(),
-                ui,
-                crate::theme::type_scale::body(),
-            )
-            .with_color(theme.disabled_text())
+            crate::settings::widgets::note_text(crate::i18n::translate("settings.mobile.removed-note", "A removed phone loses access right away.").to_string(), ui)
+            .with_color(theme.sub_text())
             .finish(),
         ),
     };
@@ -866,19 +858,19 @@ fn render_security(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn 
     let state = &view.mobile;
     let id = view.view_id;
     let key_line = match state.e2ee_key_id.as_deref() {
-        Some(key_id) => format!("This computer's key: {key_id}"),
-        None => "This computer's key is unavailable.".to_string(),
+        Some(key_id) => crate::i18n::translate_fmt("settings.mobile.this-computer-s-key-key-id", "This computer's key: {key_id}", &[("key_id", key_id.to_string().as_str())]),
+        None => crate::i18n::translate("settings.mobile.key-unavailable", "This computer's key is unavailable.").to_string(),
     };
     let details = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(2.0)
-        .with_child(label(theme, ui, "Security keys", 13.5))
+        .with_child(label(theme, ui, &crate::i18n::translate("settings.mobile.security-keys", "Security keys"), 13.5))
         .with_child(muted(theme, ui, &key_line, 12.0))
         .with_child(muted(
             theme,
             ui,
-            "Pairing is per phone. If this computer is ever compromised, reset its keys and pair each phone again.",
+            &crate::i18n::translate("settings.mobile.security-note", "Pairing is per phone. If this computer is ever compromised, reset its keys and pair each phone again."),
             12.0,
         ))
         .finish();
@@ -887,7 +879,7 @@ fn render_security(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn 
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_main_axis_size(MainAxisSize::Min);
     let controls = if state.resetting {
-        controls.with_child(muted(theme, ui, "Resetting…", 12.5))
+        controls.with_child(muted(theme, ui, &crate::i18n::translate("settings.mobile.resetting", "Resetting…"), 12.5))
     } else if state.confirm_reset {
         controls
             .with_spacing(8.0)
@@ -897,7 +889,7 @@ fn render_security(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn 
                 id,
                 view.hover("mobile_reset_cancel"),
                 None,
-                "Cancel",
+                &crate::i18n::translate("settings.org.cancel-invite", "Cancel"),
                 false,
                 MobileAction::CancelReset,
             ))
@@ -906,7 +898,7 @@ fn render_security(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn 
                 ui,
                 id,
                 view.hover("mobile_reset_confirm"),
-                "Reset keys now",
+                &crate::i18n::translate("settings.mobile.reset-now", "Reset keys now"),
                 act(MobileAction::ResetKeys),
             ))
     } else {
@@ -916,7 +908,7 @@ fn render_security(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn 
             id,
             view.hover("mobile_reset"),
             None,
-            "Reset security keys",
+            &crate::i18n::translate("settings.mobile.reset-keys", "Reset security keys"),
             true,
             MobileAction::RequestReset,
         ))
@@ -938,12 +930,12 @@ fn render_security(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn 
         .with_padding_top(14.0)
         .with_padding_bottom(14.0)
         .finish();
-    let warning = "Pair each phone again now. Until you do, someone holding the old key could pretend to be this computer to them.";
+    let warning = crate::i18n::translate("settings.mobile.reset-warning", "Pair each phone again now. Until you do, someone holding the old key could pretend to be this computer to them.");
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(8.0)
-        .with_child(group_label(theme, ui, "Security keys"))
+        .with_child(group_label(theme, ui, &crate::i18n::translate("settings.mobile.security-keys-group", "Security keys")))
         .with_child(card_rows(theme, vec![padded]));
     if state.confirm_reset || state.resetting {
         column = column.with_child(
@@ -983,7 +975,7 @@ fn render_device_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_main_axis_size(MainAxisSize::Min);
     let controls = if state.revoking.as_deref() == Some(device_id) {
-        controls.with_child(muted(theme, ui, "Removing…", 12.5))
+        controls.with_child(muted(theme, ui, &crate::i18n::translate("settings.mobile.removing", "Removing…"), 12.5))
     } else if state.confirm_remove.as_deref() == Some(device_id) {
         controls
             .with_spacing(8.0)
@@ -993,7 +985,7 @@ fn render_device_row(
                 id,
                 view.hover(&format!("mobile_cancel_{device_id}")),
                 None,
-                "Cancel",
+                &crate::i18n::translate("settings.mobile.cancel", "Cancel"),
                 false,
                 MobileAction::CancelRemove,
             ))
@@ -1002,7 +994,7 @@ fn render_device_row(
                 ui,
                 id,
                 view.hover(&format!("mobile_confirm_{device_id}")),
-                "Remove phone",
+                &crate::i18n::translate("settings.mobile.remove-phone", "Remove phone"),
                 act(MobileAction::RemoveDevice(device.device_id.clone())),
             ))
     } else {
@@ -1019,7 +1011,7 @@ fn render_device_row(
                 id,
                 view.hover(&format!("mobile_remove_{device_id}")),
                 None,
-                "Remove",
+                &crate::i18n::translate("settings.mobile.remove", "Remove"),
                 true,
                 MobileAction::RequestRemove(device.device_id.clone()),
             ))
@@ -1043,9 +1035,9 @@ fn render_device_row(
 
 fn presence_row(theme: &Theme, ui: FamilyId, presence: DevicePresence) -> Box<dyn Element> {
     let (text, color) = match presence {
-        DevicePresence::Connected => ("Connected", theme.ui_green()),
-        DevicePresence::Reconnecting => ("Reconnecting", theme.ui_yellow()),
-        DevicePresence::Offline => ("Offline", theme.disabled_text()),
+        DevicePresence::Connected => (crate::i18n::translate("settings.mobile.presence-connected", "Connected"), theme.ui_green()),
+        DevicePresence::Reconnecting => (crate::i18n::translate("settings.mobile.presence-reconnecting", "Reconnecting"), theme.ui_yellow()),
+        DevicePresence::Offline => (crate::i18n::translate("settings.mobile.presence-offline", "Offline"), theme.disabled_text()),
     };
     let dot = Container::new(
         ConstrainedBox::new(Empty::new().finish())
@@ -1061,7 +1053,7 @@ fn presence_row(theme: &Theme, ui: FamilyId, presence: DevicePresence) -> Box<dy
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(6.0)
         .with_child(dot)
-        .with_child(muted(theme, ui, text, 12.0))
+        .with_child(muted(theme, ui, &text, 12.0))
         .finish()
 }
 
@@ -1083,12 +1075,12 @@ pub fn render_mobile_overlay(view: &SettingsView, theme: &Theme) -> Option<Box<d
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_main_axis_size(MainAxisSize::Min)
             .with_spacing(12.0)
-            .with_child(label(theme, ui, "Scan with the Dragent app", 14.0))
+            .with_child(label(theme, ui, &crate::i18n::translate("settings.mobile.scan-title", "Scan with the Dragent app"), 14.0))
             .with_child(qr_panel(theme, asset_id, QR_ENLARGED_SIZE))
             .with_child(muted(
                 theme,
                 ui,
-                &format!("Expires in {}", format_pairing_countdown(remaining)),
+                &crate::i18n::translate_fmt("settings.mobile.expires-in", "Expires in {value}", &[("value", &(format_pairing_countdown(remaining)).to_string())]),
                 12.5,
             ))
             .with_child(quiet_button(
@@ -1097,7 +1089,7 @@ pub fn render_mobile_overlay(view: &SettingsView, theme: &Theme) -> Option<Box<d
                 id,
                 view.hover("mobile_qr_close"),
                 None,
-                "Close",
+                &crate::i18n::translate("settings.mobile.close", "Close"),
                 false,
                 MobileAction::CloseQrOverlay,
             ))
@@ -1138,6 +1130,8 @@ mod tests {
 
     #[test]
     fn platform_labels() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("en");
         assert_eq!(platform_label("ios"), "iOS");
         assert_eq!(platform_label("iOS"), "iOS");
         assert_eq!(platform_label("android"), "Android");

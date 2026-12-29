@@ -26,10 +26,10 @@ use crate::workspace::editor_render::{
 };
 use dragent_document::{
     capabilities_for_text, DiffLineKind, DocumentCapabilities, DocumentDiff, GitDiffDisplayRow,
+    TextStore,
 };
 use dragent_editor::{
-    Breakpoint, BreakpointRegistry, CommentStyle, DiagnosticSeverity, FoldIndex, FoldParser,
-    FoldRegion, FoldState, Language, LineChangeKind, ResolvedDiagnostic,
+    Breakpoint, BreakpointRegistry, DiagnosticSeverity, FoldIndex, FoldRegion, FoldState, Language, LineChangeKind, ResolvedDiagnostic,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -69,160 +69,91 @@ use warpui_core::units::IntoPixels;
 
 use super::InputEditor;
 
+/// Steps back an editor remembers; the oldest go first past this.
+const UNDO_STEPS_KEPT: usize = 10_000;
+
 impl InputEditor {
     pub(crate) fn handle_cursor_up(&mut self, ctx: &mut ViewContext<Self>) {
-        let vls = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
-        let row = Self::cursor_visual_row(self.cursor, &vls);
-        if row == 0 {
-            return;
-        }
-        let col_in_row = self
-            .cursor
-            .saturating_sub(vls[row].1)
-            .min(vls[row].0.chars().count());
-        let cursor_x = caret_x_for_char_index(
-            &vls[row].0,
-            col_in_row,
-            self.ui_font,
-            self.font_size(),
-            &self.theme,
-            ctx,
-        );
-        let tgt = row - 1;
-        let tgt_col = char_col_at_x(
-            &vls[tgt].0,
-            cursor_x,
-            self.ui_font,
-            self.font_size(),
-            ctx.font_cache(),
-        );
-        self.cursor = self.clamp_off_chip_nearest(vls[tgt].1 + tgt_col);
-        self.clear_selection();
-        self.cursor_visible.set(true);
-        self.scroll_cursor_into_view_for_layout(&vls, ctx);
-        ctx.notify();
+        self.move_cursor_a_row(false, ctx);
     }
 
     pub(crate) fn handle_cursor_down(&mut self, ctx: &mut ViewContext<Self>) {
-        let vls = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
-        let row = Self::cursor_visual_row(self.cursor, &vls);
-        if row + 1 >= vls.len() {
+        self.move_cursor_a_row(true, ctx);
+    }
+
+    /// Move the caret to the row above or below, keeping its place across.
+    fn move_cursor_a_row(&mut self, down: bool, ctx: &mut ViewContext<Self>) {
+        let rows = self.shown_rows(ctx.font_cache());
+        let at = rows.row_at(self.cursor);
+        let target = if down { Some(at + 1) } else { at.checked_sub(1) };
+        let (Some(from), Some(to)) = (rows.get(at), target.and_then(|row| rows.get(row))) else {
             return;
-        }
+        };
         let col_in_row = self
             .cursor
-            .saturating_sub(vls[row].1)
-            .min(vls[row].0.chars().count());
-        let cursor_x = caret_x_for_char_index(
-            &vls[row].0,
-            col_in_row,
-            self.ui_font,
-            self.font_size(),
-            &self.theme,
-            ctx,
-        );
-        let tgt = row + 1;
-        let tgt_col = char_col_at_x(
-            &vls[tgt].0,
-            cursor_x,
-            self.ui_font,
-            self.font_size(),
-            ctx.font_cache(),
-        );
-        self.cursor = self.clamp_off_chip_nearest(vls[tgt].1 + tgt_col);
+            .saturating_sub(from.start)
+            .min(from.text.chars().count());
+        let target_col = if self.formats() {
+            let fonts = ctx.font_cache();
+            let x = caret_x_in_layout(
+                &from.text,
+                &self.formatted_layout(&from.text, from.start, fonts),
+                col_in_row,
+            );
+            char_col_at_x_in_layout(
+                &to.text,
+                &self.formatted_layout(&to.text, to.start, fonts),
+                x,
+            )
+        } else {
+            let cursor_x = caret_x_for_char_index(
+                &from.text,
+                col_in_row,
+                self.ui_font,
+                self.font_size(),
+                &self.theme,
+                ctx,
+            );
+            char_col_at_x(
+                &to.text,
+                cursor_x,
+                self.ui_font,
+                self.font_size(),
+                ctx.font_cache(),
+            )
+        };
+        self.cursor = self.clamp_off_chip_nearest(to.start + target_col);
         self.clear_selection();
         self.cursor_visible.set(true);
-        self.scroll_cursor_into_view_for_layout(&vls, ctx);
+        self.scroll_cursor_row_into_view(ctx);
         ctx.notify();
     }
 
     pub(crate) fn word_range_at(&self, char_idx: usize) -> (usize, usize) {
-        let chars: Vec<char> = self.buffer.chars().collect();
-        let len = chars.len();
-        if len == 0 {
-            return (0, 0);
-        }
-        let idx = char_idx.min(len.saturating_sub(1));
-        let ch = chars[idx];
-        // Extra chars that break words.
-        let extra: Option<String> = crate::console::editor_settings::EditorSettings::global()
-            .terminal
-            .extra_word_separators()
-            .map(str::to_string);
-        let is_sep = |c: char| extra.as_deref().is_some_and(|s| s.contains(c));
-        // A separator char selects its own run (it breaks neighboring words).
-        if is_sep(ch) {
-            let mut start = idx;
-            let mut end = idx;
-            while start > 0 && is_sep(chars[start - 1]) {
-                start -= 1;
-            }
-            while end < len && is_sep(chars[end]) {
-                end += 1;
-            }
-            return (start, end);
-        }
-        let is_word = |c: char| (c.is_alphanumeric() || c == '_') && !is_sep(c);
-        let mut start = idx;
-        let mut end = idx;
-        if is_word(ch) {
-            while start > 0 && is_word(chars[start - 1]) {
-                start -= 1;
-            }
-            while end < len && is_word(chars[end]) {
-                end += 1;
-            }
-        } else if !ch.is_whitespace() {
-            while start > 0
-                && !is_word(chars[start - 1])
-                && chars[start - 1] != '_'
-                && !chars[start - 1].is_whitespace()
-                && !is_sep(chars[start - 1])
-            {
-                start -= 1;
-            }
-            while end < len
-                && !is_word(chars[end])
-                && chars[end] != '_'
-                && !chars[end].is_whitespace()
-                && !is_sep(chars[end])
-            {
-                end += 1;
-            }
-        } else {
-            while start > 0 && chars[start - 1].is_whitespace() {
-                start -= 1;
-            }
-            while end < len && chars[end].is_whitespace() {
-                end += 1;
-            }
-        }
-        (start, end)
+        let settings = crate::console::editor_settings::EditorSettings::global();
+        let separators = settings.terminal.extra_word_separators().unwrap_or("");
+        super::words::word_range(&self.buffer, char_idx, separators)
     }
 
     /// Snapshot the current buffer+cursor before a mutation.
     /// Every call pushes an independent entry — undo is character-by-character.
     pub(crate) fn snapshot_undo(&mut self) {
-        // Full-string snapshots are deliberately coarse for large files. A
-        // snapshot per keystroke would duplicate tens or hundreds of MiB and
-        // make typing slower than the edit itself. Keep one restore point for
-        // the current editing burst; normal-sized buffers retain character
-        // granular undo behavior.
-        if self.document_capabilities.large_file && !self.undo_stack.is_empty() {
-            self.redo_stack.clear();
-            return;
+        // A snapshot shares every piece of the text the edit leaves alone, so
+        // one per keystroke costs a few kilobytes however long the file is.
+        if self.undo_stack.len() >= UNDO_STEPS_KEPT {
+            self.undo_stack.drain(..UNDO_STEPS_KEPT / 10);
         }
         self.undo_stack
-            .push((self.buffer.clone(), self.cursor, self.chip_spans.clone()));
+            .push((self.buffer.snapshot(), self.cursor, self.chip_spans.clone()));
         self.redo_stack.clear();
     }
 
     pub(crate) fn handle_undo(&mut self, ctx: &mut ViewContext<Self>) {
         if let Some((buf, cur, chips)) = self.undo_stack.pop() {
             self.redo_stack
-                .push((self.buffer.clone(), self.cursor, self.chip_spans.clone()));
+                .push((self.buffer.snapshot(), self.cursor, self.chip_spans.clone()));
             self.buffer = buf;
-            self.invalidate_buffer_content_fully();
+            self.invalidate_buffer_content();
             self.cursor = cur;
             self.chip_spans = chips;
             self.clear_selection();
@@ -233,9 +164,9 @@ impl InputEditor {
     pub(crate) fn handle_redo(&mut self, ctx: &mut ViewContext<Self>) {
         if let Some((buf, cur, chips)) = self.redo_stack.pop() {
             self.undo_stack
-                .push((self.buffer.clone(), self.cursor, self.chip_spans.clone()));
+                .push((self.buffer.snapshot(), self.cursor, self.chip_spans.clone()));
             self.buffer = buf;
-            self.invalidate_buffer_content_fully();
+            self.invalidate_buffer_content();
             self.cursor = cur;
             self.chip_spans = chips;
             self.clear_selection();
@@ -280,59 +211,13 @@ impl InputEditor {
         let click_char = self
             .char_index_at_position(click_pos, ctx)
             .unwrap_or(self.cursor);
-        let chars: Vec<char> = self.buffer.chars().collect();
-        let line_start = chars[..click_char]
-            .iter()
-            .rposition(|&c| c == '\n')
-            .map(|i| i + 1)
-            .unwrap_or(0);
-        let line_end = chars[click_char..]
-            .iter()
-            .position(|&c| c == '\n')
-            .map(|i| click_char + i)
-            .unwrap_or(chars.len());
-        self.selection_anchor = Some(line_start);
-        self.cursor = line_end;
+        let line = self.buffer.line_range_at(click_char);
+        self.selection_anchor = Some(line.start);
+        self.cursor = line.end;
         self.drag_anchor = None;
         self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
         ctx.notify();
-    }
-
-    pub(crate) fn diff_comment_line_at(
-        &self,
-        pos: Vector2F,
-        ctx: &ViewContext<Self>,
-    ) -> Option<(usize, bool)> {
-        let projection = self.git_diff_projection.as_ref()?;
-        let bounds = ctx
-            .element_position_by_id(&self.viewport_position_id())
-            .or_else(|| ctx.element_position_by_id(&self.position_id()))?;
-        let y = pos.y() - bounds.origin().y() + self.scroll_state.scroll_start().as_f32().max(0.0);
-        let row = (y.max(0.0) / self.line_height()).floor() as usize;
-        match projection.rows.get(row)? {
-            GitDiffDisplayRow::Deleted { old_line, .. } => Some((*old_line, true)),
-            GitDiffDisplayRow::Current { line, .. } => Some((*line, false)),
-            _ => None,
-        }
-    }
-
-    /// Track which diff line the pointer is on, anywhere along the line, so
-    /// its gutter shows the comment + without aiming at the line numbers.
-    pub(crate) fn update_diff_comment_hover(&mut self, pos: Vector2F, ctx: &mut ViewContext<Self>) {
-        let inside = ctx
-            .element_position_by_id(&self.viewport_position_id())
-            .or_else(|| ctx.element_position_by_id(&self.position_id()))
-            .is_some_and(|bounds| bounds.contains_point(pos));
-        let line = if inside && self.git_diff_projection.is_some() {
-            self.diff_comment_line_at(pos, ctx)
-        } else {
-            None
-        };
-        if line != self.diff_comment_hover_line {
-            self.diff_comment_hover_line = line;
-            ctx.notify();
-        }
     }
 
     pub(crate) fn handle_click_at(&mut self, click_pos: Vector2F, ctx: &mut ViewContext<Self>) {
@@ -391,7 +276,10 @@ impl InputEditor {
     }
 
     pub(crate) fn handle_drag_at(&mut self, drag_pos: Vector2F, ctx: &mut ViewContext<Self>) {
-        if self.diff_comment_drag.is_some() {
+        if let Some(from) = self.diff_comment_drag {
+            if let Some(to) = self.diff_comment_line_at(drag_pos, ctx) {
+                self.show_commented_lines(from.0, to.0);
+            }
             ctx.notify();
             return;
         }
@@ -469,267 +357,6 @@ impl InputEditor {
         }
         // Double/triple-click: drag_anchor is None, so we leave cursor and
         // selection_anchor exactly where the multi-click handler placed them.
-        ctx.notify();
-    }
-
-    pub(crate) fn handle_source_tab(&mut self, outdent: bool, ctx: &mut ViewContext<Self>) {
-        let chars = self.char_vec();
-        let cursor = self.cursor.min(chars.len());
-        let selection = self.active_selection_range();
-
-        let unit = self.indent_unit();
-        let unit_is_tab = unit == "\t";
-
-        if selection.is_none() && !outdent {
-            if unit_is_tab {
-                self.insert_text_at_cursor("\t", ctx);
-            } else {
-                let column = cursor.saturating_sub(line_start(&chars, cursor));
-                let tab = unit.len().max(1);
-                let width = tab - (column % tab);
-                self.insert_text_at_cursor(&" ".repeat(width), ctx);
-            }
-            return;
-        }
-
-        let (start, end) = selection.unwrap_or((cursor, cursor));
-        let first_line = line_start(&chars, start);
-        let effective_end = if end > start && chars.get(end.saturating_sub(1)) == Some(&'\n') {
-            end.saturating_sub(1)
-        } else {
-            end
-        };
-        let mut line_starts = vec![first_line];
-        for index in first_line..effective_end.min(chars.len()) {
-            if chars[index] == '\n' && index + 1 <= effective_end {
-                line_starts.push(index + 1);
-            }
-        }
-
-        self.snapshot_undo();
-        let mut next = chars;
-        let mut edits = Vec::new();
-        if outdent {
-            for &line in line_starts.iter().rev() {
-                let remove = if next.get(line) == Some(&'\t') {
-                    1
-                } else {
-                    next.iter()
-                        .skip(line)
-                        .take(if unit_is_tab {
-                            super::text::source_tab_size()
-                        } else {
-                            unit.len()
-                        })
-                        .take_while(|ch| **ch == ' ')
-                        .count()
-                };
-                if remove > 0 {
-                    next.drain(line..line + remove);
-                    edits.push((line, -(remove as isize)));
-                }
-            }
-        } else {
-            for &line in line_starts.iter().rev() {
-                let insert = unit.clone();
-                let delta = insert.chars().count() as isize;
-                next.splice(line..line, insert.chars());
-                edits.push((line, delta));
-            }
-        }
-
-        if edits.is_empty() {
-            return;
-        }
-        edits.sort_by_key(|(position, _)| *position);
-        let adjust = |position: usize| -> usize {
-            edits.iter().fold(position as isize, |value, (at, delta)| {
-                if *at < position || (*at == position && *delta > 0) {
-                    (value + delta).max(*at as isize)
-                } else {
-                    value
-                }
-            }) as usize
-        };
-        self.buffer = next.into_iter().collect();
-        self.invalidate_buffer_content_fully();
-        self.cursor = adjust(self.cursor);
-        if let Some(anchor) = self.selection_anchor {
-            self.selection_anchor = Some(adjust(anchor));
-        }
-        self.drag_anchor = None;
-        self.publish_buffer_change(true, ctx);
-        ctx.notify();
-    }
-
-    /// Toggle line/block comment syntax over the current line or selection
-    /// (Cmd+/ on macOS, Ctrl+/ elsewhere) — matches VS Code: if every
-    /// touched non-blank line is already commented, uncomment; otherwise
-    /// comment every touched line. Languages with no comment syntax that's
-    /// safe to insert (strict JSON, plain text) are a no-op. The character
-    /// math lives in the pure `compute_*_comment_toggle` helpers (see
-    /// `model.rs`) so it's unit-testable without a live `ViewContext`.
-    ///
-    /// The comment syntax itself is resolved from where the selection starts
-    /// against the real parsed syntax tree (`dragent_editor::comment_style_at`
-    /// — the same tree-sitter grammars `folding.rs` already parses this
-    /// language with), not from the file's language alone: a `.tsx` file is
-    /// mostly TypeScript (`//`) but JSX markup inside it needs `{/* */}`, and
-    /// an HTML `<script>`/`<style>` body comments like JS/CSS, not like HTML.
-    /// A single per-file answer would insert a comment token that's invalid
-    /// at the cursor's actual position.
-    pub(crate) fn handle_toggle_line_comment(&mut self, ctx: &mut ViewContext<Self>) {
-        let chars = self.char_vec();
-        let cursor = self.cursor.min(chars.len());
-        let selection = self.active_selection_range();
-        let context_position = selection.map_or(cursor, |(start, _)| start);
-        let byte_position = self
-            .buffer
-            .char_indices()
-            .nth(context_position)
-            .map_or(self.buffer.len(), |(byte, _)| byte);
-        let Some(style) =
-            dragent_editor::comment_style_at(self.source_language, &self.buffer, byte_position)
-        else {
-            return;
-        };
-
-        match style {
-            CommentStyle::Line(prefix) => {
-                let (start, end) = selection.unwrap_or((cursor, cursor));
-                let first_line = line_start(&chars, start);
-                let effective_end =
-                    if end > start && chars.get(end.saturating_sub(1)) == Some(&'\n') {
-                        end.saturating_sub(1)
-                    } else {
-                        end
-                    };
-                let mut line_starts = vec![first_line];
-                for index in first_line..effective_end.min(chars.len()) {
-                    if chars[index] == '\n' && index + 1 <= effective_end {
-                        line_starts.push(index + 1);
-                    }
-                }
-                let Some((next, edits)) = compute_line_comment_toggle(&chars, &line_starts, prefix)
-                else {
-                    return;
-                };
-                self.snapshot_undo();
-                let adjust = |position: usize| -> usize {
-                    edits.iter().fold(position as isize, |value, (at, delta)| {
-                        if *at < position || (*at == position && *delta > 0) {
-                            (value + delta).max(*at as isize)
-                        } else {
-                            value
-                        }
-                    }) as usize
-                };
-                self.buffer = next.into_iter().collect();
-                self.invalidate_buffer_content_fully();
-                self.cursor = adjust(self.cursor);
-                if let Some(anchor) = self.selection_anchor {
-                    self.selection_anchor = Some(adjust(anchor));
-                }
-                self.drag_anchor = None;
-                self.publish_buffer_change(true, ctx);
-                ctx.notify();
-            }
-            CommentStyle::Block(open, close) => {
-                let (span_start, span_end) = match selection {
-                    Some((s, e)) => (s, e),
-                    None => (line_start(&chars, cursor), line_end(&chars, cursor)),
-                };
-                let Some((next, trimmed_start, trimmed_end, delta)) =
-                    compute_block_comment_toggle(&chars, span_start, span_end, open, close)
-                else {
-                    return;
-                };
-                self.snapshot_undo();
-                let adjust = |position: usize| -> usize {
-                    if position <= trimmed_start {
-                        position
-                    } else if position >= trimmed_end {
-                        (position as isize + delta).max(trimmed_start as isize) as usize
-                    } else {
-                        trimmed_start
-                    }
-                };
-                self.buffer = next.into_iter().collect();
-                self.invalidate_buffer_content_fully();
-                self.cursor = adjust(self.cursor);
-                if let Some(anchor) = self.selection_anchor {
-                    self.selection_anchor = Some(adjust(anchor));
-                }
-                self.drag_anchor = None;
-                self.publish_buffer_change(true, ctx);
-                ctx.notify();
-            }
-        }
-    }
-
-    /// Move the current line, or every line touched by the selection, up or
-    /// down past its neighbor (Alt+Up / Alt+Down). No-op at a buffer edge.
-    pub(crate) fn handle_move_line(&mut self, up: bool, ctx: &mut ViewContext<Self>) {
-        let chars = self.char_vec();
-        let cursor = self.cursor.min(chars.len());
-        let selection = self.active_selection_range();
-        let (sel_start, sel_end) = selection.unwrap_or((cursor, cursor));
-        let (block_start, block_end) = touched_line_block(&chars, sel_start, sel_end);
-        let Some((next, delta)) = compute_move_line(&chars, block_start, block_end, up) else {
-            return;
-        };
-        self.snapshot_undo();
-        self.buffer = next.into_iter().collect();
-        self.invalidate_buffer_content_fully();
-        self.cursor = (self.cursor.min(chars.len()) as isize + delta) as usize;
-        if let Some((start, end)) = selection {
-            self.selection_anchor = Some((start as isize + delta) as usize);
-            self.cursor = (end as isize + delta) as usize;
-        }
-        self.drag_anchor = None;
-        self.publish_buffer_change(true, ctx);
-        ctx.notify();
-    }
-
-    /// Delete the current line, or every line touched by the selection,
-    /// entirely (Cmd+Shift+K / Ctrl+Shift+K). The cursor lands at the start
-    /// of whichever line now occupies that position.
-    pub(crate) fn handle_delete_line(&mut self, ctx: &mut ViewContext<Self>) {
-        let chars = self.char_vec();
-        let cursor = self.cursor.min(chars.len());
-        let selection = self.active_selection_range();
-        let (sel_start, sel_end) = selection.unwrap_or((cursor, cursor));
-        let (block_start, block_end) = touched_line_block(&chars, sel_start, sel_end);
-        let next = compute_delete_line(&chars, block_start, block_end);
-        self.snapshot_undo();
-        self.buffer = next.into_iter().collect();
-        self.invalidate_buffer_content_fully();
-        self.cursor = block_start.min(self.buffer.chars().count());
-        self.selection_anchor = None;
-        self.drag_anchor = None;
-        self.publish_buffer_change(true, ctx);
-        ctx.notify();
-    }
-
-    /// Duplicate the current line, or every line touched by the selection,
-    /// immediately below (Shift+Alt+Down) or above (Shift+Alt+Up) itself.
-    pub(crate) fn handle_duplicate_line(&mut self, below: bool, ctx: &mut ViewContext<Self>) {
-        let chars = self.char_vec();
-        let cursor = self.cursor.min(chars.len());
-        let selection = self.active_selection_range();
-        let (sel_start, sel_end) = selection.unwrap_or((cursor, cursor));
-        let (block_start, block_end) = touched_line_block(&chars, sel_start, sel_end);
-        let (next, delta) = compute_duplicate_line(&chars, block_start, block_end, below);
-        self.snapshot_undo();
-        self.buffer = next.into_iter().collect();
-        self.invalidate_buffer_content_fully();
-        self.cursor = (self.cursor.min(chars.len()) as isize + delta) as usize;
-        if let Some((start, end)) = selection {
-            self.selection_anchor = Some((start as isize + delta) as usize);
-            self.cursor = (end as isize + delta) as usize;
-        }
-        self.drag_anchor = None;
-        self.publish_buffer_change(true, ctx);
         ctx.notify();
     }
 }

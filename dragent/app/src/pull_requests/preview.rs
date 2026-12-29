@@ -92,7 +92,7 @@ pub(crate) fn seed(
         label: "Acme".into(),
     };
     v.targets = vec![target.clone()];
-    let pr = json!({"number":128,"id":"PR_demo","title":"Add secure team invitations","body":"## What changed\nInvite teammates by email, with expiring single-use tokens and clear delivery status.\n\n### Review focus\n- Token hashing and expiry\n- Organization boundaries\n- Accessible error feedback\n\nCloses #117.\n\n```ts\nawait inviteTeammate(email, organizationId);\n```","url":"https://github.com/example/acme/pull/128","state":"OPEN","isDraft":false,"author":{"login":"ada"},"baseRefName":"main","headRefName":"feat/team-invites","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","updatedAt":"2026-10-25T14:32:00Z","additions":186,"deletions":24,"changedFiles":3,"reviewDecision":"REVIEW_REQUIRED","mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED","statusCheckRollup":[{"name":"TypeScript","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/example/acme/actions/runs/1001"},{"name":"Integration tests","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/example/acme/actions/runs/1002"},{"name":"Accessibility","status":"IN_PROGRESS","conclusion":"","detailsUrl":"https://github.com/example/acme/actions/runs/1003"}],"labels":[{"name":"feature"},{"name":"security"}],"assignees":[{"login":"ada"}],"reviewRequests":[{"login":"sam"}],"commits":[{"oid":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","messageHeadline":"Hash invitation tokens and enforce organization boundaries","committedDate":"2026-10-25T12:10:00Z"},{"oid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","messageHeadline":"Add expiry validation and accessible invitation feedback","committedDate":"2026-10-25T14:32:00Z"}],"comments":[{"author":{"login":"ada"},"body":"Ready for review. Please look closely at organization scoping and expired invitation retries.","createdAt":"2026-10-25T14:35:00Z"}],"reviews":[{"author":{"login":"sam"},"state":"COMMENTED","body":"The API structure looks good. One edge case below before this is ready."}]});
+    let pr = json!({"number":128,"id":"PR_demo","title":"Add secure team invitations","body":"## What changed\nInvite teammates by email, with expiring single-use tokens and clear delivery status.\n\n### Review focus\n- Token hashing and expiry\n- Organization boundaries\n- Accessible error feedback\n\nCloses #117.\n\n```ts\nawait inviteTeammate(email, organizationId);\n```","url":"https://github.com/example/acme/pull/128","state":"OPEN","isDraft":false,"author":{"login":"ada"},"baseRefName":"main","headRefName":"feat/team-invites","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","updatedAt":"2026-10-25T14:32:00Z","additions":186,"deletions":24,"changedFiles":7,"reviewDecision":"REVIEW_REQUIRED","mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED","statusCheckRollup":[{"name":"TypeScript","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/example/acme/actions/runs/1001"},{"name":"Integration tests","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/example/acme/actions/runs/1002"},{"name":"Accessibility","status":"IN_PROGRESS","conclusion":"","detailsUrl":"https://github.com/example/acme/actions/runs/1003"}],"labels":[{"name":"feature"},{"name":"security"}],"assignees":[{"login":"ada"}],"reviewRequests":[{"login":"sam"}],"commits":[{"oid":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","messageHeadline":"Hash invitation tokens and enforce organization boundaries","committedDate":"2026-10-25T12:10:00Z"},{"oid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","messageHeadline":"Add expiry validation and accessible invitation feedback","committedDate":"2026-10-25T14:32:00Z"}],"comments":[{"author":{"login":"ada"},"body":"Ready for review. Please look closely at organization scoping and expired invitation retries.","createdAt":"2026-10-25T14:35:00Z"}],"reviews":[{"author":{"login":"sam"},"state":crate::i18n::translate("reviews.review.commented", "COMMENTED"),"body":"The API structure looks good. One edge case below before this is ready."}]});
     v.items = vec![Item {
         target: target.clone(),
         data: pr.clone(),
@@ -108,7 +108,7 @@ pub(crate) fn seed(
         p["url"] = json!(format!("https://github.com/example/acme/pull/{n}"));
         p["headRefName"] = json!(format!("feat/change-{n}"));
         p["statusCheckRollup"] = json!([]);
-        p["reviewDecision"] = json!("APPROVED");
+        p["reviewDecision"] = json!(crate::i18n::translate("reviews.review.approved", "APPROVED"));
         p["mergeStateStatus"] = json!("CLEAN");
         p["isDraft"] = json!(status == "draft");
         if status == "merged" {
@@ -125,9 +125,18 @@ pub(crate) fn seed(
     v.files = vec![
         json!({"filename":"src/invitations.ts","status":"modified","additions":48,"deletions":9,"patch":"@@ -1,8 +1,13 @@\n import { randomBytes, createHash } from 'node:crypto';\n import { db } from './database';\n \n export async function inviteTeammate(email: string, organizationId: string) {\n-  const token = randomBytes(16).toString('hex');\n+  const token = randomBytes(32).toString('hex');\n+  const tokenHash = createHash('sha256').update(token).digest('hex');\n+  const normalizedEmail = email.trim().toLowerCase();\n   return db.invitation.create({\n-    data: { email, token },\n+    data: {\n+      email: normalizedEmail, organizationId, tokenHash,\n+      expiresAt: new Date(Date.now() + 86_400_000),\n+    },\n   });\n }"}),
         json!({"filename":"src/components/InviteDialog.tsx","status":"added","additions":92,"deletions":0,"patch":"@@ -0,0 +1,4 @@\n+export function InviteDialog() {\n+  return <Dialog aria-label=\"Invite a teammate\">\n+    <InviteForm />\n+  </Dialog>;"}),
+        json!({"filename":"src/components/dialogs/Confirm.tsx","status":"modified","additions":6,"deletions":2,"patch":"@@ -1 +1 @@\n-old\n+new"}),
+        json!({"filename":"server/internal/mail/invite.go","status":"added","additions":40,"deletions":0,"patch":"@@ -0,0 +1 @@\n+package mail"}),
+        json!({"filename":"README.md","status":"modified","additions":3,"deletions":1,"patch":"@@ -1 +1 @@\n-old\n+new"}),
+        json!({"filename":"package.json","status":"modified","additions":1,"deletions":1,"patch":"@@ -1 +1 @@\n-old\n+new"}),
         json!({"filename":"tests/invitations.test.ts","status":"modified","additions":46,"deletions":15,"patch":"@@ -1,2 +1,4 @@\n describe('invitations', () => {\n+  it('rejects expired invitations', async () => {\n+    await expect(acceptInvitation(expired)).rejects.toThrow();\n+  });\n });"}),
     ];
     v.selected_file = Some("src/invitations.ts".into());
+    if v.tab == Tab::Files {
+        let key = v.selected.as_deref().unwrap_or("");
+        v.viewed
+            .insert(format!("{key}:{}:package.json", v.pending_head));
+    }
     v.threads = vec![
         json!({"id":"PRRT_demo","path":"src/invitations.ts","line":10,"isResolved":false,"isOutdated":false,"comments":{"nodes":[{"id":"PRRC_demo","databaseId":100,"author":{"login":"sam"},"createdAt":"2026-10-25T14:42:00Z","body":"Could we also verify that the invitation belongs to the active organization before accepting it?"}]}}),
     ];
@@ -425,6 +434,21 @@ pub(crate) fn smoke(v: &mut PullRequestsView, ctx: &mut ViewContext<PullRequests
     assert!(v.split);
     v.handle_action(&Action::Viewed("src/invitations.ts".into()), ctx);
     assert!(!v.viewed.is_empty());
+    // The file tree: hide and show, fold a folder, filter, Escape clears it.
+    v.handle_action(&Action::Tree, ctx);
+    assert!(!v.tree);
+    v.handle_action(&Action::Tree, ctx);
+    assert!(v.tree);
+    v.handle_action(&Action::ToggleDirectory("src".into()), ctx);
+    assert!(v.collapsed_dirs.contains("src"));
+    v.handle_action(&Action::ToggleDirectory("src".into()), ctx);
+    v.tab = Tab::Files;
+    v.file_query = "invite".into();
+    v.handle_action(&Action::Escape, ctx);
+    assert!(v.file_query.is_empty() && v.tab == Tab::Files);
+    v.handle_action(&Action::HideViewed, ctx);
+    assert!(v.hide_viewed);
+    v.handle_action(&Action::HideViewed, ctx);
     v.handle_action(&Action::New, ctx);
     assert_eq!(v.form, Some(Form::Create));
     assert!(v.branches.contains(&"main".into()));
@@ -541,7 +565,7 @@ pub(crate) fn smoke(v: &mut PullRequestsView, ctx: &mut ViewContext<PullRequests
     v.handoff("Review the code and identify actionable findings", ctx);
     assert!(!v.busy, "Opening review setup must not start fetching");
     assert_eq!(v.selected, selected, "Setup keeps the selected review open");
-    v.handoff("open", ctx);
+    v.handoff(&crate::i18n::translate("tasks.link.state-open", "open"), ctx);
     assert!(
         !v.busy,
         "Open workspace must wait for confirmation before fetching"

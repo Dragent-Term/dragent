@@ -20,10 +20,16 @@ use crate::workspace::PromptAgent;
 use super::super::action::SettingsAction;
 use super::super::settings_view::SettingsView;
 use super::super::widgets::{
-    card_rows, danger_button, group_label, page_header, primary_button, row_control, row_field,
+    card_rows, danger_button, first_group_label, group_label, page_header, primary_button, row_control, row_field,
     secondary_button, segmented_control, select_control, setting_row, slider_control, status_badge,
     toggle_row, SegmentOption, SelectItem,
 };
+
+/// Draw-time words for one setup-guide step, picked by its stable id.
+fn guide_step_text(step_id: &str, english: &str, title: bool) -> String {
+    let suffix = if title { "title" } else { "desc" };
+    crate::i18n::translate(&format!("settings.git_settings.guide-{step_id}-{suffix}"), english)
+}
 
 pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     use crate::settings::git_settings::setup_guide_steps;
@@ -42,7 +48,7 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             ui,
             id,
             view.hover("general_workspace_dir_edit"),
-            "Set…",
+            &crate::i18n::translate("settings.general.set", "Set…"),
             SettingsAction::TogglePicker("general_workspace_dir".to_string()),
         ),
     };
@@ -51,30 +57,30 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             theme,
             vec![
             setting_row(
-                theme, ui, "Workspace directory",
-                Some("Base folder for new worktrees. Empty = default (~/.dragent/worktrees)."),
+                theme, ui, &crate::i18n::translate("settings.general.workspace-directory", "Workspace directory"),
+                Some(&crate::i18n::translate("settings.general.workspace-directory-desc", "Base folder for new worktrees. Empty = default (~/.dragent/worktrees).")),
                 workspace_dir_control,
             ),
             toggle_row(
                 theme, ui, id, view.hover("general_nest"),
-                "Nest workspaces",
-                Some("Group worktrees under ~/.dragent/worktrees/{project}/. Off puts them flat."),
+                &crate::i18n::translate("settings.general.nest", "Nest workspaces"),
+                Some(&crate::i18n::translate("settings.general.nest-desc", "Group worktrees under ~/.dragent/worktrees/{project}/. Off puts them flat.")),
                 general.nest_workspaces,
                 SettingsAction::ToggleNestWorkspaces,
             ),
             toggle_row(
                 theme, ui, id, view.hover("general_refresh_base"),
-                "Refresh base ref on create",
-                Some("Fetch the base branch before creating a worktree so it starts current."),
+                &crate::i18n::translate("settings.general.refresh-base", "Refresh base ref on create"),
+                Some(&crate::i18n::translate("settings.general.refresh-base-desc", "Fetch the base branch before creating a worktree so it starts current.")),
                 general.refresh_base_ref_on_create,
                 SettingsAction::ToggleRefreshBaseRef,
             ),
             setting_row(
-                theme, ui, "Reset workspace folder",
-                Some("Clear the override and use the default location."),
+                theme, ui, &crate::i18n::translate("settings.general.reset-folder", "Reset workspace folder"),
+                Some(&crate::i18n::translate("settings.general.reset-folder-desc", "Clear the override and use the default location.")),
                 secondary_button(
                     theme, ui, id, view.hover("general_workspace_clear"),
-                    "Use default", SettingsAction::ClearWorkspaceDir,
+                    &crate::i18n::translate("settings.general.use-default", "Use default"), SettingsAction::ClearWorkspaceDir,
                 ),
             ),
         ],
@@ -83,8 +89,8 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     // ── Sidebar ─────────────────────────────────────────────────────────────
     let mut sidebar_rows = vec![toggle_row(
         theme, ui, id, view.hover("general_status_lanes"),
-        "Group workspaces by status",
-        Some("Inside each project: Needs you (waiting for permission, finished and unread, or failed), Working, then Settled. Folders and coordinations keep their own place."),
+        &crate::i18n::translate("settings.workflow.group-workspaces-by-status", "Group workspaces by status"),
+        Some(&crate::i18n::translate("settings.workflow.inside-each-project-needs-you-waiting-for-permis", "Inside each project: Needs you (waiting for permission, finished and unread, or failed), Working, then Settled. Folders and coordinations keep their own place.")),
         general.sidebar_status_lanes,
         SettingsAction::ToggleSidebarStatusLanes,
     )];
@@ -94,8 +100,8 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             ui,
             id,
             view.hover("general_done_lane"),
-            "Done lane",
-            Some("Workspaces whose pull request merged get their own lane."),
+            &crate::i18n::translate("settings.workflow.done-lane", "Done lane"),
+            Some(&crate::i18n::translate("settings.workflow.workspaces-whose-pull-request-merged-get-their-o", "Workspaces whose pull request merged get their own lane.")),
             general.sidebar_done_lane,
             SettingsAction::ToggleSidebarDoneLane,
         ));
@@ -104,8 +110,8 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             ui,
             id,
             view.hover("general_fold_settled"),
-            "Fold Settled",
-            Some("Settled workspaces start folded under a count; click the lane to open it."),
+            &crate::i18n::translate("settings.workflow.fold-settled", "Fold Settled"),
+            Some(&crate::i18n::translate("settings.workflow.settled-workspaces-start-folded-under-a-count-cl", "Settled workspaces start folded under a count; click the lane to open it.")),
             general.sidebar_fold_settled,
             SettingsAction::ToggleSidebarFoldSettled,
         ));
@@ -121,8 +127,8 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui,
                 id,
                 view.hover("general_confirm_close"),
-                "Confirm closing terminals with processes",
-                Some("Ask before closing a terminal tab that still runs a process."),
+                &crate::i18n::translate("settings.general.confirm-close", "Confirm closing terminals with processes"),
+                Some(&crate::i18n::translate("settings.general.confirm-close-desc", "Ask before closing a terminal tab that still runs a process.")),
                 general.confirm_close_terminal_with_process,
                 SettingsAction::ToggleConfirmCloseTerminal,
             ),
@@ -131,8 +137,8 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui,
                 id,
                 view.hover("general_confirm_idle"),
-                "Confirm closing idle tabs",
-                Some("Ask before closing a tab with no running process."),
+                &crate::i18n::translate("settings.general.confirm-idle", "Confirm closing idle tabs"),
+                Some(&crate::i18n::translate("settings.general.confirm-idle-desc", "Ask before closing a tab with no running process.")),
                 view.app_settings.agent.confirm_close_idle_tab,
                 SettingsAction::ToggleConfirmCloseIdle,
             ),
@@ -141,8 +147,8 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui,
                 id,
                 view.hover("general_confirm_delete"),
-                "Confirm deleting worktrees",
-                Some("Ask before deleting a worktree checkout from disk."),
+                &crate::i18n::translate("settings.general.confirm-delete", "Confirm deleting worktrees"),
+                Some(&crate::i18n::translate("settings.general.confirm-delete-desc", "Ask before deleting a worktree checkout from disk.")),
                 general.confirm_delete_worktree,
                 SettingsAction::ToggleConfirmDeleteWorktree,
             ),
@@ -155,28 +161,91 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         vec![
             toggle_row(
                 theme, ui, id, view.hover("general_open_links"),
-                "Open links in Dragent",
-                Some("Web links open in Dragent's browser, where you can still send a page to your own browser. Off opens them in your system browser."),
+                &crate::i18n::translate("settings.general.open-links", "Open links in Dragent"),
+                Some(&crate::i18n::translate("settings.general.open-links-desc", "Web links open in Dragent's browser, where you can still send a page to your own browser. Off opens them in your system browser.")),
                 general.open_links_in_app,
                 SettingsAction::ToggleOpenLinksInApp,
             ),
             toggle_row(
                 theme, ui, id, view.hover("general_restore"),
-                "Restore sessions on startup",
-                Some("Reopen the previous session, tabs and workspaces on launch."),
+                &crate::i18n::translate("settings.general.restore-sessions", "Restore sessions on startup"),
+                Some(&crate::i18n::translate("settings.general.restore-sessions-desc", "Reopen the previous session, tabs and workspaces on launch.")),
                 general.restore_sessions_on_startup,
                 SettingsAction::ToggleRestoreSessions,
             ),
             setting_row(
                 theme, ui,
-                "Guided tour",
-                Some("Show the first-run tour over the workspace again."),
+                &crate::i18n::translate("settings.workflow.guided-tour", "Guided tour"),
+                Some(&crate::i18n::translate("settings.workflow.show-the-first-run-tour-over-the-workspace-again", "Show the first-run tour over the workspace again.")),
                 secondary_button(
                     theme, ui, id, view.hover("general_replay_tour"),
-                    "Replay tour", SettingsAction::ReplayTour,
+                    &crate::i18n::translate("settings.workflow.replay-tour", "Replay tour"), SettingsAction::ReplayTour,
                 ),
             ),
         ],
+    );
+
+    // ── Language ────────────────────────────────────────────────────────────
+    // Persisted `ui_language` (canonical BCP-47 or `system` = follow OS).
+    // Changing it updates the process-wide i18n main instance so every
+    // window re-renders in the new language on the next frame; the native
+    // menu/tray rebuild reads the same active locale. Options show in their
+    // own language.
+    let current_ui = general.ui_language_canonical();
+    let current_ui_label = crate::i18n::UI_LANGUAGE_OPTIONS
+        .iter()
+        .find(|(_, tag)| *tag == current_ui)
+        .map(|(label, _)| *label)
+        .unwrap_or_else(|| crate::i18n::intern_label(crate::i18n::translate("settings.workflow.system", "System")));
+    // Effective language shown in the trigger (never "Auto").
+    let effective_ui = general.effective_ui_locale();
+    let effective_label = crate::i18n::LOCALE_LABELS
+        .iter()
+        .find(|(_, tag)| *tag == effective_ui)
+        .map(|(label, _)| *label)
+        .unwrap_or_else(|| crate::i18n::intern_label(crate::i18n::translate("settings.workflow.english", "English")));
+    let ui_trigger = if current_ui == crate::i18n::SYSTEM_LOCALE_VALUE {
+        crate::i18n::translate_fmt(
+            "settings.general.system-language",
+            "System ({label})",
+            &[("label", effective_label)],
+        )
+    } else {
+        current_ui_label.to_string()
+    };
+    let language_title = crate::i18n::translate("settings.language.title", "Language");
+    let language_help = crate::i18n::translate(
+        "settings.language.help",
+        "Interface language. Applies to all windows immediately.",
+    );
+    let language_card = card_rows(
+        theme,
+        vec![setting_row(
+            theme,
+            ui,
+            &language_title,
+            Some(language_help.as_str()),
+            select_control(
+                theme,
+                ui,
+                id,
+                view.hover("general_lang_btn"),
+                &ui_trigger,
+                200.0,
+                view.picker_open("general_lang"),
+                SettingsAction::TogglePicker("general_lang".to_string()),
+                crate::i18n::UI_LANGUAGE_OPTIONS
+                    .iter()
+                    .map(|(label, tag)| SelectItem {
+                        label: label.to_string(),
+                        selected: current_ui == *tag,
+                        enabled: true,
+                        hover: view.hover(&format!("general_lang_{tag}")),
+                        action: SettingsAction::SelectUiLanguage(tag.to_string()),
+                    })
+                    .collect(),
+            ),
+        )],
     );
 
     // ── Setup guide (onboarding checklist) ──────────────────────────────────
@@ -192,7 +261,7 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui,
                 id,
                 view.hover(&format!("guide_undismiss_{step_id}")),
-                "Reopen",
+                &crate::i18n::translate("settings.general.guide-reopen", "Reopen"),
                 SettingsAction::UndismissSetupGuideItem(step_id.to_string()),
             )
         } else {
@@ -201,26 +270,26 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui,
                 id,
                 view.hover(&format!("guide_dismiss_{step_id}")),
-                "Dismiss",
+                &crate::i18n::translate("settings.general.guide-dismiss", "Dismiss"),
                 SettingsAction::DismissSetupGuideItem(step_id.to_string()),
             )
         };
         guide_rows.push(setting_row(
             theme,
             ui,
-            &format!("{} {}", if done { "✓" } else { "○" }, title),
-            Some(desc),
+            &format!("{} {}", if done { "✓" } else { "○" }, guide_step_text(step_id, title, true)),
+            Some(&guide_step_text(step_id, desc, false)),
             toggle,
         ));
     }
     guide_rows.push(setting_row(
         theme,
         ui,
-        "Setup guide",
-        Some(if general.setup_guide_completed {
-            "All steps done."
+        &crate::i18n::translate("settings.general.guide-title", "Setup guide"),
+        Some(&if general.setup_guide_completed {
+            crate::i18n::translate("settings.general.guide-done", "All steps done.")
         } else {
-            "Mark every step done, or reset to start over."
+            crate::i18n::translate("settings.general.guide-todo", "Mark every step done, or reset to start over.")
         }),
         if general.setup_guide_completed {
             secondary_button(
@@ -228,7 +297,7 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui,
                 id,
                 view.hover("guide_reset"),
-                "Reset",
+                &crate::i18n::translate("settings.general.guide-reset", "Reset"),
                 SettingsAction::ResetSetupGuide,
             )
         } else {
@@ -237,7 +306,7 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui,
                 id,
                 view.hover("guide_complete"),
-                "Mark complete",
+                &crate::i18n::translate("settings.general.guide-complete", "Mark complete"),
                 SettingsAction::CompleteSetupGuide,
             )
         },
@@ -247,22 +316,23 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(20.0)
         .with_child(page_header(
             theme,
             ui,
-            "General",
-            "Startup behavior, session restore, confirmations, and link handling.",
+            &crate::i18n::translate("settings.general.title", "General"),
+            &crate::i18n::translate("settings.general.subtitle", "Startup behavior, session restore, confirmations, and link handling."),
         ))
-        .with_child(group_label(theme, ui, "Workspace"))
+        .with_child(first_group_label(theme, ui, &crate::i18n::translate("settings.general.workspace-group", "Workspace")))
         .with_child(workspace_card)
-        .with_child(group_label(theme, ui, "Sidebar"))
+        .with_child(group_label(theme, ui, &crate::i18n::translate("settings.workflow.sidebar", "Sidebar")))
         .with_child(sidebar_card)
-        .with_child(group_label(theme, ui, "Confirmations"))
+        .with_child(group_label(theme, ui, &crate::i18n::translate("settings.general.confirmations-group", "Confirmations")))
         .with_child(confirm_card)
-        .with_child(group_label(theme, ui, "Startup & links"))
+        .with_child(group_label(theme, ui, &crate::i18n::translate("settings.general.startup-group", "Startup & links")))
         .with_child(startup_card)
-        .with_child(group_label(theme, ui, "Session sharing"))
+        .with_child(group_label(theme, ui, &crate::i18n::translate("settings.general.language-group", "Language")))
+        .with_child(language_card)
+        .with_child(group_label(theme, ui, &crate::i18n::translate("settings.general.sharing-group", "Session sharing")))
         .with_child(card_rows(
             theme,
             vec![toggle_row(
@@ -270,13 +340,13 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui,
                 id,
                 view.hover("general-session-sharing"),
-                "Allow session sharing",
-                Some("Show sharing controls and allow sessions to be shared."),
+                &crate::i18n::translate("settings.general.sharing-title", "Allow session sharing"),
+                Some(&crate::i18n::translate("settings.general.sharing-desc", "Show sharing controls and allow sessions to be shared.")),
                 view.app_settings.sharing.artifact_sharing_enabled,
                 SettingsAction::ToggleArtifactSharing,
             )],
         ))
-        .with_child(group_label(theme, ui, "Setup guide"))
+        .with_child(group_label(theme, ui, &crate::i18n::translate("settings.general.setup-group", "Setup guide")))
         .with_child(guide_card)
         .finish()
 }
@@ -291,21 +361,21 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         vec![setting_row(
             theme,
             ui_font,
-            "Vim mode",
-            Some("Modal editing for the command line and editors."),
+            &crate::i18n::translate("settings.editor.vim-mode", "Vim mode"),
+            Some(&crate::i18n::translate("settings.editor.vim-mode-desc", "Modal editing for the command line and editors.")),
             segmented_control(
                 theme,
                 ui_font,
                 id,
                 vec![
                     SegmentOption {
-                        label: "Default".to_string(),
+                        label: crate::i18n::translate("settings.editor.vim-default", "Default").to_string(),
                         selected: !view.editor_settings.vim_mode_enabled,
                         hover: view.hover("editor_vim_default"),
                         action: SettingsAction::SetVimMode(false),
                     },
                     SegmentOption {
-                        label: "Vim".to_string(),
+                        label: crate::i18n::translate("settings.editor.vim", "Vim").to_string(),
                         selected: view.editor_settings.vim_mode_enabled,
                         hover: view.hover("editor_vim_mode"),
                         action: SettingsAction::SetVimMode(true),
@@ -321,8 +391,8 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             setting_row(
                 theme,
                 ui_font,
-                "Tab size",
-                Some("Tab stop width in spaces."),
+                &crate::i18n::translate("settings.editor.tab-size", "Tab size"),
+                Some(&crate::i18n::translate("settings.editor.tab-size-desc", "Tab stop width in spaces.")),
                 slider_control(
                     theme,
                     ui_font,
@@ -344,8 +414,8 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui_font,
                 id,
                 view.hover("editor_insert_spaces"),
-                "Insert spaces",
-                Some("Tab key inserts spaces. Off inserts a tab character."),
+                &crate::i18n::translate("settings.editor.insert-spaces", "Insert spaces"),
+                Some(&crate::i18n::translate("settings.editor.insert-spaces-desc", "Tab key inserts spaces. Off inserts a tab character.")),
                 prefs.insert_spaces,
                 SettingsAction::ToggleInsertSpaces,
             ),
@@ -360,8 +430,8 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui_font,
                 id,
                 view.hover("editor_line_numbers"),
-                "Line numbers",
-                Some("Gutter with line numbers on source editors."),
+                &crate::i18n::translate("settings.editor.line-numbers", "Line numbers"),
+                Some(&crate::i18n::translate("settings.editor.line-numbers-desc", "Gutter with line numbers on source editors.")),
                 prefs.line_numbers,
                 SettingsAction::ToggleLineNumbers,
             ),
@@ -370,8 +440,8 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui_font,
                 id,
                 view.hover("editor_whitespace"),
-                "Show whitespace",
-                Some("Render spaces as visible dots."),
+                &crate::i18n::translate("settings.editor.whitespace", "Show whitespace"),
+                Some(&crate::i18n::translate("settings.editor.whitespace-desc", "Render spaces as visible dots.")),
                 prefs.show_whitespace,
                 SettingsAction::ToggleShowWhitespace,
             ),
@@ -380,8 +450,8 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui_font,
                 id,
                 view.hover("editor_indent_guides"),
-                "Indent guides",
-                Some("Indent rails on source editors."),
+                &crate::i18n::translate("settings.editor.indent-guides", "Indent guides"),
+                Some(&crate::i18n::translate("settings.editor.indent-guides-desc", "Indent rails on source editors.")),
                 prefs.indent_guides,
                 SettingsAction::ToggleIndentGuides,
             ),
@@ -390,8 +460,8 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui_font,
                 id,
                 view.hover("editor_minimap"),
-                "Minimap",
-                Some("Miniature overview rail on source editors."),
+                &crate::i18n::translate("settings.editor.minimap", "Minimap"),
+                Some(&crate::i18n::translate("settings.editor.minimap-desc", "Miniature overview rail on source editors.")),
                 prefs.minimap_enabled,
                 SettingsAction::ToggleMinimap,
             ),
@@ -400,8 +470,8 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui_font,
                 id,
                 view.hover("editor_word_wrap"),
-                "Word wrap",
-                Some("Soft-wrap long lines in markdown and wrapped surfaces."),
+                &crate::i18n::translate("settings.editor.word-wrap", "Word wrap"),
+                Some(&crate::i18n::translate("settings.editor.word-wrap-desc", "Soft-wrap long lines in markdown and wrapped surfaces.")),
                 prefs.word_wrap,
                 SettingsAction::ToggleWordWrap,
             ),
@@ -417,16 +487,16 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui_font,
                 id,
                 view.hover("editor_autosave"),
-                "Autosave",
-                Some("Save dirty documents automatically after edits."),
+                &crate::i18n::translate("settings.editor.autosave", "Autosave"),
+                Some(&crate::i18n::translate("settings.editor.autosave-desc", "Save dirty documents automatically after edits.")),
                 prefs.auto_save,
                 SettingsAction::ToggleAutoSave,
             ),
             setting_row(
                 theme,
                 ui_font,
-                "Autosave delay",
-                Some("Debounce before an automatic save (100–10000 ms)."),
+                &crate::i18n::translate("settings.editor.autosave-delay", "Autosave delay"),
+                Some(&crate::i18n::translate("settings.editor.autosave-delay-desc", "Debounce before an automatic save (100–10000 ms).")),
                 slider_control(
                     theme,
                     ui_font,
@@ -460,8 +530,8 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui_font,
                 id,
                 view.hover("editor_spellcheck"),
-                "Spellcheck",
-                Some("Squiggles in markdown preview and rich surfaces."),
+                &crate::i18n::translate("settings.editor.spellcheck", "Spellcheck"),
+                Some(&crate::i18n::translate("settings.editor.spellcheck-desc", "Squiggles in markdown preview and rich surfaces.")),
                 prefs.spellcheck_enabled,
                 SettingsAction::ToggleSpellcheck,
             ),
@@ -470,8 +540,8 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui_font,
                 id,
                 view.hover("editor_review_tools"),
-                "Review tools",
-                Some("Review affordances on markdown surfaces."),
+                &crate::i18n::translate("settings.editor.review-tools", "Review tools"),
+                Some(&crate::i18n::translate("settings.editor.review-tools-desc", "Review affordances on markdown surfaces.")),
                 prefs.markdown_review_tools,
                 SettingsAction::ToggleMarkdownReview,
             ),
@@ -480,8 +550,8 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ui_font,
                 id,
                 view.hover("editor_preview_tabs"),
-                "Preview tabs",
-                Some("Single-click opens a reusable preview tab."),
+                &crate::i18n::translate("settings.editor.preview-tabs", "Preview tabs"),
+                Some(&crate::i18n::translate("settings.editor.preview-tabs-desc", "Single-click opens a reusable preview tab.")),
                 prefs.preview_tabs,
                 SettingsAction::TogglePreviewTabs,
             ),
@@ -491,22 +561,21 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(20.0)
         .with_child(page_header(
             theme,
             ui_font,
-            "Editor",
-            "Editing behavior, indentation, and display. Fonts are in Appearance → Typography.",
+            &crate::i18n::translate("settings.editor.title", "Editor"),
+            &crate::i18n::translate("settings.workflow.editing-behavior-indentation-and-display-fonts-a", "Editing behavior, indentation, and display. Fonts are in Appearance → Typography."),
         ))
-        .with_child(group_label(theme, ui_font, "Editing"))
+        .with_child(first_group_label(theme, ui_font, &crate::i18n::translate("settings.editor.editing", "Editing")))
         .with_child(editing_card)
-        .with_child(group_label(theme, ui_font, "Autosave"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.editor.autosave-group", "Autosave")))
         .with_child(autosave_card)
-        .with_child(group_label(theme, ui_font, "Indentation"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.workflow.indentation", "Indentation")))
         .with_child(typography_card)
-        .with_child(group_label(theme, ui_font, "Display"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.editor.display", "Display")))
         .with_child(display_card)
-        .with_child(group_label(theme, ui_font, "Markdown & tabs"))
+        .with_child(group_label(theme, ui_font, &crate::i18n::translate("settings.editor.markdown-tabs", "Markdown & tabs")))
         .with_child(markdown_card)
         .finish()
 }
@@ -565,7 +634,7 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(3.0);
     if visible.is_empty() {
-        agents = agents.with_child(text("No matching agents", 12.0, theme.sub_text()));
+        agents = agents.with_child(text(&crate::i18n::translate("settings.agent-commands.no-match", "No matching agents"), 11.5, theme.sub_text()));
     }
     for agent in visible {
         let selected = agent == view.command_agent;
@@ -586,21 +655,13 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
                                         .with_spacing(3.0)
                                         .with_child(
-                                            Text::new(
-                                                agent.label().to_string(),
-                                                ui,
-                                                crate::theme::type_scale::body(),
-                                            )
-                                            .with_color(if selected {
-                                                theme.accent
-                                            } else {
-                                                theme.main_text()
-                                            })
+                                            crate::settings::widgets::title_text(agent.label().to_string(), ui)
+                                            .with_color(theme.main_text())
                                             .finish(),
                                         )
                                         .with_child(
                                             Text::new(
-                                                agent.cli().unwrap_or("Built-in agent").to_string(),
+                                                agent.cli().map(str::to_string).unwrap_or_else(|| crate::i18n::translate("settings.agent-commands.builtin-agent", "Built-in agent")).to_string(),
                                                 ui,
                                                 crate::theme::type_scale::small(),
                                             )
@@ -618,11 +679,11 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                     .with_padding_top(9.0)
                     .with_padding_bottom(9.0)
                     .with_background_color(if selected {
-                        theme.accent_bg()
+                        theme.surface_3()
                     } else if state.is_hovered() {
                         theme.surface_2()
                     } else {
-                        theme.sidebar_background()
+                        warpui::color::ColorU::transparent_black()
                     })
                     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
                     .finish()
@@ -669,41 +730,33 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
             ..Default::default()
         },
     );
-    // The list bleeds to the right edge so its scrollbar sits directly on
-    // the sidebar border, like the main settings sidebar. Title and search
-    // keep their own right padding to stay optically aligned.
-    let pad_right =
-        |child: Box<dyn Element>| Container::new(child).with_padding_right(16.0).finish();
-    let sidebar = Container::new(
-        Flex::column()
-            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_main_axis_size(MainAxisSize::Min)
-            .with_spacing(16.0)
-            .with_child(pad_right(text("Agents", 16.0, theme.main_text())))
-            .with_child(pad_right(search))
-            .with_child(
-                ConstrainedBox::new(
-                    ClippedScrollable::vertical(
-                        view.command_agents_scroll.clone(),
-                        agents.finish(),
-                        ScrollbarWidth::Auto,
-                        theme.disabled_text().into(),
-                        theme.sub_text().into(),
-                        theme.sidebar_background().into(),
+    let list = super::super::widgets::card_surface(
+        theme,
+        Container::new(
+            Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_spacing(10.0)
+                .with_child(Container::new(search).with_horizontal_padding(4.0).finish())
+                .with_child(
+                    Expanded::new(
+                        1.0,
+                        ClippedScrollable::vertical(
+                            view.command_agents_scroll.clone(),
+                            agents.finish(),
+                            ScrollbarWidth::Auto,
+                            theme.disabled_text().into(),
+                            theme.sub_text().into(),
+                            theme.content_background().into(),
+                        )
+                        .finish(),
                     )
                     .finish(),
                 )
-                .with_height((view.pane_height() - 84.0).max(100.0))
                 .finish(),
-            )
-            .finish(),
-    )
-    .with_padding_left(16.0)
-    .with_padding_top(16.0)
-    .with_padding_bottom(16.0)
-    .with_background_color(theme.sidebar_background())
-    .with_border(Border::right(1.0).with_border_color(theme.border()))
-    .finish();
+        )
+        .with_uniform_padding(10.0)
+        .finish(),
+    );
     let field =
         |label: &str, hint: &str, editor: &warpui::ViewHandle<crate::workspace::InputEditor>| {
             Flex::column()
@@ -715,11 +768,11 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                     theme,
                     editor,
                     SharedInputOpts {
-                        height: Some(38.0),
+                        height: Some(32.0),
                         ..Default::default()
                     },
                 ))
-                .with_child(text(hint, 11.0, theme.sub_text()))
+                .with_child(text(hint, 11.5, theme.sub_text()))
                 .finish()
         };
     let divider = || {
@@ -731,17 +784,11 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         .with_background_color(theme.border())
         .finish()
     };
-    let header = Flex::column()
-        .with_main_axis_size(MainAxisSize::Min)
-        .with_cross_axis_alignment(CrossAxisAlignment::Start)
-        .with_spacing(7.0)
-        .with_child(text("AGENT CONFIGURATION", 10.0, theme.sub_text()))
-        .with_child(text(selected.label(), 22.0, theme.main_text()))
-        .with_child(text(
-            "Customize how this agent opens in your workspace.",
-            12.0,
-            theme.sub_text(),
-        ))
+    let header = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_spacing(8.0)
+        .with_child(agent_image(selected, theme))
+        .with_child(text(selected.label(), 15.0, theme.main_text()))
         .finish();
     let mut form = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -751,25 +798,25 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         .with_child(divider());
     if selected == PromptAgent::Dragent {
         form = form.with_child(text(
-            "Dragent runs in the app and does not use a terminal launch command.",
-            12.0,
+            &crate::i18n::translate("settings.agent-commands.dragent-note", "Dragent runs in the app and does not use a terminal launch command."),
+            11.5,
             theme.sub_text(),
         ));
     } else {
         form = form
             .with_child(field(
-                "Launch command",
-                "Used when opening the agent without an initial prompt.",
+                &crate::i18n::translate("settings.agent-commands.launch-command", "Launch command"),
+                &crate::i18n::translate("settings.agent-commands.launch-command-hint", "Used when opening the agent without an initial prompt."),
                 &view.agent_base_editor,
             ))
             .with_child(field(
-                "Command with prompt",
-                "Receives your initial prompt. Leave empty to use the launch command.",
+                &crate::i18n::translate("settings.agent-commands.prompt-command", "Command with prompt"),
+                &crate::i18n::translate("settings.agent-commands.prompt-command-hint", "Receives your initial prompt. Leave empty to use the launch command."),
                 &view.agent_command_editor,
             ))
             .with_child(field(
-                "Prompt suffix · optional",
-                "Flags or a follow-up shell command. Applied to prompt launches only.",
+                &crate::i18n::translate("settings.agent-commands.prompt-suffix", "Prompt suffix · optional"),
+                &crate::i18n::translate("settings.agent-commands.prompt-suffix-hint", "Flags or a follow-up shell command. Applied to prompt launches only."),
                 &view.agent_suffix_editor,
             ))
             .with_child(
@@ -785,9 +832,9 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                                 .with_main_axis_size(MainAxisSize::Min)
                                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                                 .with_spacing(4.0)
-                                .with_child(text("Prompt delivery", 13.0, theme.main_text()))
+                                .with_child(text(&crate::i18n::translate("settings.agent-commands.prompt-delivery", "Prompt delivery"), 13.0, theme.main_text()))
                                 .with_child(text(
-                                    "How the agent receives your prompt.",
+                                    &crate::i18n::translate("settings.agent-commands.prompt-delivery-hint", "How the agent receives your prompt."),
                                     11.0,
                                     theme.sub_text(),
                                 ))
@@ -801,13 +848,13 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                         id,
                         vec![
                             SegmentOption {
-                                label: "Argument".into(),
+                                label: crate::i18n::translate("settings.agent-commands.argument", "Argument").into(),
                                 selected: !config.prompt_stdin,
                                 hover: view.hover("agent-argv"),
                                 action: SettingsAction::SetAgentPromptStdin(false),
                             },
                             SegmentOption {
-                                label: "Standard input".into(),
+                                label: crate::i18n::translate("settings.agent-commands.stdin", "Standard input").into(),
                                 selected: config.prompt_stdin,
                                 hover: view.hover("agent-stdin"),
                                 action: SettingsAction::SetAgentPromptStdin(true),
@@ -828,7 +875,7 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                         ui,
                         id,
                         view.hover("agent-reset"),
-                        "Reset to defaults",
+                        &crate::i18n::translate("settings.agent-commands.reset", "Reset to defaults"),
                         SettingsAction::ResetAgentCommand,
                     ))
                     .with_child(primary_button(
@@ -836,7 +883,7 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                         ui,
                         id,
                         view.hover("agent-save"),
-                        "Save changes",
+                        &crate::i18n::translate("settings.workflow.save-changes", "Save changes"),
                         SettingsAction::SaveAgentCommand,
                     ))
                     .finish(),
@@ -845,44 +892,42 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
     if let Some(status) = &view.agent_command_status {
         form = form.with_child(text(status, 11.0, theme.sub_text()));
     }
-    Flex::row()
-        .with_main_axis_size(MainAxisSize::Max)
+    // The list stays while the agent's commands are beside it, in the same
+    // column as every other page.
+    Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_child(ConstrainedBox::new(sidebar).with_width(228.0).finish())
+        .with_child(page_header(
+            theme,
+            ui,
+            &crate::i18n::translate("settings.nav.commands", "Commands"),
+            &crate::i18n::translate("settings.agent-commands.hint", "Customize how this agent opens in your workspace."),
+        ))
         .with_child(
             Expanded::new(
                 1.0,
-                // The form sits centred in the space beside the agent list,
-                // at most 640 wide and narrower when the window is.
-                Container::new(
-                    warpui::elements::Align::new(
-                        ConstrainedBox::new(form.finish())
-                            .with_width(agent_form_width(view.content_pane_width))
-                            .finish(),
+                Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                    .with_spacing(16.0)
+                    .with_child(ConstrainedBox::new(list).with_width(AGENT_LIST_WIDTH).finish())
+                    .with_child(
+                        Expanded::new(
+                            1.0,
+                            Flex::column()
+                                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                                .with_child(crate::settings::widgets_rows::settings_card(theme, form.finish()))
+                                .finish(),
+                        )
+                        .finish(),
                     )
-                    .top_center()
                     .finish(),
-                )
-                .with_padding_left(32.0)
-                .with_padding_right(32.0)
-                .with_padding_top(24.0)
-                .with_padding_bottom(24.0)
-                .finish(),
             )
             .finish(),
         )
         .finish()
 }
 
-/// Width of the agent configuration form: 640 when there is room beside
-/// the 228pt agent list and the 32pt side paddings, narrower otherwise.
-fn agent_form_width(pane_width: f32) -> f32 {
-    const MAX: f32 = 640.0;
-    if pane_width <= 0.0 {
-        return MAX;
-    }
-    (pane_width - 228.0 - 64.0).clamp(280.0, MAX)
-}
+/// The agent list beside an agent's commands.
+const AGENT_LIST_WIDTH: f32 = 232.0;
 
 pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     use crate::settings::{BranchPrefix, DiffView, JiraCasing, ScGroupOrder, ScViewMode};
@@ -900,12 +945,12 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
                     ui,
                     id,
                     view.hover("git_prefix_edit"),
-                    "Set…",
+                    &crate::i18n::translate("settings.version-control.set-prefix", "Set…"),
                     SettingsAction::TogglePicker("git_prefix_custom".to_string()),
                 ),
             }
         } else {
-            Text::new(git.prefix_string(), ui, crate::theme::type_scale::body())
+            crate::settings::widgets::note_text(git.prefix_string(), ui)
                 .with_color(theme.sub_text())
                 .finish()
         };
@@ -917,35 +962,35 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
                 ui,
                 id,
                 view.hover("git_auto_rename"),
-                "Auto-rename branch from work",
-                Some("Derive the worktree branch name from the task title."),
+                &crate::i18n::translate("settings.version-control.auto-rename", "Auto-rename branch from work"),
+                Some(&crate::i18n::translate("settings.version-control.auto-rename-desc", "Derive the worktree branch name from the task title.")),
                 git.auto_rename_branch,
                 SettingsAction::ToggleAutoRenameBranch,
             ),
             setting_row(
                 theme,
                 ui,
-                "Branch prefix",
-                Some("Prefix for generated branches: your git username, a custom word, or none."),
+                &crate::i18n::translate("settings.version-control.branch-prefix", "Branch prefix"),
+                Some(&crate::i18n::translate("settings.version-control.branch-prefix-desc", "Prefix for generated branches: your git username, a custom word, or none.")),
                 segmented_control(
                     theme,
                     ui,
                     id,
                     vec![
                         SegmentOption {
-                            label: "Git username".into(),
+                            label: crate::i18n::translate("settings.version-control.git-username", "Git username").into(),
                             selected: git.branch_prefix == BranchPrefix::GitUsername,
                             hover: view.hover("git_prefix_user"),
                             action: SettingsAction::SelectBranchPrefix(BranchPrefix::GitUsername),
                         },
                         SegmentOption {
-                            label: "Custom".into(),
+                            label: crate::i18n::translate("settings.version-control.custom", "Custom").into(),
                             selected: git.branch_prefix == BranchPrefix::Custom,
                             hover: view.hover("git_prefix_custom"),
                             action: SettingsAction::SelectBranchPrefix(BranchPrefix::Custom),
                         },
                         SegmentOption {
-                            label: "None".into(),
+                            label: crate::i18n::translate("settings.version-control.none", "None").into(),
                             selected: git.branch_prefix == BranchPrefix::None,
                             hover: view.hover("git_prefix_none"),
                             action: SettingsAction::SelectBranchPrefix(BranchPrefix::None),
@@ -956,34 +1001,34 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
             setting_row(
                 theme,
                 ui,
-                "Custom prefix",
-                Some("Used when Branch prefix is Custom (e.g. team → team/my-branch)."),
+                &crate::i18n::translate("settings.version-control.custom-prefix", "Custom prefix"),
+                Some(&crate::i18n::translate("settings.version-control.custom-prefix-desc", "Used when Branch prefix is Custom (e.g. team → team/my-branch).")),
                 prefix_control,
             ),
             setting_row(
                 theme,
                 ui,
-                "Jira issue key casing",
-                Some("How issue keys render in branch names and titles."),
+                &crate::i18n::translate("settings.version-control.jira-casing", "Jira issue key casing"),
+                Some(&crate::i18n::translate("settings.version-control.jira-casing-desc", "How issue keys render in branch names and titles.")),
                 segmented_control(
                     theme,
                     ui,
                     id,
                     vec![
                         SegmentOption {
-                            label: "UPPER".into(),
+                            label: crate::i18n::translate("settings.version-control.upper", "UPPER").into(),
                             selected: git.jira_casing == JiraCasing::Upper,
                             hover: view.hover("git_jira_upper"),
                             action: SettingsAction::SelectJiraCasing(JiraCasing::Upper),
                         },
                         SegmentOption {
-                            label: "lower".into(),
+                            label: crate::i18n::translate("settings.version-control.lower", "lower").into(),
                             selected: git.jira_casing == JiraCasing::Lower,
                             hover: view.hover("git_jira_lower"),
                             action: SettingsAction::SelectJiraCasing(JiraCasing::Lower),
                         },
                         SegmentOption {
-                            label: "As-is".into(),
+                            label: crate::i18n::translate("settings.version-control.as-is", "As-is").into(),
                             selected: git.jira_casing == JiraCasing::Preserve,
                             hover: view.hover("git_jira_keep"),
                             action: SettingsAction::SelectJiraCasing(JiraCasing::Preserve),
@@ -1001,21 +1046,21 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
             setting_row(
                 theme,
                 ui,
-                "Diff layout",
-                Some("Default diff rendering: unified inline or side-by-side."),
+                &crate::i18n::translate("settings.version-control.diff-layout", "Diff layout"),
+                Some(&crate::i18n::translate("settings.version-control.diff-layout-desc", "Default diff rendering: unified inline or side-by-side.")),
                 segmented_control(
                     theme,
                     ui,
                     id,
                     vec![
                         SegmentOption {
-                            label: "Inline".into(),
+                            label: crate::i18n::translate("settings.version-control.inline", "Inline").into(),
                             selected: git.diff_view == DiffView::Inline,
                             hover: view.hover("git_diff_inline"),
                             action: SettingsAction::SelectDiffView(DiffView::Inline),
                         },
                         SegmentOption {
-                            label: "Side-by-side".into(),
+                            label: crate::i18n::translate("settings.version-control.side-by-side", "Side-by-side").into(),
                             selected: git.diff_view == DiffView::SideBySide,
                             hover: view.hover("git_diff_side"),
                             action: SettingsAction::SelectDiffView(DiffView::SideBySide),
@@ -1028,8 +1073,8 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
                 ui,
                 id,
                 view.hover("git_diff_wrap"),
-                "Word wrap diffs",
-                Some("Soft-wrap long diff lines instead of horizontal scrolling."),
+                &crate::i18n::translate("settings.version-control.wrap-diffs", "Word wrap diffs"),
+                Some(&crate::i18n::translate("settings.version-control.wrap-diffs-desc", "Soft-wrap long diff lines instead of horizontal scrolling.")),
                 git.diff_word_wrap,
                 SettingsAction::ToggleDiffWordWrap,
             ),
@@ -1038,8 +1083,8 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
                 ui,
                 id,
                 view.hover("git_diff_ws"),
-                "Show whitespace in diffs",
-                Some("Render spaces/tabs visibly inside diff hunks."),
+                &crate::i18n::translate("settings.version-control.whitespace-diffs", "Show whitespace in diffs"),
+                Some(&crate::i18n::translate("settings.version-control.whitespace-diffs-desc", "Render spaces/tabs visibly inside diff hunks.")),
                 git.diff_show_whitespace,
                 SettingsAction::ToggleDiffShowWhitespace,
             ),
@@ -1048,8 +1093,8 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
                 ui,
                 id,
                 view.hover("git_diff_collapse"),
-                "Collapse unchanged regions",
-                Some("Fold large unchanged gaps between hunks."),
+                &crate::i18n::translate("settings.version-control.collapse", "Collapse unchanged regions"),
+                Some(&crate::i18n::translate("settings.version-control.collapse-desc", "Fold large unchanged gaps between hunks.")),
                 git.diff_collapse_unchanged,
                 SettingsAction::ToggleDiffCollapseUnchanged,
             ),
@@ -1082,21 +1127,21 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
             setting_row(
                 theme,
                 ui,
-                "Source-control layout",
-                Some("How changed files list in the Source Control panel."),
+                &crate::i18n::translate("settings.version-control.sc-layout", "Source-control layout"),
+                Some(&crate::i18n::translate("settings.version-control.sc-layout-desc", "How changed files list in the Source Control panel.")),
                 segmented_control(
                     theme,
                     ui,
                     id,
                     vec![
                         SegmentOption {
-                            label: "List".into(),
+                            label: crate::i18n::translate("settings.version-control.list", "List").into(),
                             selected: git.sc_view_mode == ScViewMode::List,
                             hover: view.hover("git_sc_list"),
                             action: SettingsAction::SelectScViewMode(ScViewMode::List),
                         },
                         SegmentOption {
-                            label: "Tree".into(),
+                            label: crate::i18n::translate("settings.version-control.tree", "Tree").into(),
                             selected: git.sc_view_mode == ScViewMode::Tree,
                             hover: view.hover("git_sc_tree"),
                             action: SettingsAction::SelectScViewMode(ScViewMode::Tree),
@@ -1107,8 +1152,8 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
             setting_row(
                 theme,
                 ui,
-                "Group changes by",
-                Some("Ordering of groups in the Source Control panel."),
+                &crate::i18n::translate("settings.version-control.group-by", "Group changes by"),
+                Some(&crate::i18n::translate("settings.version-control.group-by-desc", "Ordering of groups in the Source Control panel.")),
                 select_control(
                     theme,
                     ui,
@@ -1126,8 +1171,8 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
                 ui,
                 id,
                 view.hover("git_compare_upstream"),
-                "Compare against upstream",
-                Some("Show ahead/behind against the upstream branch in Source Control."),
+                &crate::i18n::translate("settings.version-control.compare-upstream", "Compare against upstream"),
+                Some(&crate::i18n::translate("settings.version-control.compare-upstream-desc", "Show ahead/behind against the upstream branch in Source Control.")),
                 git.sc_compare_upstream,
                 SettingsAction::ToggleScCompareUpstream,
             ),
@@ -1135,17 +1180,6 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
     );
 
     // ── Git behavior ────────────────────────────────────────────────────────
-    let commit_agent_control: Box<dyn warpui::elements::Element> =
-        match &view.commit_ai_agent_editor {
-            Some(editor) => crate::shared_input::shared_input(
-                theme,
-                editor,
-                crate::shared_input::SharedInputOpts::default(),
-            ),
-            None => Text::new("auto".to_string(), ui, crate::theme::type_scale::body())
-                .with_color(theme.sub_text())
-                .finish(),
-        };
     let mut pr_rows: Vec<Box<dyn warpui::elements::Element>> = git
         .pr_bot_overrides
         .iter()
@@ -1155,13 +1189,13 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
                 theme,
                 ui,
                 bot,
-                Some("PR author treated as a bot (skips review requests)."),
+                Some(&crate::i18n::translate("settings.version-control.pr-bot-desc", "PR author treated as a bot (skips review requests).")),
                 danger_button(
                     theme,
                     ui,
                     id,
                     view.hover(&format!("git_pr_remove_{i}")),
-                    "Remove",
+                    &crate::i18n::translate("settings.version-control.remove-pr-bot", "Remove"),
                     SettingsAction::RemovePrBotOverride(i),
                 ),
             )
@@ -1187,7 +1221,7 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
                     ui,
                     id,
                     view.hover("git_pr_add"),
-                    "Add",
+                    &crate::i18n::translate("settings.version-control.add-app-short", "Add"),
                     SettingsAction::AddPrBotOverride,
                 ))
                 .finish(),
@@ -1197,7 +1231,7 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
             ui,
             id,
             view.hover("git_pr_add"),
-            "Add bot",
+            &crate::i18n::translate("settings.version-control.add-bot", "Add bot"),
             SettingsAction::AddPrBotOverride,
         ),
     };
@@ -1210,13 +1244,13 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
                 theme,
                 ui,
                 app,
-                Some("External app in the Open-in menu."),
+                Some(&crate::i18n::translate("settings.version-control.open-in-desc", "External app in the Open-in menu.")),
                 danger_button(
                     theme,
                     ui,
                     id,
                     view.hover(&format!("git_open_remove_{i}")),
-                    "Remove",
+                    &crate::i18n::translate("settings.version-control.remove-app", "Remove"),
                     SettingsAction::RemoveOpenInApp(i),
                 ),
             )
@@ -1242,7 +1276,7 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
                     ui,
                     id,
                     view.hover("git_open_add"),
-                    "Add",
+                    &crate::i18n::translate("settings.version-control.add-pr-bot-short", "Add"),
                     SettingsAction::AddOpenInApp,
                 ))
                 .finish(),
@@ -1252,7 +1286,7 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
             ui,
             id,
             view.hover("git_open_add"),
-            "Add app",
+            &crate::i18n::translate("settings.version-control.add-app", "Add app"),
             SettingsAction::AddOpenInApp,
         ),
     };
@@ -1262,8 +1296,8 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
             ui,
             id,
             view.hover("git_follow_symlinks"),
-            "Follow symlinked directories",
-            Some("Follow symlinks when scanning the repo (like dragent_index walk)."),
+            &crate::i18n::translate("settings.version-control.follow-symlinks", "Follow symlinked directories"),
+            Some(&crate::i18n::translate("settings.version-control.follow-symlinks-desc", "Follow symlinks when scanning the repo (like dragent_index walk).")),
             git.follow_symlinks,
             SettingsAction::ToggleFollowSymlinks,
         ),
@@ -1272,9 +1306,9 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
             ui,
             id,
             view.hover("git_show_ignored"),
-            "Show git-ignored files",
+            &crate::i18n::translate("settings.version-control.show-ignored", "Show git-ignored files"),
             Some(
-                "List ignored files in Source Control (dimmed). Backed by git ls-files --ignored.",
+                &crate::i18n::translate("settings.version-control.show-ignored-desc", "List ignored files in Source Control (dimmed). Backed by git ls-files --ignored."),
             ),
             git.show_ignored,
             SettingsAction::ToggleShowIgnored,
@@ -1284,45 +1318,27 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
             ui,
             id,
             view.hover("git_commit_ai"),
-            "Commit-message AI",
-            Some("Enable the Generate button for AI commit messages in Source Control."),
+            &crate::i18n::translate("settings.version-control.commit-ai", "Commit-message AI"),
+            Some(&crate::i18n::translate("settings.version-control.commit-ai-desc", "Enable the Generate button for AI commit messages in Source Control.")),
             git.commit_ai_enabled,
             SettingsAction::ToggleCommitAi,
         ),
-        setting_row(
-            theme,
-            ui,
-            "Commit message model",
-            Some("Model that writes commit messages. Empty = the model you picked for the agent."),
-            row_control(
-                Flex::row()
-                    .with_spacing(8.0)
-                    .with_child(Shrinkable::new(1.0, commit_agent_control).finish())
-                    .with_child(secondary_button(
-                        theme,
-                        ui,
-                        id,
-                        view.hover("git_commit_ai_clear"),
-                        "Auto",
-                        SettingsAction::ClearCommitAiAgent,
-                    ))
-                    .finish(),
-            ),
-        ),
+        #[cfg(not(target_family = "wasm"))]
+        super::commit_agent::render_row(view, theme),
     ];
     behavior_rows.push(setting_row(
         theme,
         ui,
-        "PR bot authors",
-        Some("Authors treated as bots, e.g. renovate[bot], dependabot[bot]."),
+        &crate::i18n::translate("settings.version-control.pr-bots", "PR bot authors"),
+        Some(&crate::i18n::translate("settings.version-control.pr-bots-desc", "Authors treated as bots, e.g. renovate[bot], dependabot[bot].")),
         pr_add,
     ));
     behavior_rows.extend(pr_rows);
     behavior_rows.push(setting_row(
         theme,
         ui,
-        "Open-in applications",
-        Some("External editors in the Open-in menu. First app is the default."),
+        &crate::i18n::translate("settings.version-control.open-in", "Open-in applications"),
+        Some(&crate::i18n::translate("settings.version-control.open-in-desc-plural", "External editors in the Open-in menu. First app is the default.")),
         open_add,
     ));
     behavior_rows.extend(open_rows);
@@ -1331,20 +1347,19 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(20.0)
         .with_child(page_header(
             theme,
             ui,
-            "Version Control",
-            "Git defaults: branch prefixes, commit templates, and worktree locations.",
+            &crate::i18n::translate("settings.version-control.title", "Version Control"),
+            &crate::i18n::translate("settings.version-control.subtitle", "Git defaults: branch prefixes, commit templates, and worktree locations."),
         ))
-        .with_child(group_label(theme, ui, "Branches"))
+        .with_child(first_group_label(theme, ui, &crate::i18n::translate("settings.version-control.branches", "Branches")))
         .with_child(branch_card)
-        .with_child(group_label(theme, ui, "Diffs"))
+        .with_child(group_label(theme, ui, &crate::i18n::translate("settings.version-control.diffs", "Diffs")))
         .with_child(diff_card)
-        .with_child(group_label(theme, ui, "Source-control view"))
+        .with_child(group_label(theme, ui, &crate::i18n::translate("settings.version-control.sc-view", "Source-control view")))
         .with_child(sc_card)
-        .with_child(group_label(theme, ui, "Git behavior"))
+        .with_child(group_label(theme, ui, &crate::i18n::translate("settings.version-control.behavior", "Git behavior")))
         .with_child(behavior_card)
         .finish()
 }

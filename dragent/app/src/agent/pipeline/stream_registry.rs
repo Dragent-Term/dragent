@@ -245,7 +245,10 @@ fn compose_extra_defs(
 
 pub(crate) fn map_task_start_error(e: crate::api::ApiError) -> StreamError {
     if matches!(e, crate::api::ApiError::NotAuthenticated) {
-        return StreamError::Auth("session expired".to_string());
+        return StreamError::Auth(crate::i18n::translate(
+            crate::agent::ids::STREAM_SESSION_EXPIRED,
+            "session expired",
+        ));
     }
     if let crate::api::ApiError::Server { status, ref body } = e {
         let server_msg = serde_json::from_str::<serde_json::Value>(body)
@@ -256,7 +259,10 @@ pub(crate) fn map_task_start_error(e: crate::api::ApiError) -> StreamError {
         }
         if status == 402 {
             return StreamError::InsufficientCredits(server_msg.unwrap_or_else(|| {
-                "Insufficient credits. Please top up your balance.".to_string()
+                crate::i18n::translate(
+                    crate::agent::ids::STREAM_CREDITS_EMPTY,
+                    "Insufficient credits. Please top up your balance.",
+                )
             }));
         }
         if status == 429 {
@@ -282,8 +288,7 @@ pub(crate) fn map_desktop_step_start_error(error: crate::api::ApiError) -> Strea
         }
     ) {
         return StreamError::Network(
-            "the server does not support private desktop-owned agent runs yet; deploy the updated server before this app build"
-                .to_string(),
+            crate::i18n::translate(crate::agent::ids::STREAM_SERVER_OLD_DEPLOY, "the server does not support private desktop-owned agent runs yet; deploy the updated server before this app build"),
         );
     }
     map_task_start_error(error)

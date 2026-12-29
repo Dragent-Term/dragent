@@ -32,8 +32,8 @@ use crate::RepaintTask;
 use crate::RepaintTrigger;
 
 impl AppContext {
-    /// Simulates rendering a frame for the given window.
-    #[cfg(test)]
+    /// Simulates rendering a frame for the given window, for tests here and
+    /// in the app.
     pub fn simulate_render_frame(&mut self, window_id: WindowId) {
         let Some(window) = self.windows().platform_window(window_id) else {
             return;
@@ -493,6 +493,43 @@ impl AppContext {
     ) -> bool {
         self.handle_window_event(event, window_id, presenter)
             .handled
+    }
+
+    /// Clicks at `position` in a window once the update in progress is over,
+    /// for tests that drive the running app.
+    pub fn click_soon(&mut self, window_id: WindowId, position: pathfinder_geometry::vector::Vector2F) {
+        let modifiers = crate::event::ModifiersState::default();
+        self.events_soon(
+            window_id,
+            vec![
+                Event::MouseMoved { position, cmd: false, shift: false, is_synthetic: false },
+                Event::LeftMouseDown { position, modifiers, click_count: 1, is_first_mouse: false },
+                Event::LeftMouseUp { position, modifiers },
+            ],
+        );
+    }
+
+    /// Gives a window these events one after another once the update in
+    /// progress is over, for tests that drive the running app.
+    pub fn events_soon(&mut self, window_id: WindowId, events: Vec<Event>) {
+        let weak_app = self.weak_self.clone();
+        self.foreground
+            .spawn(async move {
+                for event in events {
+                    // A frame between them, as with a hand.
+                    Timer::after(std::time::Duration::from_millis(50)).await;
+                    let Some(app) = weak_app.upgrade() else {
+                        return;
+                    };
+                    let mut app = app.borrow_mut();
+                    let Some(presenter) = app.presenter(window_id) else {
+                        return;
+                    };
+                    app.handle_window_event(event, window_id, presenter);
+                    app.update_windows();
+                }
+            })
+            .detach();
     }
 
     pub(super) fn handle_window_event(

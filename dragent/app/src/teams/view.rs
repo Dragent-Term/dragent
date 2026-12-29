@@ -15,7 +15,7 @@ impl TeamsView {
         let message_editor = ctx.add_typed_action_view(move |inner| {
             // As the new workspace's prompt: the same face, size and height.
             InputEditor::new(
-                "Message the lead…",
+                &crate::i18n::translate("teams.composer.message-lead", "Message the lead…"),
                 mono_font,
                 crate::theme::text_size(crate::theme::INPUT_FONT_SIZE),
                 theme.main_text(),
@@ -43,7 +43,7 @@ impl TeamsView {
         });
         let model_editor = ctx.add_typed_action_view(move |inner| {
             InputEditor::new(
-                "Search models",
+                &crate::i18n::translate("teams.models.search", "Search models"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -62,7 +62,7 @@ impl TeamsView {
         });
         let task_title_editor = ctx.add_typed_action_view(move |inner| {
             InputEditor::new(
-                "Title, e.g. Add a dark mode toggle",
+                &crate::i18n::translate("teams.board.title-placeholder", "Title, e.g. Add a dark mode toggle"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -77,7 +77,7 @@ impl TeamsView {
         });
         let task_prompt_editor = ctx.add_typed_action_view(move |inner| {
             InputEditor::new(
-                "What should be done, and how you'll know it's done",
+                &crate::i18n::translate("teams.board.prompt-placeholder", "What should be done, and how you'll know it's done"),
                 ui_font,
                 crate::theme::type_scale::body(),
                 theme.main_text(),
@@ -229,7 +229,8 @@ impl TeamsView {
                         view.cleanup = loaded.cleanup;
                         view.replies = loaded.replies;
                     }
-                    Err(error) => view.error = Some(error),
+                    // In words, never the form programs read.
+                    Err(error) => view.error = Some(dragent_host::outcome::Failure::from_error(&error).message),
                 }
                 ctx.notify();
                 view.schedule_refresh(ctx);
@@ -279,7 +280,8 @@ impl TeamsView {
                         ctx.update_view(&editor, |editor, ectx| editor.set_text("", ectx));
                     }
                     Ok(_) => {}
-                    Err(error) => view.error = Some(error),
+                    // In words, never the form programs read.
+                    Err(error) => view.error = Some(dragent_host::outcome::Failure::from_error(&error).message),
                 }
                 view.refresh(ctx);
             },
@@ -306,7 +308,7 @@ impl TeamsView {
             self.voice_fold.apply_partial(&current, text, false)
         };
         let Some(updated) = updated else {
-            self.voice_notice = Some(format!("Dictating: {text}"));
+            self.voice_notice = Some(crate::i18n::translate_fmt("teams.voice.dictating", "Dictating: {text}", &[("text", &format!("{text}"))]));
             return;
         };
         self.message = updated.clone();
@@ -327,6 +329,10 @@ impl TeamsView {
         }
         match event {
             crate::voice::VoiceEvent::Live => self.voice_ui = crate::voice::VoiceUiState::Recording,
+            crate::voice::VoiceEvent::Finishing => {
+                self.voice_ui = crate::voice::VoiceUiState::Finishing;
+                self.tick_voice_spinner(generation, ctx);
+            }
             crate::voice::VoiceEvent::Partial(text) => self.apply_voice(&text, false, ctx),
             crate::voice::VoiceEvent::Final(text) => {
                 match self.voice_fold.final_disposition(text) {
@@ -377,7 +383,7 @@ impl TeamsView {
             Timer::after(std::time::Duration::from_millis(80)),
             move |view, _, ctx| {
                 if view.voice_gen != generation
-                    || view.voice_ui != crate::voice::VoiceUiState::Connecting
+                    || !view.voice_ui.waits()
                 {
                     return;
                 }
@@ -388,7 +394,7 @@ impl TeamsView {
         );
     }
 
-    pub(super) fn toggle_voice(&mut self, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn toggle_voice(&mut self, ctx: &mut ViewContext<Self>) {
         use crate::voice::VoiceUiState;
         // A held dictation is confirmed by the next press: put it in now.
         if self.voice_session.is_none() && self.voice_ui == VoiceUiState::Idle {
@@ -400,14 +406,20 @@ impl TeamsView {
                 return;
             }
         }
+        if self.voice_ui == VoiceUiState::Finishing {
+            return;
+        }
         if let Some(session) = self.voice_session.take() {
-            session.stop();
+            // Before anything could be said, it is thrown away instead.
+            if self.voice_ui != VoiceUiState::Connecting {
+                session.stop();
+            }
             if self.voice_ui == VoiceUiState::Connecting {
                 self.clear_voice();
             } else {
                 let generation = self.voice_gen;
                 ctx.spawn(
-                    Timer::after(std::time::Duration::from_secs(6)),
+                    Timer::after(crate::voice::finish_wait()),
                     move |view, _, ctx| {
                         if view.voice_gen == generation && view.voice_ui != VoiceUiState::Idle {
                             view.clear_voice();
@@ -423,7 +435,7 @@ impl TeamsView {
             return;
         }
         let (tx, rx) = async_channel::unbounded();
-        match crate::voice::start(tx) {
+        match crate::voice::start(tx, ctx.view_id()) {
             Ok(session) => {
                 self.voice_gen = self.voice_gen.wrapping_add(1);
                 let generation = self.voice_gen;
@@ -434,12 +446,7 @@ impl TeamsView {
                 let existing = self
                     .message_editor
                     .read(ctx, |editor, _| editor.get_text().to_string());
-                self.voice_fold = crate::voice::fold::VoiceFold::start_with_confirmation(
-                    existing,
-                    crate::settings::AppSettings::global()
-                        .voice
-                        .confirm_before_insert,
-                );
+                self.voice_fold = crate::voice::new_fold(existing);
                 self.voice_pending = None;
                 self.tick_voice_spinner(generation, ctx);
                 ctx.spawn_stream_local(
@@ -448,15 +455,13 @@ impl TeamsView {
                     |_, _| {},
                 );
                 ctx.spawn(
-                    Timer::after(std::time::Duration::from_secs(20)),
+                    Timer::after(crate::voice::CONNECT_WAIT),
                     move |view, _, ctx| {
                         if view.voice_gen == generation && view.voice_ui == VoiceUiState::Connecting
                         {
-                            if let Some(session) = view.voice_session.take() {
-                                session.stop();
-                            }
+                            view.voice_session = None;
                             view.voice_notice =
-                                Some("The dictation engine did not connect.".into());
+                                Some(crate::i18n::translate("teams.voice.connect-failed", "The dictation engine did not connect.").into());
                             view.clear_voice();
                             ctx.notify();
                         }
@@ -517,7 +522,7 @@ impl TeamsView {
                         .ok()
                         .and_then(dragent_host::agent_sessions::load)
                         .filter(|record| record.active)
-                        .ok_or("The lead isn't running any more.")?;
+                        .ok_or(crate::i18n::translate("teams.lead.not-running", "The lead isn't running any more."))?;
                     let client = crate::team_source::client(&team)?;
                     client.send_terminal_input(
                         &session.workspace_id,
@@ -550,7 +555,7 @@ impl TeamsView {
             async move {
                 tokio::task::spawn_blocking(move || {
                     if !dragent_host::agent_sessions::is_asleep(uuid) {
-                        return Err("That agent isn't asleep any more.".to_string());
+                        return Err(crate::i18n::translate("teams.worker.not-asleep", "That agent isn't asleep any more.").to_string());
                     }
                     dragent_host::agent_sessions::request_wake(uuid, "Woken from the Teams page")
                         .map_err(|e| e.to_string())
@@ -583,7 +588,7 @@ impl TeamsView {
             .task_prompt_editor
             .read(ctx, |e, _| e.get_text().trim().to_string());
         if title.is_empty() || prompt.is_empty() {
-            self.error = Some("Give the task a title and say what should be done.".into());
+            self.error = Some(crate::i18n::translate("teams.board.need-title-prompt", "Give the task a title and say what should be done.").into());
             ctx.notify();
             return;
         }
@@ -600,10 +605,12 @@ impl TeamsView {
                 tokio::task::spawn_blocking(move || {
                     let person = crate::cli::team::Caller::person();
                     let added = crate::team_source::call("task_add", &args, &person)?;
-                    let id = added.get("id").or_else(|| added.pointer("/task/id")).and_then(|v| v.as_str()).unwrap_or("the new task").to_string();
+                    let id = added.get("id").or_else(|| added.pointer("/task/id")).and_then(|v| v.as_str()).unwrap_or(&crate::i18n::translate("teams.board.new-task-fallback", "the new task")).to_string();
                     // The lead plans and integrates: it needs to know.
-                    let note = format!(
-                        "I added {id} “{title}” to the plan from the board. It starts once what it waits for is done; check and integrate it like the others. What it asks: {prompt}"
+                    let note = crate::i18n::translate_fmt(
+                        "teams.board.added-note",
+                        "I added {id} “{title}” to the plan from the board. It starts once what it waits for is done; check and integrate it like the others. What it asks: {prompt}",
+                        &[("id", &id), ("title", &title), ("prompt", &prompt)],
                     );
                     let _ = crate::team_source::call("msg_send", &json!({"team": team, "to": "lead", "text": note, "kind": "note"}), &person);
                     Ok::<_, String>(())
@@ -618,7 +625,8 @@ impl TeamsView {
                 }
                 match result {
                     Ok(()) => view.adding_task = false,
-                    Err(error) => view.error = Some(error),
+                    // In words, never the form programs read.
+                    Err(error) => view.error = Some(dragent_host::outcome::Failure::from_error(&error).message),
                 }
                 view.refresh(ctx);
             },

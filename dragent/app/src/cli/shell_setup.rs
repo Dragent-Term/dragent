@@ -21,7 +21,9 @@ pub struct Profile {
 impl Profile {
     /// `~/.zshrc`-style display path.
     pub fn display(&self) -> String {
-        match dirs::home_dir().and_then(|home| self.path.strip_prefix(home).ok().map(Path::to_path_buf)) {
+        match dirs::home_dir()
+            .and_then(|home| self.path.strip_prefix(home).ok().map(Path::to_path_buf))
+        {
             Some(rest) => format!("~/{}", rest.display()),
             None => self.path.display().to_string(),
         }
@@ -37,8 +39,14 @@ impl Profile {
             return Ok(());
         }
         if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("couldn't create {}: {error}", parent.display()))?;
+            std::fs::create_dir_all(parent).map_err(|error| {
+                let parent_display = parent.display().to_string();
+                crate::i18n::translate_fmt(
+                    "cli.shell-setup.couldn-t-create-parent-error",
+                    "couldn't create {parent}: {error}",
+                    &[("parent", &parent_display), ("error", &error.to_string())],
+                )
+            })?;
         }
         let existing = std::fs::read_to_string(&self.path).unwrap_or_default();
         let separator = if existing.is_empty() || existing.ends_with("\n\n") {
@@ -48,9 +56,18 @@ impl Profile {
         } else {
             "\n\n"
         };
-        let text = format!("{existing}{separator}{MARKER}\n{}\n", path_line(self.syntax, bin));
-        std::fs::write(&self.path, text)
-            .map_err(|error| format!("couldn't update {}: {error}", self.display()))
+        let text = format!(
+            "{existing}{separator}{MARKER}\n{}\n",
+            path_line(self.syntax, bin)
+        );
+        std::fs::write(&self.path, text).map_err(|error| {
+            let display = self.display();
+            crate::i18n::translate_fmt(
+                "cli.shell-setup.couldn-t-update-display-error",
+                "couldn't update {display}: {error}",
+                &[("display", &display), ("error", &error.to_string())],
+            )
+        })
     }
 }
 
@@ -103,7 +120,9 @@ impl Setup {
     pub fn place(&self) -> String {
         match self {
             Self::Profile(profile) => profile.display(),
-            Self::UserPath => "your user PATH".into(),
+            Self::UserPath => {
+                crate::i18n::translate("cli.shell-setup.your-user-path", "your user PATH")
+            }
         }
     }
 
@@ -125,7 +144,10 @@ impl Setup {
     pub fn install(&self, bin: &Path) -> Result<(), String> {
         if dragent_paths::is_dev() {
             log::info!("[cli] Dev build: leaving the shell setup alone");
-            return Err("Dev builds don't change other apps' settings.".into());
+            return Err(crate::i18n::translate(
+                "cli.shell-setup.dev-builds-don-t-change-other-apps-sett",
+                "Dev builds don't change other apps' settings.",
+            ));
         }
         match self {
             Self::Profile(profile) => profile.install(bin),
@@ -134,7 +156,10 @@ impl Setup {
             #[cfg(not(windows))]
             Self::UserPath => {
                 let _ = bin;
-                Err("Only on Windows.".into())
+                Err(crate::i18n::translate(
+                    "cli.shell-setup.only-on-windows",
+                    "Only on Windows.",
+                ))
             }
         }
     }
@@ -170,10 +195,21 @@ mod user_path {
     fn open() -> Result<Key, String> {
         let mut key = HKEY::default();
         let status = unsafe {
-            RegOpenKeyExW(HKEY_CURRENT_USER, w!("Environment"), None, KEY_READ | KEY_WRITE, &mut key)
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                w!("Environment"),
+                None,
+                KEY_READ | KEY_WRITE,
+                &mut key,
+            )
         };
         if status != ERROR_SUCCESS {
-            return Err(format!("couldn't open your environment settings (error {})", status.0));
+            let code = status.0.to_string();
+            return Err(crate::i18n::translate_fmt(
+                "cli.shell-setup.couldn-t-open-your-environment-settings-er",
+                "couldn't open your environment settings (error {code})",
+                &[("code", &code)],
+            ));
         }
         Ok(Key(key))
     }
@@ -183,13 +219,25 @@ mod user_path {
         let mut kind = REG_VALUE_TYPE::default();
         let mut size = 0u32;
         let status = unsafe {
-            RegQueryValueExW(key.0, w!("Path"), None, Some(&mut kind), None, Some(&mut size))
+            RegQueryValueExW(
+                key.0,
+                w!("Path"),
+                None,
+                Some(&mut kind),
+                None,
+                Some(&mut size),
+            )
         };
         if status == ERROR_FILE_NOT_FOUND {
             return Ok((String::new(), REG_EXPAND_SZ));
         }
         if status != ERROR_SUCCESS {
-            return Err(format!("couldn't read your PATH (error {})", status.0));
+            let code = status.0.to_string();
+            return Err(crate::i18n::translate_fmt(
+                "cli.shell-setup.couldn-t-read-your-path-error-code",
+                "couldn't read your PATH (error {code})",
+                &[("code", &code)],
+            ));
         }
         let mut buffer = vec![0u16; (size as usize).div_ceil(2)];
         let status = unsafe {
@@ -203,9 +251,17 @@ mod user_path {
             )
         };
         if status != ERROR_SUCCESS {
-            return Err(format!("couldn't read your PATH (error {})", status.0));
+            let code = status.0.to_string();
+            return Err(crate::i18n::translate_fmt(
+                "cli.shell-setup.couldn-t-read-your-path-error-code-2",
+                "couldn't read your PATH (error {code})",
+                &[("code", &code)],
+            ));
         }
-        let end = buffer.iter().position(|unit| *unit == 0).unwrap_or(buffer.len());
+        let end = buffer
+            .iter()
+            .position(|unit| *unit == 0)
+            .unwrap_or(buffer.len());
         Ok((String::from_utf16_lossy(&buffer[..end]), kind))
     }
 
@@ -257,10 +313,19 @@ mod user_path {
         };
         let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
         let bytes: Vec<u8> = wide.iter().flat_map(|unit| unit.to_le_bytes()).collect();
-        let kind = if kind == REG_SZ { REG_SZ } else { REG_EXPAND_SZ };
+        let kind = if kind == REG_SZ {
+            REG_SZ
+        } else {
+            REG_EXPAND_SZ
+        };
         let status = unsafe { RegSetValueExW(key.0, w!("Path"), None, kind, Some(&bytes)) };
         if status != ERROR_SUCCESS {
-            return Err(format!("couldn't update your PATH (error {})", status.0));
+            let code = status.0.to_string();
+            return Err(crate::i18n::translate_fmt(
+                "cli.shell-setup.couldn-t-update-your-path-error-code",
+                "couldn't update your PATH (error {code})",
+                &[("code", &code)],
+            ));
         }
         // New terminals started from Explorer see it without signing out.
         unsafe {
@@ -280,8 +345,8 @@ mod user_path {
 
 /// `bin` as written in a profile: relative to `$HOME` when it can be.
 fn path_line(syntax: Syntax, bin: &Path) -> String {
-    let home_relative = dirs::home_dir()
-        .and_then(|home| bin.strip_prefix(home).ok().map(Path::to_path_buf));
+    let home_relative =
+        dirs::home_dir().and_then(|home| bin.strip_prefix(home).ok().map(Path::to_path_buf));
     match syntax {
         Syntax::Posix => {
             let bin = match &home_relative {
@@ -308,7 +373,10 @@ mod tests {
     #[test]
     fn each_shell_gets_its_own_profile() {
         let home = Path::new("/home/me");
-        assert_eq!(profile_for("/bin/zsh", home).unwrap().path, home.join(".zshrc"));
+        assert_eq!(
+            profile_for("/bin/zsh", home).unwrap().path,
+            home.join(".zshrc")
+        );
         assert_eq!(
             profile_for("/usr/local/bin/fish", home).unwrap().path,
             home.join(".config/fish/conf.d/dragent.fish")
@@ -347,7 +415,10 @@ mod tests {
         profile.install(&bin).unwrap();
         let output = std::process::Command::new("sh")
             .arg("-c")
-            .arg(format!(". '{}'; printf %s \"$PATH\"", profile.path.display()))
+            .arg(format!(
+                ". '{}'; printf %s \"$PATH\"",
+                profile.path.display()
+            ))
             .output()
             .unwrap();
         let path = String::from_utf8(output.stdout).unwrap();

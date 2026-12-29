@@ -308,6 +308,12 @@ impl WorkspaceView {
             }
         };
 
+        #[cfg(not(target_family = "wasm"))]
+        let root: Box<dyn Element> = match self.agent_set_up.shown() {
+            Some(screen) => Stack::new().with_child(root).with_child(screen).finish(),
+            None => root,
+        };
+
         // Add Project dialog (Local or a remote machine).
         let root: Box<dyn Element> = match self.render_add_project(theme, app) {
             Some(dialog) => Stack::new().with_child(root).with_child(dialog).finish(),
@@ -661,19 +667,8 @@ impl WorkspaceView {
                     )
                 })
                 .unwrap_or_default();
-            let prompt_provider_key = self
-                .prompt_agent
-                .cli()
-                .map(str::to_string)
-                .unwrap_or_else(|| self.prompt_agent.command_key().to_string());
-            let selected_prompt_model = self
-                .prompt_model
-                .clone()
-                .or_else(|| self.prompt_lead_model.clone());
-            let prompt_effort_stops = super::agent_launch_picker::picker_effort_stops(
-                &prompt_provider_key,
-                selected_prompt_model.as_deref(),
-            );
+            let selected_prompt_model = self.prompt_model_in_use();
+            let prompt_effort_stops = self.prompt_effort_levels();
             // The project the screen is working on (switched from the
             // Project menu or picked from a project's +), not merely the
             // last one opened: the check mark and the per-project menus
@@ -744,8 +739,11 @@ impl WorkspaceView {
                 &self.prompt_agent_account,
                 &agent_models,
                 selected_prompt_model.as_deref(),
-                self.prompt_effort.as_deref(),
+                self.prompt_effort_in_use().as_deref(),
                 &prompt_effort_stops,
+                self.prompt_has_no_effort(),
+                // Another machine's agents may well be signed in there.
+                &if machine.is_none() { crate::agent_offer::all_out() } else { Default::default() },
                 self.prompt_access,
                 self.prompt_mode_chat,
                 Some(&self.creation_commit_editor),
@@ -926,13 +924,8 @@ impl WorkspaceView {
             root
         };
 
-        // Agent installation runs in a centered embedded-terminal modal. The
-        // picker is closed while it is open, so the install sheet owns focus.
-        // Built-ins and customs share the modal; only the title differs.
-        // Remote tools (Settings → Machines) use the same sheet, with the
-        // installer's terminal on the machine.
-        const AGENT_INSTALL: &str =
-            "Dragent runs the agent's official installer in this embedded terminal. You can watch its output here.";
+        // The terminal over the page: a command of a page or a sign-in, or an
+        // install that asks something or that the person wants to see.
         // (heading, subject, description, checking, retry with sudo)
         let install: Option<(String, String, String, bool, bool)> = if let Some((
             title,
@@ -946,30 +939,14 @@ impl WorkspaceView {
                 false,
                 false,
             ))
-        } else if let Some(remote) = &self.remote_tool_install {
-            let subject = remote
-                .job
-                .tools
-                .iter()
-                .map(|tool| crate::settings::tool_catalog::label(tool))
-                .collect::<Vec<_>>()
-                .join(", ");
-            Some((
-                remote.job.title.clone(),
-                subject,
-                format!(
-                    "Dragent runs this on {} in an embedded terminal. Answer any prompts, such as a sudo password, right here.",
-                    remote.machine
-                ),
-                self.remote_tool_checking,
-                remote.can_retry,
-            ))
+        } else if let Some(install) = self.installs.shown() {
+            Some(install.over_the_page())
         } else if let Some(agent) = self.prompt_install_agent {
             let label = agent.label().to_string();
             Some((
-                format!("Install {label}"),
+                crate::i18n::translate_fmt("workspace.render_overlays.install-label", "Install {label}", &[("label", label.as_str())]),
                 label,
-                AGENT_INSTALL.to_string(),
+                crate::i18n::translate("workspace.render_overlays.agent-install", "Dragent runs the agent's official installer in this embedded terminal. You can watch its output here."),
                 self.prompt_agent_checking,
                 false,
             ))
@@ -977,9 +954,9 @@ impl WorkspaceView {
             self.custom_install_agent.as_ref().map(|custom| {
                 let label = custom.name.clone();
                 (
-                    format!("Install {label}"),
+                    crate::i18n::translate_fmt("workspace.render_overlays.install-label", "Install {label}", &[("label", label.as_str())]),
                     label,
-                    AGENT_INSTALL.to_string(),
+                    crate::i18n::translate("workspace.render_overlays.agent-install", "Dragent runs the agent's official installer in this embedded terminal. You can watch its output here."),
                     self.prompt_agent_checking,
                     false,
                 )
@@ -1028,9 +1005,10 @@ impl WorkspaceView {
                     .as_ref()
                     .map(|terminal| ChildView::new(terminal).finish()),
                 checking,
-                self.prompt_install_error.as_deref(),
+                self.installs.shown().and_then(|one| one.why()).or(self.prompt_install_error.as_deref()),
                 retry,
-                self.page_command.is_none(),
+                self.installs.shown().is_some_and(|one| !one.state.busy()),
+                self.installs.shown().filter(|one| one.state.busy()).map(|one| one.id),
                 self.account_sign_in,
             );
             let workspace_view_id = self.workspace_view_id;
@@ -1111,6 +1089,12 @@ impl WorkspaceView {
                         .ok()
                         .map(|s| s.size())
                         .unwrap_or(260.0);
+                    let chat_menu = self.tabs.iter().find(|pane_tab| pane_tab.id == tab.id).and_then(|pane_tab| {
+                        let super::pane::WorkspacePane::Chat(handle) = &pane_tab.pane else { return None };
+                        handle.read(app, |chat, _| {
+                            chat.chat_id().map(|id| (id, chat.snoozed_until().is_some()))
+                        })
+                    });
                     let (menu, scrim, offset) = left_panel::render_tab_menu_overlay(
                         lp_ref.ui_font,
                         &lp_ref.theme,
@@ -1127,6 +1111,7 @@ impl WorkspaceView {
                         lp_ref.workspace_is_pinned(&tab.cwd),
                         &lp_ref.sidebar_mouse_states,
                         panel_width,
+                        chat_menu,
                     );
                     let mut stack = Stack::new().with_child(root);
                     stack.add_overlay_child(scrim);
@@ -1166,6 +1151,19 @@ impl WorkspaceView {
             } else {
                 root
             }
+        };
+
+        // The Chats section's menus, owned by LeftPanelView like the others.
+        let root: Box<dyn Element> = match super::chat_list::menu_overlay(
+            self.left_panel_view.as_ref(app),
+            self.left_panel_view.id(),
+        ) {
+            Some((menu, scrim, offset)) => {
+                let mut stack = Stack::new().with_child(root);
+                stack.add_overlay_child(scrim);
+                Box::new(stack.with_positioned_overlay_child(menu, offset))
+            }
+            None => root,
         };
 
         // The subgroup (folder) right-click menu, owned by LeftPanelView
@@ -1212,7 +1210,7 @@ impl WorkspaceView {
                 .tabs
                 .iter()
                 .find(|t| t.id == menu_tab_id)
-                .filter(|t| !t.pane.is_settings() && !t.pane.is_browser())
+                .filter(|t| !t.pane.is_settings() && !t.pane.is_browser() && !t.pane.is_chat())
             {
                 Some(tab) => {
                     let sharing = {
@@ -1323,6 +1321,7 @@ impl WorkspaceView {
                     search_editor: &self.past_sessions_search_editor,
                     search: &self.past_sessions_search,
                     confirm: self.past_sessions_confirm,
+                    snoozing: self.past_sessions_snoozing,
                     busy: self.past_sessions_busy.as_deref(),
                     note: self.past_sessions_note.as_deref(),
                     reclaimable: &self.past_sessions_reclaimable,
@@ -1361,18 +1360,26 @@ impl WorkspaceView {
                 &self.prompt_installed_agents,
                 &self.agent_usage,
             );
+            let rings = super::usage_ring::usage_rings_memo(
+                self.workspace_view_id,
+                &self.agent_usage,
+                &self.prompt_installed_agents,
+                super::rail_usage_card::now(),
+            );
             let (menu, catcher, offset) = super::header_usage::usage_menu_overlay(
                 false,
                 Some(super::app_rail::RAIL_USAGE_TAG),
                 &agents,
                 self.usage_menu_agent,
                 &self.agent_usage,
+                &rings,
                 self.agent_usage_loading,
                 &theme,
                 ui,
                 self.workspace_view_id,
                 &self.new_tab_picker_mouse_states,
                 &self.usage_tabs_scroll,
+                &self.usage_accounts_scroll,
             );
             let mut stack = Stack::new().with_child(root);
             stack.add_overlay_child(catcher);
@@ -1387,13 +1394,13 @@ impl WorkspaceView {
         let root = match self.rail_usage_card_tag() {
             Some(tag) => {
                 let now = super::rail_usage_card::now();
-                let rings = super::app_rail::usage_rings_memo(
+                let rings = super::usage_ring::usage_rings_memo(
                     self.workspace_view_id,
                     &self.agent_usage,
                     &self.prompt_installed_agents,
                     now,
                 );
-                match rings.iter().find(|ring| ring.tag() == tag) {
+                match rings.rail.iter().find(|ring| ring.tag() == tag) {
                     Some(ring) => {
                         let (card, offset) = super::rail_usage_card::usage_card_overlay(
                             super::rail_usage_card::CardProps {

@@ -83,7 +83,7 @@ fn shell_and_own_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// Homebrew's folders and `~/.local/bin`. They also find a tool when a shell
+/// Homebrew's folders and those agents' own installers use. They also find a tool when a shell
 /// profile hangs or fails and so reports no PATH.
 fn push_usual_dirs(dirs: &mut Vec<PathBuf>) {
     #[cfg(unix)]
@@ -94,9 +94,11 @@ fn push_usual_dirs(dirs: &mut Vec<PathBuf>) {
         }
     }
     if let Some(home) = dirs::home_dir() {
-        let local = home.join(".local/bin");
-        if local.is_dir() {
-            push_dir(dirs, local);
+        for own in [".local/bin", ".opencode/bin"] {
+            let own = home.join(own);
+            if own.is_dir() {
+                push_dir(dirs, own);
+            }
         }
     }
 }
@@ -358,6 +360,28 @@ pub fn report(queries: &[ToolQuery]) -> ToolsReport {
     }
 }
 
+/// One tool as it is now, given longer to print its version: its first start
+/// after an install can take far longer than usual.
+pub fn report_after_install(query: &ToolQuery) -> ToolReport {
+    let dirs = search_dirs();
+    let path_env = std::env::join_paths(&dirs).ok();
+    let pins = pins();
+    let pin = pins.get(&query.name);
+    let mut report = tool_report(query, &dirs, path_env.as_deref(), pin);
+    if let (None, Some(resolved)) = (&report.version, &report.resolved) {
+        let program = match pin {
+            Some(ToolPin::Command(command)) => Program::Shell(command),
+            _ => Program::Path(resolved),
+        };
+        let (status, version, detail) =
+            run_version(program, &query.version_args, path_env.as_deref(), Duration::from_secs(60));
+        report.status = status;
+        report.version = version;
+        report.detail = detail;
+    }
+    report
+}
+
 fn tool_report(
     query: &ToolQuery,
     dirs: &[PathBuf],
@@ -477,34 +501,48 @@ type VersionResult = (ToolStatus, Option<String>, Option<String>);
 /// Runs the tool to read its version and tell a working copy from a broken
 /// one. Results for an unchanged file are reused.
 fn check_version(program: Program, args: &[String], path_env: Option<&std::ffi::OsStr>) -> VersionResult {
-    static CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, VersionResult>>> =
-        std::sync::Mutex::new(None);
+    type Known = std::collections::HashMap<String, (std::time::Instant, VersionResult)>;
+    static CACHE: std::sync::Mutex<Option<Known>> = std::sync::Mutex::new(None);
+    // No version may only mean a slow start (the first one after an install),
+    // so that answer is soon asked for again.
+    let keeps = |(at, result): &(std::time::Instant, VersionResult)| {
+        result.1.is_some() || at.elapsed() < Duration::from_secs(60)
+    };
     let key = match program {
         Program::Path(path) => std::fs::metadata(path).ok().map(|meta| {
             let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
-            format!("{path}\0{}\0{:?}\0{}", args.join(" "), modified, meta.len())
+            // npm gives every file the same old modification time, so an
+            // updated tool can look unchanged: the change time can't lie.
+            #[cfg(unix)]
+            let changed = {
+                use std::os::unix::fs::MetadataExt;
+                (meta.ino(), meta.ctime(), meta.ctime_nsec())
+            };
+            #[cfg(not(unix))]
+            let changed = ();
+            format!("{path}\0{}\0{modified:?}\0{changed:?}\0{}", args.join(" "), meta.len())
         }),
         Program::Shell(_) => None,
     };
     if let Some(key) = &key {
-        if let Some(hit) = CACHE.lock().ok().and_then(|cache| cache.as_ref()?.get(key).cloned()) {
+        if let Some((_, hit)) = CACHE.lock().ok().and_then(|cache| cache.as_ref()?.get(key).filter(|hit| keeps(hit)).cloned()) {
             return hit;
         }
     }
-    let result = run_version(program, args, path_env);
+    let result = run_version(program, args, path_env, VERSION_TIMEOUT);
     if let Some(key) = key {
         if let Ok(mut cache) = CACHE.lock() {
             let cache = cache.get_or_insert_with(Default::default);
             if cache.len() > 512 {
                 cache.clear();
             }
-            cache.insert(key, result.clone());
+            cache.insert(key, (std::time::Instant::now(), result.clone()));
         }
     }
     result
 }
 
-fn run_version(program: Program, args: &[String], path_env: Option<&std::ffi::OsStr>) -> VersionResult {
+fn run_version(program: Program, args: &[String], path_env: Option<&std::ffi::OsStr>, patience: Duration) -> VersionResult {
     let mut command = match program {
         Program::Path(path) => {
             let mut command = Command::new(path);
@@ -544,7 +582,7 @@ fn run_version(program: Program, args: &[String], path_env: Option<&std::ffi::Os
     std::thread::spawn(move || {
         let _ = send.send(child.wait_with_output());
     });
-    let Ok(output) = receive.recv_timeout(VERSION_TIMEOUT) else {
+    let Ok(output) = receive.recv_timeout(patience) else {
         #[cfg(unix)]
         // SAFETY: stops only the check's own process group.
         unsafe {
@@ -729,6 +767,9 @@ pub fn command(name: &str) -> Command {
     if let Some(path) = command.get_program().to_str().and_then(path_reaching) {
         command.env("PATH", path);
     }
+    if name == "git" {
+        command.env(crate::GIT_NO_LOCKS.0, crate::GIT_NO_LOCKS.1);
+    }
     // The app and host are GUI-subsystem processes with no console to share,
     // so a console child would otherwise pop up its own window.
     #[cfg(windows)]
@@ -857,7 +898,10 @@ pub fn rustup_command(action: PackageAction) -> String {
 pub fn install_command(tool: &str) -> Result<String, String> {
     match tool {
         "cargo" => Ok(rustup_command(PackageAction::Install)),
-        "codex" => Ok(format!("sh -c {}", crate::remote::quote(&npm_global_install("@openai/codex")))),
+        "codex" => Ok(format!(
+            "sh -c {}",
+            crate::remote::quote("curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh")
+        )),
         "claude" => Ok(format!("sh -c {}", crate::remote::quote("curl -fsSL https://claude.ai/install.sh | bash"))),
         _ => package_command(PackageAction::Install, &[tool], cfg!(target_os = "macos")).map_err(|_| {
             format!("Dragent can't install {tool} automatically. Choose git, rg, node, npm, python3, go, gh, glab or cargo.")
@@ -950,9 +994,12 @@ pub fn npm_global_uninstall(package: &str) -> String {
     npm_global(&format!("uninstall -g {package}"))
 }
 
+/// Printed when an agent installs with npm and there is none.
+pub const NEEDS_NODE: &str = "This agent needs Node.js, which is not installed here. Get it from https://nodejs.org, then try again.";
+
 fn npm_global(subcommand: &str) -> String {
     format!(
-        "if ! command -v npm >/dev/null 2>&1; then echo 'This needs npm. Install node from System tools first.' >&2; exit 1; fi; \
+        "if ! command -v npm >/dev/null 2>&1; then echo '{NEEDS_NODE}' >&2; exit 1; fi; \
          target=\"$(npm prefix -g)/lib/node_modules\"; \
          while [ ! -e \"$target\" ]; do target=$(dirname \"$target\"); done; \
          if [ -w \"$target\" ]; then npm {subcommand}; \

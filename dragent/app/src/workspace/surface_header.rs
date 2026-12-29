@@ -130,16 +130,29 @@ pub(crate) fn knowledge_view(
     let mut content = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(12.0)
-        .with_child(heading("Shared knowledge ledger", theme, font))
+        .with_child(heading(
+            &crate::i18n::translate(
+                "workspace.surface_header.shared-knowledge-ledger",
+                "Shared knowledge ledger",
+            ),
+            theme,
+            font,
+        ))
         .with_child(body_text(
-            "What the Principal and the worker agents have recorded for each other on this work item: decisions and their reasons, discovered behavior and limitations, root causes, handoffs, answered questions. Every agent reads this before it researches.",
+            &crate::i18n::translate(
+                "workspace.surface_header.ledger-description",
+                "What the Principal and the worker agents have recorded for each other on this work item: decisions and their reasons, discovered behavior and limitations, root causes, handoffs, answered questions. Every agent reads this before it researches.",
+            ),
             theme.sub_text(),
             font,
         ));
     if props.knowledge.is_empty() {
         content = content.with_child(
             Container::new(body_text(
-                "Nothing recorded yet. Notes appear here as agents call `record_knowledge` or the Principal finishes a turn.",
+                &crate::i18n::translate(
+                    "workspace.surface_header.nothing-recorded",
+                    "Nothing recorded yet. Notes appear here as agents call `record_knowledge` or the Principal finishes a turn.",
+                ),
                 theme.sub_text(),
                 font,
             ))
@@ -189,11 +202,19 @@ pub(crate) fn knowledge_view(
         content = content.with_child(ledger.finish());
     }
     content = content
-        .with_child(heading("Project memory", theme, font))
+        .with_child(heading(
+            &crate::i18n::translate(
+                "workspace.surface_header.project-memory",
+                "Project memory",
+            ),
+            theme,
+            font,
+        ))
         .with_child(body_text(
-            &format!(
-                "Structured outcomes and resolved decisions shared by work items in {}. Private conversations and tool traces stay inside their work item.",
-                props.project_scope
+            &crate::i18n::translate_fmt(
+                "workspace.surface_header.project-memory-description",
+                "Structured outcomes and resolved decisions shared by work items in {scope}. Private conversations and tool traces stay inside their work item.",
+                    &[("scope", props.project_scope)],
             ),
             theme.sub_text(),
             font,
@@ -205,9 +226,19 @@ pub(crate) fn knowledge_view(
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(6.0)
-                    .with_child(heading("No shared project memory yet", theme, font))
+                    .with_child(heading(
+                        &crate::i18n::translate(
+                            "workspace.surface_header.no-shared-memory",
+                            "No shared project memory yet",
+                        ),
+                        theme,
+                        font,
+                    ))
                     .with_child(body_text(
-                        "As work items produce structured briefs and resolved decisions, relevant context will become available to other work in this folder.",
+                        &crate::i18n::translate(
+                            "workspace.surface_header.shared-memory-hint",
+                            "As work items produce structured briefs and resolved decisions, relevant context will become available to other work in this folder.",
+                        ),
                         theme.sub_text(),
                         font,
                     ))
@@ -230,7 +261,7 @@ pub(crate) fn knowledge_view(
                         .with_spacing(8.0)
                         .with_child(heading(&memory.title, theme, font))
                         .with_child(status_pill(
-                            &format!("{:?}", memory.status),
+                            &super::exec_view_cards::ui_work_status_label(memory.status),
                             theme.accent,
                             theme,
                             font,
@@ -322,7 +353,7 @@ pub(crate) fn work_header(
         WorkStatus::Draft => theme.sub_text(),
         _ => theme.accent,
     };
-    let status = format!("{:?}", props.status);
+    let status = super::exec_view_cards::ui_work_status_label(props.status);
     Container::new(
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -394,7 +425,7 @@ pub(crate) fn route_button(
     Hoverable::new(mouse_state, move |state| {
         Container::new(
             Text::new(
-                view.label().to_string(),
+                view.ui_label(),
                 font,
                 crate::theme::text_size(WI_SMALL),
             )

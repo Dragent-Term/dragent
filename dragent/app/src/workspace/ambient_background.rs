@@ -1,10 +1,9 @@
-//! The night sky behind the start screens ("Start with a project" and the
-//! New Workspace prompt): aurora curtains in the theme's accent and link
-//! colours waving over a field of twinkling stars, all drawn as small round
-//! dots (see `dragent_aurora`). The screen's own content paints on top,
-//! unchanged, and gets every event; the sky dims behind its heading and
-//! cards (marked with [`QuietZone`]) and stays out of the lower part of the
-//! screen.
+//! Behind the start screens ("Start with a project" and the New Workspace
+//! prompt): a night of twinkling stars with Dragent's name among them (see
+//! `dragent_aurora`), and along the foot terminal prompt marks over which
+//! the light rolls like hills (see [`super::prompt_marks`]). The screen's
+//! own content paints on top, unchanged, and gets every event; the sky dims
+//! behind its heading and cards (marked with [`QuietZone`]).
 //!
 //! Cost: the sky is one image. It is redrawn on the CPU (a few
 //! milliseconds, on a background thread after the first picture) only when
@@ -35,7 +34,7 @@ use crate::theme::Theme;
 
 /// While someone is using the screen.
 const ACTIVE_FRAME: Duration = Duration::from_millis(66);
-/// After [`IDLE_AFTER`] without input: the waves are slow enough that 6 fps
+/// After [`IDLE_AFTER`] without input: the light is slow enough that 6 fps
 /// still looks continuous.
 const IDLE_FRAME: Duration = Duration::from_millis(166);
 /// With the app in the background: only enough to keep the loop alive.
@@ -101,7 +100,7 @@ fn system_reduce_motion() -> bool {
 }
 
 /// Seconds the sky has been moving (0 when motion is off: a still frame).
-fn clock(moving: bool) -> f32 {
+pub(crate) fn clock(moving: bool) -> f32 {
     if !moving {
         return 0.0;
     }
@@ -118,18 +117,17 @@ fn clock(moving: bool) -> f32 {
 /// The sky's palette, from the theme.
 fn palette(theme: &Theme) -> Palette {
     let rgb = |c: warpui::color::ColorU| [c.r, c.g, c.b];
-    let (curtain_alpha, star_alpha, haze_alpha) = theme.ambient_sky_strength();
+    let (star_alpha, haze_alpha) = theme.ambient_sky_strength();
     Palette {
-        curtains: theme.ambient_aurora().map(rgb),
+        word: theme.ambient_word().map(rgb),
         stars: rgb(theme.ambient_stars()),
-        curtain_alpha,
         star_alpha,
         haze_alpha,
         light: !theme.is_dark,
     }
 }
 
-/// How often the picture is worth redrawing: the waves take 20-60 s, the
+/// How often the picture is worth redrawing: the hills take 37-46 s, the
 /// shimmer and twinkle a few; 15 steps a second is smooth for all of them.
 const SKY_STEPS_PER_SECOND: f32 = 15.0;
 
@@ -274,12 +272,15 @@ fn paint_sky(origin: Vector2F, size: Vector2F, theme: &Theme, t: f32, ctx: &mut 
             end_color: theme.ambient_wash_end(),
         });
     let zones = LAST_ZONES.with(|zones| zones.borrow().clone());
+    let frame = dragent_aurora::Frame { width: w, height: h, time: t, zones: &zones, banner: None };
+    let marks = dragent_aurora::marks::Field::foot(&frame).marks();
     if let Some(image) = sky(size, theme, t, zones) {
         // One pixel per point: drawn at its own size in points.
         let bounds = RectF::new(origin, vec2f(image.width() as f32, image.height() as f32));
         ctx.scene
             .draw_image(bounds, image, 1.0, CornerRadius::default());
     }
+    super::prompt_marks::paint(origin, &marks, theme, ctx);
 }
 
 /// Wraps a start screen: paints the sky under it, then the screen as is.
@@ -478,19 +479,17 @@ mod tests {
         let dark = palette(&Theme::dark());
         let theme = Theme::dark();
         assert_eq!(
-            dark.curtains[0],
+            dark.word[0],
             [theme.accent.r, theme.accent.g, theme.accent.b]
         );
-        assert_eq!(
-            dark.curtains[1],
-            [theme.link().r, theme.link().g, theme.link().b]
-        );
+        let second = theme.ambient_word()[1];
+        assert_eq!(dark.word[1], [second.r, second.g, second.b]);
         assert!(!dark.light);
         let light = palette(&Theme::light());
         assert!(light.light);
         assert!(light.star_alpha < dark.star_alpha);
         let gruvbox = palette(&Theme::from_id("gruvbox_dark"));
-        assert_ne!(gruvbox.curtains, dark.curtains);
+        assert_ne!(gruvbox.word, dark.word);
     }
 
     #[test]

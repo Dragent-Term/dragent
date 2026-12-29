@@ -96,7 +96,7 @@ pub(crate) fn accounts_json(accounts: &[AccountUsage]) -> Value {
                     "plan": usage.and_then(|usage| usage.plan.clone()),
                     "updated_at": usage.map(|usage| usage.updated_at),
                     "windows": usage.map_or_else(Vec::new, |usage| usage
-                        .windows
+                        .windows_at(crate::settings::agent_accounts::now_secs())
                         .iter()
                         .map(|window| json!({
                             "label": window.label,
@@ -230,7 +230,7 @@ mod tests {
                 windows: vec![Window {
                     label: "5-hour".into(),
                     used_percent: 140.0,
-                    resets_at: Some(1),
+                    resets_at: None,
                 }],
                 plan: Some("max".into()),
                 updated_at: 2,

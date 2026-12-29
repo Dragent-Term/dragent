@@ -85,6 +85,18 @@ impl VimState {
         }
     }
 
+    /// Localized mode label for pixels (English source above stays canonical).
+    pub fn mode_label_localized(&self) -> String {
+        match self.mode {
+            VimMode::Normal => crate::i18n::translate(crate::console::ids::VIM_NORMAL, "NORMAL"),
+            VimMode::Insert => crate::i18n::translate(crate::console::ids::VIM_INSERT, "INSERT"),
+            VimMode::VisualChar => {
+                crate::i18n::translate(crate::console::ids::VIM_VISUAL, "VISUAL")
+            }
+            VimMode::VisualLine => crate::i18n::translate(crate::console::ids::VIM_VLINE, "VLINE"),
+        }
+    }
+
     pub fn handle_key(&mut self, keystroke: &Keystroke, ctx: &VimContext<'_>) -> VimDispatch {
         if keystroke.cmd || keystroke.ctrl {
             return VimDispatch::Fallthrough;

@@ -20,7 +20,7 @@ pub(crate) use agent_commands::{
     project_default_agent, prompt_agent_interactive_command, prompt_agent_launch_command,
     workspace_trust_enforced,
 };
-pub(super) use agent_commands::{agent_search_dirs, prompt_agent_command_in};
+pub(super) use agent_commands::{agent_search_dirs, prompt_agent_command_in, prompt_agent_for_key};
 
 // Re-exported so existing `super::view::ReviewShipState` paths keep working
 // during the migration; new code should import from `review_pr_service`.

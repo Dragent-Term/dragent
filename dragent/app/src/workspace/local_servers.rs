@@ -5,8 +5,8 @@
 
 use warpui::color::ColorU;
 use warpui::elements::{
-    ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container, CrossAxisAlignment,
-    Element, Empty, Expanded, Flex, ParentElement, ScrollbarWidth, Text,
+    ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, Expanded, Flex, ParentElement,
+    Text,
 };
 use warpui::ViewContext;
 use warpui_core::elements::Hoverable;
@@ -78,7 +78,7 @@ impl ServerRow {
             ..
         } = &self.place
         {
-            parts.push(format!("open on localhost:{local}"));
+            parts.push(crate::i18n::translate_fmt("workspace.local_servers.open-on-localhost", "open on localhost:{port}", &[("port", &local.to_string())]));
         }
         parts.extend(self.folder.clone());
         parts.join(" · ")
@@ -106,27 +106,22 @@ pub(crate) fn rows_here() -> Vec<ServerRow> {
     }
 }
 
-/// One server row's height (label, address and padding).
-const ROW_HEIGHT: f32 = 48.0;
-
-/// The list. `scroll`: show two servers at a time and scroll the rest (the
-/// creation screen's card, which doesn't scroll itself).
+/// The list, whole: the card it is in scrolls.
 pub(crate) fn render(
     cx: &EnvRowCtx<'_>,
     prefix: &str,
     rows: &[ServerRow],
     collapsed: bool,
     remote: bool,
-    scroll: Option<&ClippedScrollStateHandle>,
 ) -> Box<dyn Element> {
     let theme = cx.theme;
-    let mut block = Flex::column()
+    let block = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_child(env_row(
             cx,
             &format!("{prefix}_servers"),
             AppIcon::Globe,
-            if remote { "Servers" } else { "Local servers" },
+            if remote { crate::i18n::intern_label(crate::i18n::translate("workspace.local_servers.servers", "Servers")) } else { crate::i18n::intern_label(crate::i18n::translate("workspace.local_servers.local-servers", "Local servers")) },
             None,
             EnvironmentTrailing::Running {
                 count: rows.len(),
@@ -143,7 +138,7 @@ pub(crate) fn render(
             .with_child(
                 Container::new(
                     Text::new(
-                        "No servers running".to_string(),
+                        crate::i18n::translate("workspace.local_servers.no-servers-running", "No servers running"),
                         cx.ui_font,
                         crate::theme::type_scale::small(),
                     )
@@ -162,26 +157,7 @@ pub(crate) fn render(
     for row in rows {
         list = list.with_child(server_row(cx, prefix, row));
     }
-    block = match scroll.filter(|_| rows.len() > 2) {
-        Some(scroll) => block.with_child(
-            ConstrainedBox::new(
-                ClippedScrollable::vertical(
-                    scroll.clone(),
-                    list.finish(),
-                    ScrollbarWidth::Auto,
-                    theme.disabled_text().into(),
-                    theme.sub_text().into(),
-                    theme.composer_background().into(),
-                )
-                .with_overlayed_scrollbar()
-                .finish(),
-            )
-            .with_max_height(ROW_HEIGHT * 2.0)
-            .finish(),
-        ),
-        None => block.with_child(list.finish()),
-    };
-    block.finish()
+    block.with_child(list.finish()).finish()
 }
 
 /// A green "running" dot with a soft halo, as wide as a row's icon.

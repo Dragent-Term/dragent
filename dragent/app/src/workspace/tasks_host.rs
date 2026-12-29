@@ -2,6 +2,7 @@
 //! workspace, and starting a task: the new-workspace prompt opens on the
 //! task's project with the task as its request, and the workspace it creates
 //! is linked back to the task, which moves to In progress.
+use crate::workspace::ErrorNotice;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -109,7 +110,7 @@ impl WorkspaceView {
             TasksEvent::OpenWorkspace(task) => {
                 if !self.open_task_workspace(task, ctx) {
                     self.show_error_notice(
-                        "Tasks",
+                        ErrorNotice::Tasks,
                         format!("{}'s workspace isn't on this computer.", task.key),
                         ctx,
                     );
@@ -176,7 +177,7 @@ impl WorkspaceView {
                 }
                 None => {
                     self.show_error_notice(
-                        "Tasks",
+                        ErrorNotice::Tasks,
                         format!(
                             "Open or select a project first, then start {} again.",
                             task.key
@@ -225,7 +226,7 @@ impl WorkspaceView {
                 }
                 None => {
                     self.show_error_notice(
-                        "Tasks",
+                        ErrorNotice::Tasks,
                         format!(
                             "Open or select a project first, then start {} again.",
                             item.key
@@ -350,7 +351,7 @@ impl WorkspaceView {
             move |view, result, ctx| {
                 if let Err(error) = result {
                     view.show_error_notice(
-                        "Tasks",
+                        ErrorNotice::Tasks,
                         format!("{} wasn't linked to its workspace: {error}", task.key),
                         ctx,
                     );

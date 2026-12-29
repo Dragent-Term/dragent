@@ -56,3 +56,57 @@ export function dictationFailure(code: string): string | null {
       return "Dictation stopped. What was heard is kept.";
   }
 }
+
+/**
+ * Catalog IDs for dictation failures (contract §7a). The pure
+ * `dictationFailure()` above stays English for tests/logic; UI layers call
+ * this with `i18n._` so the same IDs resolve via the bundled catalog with
+ * English fallback (sparse targets fall back to English, §4).
+ */
+export const DICTATION_MESSAGE_IDS = {
+  "not-allowed": "chat.dictation.microphone-needed",
+  "language-not-supported": "chat.dictation.language-not-supported",
+  interrupted: "chat.dictation.interrupted",
+  network: "chat.dictation.network",
+  busy: "chat.dictation.busy",
+  default: "chat.dictation.stopped",
+} as const;
+
+export const DICTATION_FALLBACKS: Record<string, string> = {
+  "not-allowed":
+    "Dictation needs the microphone and speech recognition. Turn them on for {appName} in Settings.",
+  "language-not-supported": "Dictation isn't available in this language on this iPhone.",
+  interrupted: "Dictation stopped: something else took the microphone.",
+  network: "Dictation needs a connection for this language.",
+  busy: "The microphone is busy. Try again in a moment.",
+  default: "Dictation stopped. What was heard is kept.",
+};
+
+export type TranslateFn = (id: string, fallback: string, values?: Record<string, string | number>) => string;
+
+/** Localized dictation failure for UI layers (null = say nothing). */
+export function dictationFailureLocalized(
+  code: string,
+  t: TranslateFn,
+  appName = "Dragent",
+): string | null {
+  switch (code) {
+    case "aborted":
+    case "no-speech":
+    case "speech-timeout":
+      return null;
+    case "not-allowed":
+      return t(
+        DICTATION_MESSAGE_IDS["not-allowed"],
+        DICTATION_FALLBACKS["not-allowed"] ?? "",
+        { appName },
+      );
+    default: {
+      const id =
+        (DICTATION_MESSAGE_IDS as Record<string, string>)[code] ?? DICTATION_MESSAGE_IDS.default;
+      const fallback =
+        (DICTATION_FALLBACKS as Record<string, string>)[code] ?? DICTATION_FALLBACKS.default ?? "";
+      return t(id, fallback);
+    }
+  }
+}

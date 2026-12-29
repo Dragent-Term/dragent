@@ -7,6 +7,12 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 pub fn call(tool: &str, args: &Value, caller: &Caller) -> Result<Value, String> {
+    if tool == crate::account::TELL {
+        if caller.agent {
+            return Err("Only the desktop says who is signed in".into());
+        }
+        return crate::account::told(&dragent_paths::home(), args);
+    }
     let client = HostClient::connect_existing()?;
     if tool == "host_mcp_configure" {
         if caller.agent {
@@ -57,6 +63,7 @@ pub fn call(tool: &str, args: &Value, caller: &Caller) -> Result<Value, String> 
         if caller.agent {
             return Err("Only the person can replace a coordination lead.".into());
         }
+        crate::account::needed()?;
         let team = args["team"].as_str().ok_or("Choose a team")?;
         let TeamResponse::Team(current) = runtime
             .client
@@ -92,6 +99,10 @@ pub fn call(tool: &str, args: &Value, caller: &Caller) -> Result<Value, String> 
             prompt: crate::team_commands::takeover_prompt(&current),
             model: model.clone(),
             account: Default::default(),
+            // The one it takes over from worked in a chat, or didn't.
+            chat: crate::team_commands::as_chat(&current, agent),
+            full_access: false,
+            team: None,
         })?;
         let pane = response.agent_id.as_deref().ok_or("Missing lead session")?;
         runtime.client.team(TeamRequest::SetLead {
@@ -184,7 +195,7 @@ fn executable(key: &str) -> Result<(String, Vec<String>), String> {
 }
 impl Runtime {
     fn launch(&mut self, request: requests::Request) -> Result<requests::Response, String> {
-        let (root, agent, prompt, model, branch, base, create) = match request {
+        let (root, agent, prompt, model, branch, base, create, full_access) = match request {
             requests::Request::CreateWorkspace {
                 project,
                 agent,
@@ -192,25 +203,29 @@ impl Runtime {
                 model,
                 branch,
                 base_branch,
+                full_access,
                 ..
-            } => (project, agent, prompt, model, branch, base_branch, true),
+            } => (project, agent, prompt, model, branch, base_branch, true, full_access),
             requests::Request::StartAgent {
                 workspace,
                 agent,
                 prompt,
                 model,
+                full_access,
                 ..
-            } => (workspace, agent, prompt, model, None, None, false),
+            } => (workspace, agent, prompt, model, None, None, false, full_access),
             _ => return Err("This request isn't a coordination worker launch.".into()),
         };
         let agent = agent.ok_or("Choose a worker agent")?;
         let (program, mut words) = executable(&agent)?;
+        if full_access {
+            crate::team_worker_access::add(&agent, &mut words);
+        }
         if let Some(model) = model {
             crate::team_command_support::check_model(&agent, &model)?;
             words.extend(["--model".into(), model]);
         }
-        // No approval-bypass flags: workers use the machine's own agent login
-        // and normal permissions. Prompts are quoted once, never shell code.
+        // The machine's own agent login. Prompts are quoted once, never shell code.
         let recovery = crate::agent_recovery::builtin(&agent)
             .ok_or("This agent has no remote session tracking")?;
         if recovery.positionals != crate::agent_recovery::Positionals::InteractivePrompt {
@@ -345,7 +360,7 @@ impl Services for Runtime {
         self.client.team(request)
     }
     fn app_open(&mut self) -> Result<(), String> {
-        Ok(())
+        crate::account::needed()
     }
     fn app(&mut self, request: requests::Request) -> Result<requests::Response, String> {
         self.launch(request)
@@ -380,6 +395,9 @@ impl Services for Runtime {
         Ok(())
     }
     fn alive(&mut self, pane: &str) -> bool {
+        if let Some(chat) = crate::chat_seat::find(pane) {
+            return crate::chat_seat::alive(&chat);
+        }
         session(pane).is_ok_and(|s| {
             self.client
                 .terminal(&s.workspace_id, &s.terminal_id)
@@ -387,6 +405,9 @@ impl Services for Runtime {
         })
     }
     fn screen(&mut self, pane: &str, lines: usize) -> Result<String, String> {
+        if let Some(chat) = crate::chat_seat::find(pane) {
+            return crate::chat_seat::screen(&self.client, chat.id, lines);
+        }
         let s = session(pane)?;
         let screen = self
             .client
@@ -409,6 +430,9 @@ impl Services for Runtime {
         Ok(rows[rows.len().saturating_sub(lines)..].join("\n"))
     }
     fn keys(&mut self, pane: &str, keys: &[Vec<u8>]) -> Result<(), String> {
+        if let Some(chat) = crate::chat_seat::find(pane) {
+            return crate::chat_seat::keys(&self.client, chat.id, keys);
+        }
         let s = session(pane)?;
         for key in keys {
             self.client
@@ -418,6 +442,9 @@ impl Services for Runtime {
         Ok(())
     }
     fn type_text(&mut self, pane: &str, text: &str) -> Result<(), String> {
+        if let Some(chat) = crate::chat_seat::find(pane) {
+            return self.client.chat(crate::chat_seat::message(chat.id, text)).map(|_| ());
+        }
         let s = session(pane)?;
         let clean: String = text
             .chars()
@@ -527,6 +554,7 @@ pub fn run_if_requested() -> Option<i32> {
                 if name == "team_guide" {
                     return Ok(crate::team_commands::LEAD_PLAYBOOK.into());
                 }
+                crate::account::needed_here()?;
                 if crate::service_mcp::tool(name).is_some() {
                     let value = HostClient::connect_existing()?.coordination(
                         "host_services_call",
@@ -550,7 +578,11 @@ pub fn run_if_requested() -> Option<i32> {
             }
         });
     }
+    let asks_how = args.get(start + 2).is_none_or(|arg| matches!(arg.as_str(), "help" | "--help" | "-h"));
+    let works = matches!(command, "team" | "teams" | "tasks" | "task" | "msg" | "message" | "integrations" | "integration");
+    let allowed = if works && !asks_how { crate::account::needed_here() } else { Ok(()) };
     let result = match command {
+        _ if allowed.is_err() => allowed.map(|()| String::new()),
         "integrations" | "integration" => (|| {
             let Some(parsed)=crate::integration_commands::parse(&args[start+2..])? else {return Ok(crate::integration_commands::HELP.into());};
             let mut arguments=parsed.arguments; arguments["project"]=json!(parsed.root);
@@ -619,7 +651,7 @@ pub fn run_if_requested() -> Option<i32> {
 /// Commands of the desktop's `dragent` that act in its window or its own
 /// state, and so don't exist on a machine reached over SSH.
 const DESKTOP_ONLY: &[&str] = &[
-    "browser", "panes", "pane", "computer", "open", "open-url", "workspaces", "workspace",
+    "browser", "panes", "pane", "editor", "computer", "open", "open-url", "workspaces", "workspace",
     "projects", "project", "agents", "agent", "automations", "automation", "setup", "standup",
     "doctor", "settings", "theme", "feedback", "requests", "request", "machines", "work", "org",
     "whoami",

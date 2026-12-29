@@ -7,7 +7,9 @@ if [ "$(uname -s)" != Darwin ]; then
   exit 1
 fi
 export CARGO_INCREMENTAL=0
-cargo build --offline -p dragent --bin dragent -p dragent_host --bin dragent-host
+# Dictation builds its recognizer with CMake.
+cmake_dir="$(scripts/cmake.sh)"
+PATH="$PATH:$cmake_dir" cargo build --offline --features dragent/local-speech -p dragent --bin dragent -p dragent_host --bin dragent-host
 dev_root="${DRAGENT_DEV_ROOT:-$PWD/target/remote-dev}"
 mkdir -p "$dev_root"
 dev_root=$(cd "$dev_root" && pwd)

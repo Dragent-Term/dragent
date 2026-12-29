@@ -34,8 +34,15 @@ pub fn render(
             ..
         } => {
             let label = exit_code
-                .map(|code| format!("Command · exit {code}"))
-                .unwrap_or_else(|| "Command result".into());
+                .map(|code| crate::i18n::translate_fmt(
+                        "terminal.agent_transcript.command-exit-code",
+                        "Command · exit {code}",
+                        &[("code", &code.to_string())],
+                    ))
+                .unwrap_or_else(|| crate::i18n::translate(
+                        "terminal.agent_transcript.command-result",
+                        "Command result",
+                    ).into());
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(8.0)
@@ -72,22 +79,32 @@ pub fn render(
             expanded,
             duration_ms,
             status_note,
+            agent,
             ..
         } => {
             let label = match duration_ms {
-                None => "Dragent · Working".to_string(),
-                Some(ms) => format!(
-                    "Dragent · {}{}",
-                    status_note
-                        .as_ref()
-                        .map(|note| format!("{note} · "))
-                        .unwrap_or_default(),
-                    super::agent_block_chrome::conversation_receipt(children, *ms)
+                None => crate::i18n::translate("terminal.agent_transcript.working", "Dragent · Working").to_string(),
+                Some(ms) => crate::i18n::translate_fmt(
+                    "terminal.agent_transcript.working-with-note",
+                    "Dragent · {note}{receipt}",
+                    &[
+                        (
+                            "note",
+                            &status_note
+                                .as_ref()
+                                .map(|note| format!("{note} · "))
+                                .unwrap_or_default(),
+                        ),
+                        (
+                            "receipt",
+                            &super::agent_block_chrome::conversation_receipt(children, *ms),
+                        ),
+                    ],
                 ),
             };
             group(
                 block.id,
-                true,
+                Some(agent.as_deref()),
                 duration_ms.is_some(),
                 &label,
                 children,
@@ -100,9 +117,25 @@ pub fn render(
         }
         AgentBlockKind::ActivityGroup { blocks, expanded } => group(
             block.id,
+            None,
             false,
-            false,
-            &format!("{} actions", blocks.len()),
+            &{
+                let count = blocks.len();
+                let count_s = count.to_string();
+                if count == 1 {
+                    crate::i18n::translate_fmt(
+                        "terminal.agent_transcript.actions-one",
+                        "{count} action",
+                        &[("count", count_s.as_str())],
+                    )
+                } else {
+                    crate::i18n::translate_fmt(
+                        "terminal.agent_transcript.actions-other",
+                        "{count} actions",
+                        &[("count", count_s.as_str())],
+                    )
+                }
+            },
             blocks,
             *expanded,
             ctx,
@@ -156,7 +189,10 @@ fn message(
         let copied = ctx.is_copied(&copy_key);
         let copy = Hoverable::new(ctx.mouse_state(&copy_key), move |state| {
             label(
-                if copied { "Copied" } else { "Copy response" },
+                if copied { crate::i18n::translate("settings.mobile.copied", "Copied") } else { crate::i18n::translate(
+                        "terminal.agent_transcript.copy-response",
+                        "Copy response",
+                    ).to_string() },
                 ui,
                 11.0,
                 if copied {
@@ -180,9 +216,22 @@ fn message(
     column.finish()
 }
 
+/// Who did a turn's work: their name, with the agent's icon when it isn't
+/// Dragent's own.
+pub(crate) fn speaker(agent: Option<&str>, theme: &Theme) -> (&'static str, Box<dyn Element>) {
+    let agent = agent.and_then(|key| {
+        crate::workspace::PromptAgent::ALL.into_iter().find(|agent| agent.command_key() == key)
+    });
+    match agent {
+        Some(agent) => (agent.label(), crate::workspace::prompt_agent_image(agent, theme, 16.0, 1.0)),
+        None => ("Dragent", crate::icons::render_icon(crate::icons::AppIcon::Sparkle, theme.accent, 14.0)),
+    }
+}
+
+/// `turn`: a whole turn, and the agent that did it.
 fn group(
     id: usize,
-    turn: bool,
+    turn: Option<Option<&str>>,
     finished: bool,
     summary: &str,
     children: &[AgentBlock],
@@ -196,13 +245,15 @@ fn group(
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(10.0);
-    if turn {
+    if let Some(agent) = turn {
+        let (name, icon) = speaker(agent, &theme);
+        let background = if agent.is_some() { theme.surface_2() } else { theme.accent_overlay() };
         let summary = summary.strip_prefix("Dragent · ").unwrap_or(summary);
         let identity = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(1.0)
             .with_child(
-                Text::new("Dragent", ui, crate::theme::type_scale::large())
+                Text::new(name, ui, crate::theme::type_scale::large())
                     .with_color(theme.main_text())
                     .with_style(warpui::fonts::Properties {
                         weight: warpui::fonts::Weight::Semibold,
@@ -212,16 +263,12 @@ fn group(
             )
             .with_child(label(summary, ui, 11.5, theme.sub_text()))
             .finish();
-        let icon = Container::new(crate::icons::render_icon(
-            crate::icons::AppIcon::Sparkle,
-            theme.accent,
-            14.0,
-        ))
+        let icon = Container::new(icon)
         .with_padding_left(5.0)
         .with_padding_right(5.0)
         .with_padding_top(5.0)
         .with_padding_bottom(5.0)
-        .with_background_color(theme.accent_overlay())
+        .with_background_color(background)
         .with_corner_radius(warpui_core::scene::CornerRadius::with_all(
             warpui_core::scene::Radius::Pixels(6.0),
         ))
@@ -334,10 +381,22 @@ fn activity(
                     .with_child(Box::new(Expanded::new(
                         1.0,
                         label(
-                            format!(
-                                "Activity · {count} {}",
-                                if count == 1 { "step" } else { "steps" }
-                            ),
+                            {
+                                let count_s = count.to_string();
+                                if count == 1 {
+                                    crate::i18n::translate_fmt(
+                                        "terminal.agent_transcript.activity-one",
+                                        "Activity · {count} step",
+                                        &[("count", count_s.as_str())],
+                                    )
+                                } else {
+                                    crate::i18n::translate_fmt(
+                                        "terminal.agent_transcript.activity-other",
+                                        "Activity · {count} steps",
+                                        &[("count", count_s.as_str())],
+                                    )
+                                }
+                            },
                             ui,
                             12.0,
                             theme.main_text(),
@@ -345,9 +404,15 @@ fn activity(
                     )))
                     .with_child(label(
                         if expanded {
-                            "Hide details ▴"
+                            crate::i18n::translate(
+                                "terminal.agent_transcript.hide-details",
+                                "Hide details ▴",
+                            )
                         } else {
-                            "Show details ▾"
+                            crate::i18n::translate(
+                                "terminal.agent_transcript.show-details",
+                                "Show details ▾",
+                            )
                         },
                         ui,
                         11.0,
@@ -443,7 +508,7 @@ pub(crate) fn output_panel(
     let copied = ctx.is_copied(&copy_key);
     let copy = Hoverable::new(ctx.mouse_state(&copy_key), move |_| {
         Text::new(
-            if copied { "Copied" } else { "Copy" },
+            if copied { crate::i18n::translate("settings.mobile.copied", "Copied") } else { crate::i18n::translate("workspace.common.copy", "Copy") },
             crate::fonts::ui_role(mono),
             crate::theme::type_scale::small(),
         )
@@ -467,7 +532,7 @@ pub(crate) fn output_panel(
             .with_child(Box::new(Expanded::new(
                 1.0,
                 label(
-                    "OUTPUT",
+                    crate::i18n::translate("terminal.agent_transcript.output", "OUTPUT"),
                     crate::fonts::ui_role(mono),
                     10.0,
                     theme.sub_text(),

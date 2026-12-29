@@ -3,7 +3,7 @@
 //! verbatim from `settings_view.rs`; behaviour unchanged.
 use std::any::Any;
 
-use super::super::widgets::CONTENT_MAX_WIDTH;
+use super::super::widgets::CONTENT_PADDING_Y;
 use warpui::color::ColorU;
 use warpui::elements::{Element, Point};
 use warpui::event::DispatchedEvent;
@@ -19,6 +19,8 @@ pub(super) struct ResponsivePaddingContainer {
     /// Actual content-pane pixel width captured by ViewportWidthCapture.
     /// 0 = not yet known (first frame); falls back to constraint.max.x() in that case.
     pane_width: f32,
+    /// Widest the content gets on this page.
+    max_width: f32,
     /// Padding computed in layout() and reused in paint()/size() for consistency.
     padding: Vector2F,
     /// Final size computed by layout(), including the viewport minimum height.
@@ -28,11 +30,17 @@ pub(super) struct ResponsivePaddingContainer {
 }
 
 impl ResponsivePaddingContainer {
-    pub(super) fn new(child: Box<dyn Element>, theme_bg: ColorU, pane_width: f32) -> Self {
+    pub(super) fn new(
+        child: Box<dyn Element>,
+        theme_bg: ColorU,
+        pane_width: f32,
+        max_width: f32,
+    ) -> Self {
         Self {
             child,
             theme_bg,
             pane_width,
+            max_width,
             padding: Vector2F::zero(),
             laid_out_size: None,
         }
@@ -42,33 +50,29 @@ impl ResponsivePaddingContainer {
         Box::new(self)
     }
 
-    pub(super) fn content_width(pane_width: f32) -> f32 {
+    pub(super) fn content_width(pane_width: f32, max_width: f32) -> f32 {
         let pane = if pane_width > 0.0 {
             pane_width
         } else {
-            CONTENT_MAX_WIDTH + 80.0
+            max_width + 80.0
         };
-        (pane - 2.0 * Self::compute_padding(pane).x()).clamp(0.0, CONTENT_MAX_WIDTH)
+        (pane - 2.0 * Self::compute_padding(pane, max_width).x()).clamp(0.0, max_width)
     }
 
-    fn compute_padding(effective_w: f32) -> Vector2F {
+    fn compute_padding(effective_w: f32, max_width: f32) -> Vector2F {
         // When wide enough, center the content by using symmetric padding.
-        // The centering point is CONTENT_MAX_WIDTH (680) + 2 × min_padding (40 each side).
-        const CONTENT_MAX: f32 = CONTENT_MAX_WIDTH;
-        const MIN_PAD: f32 = 40.0;
+        const MIN_PAD: f32 = 24.0;
 
-        let padding_x = if effective_w > CONTENT_MAX + 2.0 * MIN_PAD {
-            // Center: add equal side margins so the content area = CONTENT_MAX
-            (effective_w - CONTENT_MAX) / 2.0
+        let padding_x = if effective_w > max_width + 2.0 * MIN_PAD {
+            // Center: add equal side margins so the content area = max_width
+            (effective_w - max_width) / 2.0
         } else if effective_w < 500.0 {
             12.0
-        } else if effective_w < 700.0 {
-            24.0
         } else {
             MIN_PAD
         };
 
-        Vector2F::new(padding_x, 40.0)
+        Vector2F::new(padding_x, CONTENT_PADDING_Y)
     }
 }
 
@@ -86,10 +90,10 @@ impl Element for ResponsivePaddingContainer {
         } else if constraint.max.x().is_finite() {
             constraint.max.x()
         } else {
-            CONTENT_MAX_WIDTH + 80.0 // safe first-frame guess: assume wide
+            self.max_width + 80.0 // safe first-frame guess: assume wide
         };
 
-        let padding = Self::compute_padding(effective_w);
+        let padding = Self::compute_padding(effective_w, self.max_width);
         self.padding = padding;
 
         // Content width = pane width minus both side paddings, clamped ≥ 0.

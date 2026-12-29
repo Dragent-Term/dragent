@@ -7,10 +7,16 @@ use super::action::PromptAgent;
 /// Why the request can't go to a team as things are.
 pub(crate) fn team_problem(lead: PromptAgent, request: &str, remote: bool) -> Option<String> {
     if remote && lead == PromptAgent::Dragent {
-        return Some("Choose a terminal agent as lead for coordination on an SSH machine.".into());
+        return Some(crate::i18n::translate(
+            "workspace.team_prompt.choose-a-terminal-agent-as-lead-for-coordination",
+            "Choose a terminal agent as lead for coordination on an SSH machine.",
+        ));
     }
     if request.trim().is_empty() {
-        return Some("Say what the agents should do.".into());
+        return Some(crate::i18n::translate(
+            "workspace.team_prompt.say-what-the-agents-should-do",
+            "Say what the agents should do.",
+        ));
     }
     None
 }
@@ -42,7 +48,7 @@ pub(crate) fn roster(lead: PromptAgent, helpers: &[PromptAgent]) -> Vec<String> 
 /// The chip's label: what the team is when it's on.
 pub(crate) fn chip_label(on: bool, lead: PromptAgent, helpers: &[PromptAgent]) -> String {
     if !on {
-        return "Coordinate".into();
+        return crate::i18n::translate("workspace.project_prompt.coordinate", "Coordinate");
     }
     let others: Vec<&str> = helpers
         .iter()
@@ -51,7 +57,7 @@ pub(crate) fn chip_label(on: bool, lead: PromptAgent, helpers: &[PromptAgent]) -
         .map(PromptAgent::label)
         .collect();
     if others.is_empty() {
-        "Agents".into()
+        crate::i18n::translate("workspace.team_prompt.agents", &crate::i18n::translate("teams.facts.agents", &crate::i18n::translate("workspace.team_prompt.agents", "Agents")))
     } else {
         others.join(", ")
     }
@@ -79,11 +85,11 @@ mod tests {
             chip_label(false, PromptAgent::Claude, &[PromptAgent::Codex]),
             "Coordinate"
         );
+        assert_eq!(chip_label(true, PromptAgent::Claude, &[]), "Agents");
         assert_eq!(
-            chip_label(true, PromptAgent::Claude, &[]),
-            "Agents"
+            chip_label(true, PromptAgent::Claude, &[PromptAgent::Codex]),
+            "Codex"
         );
-        assert_eq!(chip_label(true, PromptAgent::Claude, &[PromptAgent::Codex]), "Codex");
         // Dragent's own agent leads; the coding agents chosen do the work.
         assert!(team_problem(PromptAgent::Dragent, "Build it", false).is_none());
         assert_eq!(

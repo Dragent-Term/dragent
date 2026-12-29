@@ -27,6 +27,9 @@ pub struct WorktreeGitStatus {
     pub deletions: usize,
     /// Untracked files from `git status --porcelain` (`??` lines).
     pub untracked: usize,
+    /// The branch holds commits of its own, which no uncommitted count shows.
+    #[serde(default)]
+    pub committed: bool,
 }
 
 fn saved_statuses_path() -> PathBuf {
@@ -66,18 +69,49 @@ impl WorktreeGitStatus {
     }
 }
 
-/// Query git for one worktree root. Runs two cheap read-only commands;
-/// callers must invoke this off the UI thread and cache the result.
+/// Query git for one worktree root, read-only. Callers must invoke this off
+/// the UI thread and cache the result.
 pub fn query_worktree_git_status(root: &Path) -> Option<WorktreeGitStatus> {
     if !crate::remote_fs::is_remote(root) && !root.is_dir() {
         return None;
     }
-    // A plain task folder is not itself a checkout; its members all
-    // share the workspace branch recorded in its manifest.
-    let branch = crate::workspace::project_naming::local_branch_name(root)
-        .or_else(|| crate::workspace::task_folder::member_branch_label(root));
-    let shortstat = crate::git_cmd::GitCommand::new()
-        .args(["diff", "--shortstat", "HEAD", "--"])
+    if let Some(branch) = crate::workspace::project_naming::local_branch_name(root) {
+        return Some(query_checkout(root, Some(branch)));
+    }
+    // A plain task folder is not itself a checkout: its members share the
+    // workspace branch recorded in its manifest, and their work is its work.
+    let Some(branch) = crate::workspace::task_folder::member_branch_label(root) else {
+        return Some(query_checkout(root, None));
+    };
+    let mut all = WorktreeGitStatus::default();
+    for member in member_checkouts(root) {
+        let own = crate::workspace::project_naming::local_branch_name(&member);
+        let one = query_checkout(&member, own);
+        all.files_changed += one.files_changed;
+        all.insertions += one.insertions;
+        all.deletions += one.deletions;
+        all.untracked += one.untracked;
+        all.committed |= one.committed;
+    }
+    all.branch = Some(branch);
+    Some(all)
+}
+
+/// The checkouts inside a task folder.
+fn member_checkouts(task_root: &Path) -> Vec<PathBuf> {
+    use crate::workspace::task_folder::{manifest_for, MemberMaterializationKind};
+    manifest_for(task_root)
+        .map(|manifest| manifest.members)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|member| member.kind == MemberMaterializationKind::Worktree)
+        .map(|member| task_root.join(member.task_rel))
+        .collect()
+}
+
+fn git_text(root: &Path, args: &[&str]) -> Option<String> {
+    crate::git_cmd::GitCommand::new()
+        .args(args)
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .no_window()
@@ -85,41 +119,89 @@ pub fn query_worktree_git_status(root: &Path) -> Option<WorktreeGitStatus> {
         .ok()
         .filter(|output| output.status.success())
         .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn query_checkout(root: &Path, branch: Option<String>) -> WorktreeGitStatus {
+    // With `--numstat`, git needn't lock the repository (`git_cmd`).
+    let shortstat = git_text(root, &["diff", "--numstat", "--shortstat", "HEAD", "--"])
         .unwrap_or_default();
-    let untracked = crate::git_cmd::GitCommand::new()
-        .args(["status", "--porcelain=v1", "-uall", "--"])
-        .current_dir(root)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .no_window()
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| {
-            String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .filter(|line| line.starts_with("??"))
-                .count()
-        })
-        .unwrap_or(0);
-    let head = crate::git_cmd::GitCommand::new()
-        .args(["rev-parse", "HEAD"])
-        .current_dir(root)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .no_window()
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+    let untracked = git_text(root, &["status", "--porcelain=v1", "-uall", "--"])
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.starts_with("??"))
+        .count();
+    let head = git_text(root, &["rev-parse", "HEAD"])
+        .map(|head| head.trim().to_string())
         .filter(|head| !head.is_empty());
-    let (files_changed, insertions, deletions) = parse_shortstat(&shortstat);
-    Some(WorktreeGitStatus {
+    let (files_changed, insertions, deletions) =
+        parse_shortstat(shortstat.lines().last().unwrap_or_default());
+    let committed = branch
+        .as_deref()
+        .is_some_and(|branch| has_own_commits(root, branch));
+    WorktreeGitStatus {
         branch,
         head,
         files_changed,
         insertions,
         deletions,
         untracked,
-    })
+        committed,
+    }
+}
+
+/// Whether `branch` has commits made on it: not the default branch's, nor
+/// those it was started from (a workspace can start from another feature).
+fn has_own_commits(root: &Path, branch: &str) -> bool {
+    if matches!(branch, "main" | "master") {
+        return false;
+    }
+    // Its first reflog entry is the commit it was made at.
+    let born = git_text(root, &["log", "-g", "--format=%H", branch, "--"])
+        .and_then(|log| log.lines().last().map(|commit| format!("^{}", commit.trim())))
+        .filter(|commit| commit.len() > 1);
+    let mut args = vec![
+        "rev-list",
+        "--count",
+        "--first-parent",
+        "--no-merges",
+        "HEAD",
+    ];
+    if let Some(born) = &born {
+        args.push(born);
+    }
+    // Patterns, so a repository without one of them is no error.
+    args.extend([
+        "--not",
+        "--glob=refs/remotes/origin/HEA[D]",
+        "--glob=refs/remotes/origin/mai[n]",
+        "--glob=refs/remotes/origin/maste[r]",
+        "--glob=refs/heads/mai[n]",
+        "--glob=refs/heads/maste[r]",
+    ]);
+    if born.is_none() && !has_default_branch(root) {
+        return false;
+    }
+    git_text(root, &args)
+        .and_then(|count| count.trim().parse::<usize>().ok())
+        .is_some_and(|count| count > 0)
+}
+
+/// Without one, and without knowing where a branch began, its whole history
+/// would look like new work.
+fn has_default_branch(root: &Path) -> bool {
+    git_text(
+        root,
+        &[
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+            "refs/remotes/origin/master",
+            "refs/heads/main",
+            "refs/heads/master",
+        ],
+    )
+    .is_some_and(|refs| !refs.trim().is_empty())
 }
 
 /// Parse `1 file changed, 10 insertions(+), 2 deletions(-)` (any subset).
@@ -234,6 +316,7 @@ pub struct SidebarAgent {
     pub base_status: WorktreeAgentStatus,
     pub cli: bool,
     pub activity_known: bool,
+    pub now: super::agent_now::AgentNow,
 }
 
 /// Durable stop record for one pane: when its agent last finished, when the
@@ -422,6 +505,9 @@ pub fn pane_agent_status<C: warpui::ReadView>(
     ctx: &C,
 ) -> WorktreeAgentStatus {
     use crate::agent::TabSessionKind;
+    if let super::pane::WorkspacePane::Chat(chat) = pane {
+        return super::chat_tabs::status(chat, stop, ctx);
+    }
     let super::pane::WorkspacePane::Terminal(handle) = pane else {
         return WorktreeAgentStatus::Idle;
     };
@@ -541,6 +627,7 @@ mod tests {
             insertions: 10,
             deletions: 2,
             untracked: 1,
+            committed: true,
         };
         let map: std::collections::HashMap<PathBuf, WorktreeGitStatus> =
             [(PathBuf::from("/tmp/wt"), status.clone())]
@@ -766,6 +853,38 @@ mod tests {
             (2, 0, 1)
         );
         assert_eq!(parse_shortstat(""), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_branch_counts_only_the_commits_made_on_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .current_dir(root)
+                .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "git {args:?}");
+        };
+        let commit = |name: &str| {
+            std::fs::write(root.join(name), name).unwrap();
+            git(&["add", "."]);
+            git(&["commit", "-q", "-m", name]);
+        };
+        let committed = || query_worktree_git_status(root).unwrap().committed;
+        git(&["init", "-q", "-b", "main"]);
+        commit("one");
+        assert!(!committed(), "the default branch has no work of its own");
+        git(&["checkout", "-q", "-b", "feature"]);
+        assert!(!committed(), "nothing was done yet");
+        commit("two");
+        assert!(committed());
+        git(&["checkout", "-q", "-b", "on-top"]);
+        assert!(!committed(), "the other feature's commit is not its own");
+        commit("three");
+        assert!(committed());
     }
 
     #[test]

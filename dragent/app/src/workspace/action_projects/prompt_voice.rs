@@ -141,7 +141,7 @@ impl WorkspaceView {
             self.prompt_voice_fold.apply_partial(&current, text, false)
         };
         let Some(updated) = updated else {
-            self.prompt_notice = Some(format!("Dictating: {text}"));
+            self.prompt_notice = Some(crate::i18n::translate_fmt("teams.voice.dictating", "Dictating: {text}", &[("text", &format!("{text}"))]));
             return;
         };
         self.prompt_text = updated.clone();
@@ -162,6 +162,10 @@ impl WorkspaceView {
         match event {
             crate::voice::VoiceEvent::Live => {
                 self.prompt_voice_ui = crate::voice::VoiceUiState::Recording;
+            }
+            crate::voice::VoiceEvent::Finishing => {
+                self.prompt_voice_ui = crate::voice::VoiceUiState::Finishing;
+                self.tick_prompt_voice_spinner(generation, ctx);
             }
             crate::voice::VoiceEvent::Partial(text) => {
                 self.apply_prompt_voice_snapshot(&text, false, ctx)
@@ -198,7 +202,7 @@ impl WorkspaceView {
             Timer::after(Duration::from_millis(80)),
             move |view, _, ctx| {
                 if view.prompt_voice_gen != generation
-                    || view.prompt_voice_ui != crate::voice::VoiceUiState::Connecting
+                    || !view.prompt_voice_ui.waits()
                 {
                     return;
                 }
@@ -222,13 +226,19 @@ impl WorkspaceView {
                 return;
             }
         }
+        if self.prompt_voice_ui == VoiceUiState::Finishing {
+            return;
+        }
         if let Some(session) = self.prompt_voice_session.take() {
-            session.stop();
+            // Before anything could be said, it is thrown away instead.
+            if self.prompt_voice_ui != VoiceUiState::Connecting {
+                session.stop();
+            }
             if self.prompt_voice_ui == VoiceUiState::Connecting {
                 self.clear_prompt_voice_state();
             } else {
                 let generation = self.prompt_voice_gen;
-                ctx.spawn(Timer::after(Duration::from_secs(6)), move |view, _, ctx| {
+                ctx.spawn(Timer::after(crate::voice::finish_wait()), move |view, _, ctx| {
                     if view.prompt_voice_gen == generation
                         && view.prompt_voice_ui != VoiceUiState::Idle
                     {
@@ -244,7 +254,7 @@ impl WorkspaceView {
             return;
         }
         let (tx, rx) = async_channel::unbounded();
-        match crate::voice::start(tx) {
+        match crate::voice::start(tx, ctx.view_id()) {
             Ok(session) => {
                 self.prompt_voice_gen = self.prompt_voice_gen.wrapping_add(1);
                 let generation = self.prompt_voice_gen;
@@ -255,12 +265,7 @@ impl WorkspaceView {
                 let existing = self
                     .prompt_editor
                     .read(ctx, |editor, _| editor.get_text().to_string());
-                self.prompt_voice_fold = crate::voice::fold::VoiceFold::start_with_confirmation(
-                    existing,
-                    crate::settings::AppSettings::global()
-                        .voice
-                        .confirm_before_insert,
-                );
+                self.prompt_voice_fold = crate::voice::new_fold(existing);
                 self.prompt_voice_pending_confirm = None;
                 self.tick_prompt_voice_spinner(generation, ctx);
                 ctx.spawn_stream_local(
@@ -269,16 +274,14 @@ impl WorkspaceView {
                     |_, _| {},
                 );
                 ctx.spawn(
-                    Timer::after(Duration::from_secs(20)),
+                    Timer::after(crate::voice::CONNECT_WAIT),
                     move |view, _, ctx| {
                         if view.prompt_voice_gen == generation
                             && view.prompt_voice_ui == VoiceUiState::Connecting
                         {
-                            if let Some(session) = view.prompt_voice_session.take() {
-                                session.stop();
-                            }
+                            view.prompt_voice_session = None;
                             view.prompt_notice =
-                                Some("The dictation engine did not connect.".into());
+                                Some(crate::i18n::translate("workspace.action_projects.prompt_voice.dictation-did-not-connect", "The dictation engine did not connect."));
                             view.clear_prompt_voice_state();
                             ctx.notify();
                         }
@@ -288,5 +291,36 @@ impl WorkspaceView {
             Err(message) => self.prompt_notice = Some(message),
         }
         ctx.notify();
+    }
+}
+
+impl WorkspaceView {
+    /// The dictation shortcut away from any text box: the box on the screen,
+    /// else the tab in front.
+    pub(in crate::workspace) fn dictate_into_what_is_open(&mut self, ctx: &mut ViewContext<Self>) {
+        if !crate::voice::keys::pressed() {
+            return;
+        }
+        if crate::voice::on_screen(self.workspace_view_id, ctx) {
+            if self.project_start_visible {
+                self.toggle_prompt_voice_input(ctx);
+            } else {
+                self.toggle_shape_voice_input(ctx);
+            }
+            return;
+        }
+        #[cfg(not(target_family = "wasm"))]
+        if crate::voice::on_screen(self.teams_view.id(), ctx) {
+            let teams = self.teams_view.clone();
+            return ctx.update_view(&teams, |teams, ctx| teams.toggle_voice(ctx));
+        }
+        let front = self.tabs.iter().find(|tab| tab.id == self.active_tab_id);
+        match front.map(|tab| tab.pane.clone()) {
+            Some(WorkspacePane::Chat(chat)) => chat.update(ctx, |chat, ctx| chat.dictate(ctx)),
+            Some(WorkspacePane::Terminal(terminal)) => {
+                ctx.update_view(&terminal, |terminal, ctx| terminal.toggle_voice_input(ctx))
+            }
+            _ => {}
+        }
     }
 }

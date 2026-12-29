@@ -58,9 +58,9 @@ impl PullRequestsView {
                         ctx.update_view(&v.composer, |e, c| e.set_text(&v.body, c));
                         v.message = Some(
                             if v.detail.as_ref().is_some_and(|p| is_gitlab(&p.data)) {
-                                "Updated on GitLab"
+                                crate::i18n::translate("reviews.message.updated_gitlab", "Updated on GitLab")
                             } else {
-                                "Updated on GitHub"
+                                crate::i18n::translate("reviews.message.updated_github", "Updated on GitHub")
                             }
                             .into(),
                         );
@@ -135,11 +135,11 @@ impl PullRequestsView {
     /// The title field serves the open form: say what it wants.
     pub(super) fn sync_placeholders(&mut self, ctx: &mut ViewContext<Self>) {
         let title = match self.form {
-            Some(Form::Metadata(MetadataField::Label)) => "Label name",
-            Some(Form::Metadata(_)) => "Username",
-            _ => "A short summary of the change",
+            Some(Form::Metadata(MetadataField::Label)) => crate::i18n::translate("reviews.form.label_name", "Label name"),
+            Some(Form::Metadata(_)) => crate::i18n::translate("reviews.form.username", "Username"),
+            _ => crate::i18n::translate("reviews.form.title_placeholder", "A short summary of the change"),
         };
-        ctx.update_view(&self.title_editor, |e, c| e.set_placeholder(title, c));
+        ctx.update_view(&self.title_editor, |e, c| e.set_placeholder(&title, c));
     }
     pub(super) fn set_description(&mut self, text: &str, ctx: &mut ViewContext<Self>) {
         self.description = text.to_string();
@@ -221,13 +221,10 @@ impl PullRequestsView {
         self.describe_error = None;
         ctx.spawn(
             data::background(move || {
+                let folder = target.root.clone();
                 let changes = json(&target, operation)?;
-                describe::generate(describe::prompt(
-                    template.as_deref(),
-                    &title,
-                    &notes,
-                    &changes,
-                ))
+                let prompt = describe::prompt(template.as_deref(), &title, &notes, &changes);
+                describe::generate(&prompt, &folder)
             }),
             move |v, result, ctx| {
                 if v.describe_generation != generation {

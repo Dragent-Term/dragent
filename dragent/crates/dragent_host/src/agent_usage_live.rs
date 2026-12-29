@@ -2,19 +2,22 @@
 //! read straight from each provider instead of waiting for a reply.
 //!
 //! - Claude: the account's own OAuth sign-in is sent only to Anthropic's
-//!   usage endpoint. Read from Claude Code's `.credentials.json` first, else
-//!   its own Keychain item (`Claude Code-credentials[-<hash>]`) through
-//!   `/usr/bin/security`, the program Claude Code keeps that item with, so
-//!   it is already trusted there. The item is read once per process and
-//!   again only after the token is refused or Claude renewed its login. When the token is expired
-//!   or refused, `claude auth status` runs once so the CLI refreshes its own
-//!   login; Dragent never redeems or rotates a refresh token itself.
+//!   usage endpoint. Every place Claude Code keeps one is tried: its
+//!   `.credentials.json` files, then its own Keychain item
+//!   (`Claude Code-credentials[-<hash>]`) through `/usr/bin/security`, the
+//!   program Claude Code keeps that item with, so it is already trusted
+//!   there. The item is read once per process and again only when its token
+//!   is refused or expired. When none can be used, Claude Code itself is
+//!   asked ([`crate::claude_session_usage`]); Dragent never redeems or
+//!   rotates a refresh token.
 //! - Codex: `codex app-server` runs with the account's `CODEX_HOME` and is
 //!   asked for the account and its rate limits; the CLI handles its own
 //!   tokens.
 //!
 //! Credentials are read into memory for one request and dropped: never
-//! logged, saved or written anywhere. Readings live in memory only.
+//! logged, saved or written anywhere. Readings (percentages and reset times)
+//! are kept in memory and under Dragent's home. A check that fails for any
+//! reason that may pass never takes the last good reading away.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -34,14 +37,16 @@ const FRESH: i64 = 5 * 60;
 const RETRY_AFTER_FAILURE: i64 = 60;
 /// How long one provider request (HTTP or app-server) may take.
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-/// `claude auth status` gets this long to refresh its login.
-const NUDGE_TIMEOUT: Duration = Duration::from_secs(15);
-/// At most one `claude auth status` per account in this long.
-const NUDGE_COOLDOWN: i64 = 5 * 60;
-/// Refresh the token when it expires within this long.
-const EXPIRY_MARGIN_MS: i64 = 5 * 60 * 1000;
+/// A token this close to expiry is treated as expired.
+const EXPIRY_MARGIN_MS: i64 = 30 * 1000;
 /// Back-off after a 429 without Retry-After.
 const RATE_LIMIT_BACKOFF: i64 = 5 * 60;
+/// The longest a provider can make Dragent wait before the next check.
+const MAX_BACKOFF: i64 = 15 * 60;
+/// Back-off while a sign-in is refused or can't be read.
+const SIGN_IN_BACKOFF: i64 = 5 * 60;
+/// A check still running after this long is given up on, so another can start.
+const STUCK: i64 = 3 * 60;
 /// Back-off after an edge-blocked 403 without Retry-After.
 const EDGE_BLOCK_BACKOFF: i64 = 60;
 
@@ -51,6 +56,8 @@ const CLAUDE_KEYCHAIN_SERVICE: &str = "Claude Code-credentials";
 pub const NOTE_CANT_REPORT: &str = "This login can't report usage";
 pub const NOTE_API_KEY: &str = "API-key logins have no usage limits";
 pub const NOTE_CLAUDE_SIGN_IN: &str = "Sign in to Claude Code";
+pub const NOTE_CLAUDE_RENEW: &str = "Claude Code couldn't report usage. Open it to renew its login";
+pub const NOTE_CODEX_MISSING: &str = "Install Codex to see its limits";
 pub const NOTE_CODEX_SIGN_IN: &str = "Sign in to Codex";
 pub(crate) const NOTE_RATE_LIMITED: &str =
     "Usage checks are rate-limited; showing the last reading";
@@ -70,12 +77,16 @@ pub(crate) struct Live {
     pub(crate) tried_at: i64,
     pub(crate) failed: bool,
     pub(crate) not_before: i64,
-    pub(crate) in_flight: bool,
+    /// When the check now running began.
+    pub(crate) checking_since: Option<i64>,
+    /// The last check found no sign-in where there had been limits.
+    pub(crate) doubted: bool,
 }
 
 impl Live {
     fn due(&self, now: i64) -> bool {
-        if self.in_flight || now < self.not_before {
+        let checking = self.checking_since.is_some_and(|at| now - at < STUCK);
+        if checking || now < self.not_before {
             return false;
         }
         if self.tried_at == 0 {
@@ -91,11 +102,12 @@ impl Live {
 
     fn apply(&mut self, outcome: Outcome, now: i64) {
         self.tried_at = now;
-        self.in_flight = false;
+        self.checking_since = None;
         match outcome {
             Outcome::Reading(usage) => {
                 self.plan = usage.plan.clone();
                 self.last_good = Some(usage);
+                self.doubted = false;
                 self.note = None;
                 self.failed = false;
                 self.not_before = 0;
@@ -108,12 +120,13 @@ impl Live {
                 self.note = note;
                 self.note_at = now;
                 self.failed = false;
+                self.not_before = 0;
             }
             Outcome::Stale { note, backoff } => {
                 self.note = Some(note.into());
                 self.note_at = now;
                 self.failed = true;
-                self.not_before = now + backoff.max(0);
+                self.not_before = now + backoff.clamp(0, MAX_BACKOFF);
             }
         }
     }
@@ -152,43 +165,96 @@ pub(crate) fn live(provider: &str, account: &str) -> Option<Live> {
         .cloned()
 }
 
-/// Fetch every account whose reading is older than five minutes (one
-/// minute after a failure), at most one fetch per account at a time.
-/// Blocking: network and child processes. Call it off the UI thread.
-pub fn refresh_due() {
+/// One account whose limits should be asked for now.
+pub struct Due {
+    provider: String,
+    account: String,
+}
+
+/// The accounts whose reading is older than five minutes (one minute after
+/// a failure), each claimed so no one else checks it meanwhile. Reads files;
+/// call it off the UI thread, then run each [`Due::check`] on its own so a
+/// slow provider never holds up the others.
+pub fn claim_due() -> Vec<Due> {
     let now = now();
-    let mut claimed = Vec::new();
-    if let Ok(mut state) = state().lock() {
-        for (provider, account, _) in crate::agent_usage::account_list() {
+    let accounts = crate::agent_usage::account_list();
+    let Ok(mut state) = state().lock() else {
+        return Vec::new();
+    };
+    accounts
+        .into_iter()
+        .filter_map(|(provider, account, _)| {
             let entry = state
                 .entry((provider.clone(), account.clone()))
                 .or_default();
-            if entry.due(now) {
-                entry.in_flight = true;
-                claimed.push((provider, account));
-            }
-        }
+            entry.due(now).then(|| {
+                entry.checking_since = Some(now);
+                Due { provider, account }
+            })
+        })
+        .collect()
+}
+
+/// A sign-in can look gone for a moment while its agent rewrites it, so an
+/// account with limits loses them only when two checks in a row say so.
+fn confirmed(provider: &str, account: &str, known: bool, outcome: Outcome) -> Outcome {
+    if !known || !matches!(outcome, Outcome::NoLimits { .. }) {
+        return outcome;
     }
-    if claimed.is_empty() {
-        return;
+    let Ok(mut state) = state().lock() else {
+        return outcome;
+    };
+    let live = state
+        .entry((provider.to_string(), account.to_string()))
+        .or_default();
+    if std::mem::replace(&mut live.doubted, true) {
+        live.doubted = false;
+        return outcome;
     }
-    std::thread::scope(|scope| {
-        for (provider, account) in &claimed {
-            scope.spawn(move || {
-                let outcome = match provider.as_str() {
-                    "claude" => claude_fetch(account),
-                    "codex" => codex_fetch(account),
-                    other => crate::agent_usage_providers::fetch(other, account),
-                };
-                if let Ok(mut state) = state().lock() {
-                    state
-                        .entry((provider.clone(), account.clone()))
-                        .or_default()
-                        .apply(outcome, crate::agent_usage::now());
+    Outcome::Stale {
+        note: NOTE_UNREACHABLE,
+        backoff: 0,
+    }
+}
+
+impl Due {
+    /// Ask the provider and keep the answer. Blocking: network and child
+    /// processes.
+    pub fn check(self) {
+        let Due { provider, account } = self;
+        let outcome = match provider.as_str() {
+            "claude" => claude_fetch(&account),
+            "codex" => codex_fetch(&account),
+            other => crate::agent_usage_providers::fetch(other, &account),
+        };
+        let known = crate::agent_usage::has_saved(&provider, &account);
+        let outcome = confirmed(&provider, &account, known, outcome);
+        match &outcome {
+            Outcome::Reading(usage) => {
+                if let Err(error) = crate::agent_usage::save(usage) {
+                    log::warn!("[usage] couldn't save {provider}'s limits: {error}");
                 }
-            });
+            }
+            Outcome::NoLimits { .. } => crate::agent_usage::forget(&provider, &account),
+            Outcome::Stale { .. } => {}
         }
-    });
+        let Ok(mut state) = state().lock() else {
+            return;
+        };
+        let live = state
+            .entry((provider.clone(), account.clone()))
+            .or_default();
+        let (first, before) = (live.tried_at == 0, live.note.clone());
+        live.apply(outcome, now());
+        if first || live.note != before {
+            let result = match (&live.note, &live.last_good) {
+                (Some(note), _) => note.as_str(),
+                (None, Some(_)) => "limits read",
+                (None, None) => "not in use",
+            };
+            log::info!("[usage] {provider} / {account}: {result}");
+        }
+    }
 }
 
 // ── Shared ───────────────────────────────────────────────────────────────────
@@ -215,36 +281,64 @@ pub(crate) fn backoff_secs(status: u16, retry_after: Option<&str>, now: i64) -> 
     }
 }
 
-/// Run `command`, ending it after `timeout`. Its output, when it finished.
-pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> Option<(bool, Vec<u8>)> {
+/// Run `command`, ending it after `timeout`. Whether it succeeded and its
+/// output, when it finished.
+pub(crate) fn run_with_timeout(command: Command, timeout: Duration) -> Option<(bool, Vec<u8>)> {
+    run_for_code(command, timeout).map(|(code, output)| (code == Some(0), output))
+}
+
+/// [`run_with_timeout`] with the exit code itself.
+pub(crate) fn run_for_code(
+    mut command: Command,
+    timeout: Duration,
+) -> Option<(Option<i32>, Vec<u8>)> {
+    command.stderr(Stdio::null());
+    run_keeping_errors(command, timeout)
+}
+
+/// [`run_for_code`], with its errors going where `command` says.
+pub(crate) fn run_keeping_errors(
+    mut command: Command,
+    timeout: Duration,
+) -> Option<(Option<i32>, Vec<u8>)> {
+    /// How long output may still arrive once the command itself is gone.
+    const DRAIN: Duration = Duration::from_secs(2);
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
         .spawn()
         .ok()?;
     let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut output = Vec::new();
-        let _ = std::io::Read::read_to_end(&mut stdout, &mut output);
-        output
+    // Chunks, not one read to the end: a helper the command left running can
+    // hold its output open for good, and must not hang the caller.
+    let (sender, chunks) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut buffer = [0; 16 * 1024];
+        while let Ok(read @ 1..) = std::io::Read::read(&mut stdout, &mut buffer) {
+            if sender.send(buffer[..read].to_vec()).is_err() {
+                break;
+            }
+        }
     });
     let started = Instant::now();
     let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
+            Ok(Some(status)) => break status,
             Ok(None) if started.elapsed() < timeout => {
                 std::thread::sleep(Duration::from_millis(25))
             }
-            _ => break None,
+            _ => {
+                end(&mut child);
+                return None;
+            }
         }
     };
-    let Some(status) = status else {
-        end(&mut child);
-        let _ = reader.join();
-        return None;
-    };
-    Some((status.success(), reader.join().unwrap_or_default()))
+    let mut output = Vec::new();
+    let until = Instant::now() + DRAIN;
+    while let Ok(chunk) = chunks.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        output.extend(chunk);
+    }
+    Some((status.code(), output))
 }
 
 fn end(child: &mut Child) {
@@ -472,25 +566,28 @@ fn read_creds_file(path: &Path) -> Option<ClaudeCreds> {
         .and_then(|document| claude_creds(&document))
 }
 
-/// The sign-in from the files Claude Code keeps (the secure-storage folder,
+/// The sign-ins in the files Claude Code keeps (the secure-storage folder,
 /// then the config folder). Never the Keychain.
-fn claude_file_creds(account: &ClaudeAccount) -> Option<ClaudeCreds> {
+fn claude_file_creds(account: &ClaudeAccount) -> Vec<ClaudeCreds> {
     let mut files = Vec::new();
     if let Some(dir) = &account.secure_dir {
         files.push(PathBuf::from(dir).join(".credentials.json"));
     }
     files.push(account.config_dir.join(".credentials.json"));
     files.dedup();
-    files.iter().find_map(|file| read_creds_file(file))
+    files
+        .iter()
+        .filter_map(|file| read_creds_file(file))
+        .collect()
 }
 
 // ── Claude's Keychain items, read once ──────────────────────────────────────
 
-/// Claude Code's Keychain items read this process, by service (`None`: no
-/// item). Memory only, never written or logged. Re-read only after the
-/// token is refused or Claude renewed its login (see [`forget_item`]).
-fn items() -> &'static Mutex<HashMap<String, Option<String>>> {
-    static ITEMS: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+/// Claude Code's Keychain items read this process, by service. Memory only,
+/// never written or logged. Only a found item is kept: one that is missing
+/// or couldn't be read is looked for again at the next check.
+fn items() -> &'static Mutex<HashMap<String, String>> {
+    static ITEMS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
     ITEMS.get_or_init(Default::default)
 }
 
@@ -500,70 +597,49 @@ fn forget_item(service: &str) {
     }
 }
 
+type Creds = Result<Option<ClaudeCreds>, crate::secrets::SecretError>;
+
 /// Claude Code's own Keychain item for this account, through
-/// `/usr/bin/security` (the program Claude Code itself keeps it with), at
-/// most once until [`forget_item`]. macOS only.
-fn claude_item_creds(account: &ClaudeAccount) -> Option<ClaudeCreds> {
+/// `/usr/bin/security` (the program Claude Code itself keeps it with), read
+/// at most once until [`forget_item`]. macOS only.
+fn claude_item_creds(account: &ClaudeAccount) -> Creds {
     if !cfg!(target_os = "macos") {
-        return None;
+        return Ok(None);
     }
+    let parse = |secret: &str| decode_secret_json(secret).and_then(|doc| claude_creds(&doc));
     let service = account.keychain_service();
     let cached = items()
         .lock()
         .ok()
         .and_then(|items| items.get(&service).cloned());
-    let secret = match cached {
-        Some(secret) => secret,
-        None => {
-            let user = std::env::var("USER")
-                .or_else(|_| std::env::var("LOGNAME"))
-                .ok();
-            let secret = user
-                .as_deref()
-                .and_then(|user| crate::secrets::read_cli_owned_item(&service, Some(user)))
-                .or_else(|| crate::secrets::read_cli_owned_item(&service, None));
-            if let Ok(mut items) = items().lock() {
-                items.insert(service, secret.clone());
-            }
-            secret
-        }
-    };
-    secret
-        .and_then(|secret| decode_secret_json(&secret))
-        .and_then(|doc| claude_creds(&doc))
-}
-
-/// The account's sign-in: its files first, then its Keychain item.
-fn read_claude_creds(account: &ClaudeAccount) -> Option<ClaudeCreds> {
-    claude_file_creds(account).or_else(|| claude_item_creds(account))
-}
-
-/// Claude may have renewed its login: read it again (the item too).
-fn reread_claude_creds(account: &ClaudeAccount) -> Option<ClaudeCreds> {
-    forget_item(&account.keychain_service());
-    read_claude_creds(account)
-}
-
-fn nudges() -> &'static Mutex<HashMap<String, i64>> {
-    static NUDGES: OnceLock<Mutex<HashMap<String, i64>>> = OnceLock::new();
-    NUDGES.get_or_init(Default::default)
-}
-
-/// Let the CLI refresh its own login. True when it ran (the stored sign-in
-/// may have changed and should be read again).
-fn nudge_claude(account: &str, env: &AccountEnv) -> bool {
-    let now = now();
-    if let Ok(mut nudges) = nudges().lock() {
-        if nudges.get(account).is_some_and(|next| now < *next) {
-            return false;
-        }
-        nudges.insert(account.to_string(), now + NUDGE_COOLDOWN);
+    if let Some(secret) = cached {
+        return Ok(parse(&secret));
     }
-    let mut command = crate::host_tools::command("claude");
-    command.args(["auth", "status"]);
-    env.apply(&mut command);
-    let _ = run_with_timeout(command, NUDGE_TIMEOUT);
-    true
+    let user = std::env::var("USER")
+        .or_else(|_| std::env::var("LOGNAME"))
+        .ok();
+    let mut secret = None;
+    if let Some(user) = user.as_deref() {
+        secret = crate::secrets::read_cli_owned_item(&service, Some(user))?;
+    }
+    if secret.is_none() {
+        secret = crate::secrets::read_cli_owned_item(&service, None)?;
+    }
+    let Some(secret) = secret else {
+        return Ok(None);
+    };
+    let creds = parse(&secret);
+    if let (Some(_), Ok(mut items)) = (&creds, items().lock()) {
+        items.insert(service, secret);
+    }
+    Ok(creds)
+}
+
+/// The item again when Claude Code has renewed its login since it was read.
+fn renewed_item_creds(account: &ClaudeAccount, old: &ClaudeCreds) -> Option<ClaudeCreds> {
+    forget_item(&account.keychain_service());
+    let fresh = claude_item_creds(account).ok().flatten();
+    fresh.filter(|fresh| fresh.access_token != old.access_token)
 }
 
 fn claude_version() -> &'static str {
@@ -628,6 +704,13 @@ fn claude_request(token: &str) -> Result<Answer, ()> {
     })
 }
 
+/// What one sign-in gave.
+enum Tried {
+    Answered(Outcome),
+    /// Its token is expired or was refused.
+    Unusable,
+}
+
 fn claude_fetch(account: &str) -> Outcome {
     let Some(place) = claude_account(account) else {
         return Outcome::NoLimits {
@@ -635,106 +718,116 @@ fn claude_fetch(account: &str) -> Outcome {
             plan: None,
         };
     };
-    let Some(mut creds) = read_claude_creds(&place) else {
-        let note = if place.config_dir.join("api-key").is_file() {
-            Some(NOTE_API_KEY.to_string())
-        } else if account == "system" {
-            // A system login that was never used: nothing to say.
-            None
-        } else {
-            Some(NOTE_CLAUDE_SIGN_IN.to_string())
-        };
-        return Outcome::NoLimits { note, plan: None };
-    };
-    if !creds.can_report() {
+    let mut cant_report = None;
+    let mut unusable = false;
+    for creds in claude_file_creds(&place) {
+        if !creds.can_report() {
+            cant_report = Some(creds.plan);
+            continue;
+        }
+        match claude_try(account, &creds) {
+            Tried::Answered(outcome) => return outcome,
+            Tried::Unusable => unusable = true,
+        }
+    }
+    match claude_item_creds(&place) {
+        Ok(Some(creds)) if !creds.can_report() => cant_report = Some(creds.plan),
+        Ok(Some(creds)) => {
+            let tried = match claude_try(account, &creds) {
+                Tried::Unusable => renewed_item_creds(&place, &creds)
+                    .map_or(Tried::Unusable, |fresh| claude_try(account, &fresh)),
+                answered => answered,
+            };
+            match tried {
+                Tried::Answered(outcome) => return outcome,
+                Tried::Unusable => unusable = true,
+            }
+        }
+        Ok(None) => {}
+        Err(error) => {
+            log::warn!("[usage] couldn't read Claude Code's sign-in: {error}");
+            unusable = true;
+        }
+    }
+    if unusable {
+        // Claude Code can still use its login, and renews it as it does.
+        let reading = crate::claude_session_usage::read(|command| place.env.apply(command))
+            .and_then(|session| {
+                let plan = claude_plan(session.subscription.as_deref(), None);
+                claude_reading(account, &session.limits, plan)
+            });
+        return reading.map_or(
+            Outcome::Stale {
+                note: NOTE_CLAUDE_RENEW,
+                backoff: SIGN_IN_BACKOFF,
+            },
+            Outcome::Reading,
+        );
+    }
+    if let Some(plan) = cant_report {
         return Outcome::NoLimits {
             note: Some(NOTE_CANT_REPORT.into()),
-            plan: creds.plan,
+            plan,
         };
     }
-    let mut nudged = false;
-    if creds.near_expiry(now() * 1000) {
-        nudged = nudge_claude(account, &place.env);
-        if nudged {
-            if let Some(fresh) = reread_claude_creds(&place) {
-                creds = fresh;
-            }
-        }
-        if creds.expires_at_ms.is_some_and(|at| at <= now() * 1000) {
-            return Outcome::NoLimits {
-                note: Some(NOTE_CLAUDE_SIGN_IN.into()),
-                plan: creds.plan,
-            };
-        }
-    }
-    let Ok(mut answer) = claude_request(&creds.access_token) else {
-        return Outcome::Stale {
-            note: NOTE_UNREACHABLE,
-            backoff: 0,
-        };
+    let note = if place.config_dir.join("api-key").is_file() {
+        Some(NOTE_API_KEY.to_string())
+    } else if account == "system" {
+        // A system login that was never used: nothing to say.
+        None
+    } else {
+        Some(NOTE_CLAUDE_SIGN_IN.to_string())
     };
-    if !answer.edge_blocked
-        && matches!(answer.status, 401 | 403)
-        && !nudged
-        && nudge_claude(account, &place.env)
-    {
-        if let Some(fresh) = reread_claude_creds(&place) {
-            if fresh.access_token != creds.access_token {
-                creds = fresh;
-                match claude_request(&creds.access_token) {
-                    Ok(retry) => answer = retry,
-                    Err(()) => {
-                        return Outcome::Stale {
-                            note: NOTE_UNREACHABLE,
-                            backoff: 0,
-                        }
-                    }
-                }
-            }
-        }
-    }
+    Outcome::NoLimits { note, plan: None }
+}
+
+fn claude_reading(account: &str, answer: &Value, plan: Option<String>) -> Option<Usage> {
+    let (windows, lines) = parse_claude_usage(answer);
+    (!windows.is_empty()).then(|| Usage {
+        provider: "claude".into(),
+        account: account.to_string(),
+        windows,
+        plan,
+        updated_at: now(),
+        note: None,
+        lines,
+    })
+}
+
+/// Ask Anthropic with one sign-in.
+fn claude_try(account: &str, creds: &ClaudeCreds) -> Tried {
     let now = now();
+    if creds.near_expiry(now * 1000) {
+        return Tried::Unusable;
+    }
+    let unreachable = Outcome::Stale {
+        note: NOTE_UNREACHABLE,
+        backoff: 0,
+    };
+    let Ok(answer) = claude_request(&creds.access_token) else {
+        return Tried::Answered(unreachable);
+    };
     if answer.edge_blocked {
-        return Outcome::Stale {
+        return Tried::Answered(Outcome::Stale {
             note: NOTE_EDGE_BLOCKED,
             backoff: backoff_secs(403, answer.retry_after.as_deref(), now),
-        };
+        });
     }
-    match answer.status {
+    Tried::Answered(match answer.status {
+        401 | 403 => return Tried::Unusable,
         429 => Outcome::Stale {
             note: NOTE_RATE_LIMITED,
             backoff: backoff_secs(429, answer.retry_after.as_deref(), now),
         },
-        401 | 403 => Outcome::NoLimits {
-            note: Some(NOTE_CLAUDE_SIGN_IN.into()),
-            plan: creds.plan,
-        },
-        200..=299 => match answer.body {
-            Some(body) => {
-                let (windows, lines) = parse_claude_usage(&body);
-                Outcome::Reading(Usage {
-                    provider: "claude".into(),
-                    account: account.to_string(),
-                    windows,
-                    plan: creds.plan,
-                    updated_at: now,
-                    note: None,
-                    lines,
-                })
-            }
-            None => Outcome::Stale {
-                note: NOTE_UNREACHABLE,
-                backoff: 0,
-            },
-        },
+        200..=299 => answer
+            .body
+            .and_then(|body| claude_reading(account, &body, creds.plan.clone()))
+            .map_or(unreachable, Outcome::Reading),
         status => {
             log::warn!("claude usage check failed with HTTP {status}");
-            Outcome::Stale {
-                note: NOTE_UNREACHABLE,
-                backoff: 0,
-            }
+            unreachable
         }
-    }
+    })
 }
 
 pub(crate) fn percent(value: Option<&Value>) -> Option<f64> {
@@ -1061,6 +1154,16 @@ fn codex_fetch(account: &str) -> Outcome {
         CodexLogin::ChatGpt { account_id } => account_id,
     };
     drop(auth);
+    let installed = crate::host_tools::launch_words("codex").is_some()
+        || crate::host_tools::lookup(&["codex".to_string()])
+            .iter()
+            .any(|(_, found)| *found);
+    if !installed {
+        return Outcome::Stale {
+            note: NOTE_CODEX_MISSING,
+            backoff: SIGN_IN_BACKOFF,
+        };
+    }
     let cwd = dirs::home_dir().unwrap_or_else(std::env::temp_dir);
     let Some((reply, limits)) = codex_read(&env, &cwd) else {
         return Outcome::Stale {
@@ -1108,291 +1211,4 @@ fn codex_fetch(account: &str) -> Outcome {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn temp_account(name: &str) -> ClaudeAccount {
-        let dir = std::env::temp_dir().join(format!("dragent-usage-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        ClaudeAccount {
-            config_dir: dir.clone(),
-            secure_dir: Some(dir.display().to_string()),
-            env: AccountEnv::default(),
-        }
-    }
-
-    #[test]
-    fn claude_sign_ins_come_from_files_then_the_item_once() {
-        let audited = || {
-            crate::secrets::audit_log()
-                .iter()
-                .filter(|a| a.op == crate::secrets::Op::OtherAppRead)
-                .count()
-        };
-        // A credentials file wins; no Keychain read.
-        let filed = temp_account("file");
-        std::fs::write(
-            filed.config_dir.join(".credentials.json"),
-            r#"{"claudeAiOauth":{"accessToken":"t","scopes":["user:profile"]}}"#,
-        )
-        .unwrap();
-        let before = audited();
-        assert!(read_claude_creds(&filed).is_some());
-        assert_eq!(
-            audited(),
-            before,
-            "a file sign-in must not touch the Keychain"
-        );
-        // No file: the account's own item, read once (tests never get a value).
-        let item = temp_account("item");
-        let service = item.keychain_service();
-        assert!(service.starts_with("Claude Code-credentials-"));
-        let count = |s: &str| {
-            crate::secrets::audit_log()
-                .iter()
-                .filter(|a| a.service == s)
-                .count()
-        };
-        assert!(read_claude_creds(&item).is_none());
-        let once = count(&service);
-        if cfg!(target_os = "macos") {
-            assert!(once >= 1);
-        }
-        assert!(read_claude_creds(&item).is_none());
-        assert_eq!(
-            count(&service),
-            once,
-            "the item is read at most once until refused"
-        );
-        let _ = reread_claude_creds(&item);
-        if cfg!(target_os = "macos") {
-            assert!(count(&service) > once, "a refusal reads it again");
-        }
-    }
-
-    #[test]
-    fn keychain_names_follow_the_config_folder() {
-        assert_eq!(claude_keychain_service(None), "Claude Code-credentials");
-        // sha256("/tmp/profiles/abc") starts ee03649f.
-        assert_eq!(
-            claude_keychain_service(Some("/tmp/profiles/abc")),
-            "Claude Code-credentials-ee03649f"
-        );
-    }
-
-    #[test]
-    fn keychain_values_decode_as_json_or_hex() {
-        let plain = r#"{"claudeAiOauth":{"accessToken":"t"}}"#;
-        let hex: String = plain.bytes().map(|b| format!("{b:02x}")).collect();
-        assert_eq!(decode_secret_json(plain), decode_secret_json(&hex));
-        assert_eq!(
-            decode_secret_json(&format!("0x{hex}\n")).unwrap()["claudeAiOauth"]["accessToken"],
-            "t"
-        );
-        assert_eq!(decode_secret_json("abc"), None);
-        assert_eq!(decode_secret_json("zz"), None);
-    }
-
-    #[test]
-    fn claude_sign_ins_read_plan_scope_and_expiry() {
-        let doc = json!({ "claudeAiOauth": {
-            "accessToken": "a", "refreshToken": "r", "expiresAt": 1_000_000.0,
-            "scopes": ["user:inference", "user:profile"],
-            "subscriptionType": "max", "rateLimitTier": "default_claude_max_20x"
-        }});
-        let creds = claude_creds(&doc).unwrap();
-        assert!(creds.can_report());
-        assert_eq!(creds.plan.as_deref(), Some("Max 20x"));
-        assert!(creds.near_expiry(1_000_000 - 60_000));
-        assert!(!creds.near_expiry(0));
-        let inference_only =
-            json!({ "claudeAiOauth": { "accessToken": "a", "scope": "user:inference" }});
-        assert!(!claude_creds(&inference_only).unwrap().can_report());
-        assert!(claude_creds(&json!({})).is_none());
-        assert_eq!(claude_plan(Some("pro"), None).as_deref(), Some("Pro"));
-    }
-
-    #[test]
-    fn reads_anthropics_usage_answer() {
-        let body = json!({
-            "five_hour": { "utilization": 31.0, "resets_at": "2026-12-10T18:00:00+00:00" },
-            "seven_day": { "utilization": 64.5, "resets_at": "2026-12-14T09:30:00Z" },
-            "seven_day_opus": { "utilization": 12.0, "resets_at": "2026-12-14T09:30:00Z" },
-            "seven_day_sonnet": null,
-            "limits": [
-                { "kind": "weekly_scoped", "percent": 40, "resets_at": "2026-12-14T09:30:00Z",
-                  "scope": { "model": { "display_name": "Opus" } } },
-                { "kind": "something_else", "percent": 99 }
-            ],
-            "extra_usage": { "is_enabled": true, "used_credits": 1250.0, "monthly_limit": 5000.0 }
-        });
-        let (windows, lines) = parse_claude_usage(&body);
-        let labels: Vec<_> = windows.iter().map(|w| w.label.as_str()).collect();
-        assert_eq!(labels, ["5-hour", "Weekly", "Weekly · Opus"]);
-        assert_eq!(windows[0].resets_at, Some(1_796_925_600));
-        assert_eq!(windows[1].used_percent, 64.5);
-        // The scoped row wins over the legacy key for the same model.
-        assert_eq!(windows[2].used_percent, 40.0);
-        assert_eq!(
-            lines,
-            [UsageLine {
-                label: "Extra usage".into(),
-                value: "$12.50 of $50.00".into()
-            }]
-        );
-        assert_eq!(parse_claude_usage(&json!({})).0, []);
-    }
-
-    #[test]
-    fn reads_codex_rate_limits() {
-        let reply = json!({
-            "accountId": "acct-1",
-            "rateLimits": {
-                "primary": { "usedPercent": 22, "windowDurationMins": 300, "resetsAt": 1_765_400_000 },
-                "secondary": { "usedPercent": 51.5, "windowDurationMins": 10080, "resetsAt": 1_765_900_000 },
-                "planType": "plus",
-                "credits": { "hasCredits": true, "unlimited": false, "balance": "120" }
-            }
-        });
-        let (windows, plan, lines) = parse_codex_limits(&reply);
-        assert_eq!(plan.as_deref(), Some("Plus"));
-        assert_eq!(
-            windows[0],
-            Window {
-                label: "5-hour".into(),
-                used_percent: 22.0,
-                resets_at: Some(1_765_400_000)
-            }
-        );
-        assert_eq!(windows[1].label, "Weekly");
-        assert_eq!(lines[0].value, "120 remaining");
-        // A weekly-only plan reports its week in the primary slot.
-        let weekly_only = json!({ "rateLimits": {
-            "primary": { "usedPercent": 5, "windowDurationMins": 10080 }, "planType": "free" } });
-        let (windows, plan, _) = parse_codex_limits(&weekly_only);
-        assert_eq!(
-            windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
-            ["Weekly"]
-        );
-        assert_eq!(plan.as_deref(), Some("Free"));
-        // The ordinary Codex bucket is preferred over other quotas.
-        let buckets = json!({ "rateLimitsByLimitId": { "codex": { "primary": { "usedPercent": 9, "windowDurationMins": 300 } } },
-            "rateLimits": { "primary": { "usedPercent": 80, "windowDurationMins": 300 } } });
-        assert_eq!(parse_codex_limits(&buckets).0[0].used_percent, 9.0);
-    }
-
-    #[test]
-    fn codex_logins_tell_chatgpt_from_api_keys() {
-        assert_eq!(
-            codex_login(Some(
-                &json!({ "tokens": { "access_token": "x", "account_id": "a" } })
-            )),
-            CodexLogin::ChatGpt {
-                account_id: Some("a".into())
-            }
-        );
-        assert_eq!(
-            codex_login(Some(&json!({ "OPENAI_API_KEY": "sk" }))),
-            CodexLogin::ApiKey
-        );
-        assert_eq!(codex_login(Some(&json!({}))), CodexLogin::None);
-        assert_eq!(codex_login(None), CodexLogin::None);
-    }
-
-    #[test]
-    fn refusals_back_off() {
-        assert_eq!(backoff_secs(429, None, 0), 300);
-        assert_eq!(backoff_secs(403, None, 0), 60);
-        assert_eq!(backoff_secs(429, Some("120"), 0), 120);
-        assert_eq!(backoff_secs(429, Some("0"), 0), 300);
-        assert_eq!(backoff_secs(429, Some("junk"), 0), 300);
-        let at = chrono::DateTime::parse_from_rfc2822("Thu, 10 Dec 2026 12:10:00 +0000")
-            .unwrap()
-            .timestamp();
-        assert_eq!(
-            backoff_secs(429, Some("Thu, 10 Dec 2026 12:10:00 GMT"), at - 90),
-            90
-        );
-    }
-
-    #[test]
-    fn readings_stay_fresh_and_failures_keep_the_last_good_one() {
-        let mut live = Live::default();
-        assert!(live.due(1_000));
-        let reading = Usage {
-            provider: "claude".into(),
-            account: "system".into(),
-            windows: vec![Window {
-                label: "5-hour".into(),
-                used_percent: 10.0,
-                resets_at: None,
-            }],
-            plan: Some("Pro".into()),
-            updated_at: 1_000,
-            note: None,
-            lines: Vec::new(),
-        };
-        live.apply(Outcome::Reading(reading.clone()), 1_000);
-        assert!(!live.due(1_000 + FRESH - 1));
-        assert!(live.due(1_000 + FRESH));
-        live.apply(
-            Outcome::Stale {
-                note: NOTE_RATE_LIMITED,
-                backoff: 300,
-            },
-            2_000,
-        );
-        assert_eq!(live.last_good, Some(reading));
-        assert_eq!(live.note.as_deref(), Some(NOTE_RATE_LIMITED));
-        assert!(!live.due(2_000 + RETRY_AFTER_FAILURE));
-        assert!(live.due(2_300));
-        live.apply(
-            Outcome::Stale {
-                note: NOTE_UNREACHABLE,
-                backoff: 0,
-            },
-            3_000,
-        );
-        assert!(live.due(3_000 + RETRY_AFTER_FAILURE));
-        live.apply(
-            Outcome::NoLimits {
-                note: Some(NOTE_CLAUDE_SIGN_IN.into()),
-                plan: None,
-            },
-            4_000,
-        );
-        assert_eq!(live.last_good, None);
-        live.in_flight = true;
-        assert!(!live.due(100_000));
-    }
-
-    /// Real check on this machine, read only: `cargo test -p dragent_host
-    /// live_limits_on_this_machine -- --ignored --nocapture`. Prints no
-    /// credentials.
-    #[test]
-    #[ignore]
-    fn live_limits_on_this_machine() {
-        refresh_due();
-        for row in crate::agent_usage::accounts() {
-            let usage = row.usage.as_ref();
-            println!(
-                "{} / {} ({}): plan={:?} note={:?}",
-                row.provider,
-                row.account,
-                row.label,
-                usage.and_then(|u| u.plan.clone()),
-                usage.and_then(|u| u.note.clone()),
-            );
-            for window in usage.map(|u| u.windows.as_slice()).unwrap_or_default() {
-                println!(
-                    "    {}: {:.0}% used, resets {:?}",
-                    window.label, window.used_percent, window.resets_at
-                );
-            }
-            for line in usage.map(|u| u.lines.as_slice()).unwrap_or_default() {
-                println!("    {}: {}", line.label, line.value);
-            }
-        }
-    }
-}
+mod tests;

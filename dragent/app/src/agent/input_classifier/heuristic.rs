@@ -817,14 +817,7 @@ fn has_shell_syntax(text: &str) -> bool {
 /// Parses `text` and returns the real command name, stripping leading
 /// `KEY=VALUE` env-var assignments. Returns `None` when no command name exists.
 fn first_command_name(text: &str) -> Option<String> {
-    let (group, _) = dragent_parser::lite_parse(text);
-    let cmd = group
-        .pipelines
-        .into_iter()
-        .next()?
-        .commands
-        .into_iter()
-        .next()?;
+    let cmd = dragent_parser::first_command(text)?;
     let classified = classify_command(cmd, &EmptyRegistry);
     if classified.name.item.is_empty() {
         None

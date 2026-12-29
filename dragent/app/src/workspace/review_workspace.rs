@@ -118,10 +118,28 @@ fn report_content(
     workspace_view_id: EntityId,
 ) -> Box<dyn Element> {
     let (risk_label, risk_color) = match report.risk {
-        CompletionRiskLevel::Clear => ("READY", theme.ui_green()),
-        CompletionRiskLevel::NeedsEvidence => ("NEEDS EVIDENCE", theme.ui_yellow()),
-        CompletionRiskLevel::Warning => ("READY WITH WAIVERS", theme.ui_yellow()),
-        CompletionRiskLevel::Blocked => ("BLOCKED", theme.ui_red()),
+        CompletionRiskLevel::Clear => (
+            crate::i18n::translate("workspace.review_workspace.risk-ready", "READY"),
+            theme.ui_green(),
+        ),
+        CompletionRiskLevel::NeedsEvidence => (
+            crate::i18n::translate(
+                "workspace.review_workspace.risk-needs-evidence",
+                "NEEDS EVIDENCE",
+            ),
+            theme.ui_yellow(),
+        ),
+        CompletionRiskLevel::Warning => (
+            crate::i18n::translate(
+                "workspace.review_workspace.risk-ready-waivers",
+                "READY WITH WAIVERS",
+            ),
+            theme.ui_yellow(),
+        ),
+        CompletionRiskLevel::Blocked => (
+            crate::i18n::translate("workspace.review_workspace.risk-blocked", "BLOCKED"),
+            theme.ui_red(),
+        ),
     };
     let header = Container::new(
         Flex::row()
@@ -130,12 +148,20 @@ fn report_content(
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(5.0)
-                    .with_child(label("Definition of done", theme.main_text(), 15.0, font))
+                    .with_child(label(
+                        &crate::i18n::translate(
+                            "workspace.review_workspace.definition-of-done",
+                            "Definition of done",
+                        ),
+                        theme.main_text(),
+                        15.0,
+                        font,
+                    ))
                     .with_child(label(&report.summary, theme.sub_text(), 9.4, font))
                     .finish(),
             )
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-            .with_child(status_badge(risk_label, risk_color, theme, font))
+            .with_child(status_badge(&risk_label, risk_color, theme, font))
             .finish(),
     )
     .with_uniform_padding(16.0)
@@ -148,28 +174,32 @@ fn report_content(
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(8.0)
         .with_child(metric(
-            "Tasks",
+            &crate::i18n::translate("workspace.task_detail.tasks", &crate::i18n::translate("tasks.page.title", &crate::i18n::translate("workspace.task_detail.tasks", "Tasks"))),
             &format!("{} / {}", report.completed_tasks, report.total_tasks),
             theme,
             font,
         ))
         .with_child(metric(
-            "Criteria",
-            &format!(
-                "{} verified · {} waived",
-                report.satisfied_criteria, report.waived_criteria
+            &crate::i18n::translate("workspace.review_workspace.criteria", "Criteria"),
+            &crate::i18n::translate_fmt(
+                "workspace.review_workspace.criteria-value",
+                "{verified} verified · {waived} waived",
+                &[
+                    ("verified", report.satisfied_criteria.to_string().as_str()),
+                    ("waived", report.waived_criteria.to_string().as_str()),
+                ],
             ),
             theme,
             font,
         ))
         .with_child(metric(
-            "Evidence",
+            &crate::i18n::translate("workspace.exec_view_tasks.evidence", "Evidence"),
             &report.evidence_count.to_string(),
             theme,
             font,
         ))
         .with_child(metric(
-            "Attention",
+            &crate::i18n::translate("workspace.surface_changes.attention", "Attention"),
             &report.open_attention.to_string(),
             theme,
             font,
@@ -206,17 +236,36 @@ fn criteria_panel(
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(7.0)
         .with_child(section_title(
-            "Acceptance criteria",
-            &format!("{} total", report.criteria.len()),
+            &crate::i18n::translate(
+                "workspace.review_workspace.acceptance-criteria",
+                "Acceptance criteria",
+            ),
+            &crate::i18n::translate_fmt(
+                "workspace.review_workspace.criteria-total",
+                "{count} total",
+                &[("count", &report.criteria.len().to_string())],
+            ),
             theme,
             font,
         ));
     for (index, criterion) in report.criteria.iter().enumerate() {
-        let (status, color) = match criterion.status {
-            AcceptanceStatus::Pending => ("PENDING", theme.ui_yellow()),
-            AcceptanceStatus::Satisfied => ("VERIFIED", theme.ui_green()),
-            AcceptanceStatus::Failed => ("FAILED", theme.ui_red()),
-            AcceptanceStatus::Waived => ("WAIVED", theme.ui_yellow()),
+        let (status, color): (String, _) = match criterion.status {
+            AcceptanceStatus::Pending => (
+                crate::i18n::translate("reviews.review.pending", "PENDING"),
+                theme.ui_yellow(),
+            ),
+            AcceptanceStatus::Satisfied => (
+                crate::i18n::translate("workspace.review_workspace.verified", "VERIFIED"),
+                theme.ui_green(),
+            ),
+            AcceptanceStatus::Failed => (
+                crate::i18n::translate("workspace.review_workspace.failed", "FAILED"),
+                theme.ui_red(),
+            ),
+            AcceptanceStatus::Waived => (
+                crate::i18n::translate("workspace.review_workspace.waived", "WAIVED"),
+                theme.ui_yellow(),
+            ),
         };
         let mut card = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -236,13 +285,17 @@ fn criteria_panel(
                             .finish(),
                     )
                     .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-                    .with_child(status_badge(status, color, theme, font))
+                    .with_child(status_badge(&status, color, theme, font))
                     .finish(),
             );
         if !criterion.evidence_summaries.is_empty() {
             for summary in &criterion.evidence_summaries {
                 card = card.with_child(label(
-                    &format!("Evidence · {summary}"),
+                    &crate::i18n::translate_fmt(
+                        "workspace.review_workspace.evidence-item",
+                        "Evidence · {summary}",
+                        &[("summary", summary.as_str())],
+                    ),
                     theme.sub_text(),
                     8.4,
                     font,
@@ -250,14 +303,21 @@ fn criteria_panel(
             }
         } else if let Some(reason) = criterion.waiver_reason.as_deref() {
             card = card.with_child(label(
-                &format!("Waiver · {reason}"),
+                &crate::i18n::translate_fmt(
+                    "workspace.review_workspace.waiver-item",
+                    "Waiver · {reason}",
+                    &[("reason", reason)],
+                ),
                 theme.sub_text(),
                 8.4,
                 font,
             ));
         } else {
             card = card.with_child(label(
-                "No accepted evidence is linked yet.",
+                &crate::i18n::translate(
+                    "workspace.review_workspace.no-evidence-yet",
+                    "No accepted evidence is linked yet.",
+                ),
                 theme.disabled_text(),
                 8.4,
                 font,
@@ -291,14 +351,24 @@ fn evidence_panel(evidence: &[Evidence], theme: &Theme, font: FamilyId) -> Box<d
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(7.0)
         .with_child(section_title(
-            "Evidence ledger",
-            &format!("{} records", evidence.len()),
+            &crate::i18n::translate(
+                "workspace.review_workspace.evidence-ledger",
+                "Evidence ledger",
+            ),
+            &crate::i18n::translate_fmt(
+                "workspace.review_workspace.records-count",
+                "{count} records",
+                &[("count", &evidence.len().to_string())],
+            ),
             theme,
             font,
         ));
     if evidence.is_empty() {
         rows = rows.with_child(label(
-            "Accepted changes, tests, reviews, and artifacts will appear here.",
+            &crate::i18n::translate(
+                "workspace.review_workspace.empty-ledger-hint",
+                "Accepted changes, tests, reviews, and artifacts will appear here.",
+            ),
             theme.disabled_text(),
             8.8,
             font,
@@ -314,13 +384,21 @@ fn evidence_panel(evidence: &[Evidence], theme: &Theme, font: FamilyId) -> Box<d
                         Flex::row()
                             .with_cross_axis_alignment(CrossAxisAlignment::Center)
                             .with_child(label(
-                                evidence_kind(item.kind),
+                                &evidence_kind(item.kind),
                                 evidence_color(item.kind, theme),
                                 8.1,
                                 font,
                             ))
                             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-                            .with_child(label("CANONICAL", theme.disabled_text(), 7.8, font))
+                            .with_child(label(
+                                &crate::i18n::translate(
+                                    "workspace.review_workspace.canonical",
+                                    "CANONICAL",
+                                ),
+                                theme.disabled_text(),
+                                7.8,
+                                font,
+                            ))
                             .finish(),
                     )
                     .with_child(label(&item.summary, theme.main_text(), 8.9, font))
@@ -348,7 +426,10 @@ fn waive_button(
         super::execution_workspace::stable_mouse(format!("review:waive:{criterion_id:?}")),
         move |state| {
             Container::new(label(
-                "Record explicit waiver",
+                &crate::i18n::translate(
+                    "workspace.review_workspace.record-waiver",
+                    "Record explicit waiver",
+                ),
                 theme_copy.ui_yellow(),
                 8.3,
                 font,
@@ -423,13 +504,19 @@ fn empty_review(theme: &Theme, font: FamilyId) -> Box<dyn Element> {
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_spacing(7.0)
             .with_child(label(
-                "Nothing to verify yet",
+                &crate::i18n::translate(
+                    "workspace.review_workspace.nothing-to-verify",
+                    "Nothing to verify yet",
+                ),
                 theme.main_text(),
                 14.0,
                 font,
             ))
             .with_child(label(
-                "Approve a shaped plan and let Coordinate produce accepted evidence.",
+                &crate::i18n::translate(
+                    "workspace.review_workspace.approve-hint",
+                    "Approve a shaped plan and let Coordinate produce accepted evidence.",
+                ),
                 theme.sub_text(),
                 9.2,
                 font,
@@ -438,20 +525,36 @@ fn empty_review(theme: &Theme, font: FamilyId) -> Box<dyn Element> {
     )
     .with_uniform_padding(18.0)
     .with_background_color(theme.surface_1())
-    .with_border(Border::all(1.0).with_border_color(theme.outline()))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+    .with_border(Border::all(1.0).with_border_color(theme.card_edge()))
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::theme::CARD_RADIUS)))
     .finish()
 }
 
-fn evidence_kind(kind: EvidenceKind) -> &'static str {
+fn evidence_kind(kind: EvidenceKind) -> String {
     match kind {
-        EvidenceKind::FileChange => "FILE CHANGE",
-        EvidenceKind::Command => "COMMAND",
-        EvidenceKind::Test => "TEST",
-        EvidenceKind::Review => "REVIEW",
-        EvidenceKind::Artifact => "ARTIFACT",
-        EvidenceKind::UserConfirmation => "CONFIRMATION",
-        EvidenceKind::ExternalReference => "REFERENCE",
+        EvidenceKind::FileChange => crate::i18n::translate(
+            "workspace.review_workspace.evidence-file-change",
+            "FILE CHANGE",
+        ),
+        EvidenceKind::Command => {
+            crate::i18n::translate("workspace.review_workspace.evidence-command", "COMMAND")
+        }
+        EvidenceKind::Test => {
+            crate::i18n::translate("workspace.review_workspace.evidence-test", "TEST")
+        }
+        EvidenceKind::Review => {
+            crate::i18n::translate("workspace.review_workspace.evidence-review", "REVIEW")
+        }
+        EvidenceKind::Artifact => {
+            crate::i18n::translate("workspace.review_workspace.evidence-artifact", "ARTIFACT")
+        }
+        EvidenceKind::UserConfirmation => crate::i18n::translate(
+            "workspace.review_workspace.evidence-confirmation",
+            "CONFIRMATION",
+        ),
+        EvidenceKind::ExternalReference => {
+            crate::i18n::translate("workspace.review_workspace.evidence-reference", "REFERENCE")
+        }
     }
 }
 

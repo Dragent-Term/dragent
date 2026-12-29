@@ -1,5 +1,6 @@
 //! UI-independent language intelligence shared by editor surfaces.
 
+use dragent_document::TextStore;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -73,50 +74,37 @@ pub struct LanguageRequest {
     pub kind: LanguageRequestKind,
 }
 
-/// Convert a character index used by the native editor into an LSP UTF-16
-/// position. This is intentionally linear and allocation-free; callers use it
-/// only for the current cursor, not while painting every visible row.
-pub fn char_index_to_lsp_position(text: &str, char_index: usize) -> TextPosition {
-    let mut line = 0_u32;
-    let mut character = 0_u32;
-    for value in text.chars().take(char_index) {
-        if value == '\n' {
-            line = line.saturating_add(1);
-            character = 0;
-        } else {
-            character = character.saturating_add(value.len_utf16() as u32);
-        }
+/// A character index of the native editor as an LSP UTF-16 position. Like the
+/// way back, it reads one line and not the document.
+pub fn char_index_to_lsp_position(text: &TextStore, char_index: usize) -> TextPosition {
+    let char_index = char_index.min(text.len_chars());
+    let line = text.line_of_char(char_index);
+    let before = text.slice(text.line_start(line)..char_index);
+    TextPosition {
+        line: line as u32,
+        character: before.chars().map(|value| value.len_utf16() as u32).sum(),
     }
-    TextPosition { line, character }
 }
 
-pub fn lsp_position_to_char_index(text: &str, position: TextPosition) -> usize {
-    let mut line = 0_u32;
-    let mut utf16_column = 0_u32;
-    let mut char_index = 0_usize;
-    for value in text.chars() {
-        if line == position.line {
-            if value == '\n'
-                || utf16_column.saturating_add(value.len_utf16() as u32) > position.character
-            {
-                return char_index;
-            }
-            utf16_column = utf16_column.saturating_add(value.len_utf16() as u32);
-            char_index += 1;
-            if utf16_column == position.character {
-                return char_index;
-            }
-        } else {
-            char_index += 1;
-            if value == '\n' {
-                line = line.saturating_add(1);
-            }
-        }
+pub fn lsp_position_to_char_index(text: &TextStore, position: TextPosition) -> usize {
+    let line = position.line as usize;
+    if line >= text.line_count() {
+        return text.len_chars();
     }
-    char_index
+    let range = text.line_range(line);
+    let mut column = 0_u32;
+    let inside = text
+        .chars_from(range.start)
+        .take(range.len())
+        .take_while(|value| {
+            column = column.saturating_add(value.len_utf16() as u32);
+            column <= position.character
+        })
+        .count();
+    range.start + inside
 }
 
-pub fn lsp_range_to_char_range(text: &str, range: TextRange) -> std::ops::Range<usize> {
+pub fn lsp_range_to_char_range(text: &TextStore, range: TextRange) -> std::ops::Range<usize> {
     let start = lsp_position_to_char_index(text, range.start);
     let end = lsp_position_to_char_index(text, range.end).max(start);
     start..end
@@ -153,14 +141,14 @@ mod tests {
     #[test]
     fn cursor_positions_use_utf16_columns() {
         assert_eq!(
-            char_index_to_lsp_position("a😀b\nnext", 3),
+            char_index_to_lsp_position(&"a😀b\nnext".into(), 3),
             TextPosition {
                 line: 0,
                 character: 4
             }
         );
         assert_eq!(
-            char_index_to_lsp_position("a😀b\nnext", 5),
+            char_index_to_lsp_position(&"a😀b\nnext".into(), 5),
             TextPosition {
                 line: 1,
                 character: 1
@@ -170,7 +158,7 @@ mod tests {
 
     #[test]
     fn lsp_ranges_convert_back_to_native_character_offsets() {
-        let text = "a😀b\nnext";
+        let text = &"a😀b\nnext".into();
         assert_eq!(
             lsp_range_to_char_range(
                 text,
@@ -187,5 +175,20 @@ mod tests {
             ),
             1..2
         );
+    }
+
+    #[test]
+    fn positions_off_the_text_stop_at_its_edges() {
+        let text = TextStore::from("a😀b\r\n\nend");
+        let at = |line, character| {
+            lsp_position_to_char_index(&text, TextPosition { line, character })
+        };
+        // Halfway through a pair, past a line's end, and past the last line.
+        assert_eq!([at(0, 2), at(0, 3), at(0, 99)], [1, 2, 4]);
+        assert_eq!([at(1, 0), at(1, 7), at(2, 3), at(9, 0)], [5, 5, 9, 9]);
+        for index in 0..=text.len_chars() {
+            let position = char_index_to_lsp_position(&text, index);
+            assert_eq!(lsp_position_to_char_index(&text, position), index);
+        }
     }
 }

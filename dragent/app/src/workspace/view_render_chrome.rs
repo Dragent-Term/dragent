@@ -174,7 +174,7 @@ impl WorkspaceView {
                     let project_name = project_root
                         .file_name()
                         .and_then(|name| name.to_str())
-                        .unwrap_or("Project")
+                        .unwrap_or(&crate::i18n::translate("reviews.dialog.project", "Project"))
                         .to_string();
                     let worktree_name = if self.prompt_selected_worktree.is_some()
                         || !self.prompt_worktree_available()
@@ -226,7 +226,7 @@ impl WorkspaceView {
                                 .or(self.prompt_model.as_deref()),
                             app,
                         )),
-                        prompt_effort: self.prompt_effort.clone(),
+                        prompt_effort: self.prompt_effort_in_use(),
                         access: self.prompt_access,
                         team_agents: self.prompt_team_agents.clone(),
                         prompt_empty: self.prompt_text.trim().is_empty()
@@ -264,7 +264,7 @@ impl WorkspaceView {
                                 name: store
                                     .machine(&remote.machine_id)
                                     .map(|m| m.name())
-                                    .unwrap_or_else(|| "This machine".into()),
+                                    .unwrap_or_else(|| crate::i18n::translate("workspace.view_render.this-machine", "This machine").into()),
                                 status: store.status(&remote.machine_id),
                                 error: store
                                     .connection(&remote.machine_id)
@@ -327,8 +327,8 @@ impl WorkspaceView {
         // chips, this snapshot, and the panel all read the same state).
         // A multi-repo workspace's chosen member repository wins over
         // the terminal's folder (see `sync_folder_git_model`).
-        let member_changes =
-            self.changes_member_root().is_some() && self.folder_git_model.is_some();
+        let member = self.member_panel();
+        let member_changes = member.is_some();
         let (terminal_view_id, git_model, git_cwd) = self
             .tabs
             .iter()
@@ -349,6 +349,9 @@ impl WorkspaceView {
                 // Folder-only state (no terminal): fall back to the
                 // workspace-owned status model so the bottom rail and
                 // Source Control stay populated for the selected folder.
+                if let Some((model, root)) = member {
+                    return (None, model, Some(root));
+                }
                 match (self.folder_git_model.clone(), self.folder_git_root.clone()) {
                     (Some(model), Some(root)) => (None, Some(model), Some(root)),
                     _ => (None, None, None),
@@ -359,15 +362,18 @@ impl WorkspaceView {
         // instead of going blank/root.
         let git_cwd = git_cwd.or_else(|| {
             self.selected_project_root()
+                .filter(|_| self.project_start_visible || !self.home_in_front())
                 .filter(|root| super::canonical_memo::is_dir(root))
         });
         {
             let armed = self.git_panel_state.borrow().armed_discard.clone();
+            let repositories = self.changes_repositories();
             *self.git_panel_state.borrow_mut() = super::project_sidebar::GitPanelState {
                 git_model,
                 terminal_view_id,
                 cwd: git_cwd,
                 armed_discard: armed,
+                repositories,
             };
         }
         let git = self
@@ -637,7 +643,7 @@ impl WorkspaceView {
             self.project_sidebar_view.read(app, |view, app| {
                 (
                     view.markdown_document_open(app),
-                    view.markdown_preview_open(),
+                    view.rendered_open(app),
                 )
             });
 

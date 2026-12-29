@@ -250,6 +250,11 @@ impl WorkspaceView {
             }
             WorkspaceAction::NewAgentTab => {
                 self.new_tab_picker_open = false;
+                if !dragent_agent::autonomy::DRAGENT_OFFERED {
+                    let agent_id = super::action_projects::default_prompt_agent().command_key().to_string();
+                    self.handle_action(&WorkspaceAction::OpenAgentInNewWorkspaceTab { agent_id }, ctx);
+                    return;
+                }
                 let new_tab = self.create_agent_tab(ctx);
                 new_tab.pane.set_agent_id(ctx, Some("dragent".to_string()));
                 self.active_tab_id = new_tab.id;
@@ -390,9 +395,10 @@ impl WorkspaceView {
                 // the worktree this tab is the last one in, stopping a running
                 // command, or closing an idle tab.
                 let removes_worktree = self.worktree_removed_on_close(tab_id).is_some();
-                // A browser pane has no process to stop: it closes at once
-                // (unless closing it deletes its worktree).
-                let is_browser = tab.pane.is_browser();
+                // A browser pane has no process to stop, and a chat asks
+                // before this while its agent works: they close at once
+                // (unless closing one deletes its worktree).
+                let is_browser = tab.pane.is_browser() || tab.pane.is_chat();
                 let ask = (removes_worktree
                     && crate::settings::git_consumers::confirm_delete_worktree())
                     || (command.is_some()
@@ -800,6 +806,9 @@ impl WorkspaceView {
                     let pending_document = self.pending_workspace_trust_document.take();
                     let pending_project_intent = self.pending_project_folder_intent.take();
                     self.workspace_trust.trust(&root);
+                    if self.open_chat_now_trusted(&root, ctx) {
+                        return;
+                    }
                     #[cfg(not(target_family = "wasm"))]
                     if self
                         .review_setup
@@ -832,6 +841,7 @@ impl WorkspaceView {
                 self.pending_workspace_trust = None;
                 self.pending_workspace_trust_document = None;
                 self.pending_project_folder_intent = None;
+                self.chat_tabs.after_trust = None;
                 ctx.notify();
             }
             WorkspaceAction::SetSidebarViewMode(mode) => {

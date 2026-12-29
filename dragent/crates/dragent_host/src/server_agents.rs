@@ -76,6 +76,9 @@ pub(crate) struct TeamSessions {
 #[cfg(not(target_family = "wasm"))]
 impl super::team_courier::Sessions for TeamSessions {
     fn session(&self, pane: &str) -> Option<super::team_courier::SessionView> {
+        if let Some(chat) = super::chat_seat::find(pane) {
+            return Some(super::chat_seat::view(&chat));
+        }
         let pane = uuid::Uuid::parse_str(pane).ok()?;
         let record = super::agent_sessions::load(pane)?;
         let terminal = daemon_call(
@@ -91,6 +94,7 @@ impl super::team_courier::Sessions for TeamSessions {
             ),
             _ => (false, false),
         };
+        let typed = super::team_courier::last_input(&record.terminal_id);
         Some(super::team_courier::SessionView {
             workspace_id: record.workspace_id.clone(),
             terminal_id: record.terminal_id.clone(),
@@ -99,7 +103,8 @@ impl super::team_courier::Sessions for TeamSessions {
             lost: false,
             activity: super::agent_sessions::load_activity(pane)
                 .map(|activity| (activity.event, activity.at_ms)),
-            last_input_ms: super::team_courier::last_input_ms(&record.terminal_id),
+            last_input_ms: typed.map(|(at, _)| at),
+            input_sent: typed.is_some_and(|(_, sent)| sent),
             asleep: super::agent_sessions::is_asleep(pane),
             held: super::agent_sessions::is_waiting(pane)
                 || self.shared.paused_agents.is_paused(&record.terminal_id),
@@ -109,6 +114,9 @@ impl super::team_courier::Sessions for TeamSessions {
     }
 
     fn pane_of_terminal(&self, terminal: &str) -> Option<String> {
+        if let Some(chat) = super::chat_seat::find(terminal) {
+            return Some(chat.id.to_string());
+        }
         super::agent_sessions::pane_for_terminal(terminal).map(|pane| pane.to_string())
     }
 
@@ -136,6 +144,10 @@ impl super::team_courier::Sessions for TeamSessions {
         session: &super::team_courier::SessionView,
         text: &str,
     ) -> Result<(), String> {
+        if let Some(chat) = super::chat_seat::of_view(session) {
+            let message = super::chat_seat::message(chat, text);
+            return self.shared.chats.call(&message).map(|_| ());
+        }
         let text: String = text
             .chars()
             .filter(|ch| !ch.is_control() || *ch == '\n' || *ch == '\t')

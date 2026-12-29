@@ -44,7 +44,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let flags = Flags::parse(args)?;
     let json_out = flags.json || super::presentation::wants_json(args);
     let value = match flags.subcommand() {
-        "help" => return Ok(HELP.into()),
+        "help" => return Ok(super::help_output("cli.issues.help", HELP)),
         "list" | "ls" => list(&flags)?,
         "show" | "get" => show(&flags)?,
         "create" | "new" => create(&flags)?,
@@ -54,9 +54,14 @@ pub fn run(args: &[String]) -> Result<String, String> {
         "delete" | "remove" => delete(&flags)?,
         "restore" => restore(&flags)?,
         other => {
+            let other_msg = other.to_string();
             return Err(invalid_input(
                 "unknown_command",
-                format!("unknown issues command “{other}”. Run `dragent issues help`."),
+                crate::i18n::translate_fmt(
+                    "cli.issues.unknown-issues-command-other-run-dragent-issu",
+                    "unknown issues command “{other}”. Run `dragent issues help`.",
+                    &[("other", &other_msg)],
+                ),
             ));
         }
     };
@@ -69,13 +74,19 @@ pub fn run(args: &[String]) -> Result<String, String> {
 
 fn invalid_input(code: &str, message: String) -> String {
     Failure::new(OutcomeStatus::InvalidInput, code, message)
-        .next("`dragent issues help` shows the commands.")
+        .next(crate::i18n::translate(
+            "cli.issues.dragent-issues-help-shows-the-commands",
+            "`dragent issues help` shows the commands.",
+        ))
         .encode()
 }
 
 fn invalid_target(code: &str, message: String) -> String {
     Failure::new(OutcomeStatus::InvalidTarget, code, message)
-        .next("`dragent issues list` shows the current keys.")
+        .next(crate::i18n::translate(
+            "cli.issues.dragent-issues-list-shows-the-current-keys",
+            "`dragent issues list` shows the current keys.",
+        ))
         .encode()
 }
 
@@ -87,7 +98,10 @@ fn request_error(message: String) -> String {
         return invalid_target("no_such_task", message);
     }
     Failure::new(OutcomeStatus::Failed, "request_failed", message)
-        .next("Check your connection and try again.")
+        .next(crate::i18n::translate(
+            "cli.issues.check-your-connection-and-try-again",
+            "Check your connection and try again.",
+        ))
         .encode()
 }
 
@@ -95,7 +109,10 @@ fn key_argument(flags: &Flags) -> Result<String, String> {
     flags.argument(0).map(str::to_string).ok_or_else(|| {
         invalid_input(
             "missing_argument",
-            "name the task by its key (DRA-12) or id".into(),
+            crate::i18n::translate(
+                "cli.issues.name-the-task-by-its-key-dra-12-or-id",
+                "name the task by its key (DRA-12) or id",
+            ),
         )
     })
 }
@@ -105,7 +122,10 @@ fn description(flags: &Flags) -> Result<Option<String>, String> {
     match (flags.value("description"), flags.value("description-file")) {
         (Some(_), Some(_)) => Err(invalid_input(
             "conflicting_arguments",
-            "use --description or --description-file, not both".into(),
+            crate::i18n::translate(
+                "cli.issues.use-description-or-description-file-not-both",
+                "use --description or --description-file, not both",
+            ),
         )),
         (Some(text), None) => Ok(Some(text.to_string())),
         (None, Some("-")) => {
@@ -113,12 +133,24 @@ fn description(flags: &Flags) -> Result<Option<String>, String> {
             use std::io::Read as _;
             std::io::stdin()
                 .read_to_string(&mut text)
-                .map_err(|error| format!("couldn't read stdin: {error}"))?;
+                .map_err(|error| {
+                    crate::i18n::translate_fmt(
+                        "cli.issues.couldn-t-read-stdin-error",
+                        "couldn't read stdin: {error}",
+                        &[("error", &error.to_string())],
+                    )
+                })?;
             Ok(Some(text))
         }
         (None, Some(file)) => std::fs::read_to_string(super::absolute(file))
             .map(Some)
-            .map_err(|error| format!("couldn't read {file}: {error}")),
+            .map_err(|error| {
+                crate::i18n::translate_fmt(
+                    "cli.issues.couldn-t-read-file-error",
+                    "couldn't read {file}: {error}",
+                    &[("file", file), ("error", &error.to_string())],
+                )
+            }),
         (None, None) => Ok(None),
     }
 }
@@ -167,7 +199,11 @@ fn list(flags: &Flags) -> Result<Value, String> {
                 if Status::from_key(key).is_none() {
                     return Err(invalid_input(
                         "unknown_status",
-                        format!("Unknown status “{key}”."),
+                        crate::i18n::translate_fmt(
+                            "cli.issues.unknown-status-key",
+                            "Unknown status “{key}”.",
+                            &[("key", key)],
+                        ),
                     ));
                 }
             }
@@ -219,7 +255,7 @@ fn list(flags: &Flags) -> Result<Value, String> {
     }
     Ok(json!({
         "rows": tasks.iter().map(task_row).collect::<Vec<_>>(),
-        "empty": "No tasks match.",
+        "empty": crate::i18n::translate("cli.issues.no-tasks-match", "No tasks match."),
         "prefix": prefix,
     }))
 }
@@ -244,7 +280,10 @@ fn create(flags: &Flags) -> Result<Value, String> {
         .ok_or_else(|| {
             invalid_input(
                 "missing_title",
-                "say what needs doing: `dragent issues create TITLE`".into(),
+                crate::i18n::translate(
+                    "cli.issues.say-what-needs-doing-dragent-issues-create-t",
+                    "say what needs doing: `dragent issues create TITLE`",
+                ),
             )
         })?;
     let org = client::active_org()?;
@@ -289,7 +328,13 @@ fn update(flags: &Flags) -> Result<Value, String> {
         && flags.value("description-file").is_none()
         && flags.value("project").is_none()
     {
-        return Err(invalid_input("nothing_to_change", "say what to change: --title, --status, --priority, --assignee, --label or --description".into()));
+        return Err(invalid_input(
+            "nothing_to_change",
+            crate::i18n::translate(
+                "cli.issues.say-what-to-change-title-status-priority-assig",
+                "say what to change: --title, --status, --priority, --assignee, --label or --description",
+            ),
+        ));
     }
     let org = client::active_org()?;
     let mut args = json!({});
@@ -318,7 +363,13 @@ fn update(flags: &Flags) -> Result<Value, String> {
     }
     let patch = client::parse_patch(&args, client::by_agent())?;
     if patch.is_empty() {
-        return Err(invalid_input("nothing_to_change", "say what to change: --title, --status, --priority, --assignee, --label or --description".into()));
+        return Err(invalid_input(
+            "nothing_to_change",
+            crate::i18n::translate(
+                "cli.issues.say-what-to-change-title-status-priority-assig-2",
+                "say what to change: --title, --status, --priority, --assignee, --label or --description",
+            ),
+        ));
     }
     let task = client::patch(&org, &key, &patch).map_err(request_error)?;
     Ok(json!(task))
@@ -334,7 +385,10 @@ fn comment(flags: &Flags) -> Result<Value, String> {
         .ok_or_else(|| {
             invalid_input(
                 "missing_comment",
-                "say it: `dragent issues comment KEY TEXT`".into(),
+                crate::i18n::translate(
+                    "cli.issues.say-it-dragent-issues-comment-key-text",
+                    "say it: `dragent issues comment KEY TEXT`",
+                ),
             )
         })?;
     let org = client::active_org()?;
@@ -360,11 +414,17 @@ fn link(flags: &Flags) -> Result<Value, String> {
     if has_pr && has_item {
         return Err(invalid_input(
             "link_conflict",
-            "Link a pull request or a tracker item, not both.".into(),
+            crate::i18n::translate(
+                "cli.issues.link-a-pull-request-or-a-tracker-item-not-bot",
+                "Link a pull request or a tracker item, not both.",
+            ),
         ));
     }
     if !has_pr && !has_item {
-        return Err(invalid_input("missing_link", "Nothing to link.".into()));
+        return Err(invalid_input(
+            "missing_link",
+            crate::i18n::translate("cli.issues.nothing-to-link", "Nothing to link."),
+        ));
     }
     let org = client::active_org()?;
     let mut args = json!({});
@@ -414,9 +474,12 @@ fn text(flags: &Flags, value: &Value) -> String {
     }
     if let Some(rows) = value["rows"].as_array() {
         if rows.is_empty() {
-            return "No tasks match.".into();
+            return crate::i18n::translate("cli.issues.no-tasks-match", "No tasks match.");
         }
-        if let Some(output) = super::presentation::records(rows, "No tasks match.") {
+        if let Some(output) = super::presentation::records(
+            rows,
+            &crate::i18n::translate("cli.issues.no-tasks-match-2", "No tasks match."),
+        ) {
             return output;
         }
         return rows
@@ -444,40 +507,57 @@ fn text(flags: &Flags, value: &Value) -> String {
         return show_text(task, value);
     }
     if value.get("deleted").is_some() {
-        return format!(
-            "Deleted {}. It can be restored within 30 days.",
-            value["deleted"].as_str().unwrap_or_default()
+        let deleted = value["deleted"].as_str().unwrap_or_default();
+        return crate::i18n::translate_fmt(
+            "cli.issues.deleted-key-it-can-be-restored-within-30-day",
+            "Deleted {key}. It can be restored within 30 days.",
+            &[("key", deleted)],
         );
     }
     if value.get("body").is_some() {
-        return format!(
-            "Commented on {}.",
-            value["task_id"].as_str().unwrap_or_default()
+        let commented_on = value["task_id"].as_str().unwrap_or_default();
+        return crate::i18n::translate_fmt(
+            "cli.issues.commented-on-key",
+            "Commented on {key}.",
+            &[("key", commented_on)],
         );
     }
     if value.get("reference").is_some() {
-        return format!("Linked “{}”.", value["title"].as_str().unwrap_or_default());
+        let linked_title = value["title"].as_str().unwrap_or_default();
+        return crate::i18n::translate_fmt(
+            "cli.issues.linked-title",
+            "Linked “{title}”.",
+            &[("title", linked_title)],
+        );
     }
     // A task (create, update, restore).
     if value.get("key").is_some() {
+        let key = value["key"].as_str().unwrap_or_default();
+        let title = value["title"].as_str().unwrap_or_default();
         let status = value["status"].as_str().unwrap_or_default();
-        return format!(
-            "{}: {} [{}]",
-            value["key"].as_str().unwrap_or_default(),
-            value["title"].as_str().unwrap_or_default(),
-            status
+        return crate::i18n::translate_fmt(
+            "cli.issues.key-title-status",
+            "{key}: {title} [{status}]",
+            &[("key", key), ("title", title), ("status", status)],
         );
     }
     pretty(value.clone())
 }
 
 fn show_text(task: &Value, value: &Value) -> String {
-    let mut out = format!(
-        "{}: {}\n[{}] {}",
-        task["key"].as_str().unwrap_or_default(),
-        task["title"].as_str().unwrap_or_default(),
-        task["status"].as_str().unwrap_or_default(),
-        task["priority"].as_str().unwrap_or_default(),
+    let key = task["key"].as_str().unwrap_or_default();
+    let title = task["title"].as_str().unwrap_or_default();
+    let status = task["status"].as_str().unwrap_or_default();
+    let priority = task["priority"].as_str().unwrap_or_default();
+    let mut out = crate::i18n::translate_fmt(
+        "cli.issues.key-title-status-priority",
+        "{key}: {title}\n[{status}] {priority}",
+        &[
+            ("key", key),
+            ("title", title),
+            ("status", status),
+            ("priority", priority),
+        ],
     );
     if let Some(description) = task["description"]
         .as_str()
@@ -487,8 +567,15 @@ fn show_text(task: &Value, value: &Value) -> String {
     }
     let comments = value["comments"].as_array().cloned().unwrap_or_default();
     if !comments.is_empty() {
-        out.push_str(&format!("\n\nComments ({})", comments.len()));
+        let comments_count = comments.len().to_string();
+        out.push_str("\n\n");
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.issues.comments-count",
+            "Comments ({count})",
+            &[("count", &comments_count)],
+        ));
         for comment in &comments {
+            let someone = crate::i18n::translate("cli.issues.someone", "Someone");
             out.push_str(&format!(
                 "\n- {}: {}",
                 comment["author"]
@@ -497,16 +584,19 @@ fn show_text(task: &Value, value: &Value) -> String {
                         .as_str()
                         .filter(|name| !name.is_empty())
                         .or_else(|| author["email"].as_str()))
-                    .unwrap_or("Someone"),
+                    .unwrap_or(&someone),
                 comment["body"].as_str().unwrap_or_default(),
             ));
         }
     }
     let activity = value["activity"].as_array().cloned().unwrap_or_default();
     if !activity.is_empty() {
-        out.push_str(&format!(
-            "\n\nHistory ({activity_len})",
-            activity_len = activity.len()
+        let history_count = activity.len().to_string();
+        out.push_str("\n\n");
+        out.push_str(&crate::i18n::translate_fmt(
+            "cli.issues.history-count",
+            "History ({count})",
+            &[("count", &history_count)],
         ));
         for entry in activity.iter().take(10) {
             out.push_str(&format!(
@@ -515,7 +605,13 @@ fn show_text(task: &Value, value: &Value) -> String {
             ));
         }
         if activity.len() > 10 {
-            out.push_str(&format!("\n- …and {} more", activity.len() - 10));
+            let more = (activity.len() - 10).to_string();
+            out.push_str("\n- ");
+            out.push_str(&crate::i18n::translate_fmt(
+                "cli.issues.and-count-more",
+                "…and {count} more",
+                &[("count", &more)],
+            ));
         }
     }
     out

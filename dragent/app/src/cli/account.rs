@@ -14,6 +14,10 @@ pub(super) fn org(args: &[String]) -> Result<String, String> {
                 .data
                 .and_then(|data| data.as_array().cloned())
                 .unwrap_or_default();
+            let empty = crate::i18n::translate(
+                "cli.account.you-dont-belong-to-any-organisation",
+                "You don't belong to any organisation.",
+            );
             Ok(listing(
                 &flags,
                 rows,
@@ -31,13 +35,14 @@ pub(super) fn org(args: &[String]) -> Result<String, String> {
                         text(row, "id")
                     )
                 },
-                "You don't belong to any organisation.",
+                &empty,
             ))
         }
         "switch" | "use" => {
-            let organisation = flags
-                .argument(0)
-                .ok_or("which organisation? (`dragent org switch NAME`, see `dragent org list`)")?;
+            let organisation = flags.argument(0).ok_or(crate::i18n::translate(
+                "cli.account.which-organisation",
+                "which organisation? (`dragent org switch NAME`, see `dragent org list`)",
+            ))?;
             let response = ask_app(
                 requests::Request::SwitchOrganisation {
                     organisation: organisation.to_string(),
@@ -52,11 +57,21 @@ pub(super) fn org(args: &[String]) -> Result<String, String> {
                 .as_ref()
                 .map(|data| text(data, "name"))
                 .unwrap_or_else(|| organisation.to_string());
-            Ok(format!("Switched Dragent to {name}"))
+            let name_str = name.to_string();
+            Ok(crate::i18n::translate_fmt(
+                "cli.account.switched-dragent-to-name",
+                "Switched Dragent to {name}",
+                &[("name", name_str.as_str())],
+            ))
         }
-        other => Err(format!(
-            "unknown org command “{other}” (use list or switch)"
-        )),
+        other => {
+            let other_str = other.to_string();
+            Err(crate::i18n::translate_fmt(
+                "cli.account.unknown-org-command-other-use-list-or-switch",
+                "unknown org command “{other}” (use list or switch)",
+                &[("other", other_str.as_str())],
+            ))
+        }
     }
 }
 
@@ -71,8 +86,10 @@ pub(super) fn whoami(args: &[String]) -> Result<String, String> {
         return Ok(if flags.json {
             pretty(serde_json::json!({ "signed_in": false }))
         } else {
-            "This terminal's organisation is not signed in. Open that organisation in Dragent."
-                .into()
+            crate::i18n::translate(
+                "cli.account.this-terminals-organisation-is-not-signed-in",
+                "This terminal's organisation is not signed in. Open that organisation in Dragent.",
+            )
         });
     }
     let data = match ask_app(requests::Request::Whoami, false) {
@@ -99,25 +116,57 @@ pub(super) fn whoami(args: &[String]) -> Result<String, String> {
         return Ok(pretty(data));
     }
     if data["signed_in"].as_bool() == Some(false) {
-        return Ok("Not signed in to Dragent.".into());
+        return Ok(crate::i18n::translate(
+            "cli.account.not-signed-in-to-dragent",
+            "Not signed in to Dragent.",
+        ));
     }
     let mut lines = Vec::new();
     if let Some(name) = data["name"].as_str().filter(|name| !name.is_empty()) {
-        lines.push(format!("Name: {name}"));
+        let name_str = name.to_string();
+        lines.push(crate::i18n::translate_fmt(
+            "cli.account.name-name",
+            "Name: {name}",
+            &[("name", name_str.as_str())],
+        ));
     }
     if let Some(email) = data["email"].as_str() {
-        lines.push(format!("Email: {email}"));
+        let email_str = email.to_string();
+        lines.push(crate::i18n::translate_fmt(
+            "cli.account.email-email",
+            "Email: {email}",
+            &[("email", email_str.as_str())],
+        ));
     } else {
-        lines.push(format!("User: {}", text(&data, "user_id")));
+        let user_id = text(&data, "user_id");
+        lines.push(crate::i18n::translate_fmt(
+            "cli.account.user-user-id",
+            "User: {user_id}",
+            &[("user_id", user_id.as_str())],
+        ));
     }
     if let Some(plan) = data["plan"].as_str() {
-        lines.push(format!("Plan: {plan}"));
+        let plan_str = plan.to_string();
+        lines.push(crate::i18n::translate_fmt(
+            "cli.account.plan-plan",
+            "Plan: {plan}",
+            &[("plan", plan_str.as_str())],
+        ));
     }
-    lines.push(format!("Organisation: {}", text(&data, "organisation")));
+    {
+        let organisation = text(&data, "organisation");
+        lines.push(crate::i18n::translate_fmt(
+            "cli.account.organisation-organisation",
+            "Organisation: {organisation}",
+            &[("organisation", organisation.as_str())],
+        ));
+    }
     if data["offline"].as_bool() == Some(true) {
-        lines.push(format!(
-            "(Couldn't ask Dragent: {} This is what it last saved.)",
-            text(&data, "reason").trim_end_matches('.').to_string() + "."
+        let reason = text(&data, "reason").trim_end_matches('.').to_string() + ".";
+        lines.push(crate::i18n::translate_fmt(
+            "cli.account.couldnt-ask-dragent-reason",
+            "(Couldn't ask Dragent: {reason} This is what it last saved.)",
+            &[("reason", reason.as_str())],
         ));
     }
     Ok(lines.join("\n"))
@@ -132,18 +181,29 @@ pub(super) fn machines(args: &[String]) -> Result<String, String> {
             Failure::new(
                 Status::InvalidInput,
                 "missing_argument",
-                "usage: dragent machines show ID",
+                crate::i18n::translate(
+                    "cli.account.usage-dragent-machines-show-id",
+                    "usage: dragent machines show ID",
+                ),
             )
-            .next("`dragent machines list` gives the ids.")
+            .next(crate::i18n::translate(
+                "cli.account.dragent-machines-list-gives-the-ids",
+                "`dragent machines list` gives the ids.",
+            ))
             .encode()
         })?),
         other => {
+            let other_str = other.to_string();
             return Err(Failure::new(
                 Status::InvalidInput,
                 "unknown_command",
-                format!("unknown machines command “{other}” (use list or show)"),
+                crate::i18n::translate_fmt(
+                    "cli.account.unknown-machines-command-other-use-list-or-show",
+                    "unknown machines command “{other}” (use list or show)",
+                    &[("other", other_str.as_str())],
+                ),
             )
-            .encode())
+            .encode());
         }
     };
     let registry = dragent_host::machine_registry::MachineRegistry::load()?;
@@ -201,32 +261,63 @@ pub(super) fn machines(args: &[String]) -> Result<String, String> {
         .collect();
     if let Some(id) = wanted {
         let Some(row) = rows.into_iter().next() else {
+            let id_str = id.to_string();
             return Err(Failure::new(
                 Status::InvalidTarget,
                 "no_such_machine",
-                format!("There's no machine “{id}”."),
+                crate::i18n::translate_fmt(
+                    "cli.account.theres-no-machine-id",
+                    "There's no machine “{id}”.",
+                    &[("id", id_str.as_str())],
+                ),
             )
-            .next("`dragent machines list` gives the ids.")
+            .next(crate::i18n::translate(
+                "cli.account.dragent-machines-list-gives-the-ids-2",
+                "`dragent machines list` gives the ids.",
+            ))
             .encode());
         };
         return Ok(pretty(row));
     }
+    let empty = crate::i18n::translate(
+        "cli.account.no-machines-added",
+        "No machines added. Add one in Dragent: Settings → Machines.",
+    );
     Ok(listing(
         &flags,
         rows,
         |row| text(row, "id"),
         |row| {
             let projects = row["projects"].as_array().map(Vec::len).unwrap_or(0);
-            format!(
-                "{}\t{}\t{} project{}\t{}",
-                text(row, "name"),
-                text(row, "status").replace('_', " "),
-                projects,
-                if projects == 1 { "" } else { "s" },
-                text(row, "id")
-            )
+            let name = text(row, "name");
+            let status = text(row, "status").replace('_', " ");
+            let id_text = text(row, "id");
+            let count_str = projects.to_string();
+            if projects == 1 {
+                crate::i18n::translate_fmt(
+                    "cli.account.machine-row-one",
+                    "{name}\t{status}\t{count} project\t{id}",
+                    &[
+                        ("name", name.as_str()),
+                        ("status", status.as_str()),
+                        ("count", count_str.as_str()),
+                        ("id", id_text.as_str()),
+                    ],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "cli.account.machine-row-other",
+                    "{name}\t{status}\t{count} projects\t{id}",
+                    &[
+                        ("name", name.as_str()),
+                        ("status", status.as_str()),
+                        ("count", count_str.as_str()),
+                        ("id", id_text.as_str()),
+                    ],
+                )
+            }
         },
-        "No machines added. Add one in Dragent: Settings → Machines.",
+        &empty,
     ))
 }
 
@@ -270,9 +361,15 @@ pub(super) fn feedback(args: &[String]) -> Result<String, String> {
         return Err(Failure::new(
             Status::InvalidInput,
             "feedback_empty",
-            "what would you like to tell us? (`dragent feedback --help` for fields)",
+            crate::i18n::translate(
+                "cli.account.what-would-you-like-to-tell-us",
+                "what would you like to tell us? (`dragent feedback --help` for fields)",
+            ),
         )
-        .next("Describe the problem or idea with --observed/--expected, --body, or plain text.")
+        .next(crate::i18n::translate(
+            "cli.account.describe-the-problem-or-idea",
+            "Describe the problem or idea with --observed/--expected, --body, or plain text.",
+        ))
         .encode());
     }
     let draft = render_feedback_draft(&fields, &feedback_platform(), feedback_build());
@@ -302,18 +399,29 @@ pub(super) fn feedback(args: &[String]) -> Result<String, String> {
                     "kind": fields.kind,
                 })));
             }
-            Ok(
-                "Thanks, your feedback was sent to the Dragent team (private; not published)."
-                    .into(),
-            )
+            Ok(crate::i18n::translate(
+                "cli.account.thanks-your-feedback-was-sent",
+                "Thanks, your feedback was sent to the Dragent team (private; not published).",
+            ))
         }
         Err(error) => {
             let failure = Failure::from_error(&error);
             let draft_path = match save_feedback_draft(&draft) {
                 Ok(path) => path.display().to_string(),
-                Err(save_error) => format!("(couldn't save the draft: {save_error})"),
+                Err(save_error) => {
+                    let save_error_str = save_error.to_string();
+                    crate::i18n::translate_fmt(
+                        "cli.account.couldnt-save-the-draft-save-error",
+                        "(couldn't save the draft: {save_error})",
+                        &[("save_error", save_error_str.as_str())],
+                    )
+                }
             };
-            let mut next = format!("Draft kept at {draft_path}. Review it and retry when Dragent is open and signed in.");
+            let mut next = crate::i18n::translate_fmt(
+                "cli.account.draft-kept-at-draft-path",
+                "Draft kept at {draft_path}. Review it and retry when Dragent is open and signed in.",
+                &[("draft_path", draft_path.as_str())],
+            );
             if let Some(previous) = failure.next.as_deref().filter(|n| !n.is_empty()) {
                 next.push_str(&format!(" {previous}"));
             }
@@ -342,7 +450,9 @@ fn feedback_build() -> &'static str {
 }
 
 fn feedback_help() -> String {
-    format!(
+    let dest = feedback_destination().to_string();
+    crate::i18n::translate_fmt(
+        "cli.account.feedback-help",
         "Send private feedback to the Dragent team (text only, not published).\n\n\
 Usage: dragent feedback [TEXT] [options]\n\n\
   --kind KIND            bug | feature | general (default: general)\n\
@@ -359,7 +469,7 @@ Destination: {dest}.\n\
 The app adds account, organisation, app version and OS on send. \
 A local screenshot or log path is never uploaded — only text you paste is sent. \
 Redact tokens and secrets before sending.",
-        dest = feedback_destination()
+        &[("dest", dest.as_str())],
     )
 }
 
@@ -395,12 +505,20 @@ fn collect_feedback_fields(flags: &Flags) -> Result<FeedbackFields, String> {
         .map(str::to_lowercase)
         .unwrap_or_else(|| "general".to_string());
     if !matches!(kind.as_str(), "bug" | "feature" | "general") {
+        let kind_str = kind.to_string();
         return Err(Failure::new(
             Status::InvalidInput,
             "feedback_kind",
-            format!("--kind must be bug, feature or general, not “{kind}”"),
+            crate::i18n::translate_fmt(
+                "cli.account.kind-must-be-bug-feature-or-general-not-kind",
+                "--kind must be bug, feature or general, not “{kind}”",
+                &[("kind", kind_str.as_str())],
+            ),
         )
-        .next("Use --kind bug for something broken, feature for a request, general otherwise.")
+        .next(crate::i18n::translate(
+            "cli.account.use-kind-bug-for-something-broken",
+            "Use --kind bug for something broken, feature for a request, general otherwise.",
+        ))
         .encode());
     }
     let mut body_parts: Vec<String> = Vec::new();
@@ -413,8 +531,15 @@ fn collect_feedback_fields(flags: &Flags) -> Result<FeedbackFields, String> {
         body_parts.push(body.to_string());
     }
     if let Some(file) = flags.value("body-file") {
-        let content = std::fs::read_to_string(file)
-            .map_err(|error| format!("couldn't read {file}: {error}"))?;
+        let content = std::fs::read_to_string(file).map_err(|error| {
+            let error_str = error.to_string();
+            let file_str = file.to_string();
+            crate::i18n::translate_fmt(
+                "cli.account.couldnt-read-file-error",
+                "couldn't read {file}: {error}",
+                &[("file", file_str.as_str()), ("error", error_str.as_str())],
+            )
+        })?;
         body_parts.push(content);
     }
     // Backwards compatibility: `--text TEXT` with `=` still carries a message.
@@ -441,34 +566,65 @@ fn collect_feedback_fields(flags: &Flags) -> Result<FeedbackFields, String> {
 /// Exactly what would be sent as `Request::Feedback { text }`. The backend
 /// only takes text, so every field stays client-side in this draft text.
 fn render_feedback_draft(fields: &FeedbackFields, platform: &str, build: &str) -> String {
-    let mut out = vec![format!("Feedback kind: {}", fields.kind)];
+    let kind_str = fields.kind.to_string();
+    let mut out = vec![crate::i18n::translate_fmt(
+        "cli.account.feedback-kind-kind",
+        "Feedback kind: {kind}",
+        &[("kind", kind_str.as_str())],
+    )];
     let section = |title: &str, value: &str, out: &mut Vec<String>| {
         if !value.trim().is_empty() {
             out.push(format!("{title}:\n{}", value.trim()));
         }
     };
-    section("Observed (what happened)", &fields.observed, &mut out);
-    section("Expected (what should happen)", &fields.expected, &mut out);
-    section("Steps to reproduce", &fields.steps, &mut out);
+    let observed_title = crate::i18n::translate(
+        "cli.account.observed-what-happened",
+        "Observed (what happened)",
+    );
+    section(&observed_title, &fields.observed, &mut out);
+    let expected_title = crate::i18n::translate(
+        "cli.account.expected-what-should-happen",
+        "Expected (what should happen)",
+    );
+    section(&expected_title, &fields.expected, &mut out);
+    let steps_title =
+        crate::i18n::translate("cli.account.steps-to-reproduce", "Steps to reproduce");
+    section(&steps_title, &fields.steps, &mut out);
     if !fields.frequency.trim().is_empty() {
-        out.push(format!("Frequency: {}", fields.frequency.trim()));
+        let frequency = fields.frequency.trim().to_string();
+        out.push(crate::i18n::translate_fmt(
+            "cli.account.frequency-frequency",
+            "Frequency: {frequency}",
+            &[("frequency", frequency.as_str())],
+        ));
     }
-    section(
+    let cause_title = crate::i18n::translate(
+        "cli.account.suspected-cause-unverified",
         "Suspected cause (unverified, separate from observations above)",
-        &fields.cause,
-        &mut out,
     );
-    section(
+    section(&cause_title, &fields.cause, &mut out);
+    let evidence_title = crate::i18n::translate(
+        "cli.account.evidence-pasted-text-only",
         "Evidence (pasted text only; local paths below were NOT uploaded)",
-        &fields.evidence,
-        &mut out,
     );
-    section("Additional detail", &fields.body, &mut out);
-    out.push(format!("App version: {build}\nOS: {platform}"));
+    section(&evidence_title, &fields.evidence, &mut out);
+    let detail_title = crate::i18n::translate("cli.account.additional-detail", "Additional detail");
+    section(&detail_title, &fields.body, &mut out);
+    let build_str = build.to_string();
+    let platform_str = platform.to_string();
+    out.push(crate::i18n::translate_fmt(
+        "cli.account.app-version-build-os-platform",
+        "App version: {build}\nOS: {platform}",
+        &[
+            ("build", build_str.as_str()),
+            ("platform", platform_str.as_str()),
+        ],
+    ));
     out.push(
-        "(Sent with `dragent feedback`; account and organisation are added by the app. \
-         Private to the Dragent team; not published.)"
-            .to_string(),
+        crate::i18n::translate(
+            "cli.account.sent-with-dragent-feedback",
+            "(Sent with `dragent feedback`; account and organisation are added by the app. Private to the Dragent team; not published.)",
+        ),
     );
     out.join("\n\n")
 }
@@ -482,8 +638,15 @@ fn save_feedback_draft_to(
     dir: &std::path::Path,
     draft: &str,
 ) -> Result<std::path::PathBuf, String> {
-    std::fs::create_dir_all(dir)
-        .map_err(|error| format!("couldn't create {}: {error}", dir.display()))?;
+    std::fs::create_dir_all(dir).map_err(|error| {
+        let error_str = error.to_string();
+        let dir_str = dir.display().to_string();
+        crate::i18n::translate_fmt(
+            "cli.account.couldnt-create-dir-error",
+            "couldn't create {dir}: {error}",
+            &[("dir", dir_str.as_str()), ("error", error_str.as_str())],
+        )
+    })?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -494,8 +657,15 @@ fn save_feedback_draft_to(
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let path = dir.join(format!("feedback-{stamp}-{}.md", uuid::Uuid::new_v4()));
-    std::fs::write(&path, draft)
-        .map_err(|error| format!("couldn't write {}: {error}", path.display()))?;
+    std::fs::write(&path, draft).map_err(|error| {
+        let error_str = error.to_string();
+        let path_str = path.display().to_string();
+        crate::i18n::translate_fmt(
+            "cli.account.couldnt-write-path-error",
+            "couldn't write {path}: {error}",
+            &[("path", path_str.as_str()), ("error", error_str.as_str())],
+        )
+    })?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

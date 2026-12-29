@@ -17,6 +17,7 @@
 //! - Every answer names the affected panes and returns the updated layout.
 
 use dragent_host::cli_requests::Response;
+use dragent_host::open_now::DOCK_IDS;
 use dragent_host::outcome::{Failure, Status};
 use serde_json::{json, Value};
 use warpui::{ReadView, TypedActionView, UpdateView, ViewContext};
@@ -24,6 +25,7 @@ use warpui::{ReadView, TypedActionView, UpdateView, ViewContext};
 use super::pane::WorkspacePane;
 use super::pane_layout::{PaneLayout, SplitSide, EDITOR_PANE_ID};
 use super::view::{PaneTab, WorkspaceView};
+use super::dock_panes::NewDock;
 use super::{DropSide, WorkspaceAction};
 
 /// Where the keyboard was before a change.
@@ -58,6 +60,9 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
     ) -> Response {
         let caller = self.cli_caller_tab(pane, terminal, ctx);
+        if let Err(failure) = not_below(caller, tool, arguments) {
+            return Response::failure(failure);
+        }
         let answer = match tool {
             "list" => Ok(self.describe_panes(caller, ctx)),
             "open" => self.open_pane_for_cli(caller, arguments, ctx),
@@ -68,6 +73,7 @@ impl WorkspaceView {
             "equalize" => self.equalize_panes_for_cli(caller, ctx),
             "focus" => self.focus_pane_for_cli(caller, arguments, ctx),
             "close" => self.close_pane_for_cli(caller, arguments, ctx),
+            "where" => self.pane_argument(caller, arguments, "id").and_then(|id| self.terminal_behind(id, ctx)),
             other => Err(invalid(
                 "unknown_panes_command",
                 format!("Unknown panes command “{other}”."),
@@ -130,7 +136,7 @@ impl WorkspaceView {
                 .collect(),
             None => vec![active],
         };
-        let entries: Vec<Value> = panes
+        let mut entries: Vec<Value> = panes
             .iter()
             .map(|tab| {
                 let mut entry = json!({
@@ -143,7 +149,7 @@ impl WorkspaceView {
                     "you": caller.is_some_and(|(_, id)| id == tab.id),
                 });
                 if matches!(tab.pane, WorkspacePane::Terminal(_)) {
-                    entry["running"] = json!(tab.pane.is_running(ctx));
+                    entry[crate::i18n::translate("reviews.checks.running", &crate::i18n::translate("teams.lead-state.running", "running"))] = json!(tab.pane.is_running(ctx));
                 }
                 if let Some(root) = &tab.project_root {
                     entry["project"] = json!(root.display().to_string());
@@ -154,6 +160,7 @@ impl WorkspaceView {
                 entry
             })
             .collect();
+        entries.extend(self.describe_dock(surface, caller, ctx));
         json!({
             "id": surface,
             "name": name,
@@ -167,6 +174,9 @@ impl WorkspaceView {
 
     /// The workspace tab a pane lives in.
     fn surface_of(&self, id: usize) -> Option<usize> {
+        if id >= DOCK_IDS {
+            return self.surface_of_dock(id);
+        }
         self.surfaces()
             .find(|(_, panes)| panes.iter().any(|tab| tab.id == id))
             .map(|(surface, _)| surface)
@@ -187,7 +197,7 @@ impl WorkspaceView {
                     "no_caller_pane",
                     format!("This command isn't running in a Dragent terminal, so name the pane with {key}."),
                 )
-                .next("`dragent panes list` shows the panes and their ids.")
+                .next(crate::i18n::translate("workspace.pane_tools.panes-list-hint", "`dragent panes list` shows the panes and their ids."))
             }),
         }
     }
@@ -357,6 +367,9 @@ impl WorkspaceView {
                 format!("A pane is a terminal or a browser, not “{kind}”."),
             ));
         }
+        if let Some(answer) = self.open_below_for_cli(caller, arguments, &kind, &place, ctx) {
+            return answer;
+        }
         let side = match place.as_str() {
             "tab" => None,
             other => Some(split_side(other)?),
@@ -376,7 +389,7 @@ impl WorkspaceView {
                 return Err(Failure::new(
                     Status::InvalidTarget,
                     "no_caller_pane",
-                    "This command isn't running in a Dragent terminal, so name the pane to split with target.",
+                    crate::i18n::translate("workspace.pane_tools.name-pane-to-split", "This command isn't running in a Dragent terminal, so name the pane to split with target."),
                 )
                 .next("`dragent panes list` shows the panes and their ids."))
             }
@@ -435,7 +448,7 @@ impl WorkspaceView {
                             Failure::new(
                                 Status::Failed,
                                 "open_failed",
-                                "Dragent couldn't open a browser there.",
+                                crate::i18n::translate("workspace.pane_tools.couldnt-open-browser", "Dragent couldn't open a browser there."),
                             )
                         })?
                     }
@@ -476,12 +489,73 @@ impl WorkspaceView {
         ))
     }
 
+    /// A terminal below the editor: asked for by name, or beside one there.
+    /// `None`: the pane opens elsewhere.
+    fn open_below_for_cli(
+        &mut self,
+        caller: Option<(usize, usize)>,
+        arguments: &Value,
+        kind: &str,
+        place: &str,
+        ctx: &mut ViewContext<Self>,
+    ) -> Option<Answer> {
+        let target = match pane_id_in(arguments, "target") {
+            Ok(target) => target.or(caller.map(|(_, tab)| tab)),
+            Err(failure) => return Some(Err(failure)),
+        };
+        let below = target.filter(|id| self.dock_terminal(*id).is_some());
+        if kind != "terminal" || !(place == "dock" || (below.is_some() && place != "tab")) {
+            return None;
+        }
+        let root = match below.or(target) {
+            Some(id) if self.surface_of(id).is_none() => return Some(Err(no_pane(id))),
+            Some(id) => self.place_of(Some(id), ctx).1,
+            None => self.place_of(None, ctx).1,
+        };
+        let Some(root) = root.or_else(|| self.document_owner_root.clone()) else {
+            return Some(Err(Failure::new(
+                Status::InvalidTarget,
+                "no_project",
+                "The terminals below the editor belong to a project, and this pane is in none.",
+            )));
+        };
+        let before = self.remember_focus();
+        if let Some(id) = target {
+            if let Err(failure) = self.bring_forward(id, ctx) {
+                return Some(Err(failure));
+            }
+        }
+        let take_focus = arguments["focus"].as_bool() == Some(true);
+        let new = NewDock {
+            command: text(arguments, "command"),
+            label: text(arguments, "label"),
+            beside: below.filter(|_| place != "dock"),
+            take_focus,
+        };
+        let label = new.label.clone();
+        let id = match self.open_dock_terminal(root, new, ctx) {
+            Ok(id) => id,
+            Err(failure) => return Some(Err(failure)),
+        };
+        self.changed(ctx);
+        let surface = self.active_workspace_tab_id;
+        let focus = match take_focus {
+            true => json!({ "kept": false, "workspace_tab": surface, "pane": id }),
+            false => self.settle(before, None, false, ctx),
+        };
+        let details = json!({ "pane": id, "kind": kind, "place": "dock", "beside": below, "label": label });
+        Some(Ok(self.report("open", details, focus, surface, caller, ctx)))
+    }
+
     /// The folder and project a new pane beside `beside` starts in.
     fn place_of(
         &self,
         beside: Option<usize>,
         ctx: &ViewContext<Self>,
     ) -> (std::path::PathBuf, Option<std::path::PathBuf>) {
+        if let Some(tab) = beside.and_then(|id| self.dock_terminal(id)) {
+            return (tab.pane.cwd(ctx), Some(tab.owner_root.clone()));
+        }
         let tab = beside.and_then(|id| self.tabs.iter().find(|tab| tab.id == id));
         let cwd = tab
             .filter(|tab| !tab.pane.is_settings())
@@ -490,10 +564,15 @@ impl WorkspaceView {
             .or_else(|| self.document_owner_root.clone())
             .or_else(|| self.selected_project_root())
             .unwrap_or_else(crate::workspace::project_naming::default_pane_cwd);
-        let project = tab
-            .and_then(|tab| tab.project_root.clone())
-            .or_else(|| self.document_owner_root.clone())
-            .or_else(|| self.selected_project_root());
+        // A pane outside any project says so; it never borrows another's.
+        let project = match tab {
+            Some(tab) => tab.project_root.clone(),
+            None => self
+                .document_owner_root
+                .clone()
+                .or_else(|| self.selected_project_root())
+                .filter(|root| !super::home::is_home(root)),
+        };
         (cwd, project)
     }
 
@@ -736,7 +815,13 @@ impl WorkspaceView {
         let surface = self.surface_of(id).ok_or_else(|| no_pane(id))?;
         let before = self.remember_focus();
         self.bring_forward(id, ctx)?;
-        let focus = self.settle(before, Some(id), true, ctx);
+        let focus = match id >= DOCK_IDS {
+            true => {
+                self.focus_dock_terminal(id, ctx)?;
+                json!({ "kept": false, "workspace_tab": surface, "pane": id })
+            }
+            false => self.settle(before, Some(id), true, ctx),
+        };
         Ok(self.report("focus", json!({ "pane": id }), focus, surface, caller, ctx))
     }
 
@@ -755,6 +840,12 @@ impl WorkspaceView {
             ));
         }
         let surface = self.surface_of(id).ok_or_else(|| no_pane(id))?;
+        if id >= DOCK_IDS {
+            let before = self.remember_focus();
+            self.close_dock_terminal(id, ctx)?;
+            let focus = self.settle(before, None, false, ctx);
+            return Ok(self.report("close", json!({ "pane": id }), focus, surface, caller, ctx));
+        }
         let before = self.remember_focus();
         self.bring_forward(id, ctx)?;
         self.handle_action(&WorkspaceAction::CloseTab { tab_id: id }, ctx);
@@ -773,10 +864,34 @@ impl WorkspaceView {
     }
 }
 
+/// The terminals below the editor stay there: they aren't part of the split.
+fn not_below(caller: Option<(usize, usize)>, tool: &str, arguments: &Value) -> Result<(), Failure> {
+    let keys: &[&str] = match tool {
+        "move" => &["id", "target"],
+        "unsplit" | "resize" => &["id"],
+        "swap" => &["id", "with"],
+        _ => return Ok(()),
+    };
+    for (at, key) in keys.iter().enumerate() {
+        let left_out = if tool == "move" { at == 1 } else { at == 0 };
+        let own = caller.map(|(_, tab)| tab).filter(|_| left_out);
+        if let Some(id) = pane_id_in(arguments, key)?.or(own).filter(|id| *id >= DOCK_IDS) {
+            return Err(Failure::new(
+                Status::InvalidTarget,
+                "in_dock",
+                format!("Pane {id} is a terminal below the editor, which stays there."),
+            )
+            .next("It can be read, shown with `focus` and closed; `open --dock` opens another."));
+        }
+    }
+    Ok(())
+}
+
 fn pane_kind(tab: &PaneTab) -> &'static str {
     match tab.pane {
         WorkspacePane::Terminal(_) => "terminal",
         WorkspacePane::Browser(_) => "browser",
+        WorkspacePane::Chat(_) => "chat",
         WorkspacePane::Settings(_) => "settings",
     }
 }

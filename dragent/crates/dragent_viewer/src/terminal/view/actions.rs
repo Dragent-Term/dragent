@@ -3,6 +3,68 @@ use uuid::Uuid;
 use warpui::geometry::vector::Vector2F;
 use warpui_core::event::ModifiersState;
 
+/// What is done on the card with the agent's suggestion, above the command
+/// line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SuggestAct {
+    /// Open it to ask something, or go to its field.
+    Ask,
+    /// Send what is in its field.
+    Send,
+    /// What its strongest button says: run, accept, run again, open.
+    Do,
+    /// Take the command to the command line instead.
+    Edit,
+    /// Show all of a change, or less again.
+    Details,
+    /// Show the steps it took from this one on, or hide them.
+    Steps(usize),
+    Undo,
+    /// Allow what the agent wants, and everything after it until it is done.
+    AllowAll,
+    /// Allow it, and commands like it from now on.
+    Always,
+    /// Choose this answer to what the agent asks.
+    Pick(usize),
+    /// Stop this work it left running in the background.
+    StopJob(usize),
+    /// Stop the agent, turn down what it wants, or put the card away.
+    Close,
+}
+
+/// What is done with one block of the terminal's agent, beside [`SuggestAct`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BlockAct {
+    /// Ask whether to go back to before it, or never mind.
+    AskBack,
+    Stay,
+    /// Go back; `undo`: with the agent's files put back.
+    Back { undo: bool },
+    /// Go on in a new conversation instead.
+    Afresh,
+    /// A file the person sent along.
+    Open(std::path::PathBuf),
+    /// Show what this step did, or hide it.
+    Step(String),
+    /// Read its answer aloud, or stop.
+    ReadAloud,
+    /// The words selected in it: copy them, write about them, hear them.
+    CopyWords,
+    QuoteWords,
+    ReadWords,
+    /// The pointer was pressed elsewhere: they aren't meant any more.
+    ForgetWords,
+}
+
+/// What the person decides for the team the terminal's agent leads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TeamAct {
+    /// What the worker on this task waits to do.
+    Allow { team: String, task: String, allow: bool },
+    /// The answer to what the lead asked in message `ask`.
+    Tell { team: String, ask: u64, words: String },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntryHint {
     pub block_id: usize,
@@ -132,13 +194,8 @@ pub enum TerminalAction {
     OpenImageViewer {
         index: usize,
     },
-    CloseImageViewer,
     /// The desktop takes a terminal back from the phone that sized it.
     TakeBackFromPhone,
-    /// Step the image viewer carousel (+1 / -1, wrapping).
-    ImageViewerNav {
-        delta: i32,
-    },
     /// Open the full-size Mermaid diagram viewer for the given rendered SVG.
     OpenDiagramViewer {
         path: String,
@@ -193,6 +250,8 @@ pub enum TerminalAction {
     ToggleRichInput,
     SubmitRichInput,
     ToggleVoiceInput,
+    /// The dictation shortcut.
+    Dictate,
     OpenFilePicker,
     SelectDirEntry {
         block_id: usize,
@@ -213,6 +272,10 @@ pub enum TerminalAction {
         url: String,
         occurrence: Option<LinkOccurrence>,
         absolute_position: Vector2F,
+    },
+    /// Show the diagram drawn from this code by itself, over the conversation.
+    OpenDiagram {
+        code: String,
     },
     OpenLink {
         block_id: usize,
@@ -243,6 +306,15 @@ pub enum TerminalAction {
         hint: LinkHint,
     },
     ClearHoverLink,
+    /// The pointer entered or left a reply link (an agent chat's hover
+    /// cards): its address and where the pointer is, in window coordinates.
+    LinkHover {
+        url: String,
+        at: Vector2F,
+        entered: bool,
+    },
+    /// The pointer entered or left the open link card itself.
+    LinkCardHover(bool),
     /// Same idea as `HoverLink`, for the alt-screen grid (TUIs like vim,
     /// htop, Codex) — `(row, start_col, end_col)` per row the link covers,
     /// more than one when the app wrapped it onto following rows.
@@ -473,6 +545,23 @@ pub enum TerminalAction {
     StopAgentStream,
     /// Ask the agent to review its currently tracked workspace changes.
     ReviewAgentChanges,
+    /// See [`SuggestAct`].
+    Suggest(SuggestAct),
+    /// The same, of the block that turn became.
+    SuggestOn(u64, SuggestAct),
+    /// Not to sign in to Dragent now, though the agent needs it.
+    SignInLater,
+    SuggestTeam(TeamAct),
+    /// See [`BlockAct`]: of the block that turn became.
+    OnBlock(u64, BlockAct),
+    /// Put these words in the box to the terminal's agent, as a quote.
+    QuoteToAgent {
+        text: String,
+    },
+    /// Ask the terminal's agent about a command; its output goes along.
+    AskAboutBlock {
+        block_id: usize,
+    },
     /// Resume an interrupted agent turn from its durable execution checkpoint.
     /// The ID pins the request to the exact error card the user clicked.
     ContinueAgent {

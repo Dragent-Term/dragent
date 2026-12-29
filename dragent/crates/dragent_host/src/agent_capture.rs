@@ -47,7 +47,15 @@ pub(crate) fn codex_dragent_config(command: &Command, pane: &str) -> Vec<String>
     let skills = (!own_instructions)
         .then(|| crate::agent_skills::materialize_bundle(&crate::agent_skills::bundle_root()).ok())
         .flatten();
-    codex_dragent_args(&launcher, pane, skills.as_deref())
+    let mut args = codex_dragent_args(&launcher, pane, skills.as_deref());
+    // The tools would look for a Dragent in the usual place, and find nobody
+    // signed in, when this one keeps its data elsewhere.
+    for key in ["DRAGENT_HOME", "DRAGENT_DEV_HOME"] {
+        if let Ok(home) = std::env::var(key) {
+            args.extend(["-c".to_string(), format!("mcp_servers.dragent.env.{key}={}", serde_json::Value::from(home))]);
+        }
+    }
+    args
 }
 
 /// [`codex_dragent_config`]'s options: the tools bridge, and where the
@@ -144,9 +152,15 @@ pub(crate) fn codex_capture_config(command: &str) -> Vec<String> {
         ("Interrupt", "interrupt"),
         ("SessionEnd", "session_end"),
     ] {
+        // Codex cuts these two short, and hashes what is left. It leaves a
+        // matcher that isn't there out of the hash.
+        let timeout = match event {
+            "Interrupt" | "SessionEnd" => HOOK_TIMEOUT_SECS.min(3),
+            _ => HOOK_TIMEOUT_SECS,
+        };
         let mut identity = serde_json::json!({
-            "event_name":normalized, "matcher":null,
-            "hooks":[{"type":"command", "command":command, "timeout":HOOK_TIMEOUT_SECS, "async":false}]
+            "event_name":normalized,
+            "hooks":[{"type":"command", "command":command, "timeout":timeout, "async":false}]
         });
         identity.sort_all_objects();
         let hash = format!(
@@ -159,7 +173,6 @@ pub(crate) fn codex_capture_config(command: &str) -> Vec<String> {
             format!(
                 "hooks.{event}=[{{hooks=[{{type=\"command\",command={},timeout={timeout}}}]}}]",
                 serde_json::to_string(command).unwrap(),
-                timeout = HOOK_TIMEOUT_SECS
             ),
         ]);
     }

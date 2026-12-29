@@ -13,6 +13,10 @@ pub mod event_log;
 #[cfg(not(target_family = "wasm"))]
 pub mod host_verification;
 #[cfg(not(target_family = "wasm"))]
+pub mod leftovers;
+#[cfg(not(target_family = "wasm"))]
+mod listing;
+#[cfg(not(target_family = "wasm"))]
 pub mod schema;
 #[cfg(not(target_family = "wasm"))]
 pub mod session_store;
@@ -53,6 +57,7 @@ mod native {
         migrate_pane_conns, migrate_pane_to_root, project_root_for, restore_pane_blocks,
         sanitize_org_id, setup_connection, PROJECT_DIR_NAME, PROJECT_IGNORE_LINE,
     };
+    pub use crate::listing::{open_workspaces, Listing};
     pub use crate::event_log::{append, latest_seq, read_range, ConversationEvent};
     pub use crate::session_store::{
         clear_all_session_data, conversation_summaries_for_pane, copy_pane_blocks,

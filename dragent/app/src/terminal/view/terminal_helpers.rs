@@ -202,7 +202,7 @@ pub(crate) fn run_git_switch(
                 err
             })
         }
-        Err(e) => Err(format!("could not run git: {e}")),
+        Err(e) => Err(crate::i18n::translate_fmt("terminal.git.could-not-run", "could not run git: {error}", &[("error", &e.to_string())])),
     }
 }
 
@@ -211,22 +211,22 @@ pub(crate) fn run_git_switch(
 /// common typos with a message that arrives instantly.
 pub(crate) fn validate_branch_name(name: &str) -> Result<(), String> {
     if name.starts_with('-') {
-        return Err("A branch name cannot start with '-'.".into());
+        return Err(crate::i18n::translate("terminal.git.branch-start-dash", "A branch name cannot start with '-'."));
     }
     if name.ends_with('/') || name.starts_with('/') {
-        return Err("A branch name cannot start or end with '/'.".into());
+        return Err(crate::i18n::translate("terminal.git.branch-slash", "A branch name cannot start or end with '/'."));
     }
     if name.ends_with(".lock") {
-        return Err("A branch name cannot end with '.lock'.".into());
+        return Err(crate::i18n::translate("terminal.git.branch-lock", "A branch name cannot end with '.lock'."));
     }
     if name.contains("..") || name.contains("@{") || name.contains("//") {
-        return Err("A branch name cannot contain '..', '@{' or '//'.".into());
+        return Err(crate::i18n::translate("terminal.git.branch-bad-sequence", "A branch name cannot contain '..', '@{' or '//'."));
     }
     if let Some(bad) = name
         .chars()
         .find(|c| c.is_whitespace() || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\'))
     {
-        return Err(format!("A branch name cannot contain '{bad}'."));
+        return Err(crate::i18n::translate_fmt("terminal.git.branch-bad-char", "A branch name cannot contain '{bad}'.", &[("bad", &bad.to_string())]));
     }
     Ok(())
 }
@@ -313,25 +313,14 @@ pub(crate) fn terminal_history_search_keystroke(keystroke: &Keystroke) -> Option
 
 /// Entry point called from a background thread for the Generate button.
 /// Stages the selected files, reads the diff, detects commitlint config,
-/// builds a prompt, and calls the LLM via `agent_step`.
-pub(crate) fn generate_commit_message_llm(
-    cwd: &std::path::Path,
-    staged_files: &[String],
-    agent_api: &std::sync::Arc<dyn crate::agent::AgentApi>,
-    model: &str,
-) -> String {
-    // Commit-message AI can be disabled in Version Control.
-    if !crate::settings::git_consumers::commit_ai_enabled() {
-        if staged_files.len() == 1 {
-            return format!(
-                "chore: update {}",
-                staged_files[0].split('/').last().unwrap_or("file")
-            );
-        }
-        return format!("chore: update {} files", staged_files.len());
-    }
-    let effective = crate::settings::git_consumers::commit_ai_model(model);
-    let model = effective.as_str();
+/// builds a prompt, and has the person's agent answer it.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn generate_commit_message_llm(cwd: &std::path::Path, staged_files: &[String]) -> Result<String, String> {
+    use crate::agent::writer::{self, Who};
+    let who = writer::who(cwd);
+    let Who::Ready(writer) = &who else {
+        return Err(who.refusal().unwrap_or_default());
+    };
     let cwd_str = cwd.to_str().unwrap_or(".");
 
     // Stage the selected files so `git diff --staged` reflects them.
@@ -362,19 +351,12 @@ pub(crate) fn generate_commit_message_llm(
     let commitlint = detect_commitlint_config(cwd);
     let prompt = build_commit_prompt(&diff_excerpt, commitlint.as_deref(), staged_files);
 
-    call_agent_step(agent_api, model, &prompt).unwrap_or_else(|e| {
-        log::warn!("commit message generation failed: {e}");
-        // Graceful fallback: a conventional-format guess from file names.
-        let names: Vec<&str> = staged_files
-            .iter()
-            .map(|p| p.split('/').last().unwrap_or(p.as_str()))
-            .collect();
-        if names.len() == 1 {
-            format!("chore: update {}", names[0])
-        } else {
-            format!("chore: update {} files", names.len())
-        }
-    })
+    writer::write(writer, cwd, &prompt)
+}
+
+#[cfg(target_family = "wasm")]
+pub(crate) fn generate_commit_message_llm(_: &std::path::Path, _: &[String]) -> Result<String, String> {
+    Err(String::new())
 }
 
 /// Look for a commitlint config file in the repo root and return its contents.
@@ -420,6 +402,7 @@ pub(crate) fn build_commit_prompt(
     files: &[String],
 ) -> String {
     let mut p = String::with_capacity(diff.len() + 512);
+    p.push_str("Write one Git commit message for the changes below. Everything you need is in this message: use no tools and open no files.\n\n");
 
     if let Some(cfg) = commitlint_config {
         p.push_str("The repository enforces commit message rules via commitlint:\n\n```\n");
@@ -445,29 +428,6 @@ pub(crate) fn build_commit_prompt(
     );
     p.push_str("Subject line must be ≤ 72 characters. Add a blank line and a body if the change is non-trivial.");
     p
-}
-
-/// Call `agent_step` with no tools for a single-turn completion.
-pub(crate) fn call_agent_step(
-    api: &std::sync::Arc<dyn crate::agent::AgentApi>,
-    model: &str,
-    prompt: &str,
-) -> Result<String, String> {
-    use crate::agent::api::types::{AgentMessage, AgentStepRequest};
-    let req = AgentStepRequest {
-        model_name: model.to_string(),
-        system: "You are an expert at writing concise, accurate git commit messages. \
-                 Follow the project's commitlint rules if provided, otherwise use Conventional Commits. \
-                 Output only the commit message — nothing else."
-            .to_string(),
-        messages: vec![AgentMessage::user(prompt)],
-        tools: vec![],
-        refresh_token: None,
-        access_token: None,
-    };
-    api.agent_step(req)
-        .map(|r| r.content.trim().to_string())
-        .map_err(|e| e.to_string())
 }
 
 pub(crate) fn terminal_workflow_search_keystroke(keystroke: &Keystroke) -> Option<TerminalAction> {
@@ -522,32 +482,32 @@ pub(crate) fn built_in_slash_commands() -> Vec<SlashCommand> {
     vec![
         SlashCommand {
             name: "/clear".into(),
-            description: "Start a fresh conversation".into(),
+            description: crate::i18n::translate("terminal.slash.clear", "Start a fresh conversation"),
             kind: SlashCommandKind::Clear,
         },
         SlashCommand {
             name: "/plan".into(),
-            description: "Research and propose a plan before editing".into(),
+            description: crate::i18n::translate("terminal.slash.plan", "Research and propose a plan before editing"),
             kind: SlashCommandKind::ChatMode(crate::agent::chat_mode::ChatMode::Plan),
         },
         SlashCommand {
             name: "/debug".into(),
-            description: "Reproduce, instrument, root-cause, fix, verify".into(),
+            description: crate::i18n::translate("terminal.slash.debug", "Reproduce, instrument, root-cause, fix, verify"),
             kind: SlashCommandKind::ChatMode(crate::agent::chat_mode::ChatMode::Debug),
         },
         SlashCommand {
             name: "/multitask".into(),
-            description: "Fan out independent subtasks in parallel".into(),
+            description: crate::i18n::translate("terminal.slash.multitask", "Fan out independent subtasks in parallel"),
             kind: SlashCommandKind::ChatMode(crate::agent::chat_mode::ChatMode::Multitask),
         },
         SlashCommand {
             name: "/ask".into(),
-            description: "Read-only Q&A — never edits or runs mutations".into(),
+            description: crate::i18n::translate("terminal.slash.ask", "Read-only Q&A — never edits or runs mutations"),
             kind: SlashCommandKind::ChatMode(crate::agent::chat_mode::ChatMode::Ask),
         },
         SlashCommand {
             name: "/model".into(),
-            description: "Open the model switcher".into(),
+            description: crate::i18n::translate("terminal.slash.model", "Open the model switcher"),
             kind: SlashCommandKind::OpenModelMenu,
         },
     ]
@@ -615,21 +575,32 @@ pub(crate) fn checkpoint_summary_lines(
     stats: &[(std::path::PathBuf, u32, u32)],
     removed_user_turns: usize,
 ) -> Vec<String> {
-    let mut lines = vec![format!(
-        "Revert {} file{} to their state before this message",
-        stats.len(),
-        if stats.len() == 1 { "" } else { "s" }
+    let mut lines = vec![crate::i18n::translate_fmt(
+        if stats.len() == 1 {
+            "terminal.checkpoint.revert-one"
+        } else {
+            "terminal.checkpoint.revert-other"
+        },
+        if stats.len() == 1 {
+            "Revert {count} file to their state before this message"
+        } else {
+            "Revert {count} files to their state before this message"
+        },
+        &[("count", &stats.len().to_string())],
     )];
     if removed_user_turns > 0 {
-        lines.push(format!(
-            "Remove {} later message{} and everything the agent did after {}",
-            removed_user_turns,
-            if removed_user_turns == 1 { "" } else { "s" },
+        lines.push(crate::i18n::translate_fmt(
             if removed_user_turns == 1 {
-                "it"
+                "terminal.checkpoint.remove-one"
             } else {
-                "them"
-            }
+                "terminal.checkpoint.remove-other"
+            },
+            if removed_user_turns == 1 {
+                "Remove {count} later message and everything the agent did after it"
+            } else {
+                "Remove {count} later messages and everything the agent did after them"
+            },
+            &[("count", &removed_user_turns.to_string())],
         ));
     }
     lines
@@ -691,15 +662,31 @@ pub(crate) fn shorten_dir(dir: &str) -> String {
 
 pub(crate) fn history_relative_time(secs: u64) -> String {
     if secs < 10 {
-        "just now".to_string()
+        crate::i18n::translate(crate::terminal::ids::HISTORY_JUST_NOW, "just now")
     } else if secs < 60 {
-        format!("{secs}s ago")
+        crate::i18n::translate_fmt(
+            crate::terminal::ids::HISTORY_SECS_AGO,
+            "{count}s ago",
+            &[("count", &secs.to_string())],
+        )
     } else if secs < 3600 {
-        format!("{}m ago", secs / 60)
+        crate::i18n::translate_fmt(
+            crate::terminal::ids::HISTORY_MINS_AGO,
+            "{count}m ago",
+            &[("count", &(secs / 60).to_string())],
+        )
     } else if secs < 86_400 {
-        format!("{}h ago", secs / 3600)
+        crate::i18n::translate_fmt(
+            crate::terminal::ids::HISTORY_HOURS_AGO,
+            "{count}h ago",
+            &[("count", &(secs / 3600).to_string())],
+        )
     } else {
-        format!("{}d ago", secs / 86_400)
+        crate::i18n::translate_fmt(
+            crate::terminal::ids::HISTORY_DAYS_AGO,
+            "{count}d ago",
+            &[("count", &(secs / 86_400).to_string())],
+        )
     }
 }
 

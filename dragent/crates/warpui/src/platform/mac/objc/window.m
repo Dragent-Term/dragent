@@ -1129,7 +1129,27 @@ void open_save_file_picker(void *callback, NSString *defaultFilename, NSString *
 // Open a given url.
 void open_url(NSString *urlString) {
     NSURL *url = [NSURL URLWithString:urlString];
-    [[NSWorkspace sharedWorkspace] openURL:url];
+    if (!url) return;
+    NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
+    NSString *scheme = url.scheme.lowercaseString;
+    if ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]) {
+        // When this app is the default browser, "open in the system browser"
+        // would come straight back here: use another one.
+        NSURL *handler = [workspace URLForApplicationToOpenURL:url];
+        NSString *own = [NSBundle mainBundle].bundleIdentifier;
+        if (handler && own &&
+            [[NSBundle bundleWithURL:handler].bundleIdentifier isEqualToString:own]) {
+            NSURL *other = [workspace URLForApplicationWithBundleIdentifier:@"com.apple.Safari"];
+            if (other) {
+                [workspace openURLs:@[ url ]
+                    withApplicationAtURL:other
+                           configuration:[NSWorkspaceOpenConfiguration configuration]
+                       completionHandler:nil];
+                return;
+            }
+        }
+    }
+    [workspace openURL:url];
 }
 
 void hide_app() {

@@ -19,9 +19,11 @@ pub(crate) mod executor;
 mod page;
 mod panel;
 pub(crate) mod progress;
+pub(crate) mod rows;
 pub(crate) mod team;
 mod templates;
 pub(crate) mod view;
+mod view_theme;
 mod watch;
 pub(crate) mod widgets;
 
@@ -94,13 +96,20 @@ impl RunAlert {
     /// What a change in a run's progress is worth telling someone, if
     /// anything. A run's tab alerts only this way (the sidebar's own agent
     /// alerts skip it), follow-up turns included.
-    pub(crate) fn for_progress(run: &Run, before: Option<&RunProgress>, after: &RunProgress) -> Option<Self> {
+    pub(crate) fn for_progress(
+        run: &Run,
+        before: Option<&RunProgress>,
+        after: &RunProgress,
+    ) -> Option<Self> {
         if before.is_some_and(|before| before.state == after.state) {
             return None;
         }
         let (body, urgent) = match after.state {
             AgentState::NeedsInput => (
-                "Waiting for you: it asked for an approval or an answer.".to_string(),
+                crate::i18n::translate(
+                    "automations.alert.needs-input",
+                    "Waiting for you: it asked for an approval or an answer.",
+                ),
                 true,
             ),
             // Nothing to report: archived on its own, not worth an alert.
@@ -110,20 +119,27 @@ impl RunAlert {
                     .as_deref()
                     .is_some_and(dragent_automations::says_nothing_to_report) =>
             {
-                return None
+                return None;
             }
             AgentState::Done => (
                 match after.reply.as_deref().map(progress::reply_preview) {
                     Some(reply) if !reply.is_empty() => reply.replace('\n', " "),
-                    _ => "Finished.".to_string(),
+                    _ => crate::i18n::translate("automations.alert.finished", "Finished."),
                 },
                 false,
             ),
-            AgentState::Failed => ("The agent reported an error.".to_string(), true),
+            AgentState::Failed => (
+                crate::i18n::translate(
+                    "automations.alert.agent-failed",
+                    "The agent reported an error.",
+                ),
+                true,
+            ),
             AgentState::TimedOut => (
-                format!(
-                    "Stopped: it waited {} minutes for you.",
-                    progress::WAIT_LIMIT_MS / 60_000
+                crate::i18n::translate_fmt(
+                    "automations.alert.timed-out",
+                    "Stopped: it waited {minutes} minutes for you.",
+                    &[("minutes", &(progress::WAIT_LIMIT_MS / 60_000).to_string())],
                 ),
                 true,
             ),
@@ -141,7 +157,11 @@ impl RunAlert {
                 .as_ref()
                 .is_some_and(|error| error.code == dragent_automations::codes::WATCH_LIMIT)
         {
-            let body = run.error.as_ref().map(executor::describe_error).unwrap_or_default();
+            let body = run
+                .error
+                .as_ref()
+                .map(executor::describe_error)
+                .unwrap_or_default();
             return Some(Self::new(run, body, false));
         }
         if run.status != RunStatus::Failed {
@@ -151,7 +171,9 @@ impl RunAlert {
             .error
             .as_ref()
             .map(executor::describe_error)
-            .unwrap_or_else(|| "Couldn't start.".to_string());
+            .unwrap_or_else(|| {
+                crate::i18n::translate("automations.alert.couldnt-start", "Couldn't start.")
+            });
         Some(Self::new(run, body, true))
     }
 
@@ -175,7 +197,8 @@ const ALERT_DATA_PREFIX: &str = "dragent-automation-run:";
 
 /// The run a clicked alert is about.
 pub fn run_id_from_alert(data: &str) -> Option<&str> {
-    data.strip_prefix(ALERT_DATA_PREFIX).filter(|id| !id.is_empty())
+    data.strip_prefix(ALERT_DATA_PREFIX)
+        .filter(|id| !id.is_empty())
 }
 
 /// Who is signed in and what their plan allows.
@@ -225,6 +248,11 @@ impl OrgRuntime {
         match self.store.run_workspaces() {
             Ok(workspaces) => self.run_workspaces = workspaces,
             Err(error) => log::warn!("[automations] reading run workspaces: {error:#}"),
+        }
+        #[cfg(not(target_family = "wasm"))]
+        match rows::Rows::read(&self.store) {
+            Ok(now) => rows::set(now),
+            Err(error) => log::warn!("[automations] reading what runs made: {error:#}"),
         }
     }
 }
@@ -288,10 +316,55 @@ pub(crate) fn format_date_time(ms: i64) -> String {
 pub(crate) fn compact_ago(ms: i64, now_ms: i64) -> String {
     let minutes = (now_ms - ms).max(0) / 60_000;
     match minutes {
-        0 => "just now".into(),
-        1..=59 => format!("{minutes}m ago"),
-        60..=1439 => format!("{}h ago", minutes / 60),
-        1440..=10079 => format!("{}d ago", minutes / 1440),
+        0 => crate::i18n::translate("automations.time.just-now", "just now"),
+        1..=59 => {
+            let count = minutes.to_string();
+            if minutes == 1 {
+                crate::i18n::translate_fmt(
+                    "automations.time.minutes-ago-one",
+                    "{count}m ago",
+                    &[("count", count.as_str())],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "automations.time.minutes-ago-other",
+                    "{count}m ago",
+                    &[("count", count.as_str())],
+                )
+            }
+        }
+        60..=1439 => {
+            let count = (minutes / 60).to_string();
+            if minutes / 60 == 1 {
+                crate::i18n::translate_fmt(
+                    "automations.time.hours-ago-one",
+                    "{count}h ago",
+                    &[("count", count.as_str())],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "automations.time.hours-ago-other",
+                    "{count}h ago",
+                    &[("count", count.as_str())],
+                )
+            }
+        }
+        1440..=10079 => {
+            let count = (minutes / 1440).to_string();
+            if minutes / 1440 == 1 {
+                crate::i18n::translate_fmt(
+                    "automations.time.days-ago-one",
+                    "{count}d ago",
+                    &[("count", count.as_str())],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "automations.time.days-ago-other",
+                    "{count}d ago",
+                    &[("count", count.as_str())],
+                )
+            }
+        }
         _ => format_day(ms),
     }
 }
@@ -300,10 +373,55 @@ pub(crate) fn compact_ago(ms: i64, now_ms: i64) -> String {
 pub(crate) fn compact_until(ms: i64, now_ms: i64) -> String {
     let minutes = (ms - now_ms).max(0) / 60_000;
     match minutes {
-        0 => "soon".into(),
-        1..=59 => format!("in {minutes}m"),
-        60..=1439 => format!("in {}h", minutes / 60),
-        1440..=10079 => format!("in {}d", minutes / 1440),
+        0 => crate::i18n::translate("automations.time.soon", "soon"),
+        1..=59 => {
+            let count = minutes.to_string();
+            if minutes == 1 {
+                crate::i18n::translate_fmt(
+                    "automations.time.in-minutes-one",
+                    "in {count}m",
+                    &[("count", count.as_str())],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "automations.time.in-minutes-other",
+                    "in {count}m",
+                    &[("count", count.as_str())],
+                )
+            }
+        }
+        60..=1439 => {
+            let count = (minutes / 60).to_string();
+            if minutes / 60 == 1 {
+                crate::i18n::translate_fmt(
+                    "automations.time.in-hours-one",
+                    "in {count}h",
+                    &[("count", count.as_str())],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "automations.time.in-hours-other",
+                    "in {count}h",
+                    &[("count", count.as_str())],
+                )
+            }
+        }
+        1440..=10079 => {
+            let count = (minutes / 1440).to_string();
+            if minutes / 1440 == 1 {
+                crate::i18n::translate_fmt(
+                    "automations.time.in-days-one",
+                    "in {count}d",
+                    &[("count", count.as_str())],
+                )
+            } else {
+                crate::i18n::translate_fmt(
+                    "automations.time.in-days-other",
+                    "in {count}d",
+                    &[("count", count.as_str())],
+                )
+            }
+        }
         _ => format_day(ms),
     }
 }
@@ -314,20 +432,65 @@ impl AutomationRuntime {
         let (finished_tx, _) = async_channel::unbounded::<Finished>();
         let store = Arc::new(Store::open_in_memory().expect("demo automation store"));
         for (name, schedule, agent, prompt) in [
-            ("Daily change review", "0 9 * * 1-5", "claude", "Review changes, run tests, and summarize findings. Do not push."),
-            ("Weekly dependency check", "0 10 * * 1", "codex", "Check dependencies and propose a small, reviewed update."),
-            ("Triage new issues", "*/30 * * * *", "opencode", "Summarize new issues and suggest the next action."),
+            (
+                "Daily change review",
+                "0 9 * * 1-5",
+                "claude",
+                "Review changes, run tests, and summarize findings. Do not push.",
+            ),
+            (
+                "Weekly dependency check",
+                "0 10 * * 1",
+                "codex",
+                "Check dependencies and propose a small, reviewed update.",
+            ),
+            (
+                "Triage new issues",
+                "*/30 * * * *",
+                "opencode",
+                "Summarize new issues and suggest the next action.",
+            ),
         ] {
-            let automation = dragent_automations::Automation::new(name, PathBuf::from("/demo/acme-app"),
-                schedule, agent, prompt, dragent_automations::WorkspaceMode::default(), now_ms());
-            store.save_automation(&automation).expect("sample automation");
+            let automation = dragent_automations::Automation::new(
+                name,
+                PathBuf::from("/demo/acme-app"),
+                schedule,
+                agent,
+                prompt,
+                dragent_automations::WorkspaceMode::default(),
+                now_ms(),
+            );
+            store
+                .save_automation(&automation)
+                .expect("sample automation");
         }
-        let org = OrgRuntime { store, active: Default::default(), cancel_flags: Default::default(),
-            run_workspaces: Vec::new(), window_runs: Default::default(), placed: Default::default(), data_version: 0 };
-        Self { scheduler: Scheduler::default(), account: Account { user_id: Some("demo".into()), pro: true },
-            orgs: [(dragent_paths::organisation_id(), org)].into(), finished_tx, team: TeamState::default(),
-            syncing: false, sync_again: false, following: false, alerts: Vec::new(), unseen_failures: 0,
-            unread_results: 0, error: None, revision: 0 }
+        let org = OrgRuntime {
+            store,
+            active: Default::default(),
+            cancel_flags: Default::default(),
+            run_workspaces: Vec::new(),
+            window_runs: Default::default(),
+            placed: Default::default(),
+            data_version: 0,
+        };
+        Self {
+            scheduler: Scheduler::default(),
+            account: Account {
+                user_id: Some("demo".into()),
+                pro: true,
+            },
+            orgs: [(dragent_paths::organisation_id(), org)].into(),
+            finished_tx,
+            team: TeamState::default(),
+            syncing: false,
+            sync_again: false,
+            following: false,
+            alerts: Vec::new(),
+            unseen_failures: 0,
+            unread_results: 0,
+            error: None,
+            revision: 0,
+        }
     }
 
     pub fn new(ctx: &mut ModelContext<Self>) -> Self {
@@ -349,7 +512,9 @@ impl AutomationRuntime {
                 this.schedule_sync(ctx);
             }
         });
-        ctx.spawn(Timer::after(Duration::from_secs(2)), |this, _, ctx| this.tick(ctx));
+        ctx.spawn(Timer::after(Duration::from_secs(2)), |this, _, ctx| {
+            this.tick(ctx)
+        });
         ctx.spawn(Timer::after(WATCH), |this, _, ctx| this.watch(ctx));
         Self {
             scheduler: Scheduler::default(),
@@ -383,8 +548,9 @@ impl AutomationRuntime {
     }
 
     fn refresh_account(&mut self, ctx: &mut ModelContext<Self>) {
-        let data = crate::settings::AccountStore::handle(ctx)
-            .read(ctx, |store, _| store.data.as_ref().map(|data| data.user.clone()));
+        let data = crate::settings::AccountStore::handle(ctx).read(ctx, |store, _| {
+            store.data.as_ref().map(|data| data.user.clone())
+        });
         let org_paid = crate::settings::OrgStore::handle(ctx).read(ctx, |store, _| store.is_paid());
         let account = match data {
             Some(user) => Account {
@@ -472,7 +638,11 @@ impl AutomationRuntime {
                     self.unseen_failures = self.count_unseen_failures();
                 }
                 Err(error) => {
-                    self.error = Some(format!("Automations couldn't load: {error:#}"));
+                    self.error = Some(crate::i18n::translate_fmt(
+                        "automations.load.failed",
+                        "Automations couldn't load: {detail}",
+                        &[("detail", &format!("{error:#}"))],
+                    ));
                     return None;
                 }
             }
@@ -486,7 +656,11 @@ impl AutomationRuntime {
 
     fn changed(&mut self, ctx: &mut ModelContext<Self>) {
         self.unseen_failures = self.count_unseen_failures();
-        self.unread_results = self.inbox(false).iter().filter(|run| run.is_unread()).count();
+        self.unread_results = self
+            .inbox(false)
+            .iter()
+            .filter(|run| run.is_unread())
+            .count();
         self.revision = self.revision.wrapping_add(1);
         ctx.emit(AutomationEvent::Changed);
         ctx.notify();
@@ -538,9 +712,11 @@ impl AutomationRuntime {
                 return;
             }
             for change in &changes {
-                if let Some(alert) =
-                    RunAlert::for_progress(&change.run, change.run.progress.as_ref(), &change.progress)
-                {
+                if let Some(alert) = RunAlert::for_progress(
+                    &change.run,
+                    change.run.progress.as_ref(),
+                    &change.progress,
+                ) {
                     this.alert(alert, ctx);
                 }
             }
@@ -585,11 +761,22 @@ impl AutomationRuntime {
         let Ok(Some(run)) = store.run_in_pane(pane) else {
             return;
         };
-        if run.progress.as_ref().is_some_and(|progress| progress.closed) {
+        if run
+            .progress
+            .as_ref()
+            .is_some_and(|progress| progress.closed)
+        {
             return;
         }
-        let reply = reply.or_else(|| run.progress.as_ref().and_then(|progress| progress.reply.clone()));
-        let settled = run.progress.as_ref().is_some_and(|progress| progress.settled);
+        let reply = reply.or_else(|| {
+            run.progress
+                .as_ref()
+                .and_then(|progress| progress.reply.clone())
+        });
+        let settled = run
+            .progress
+            .as_ref()
+            .is_some_and(|progress| progress.settled);
         let progress = RunProgress {
             state,
             at_ms: now_ms(),
@@ -659,10 +846,12 @@ impl AutomationRuntime {
         }
         // Feed the keep-awake decision: active automation runs count as
         // agents running for Settings → Developer permissions → Auto mode.
-        let any_running = self
-            .org()
-            .is_some_and(|org| !org.active.lock().unwrap_or_else(|p| p.into_inner()).is_empty())
-            || !pass.start.is_empty();
+        let any_running = self.org().is_some_and(|org| {
+            !org.active
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .is_empty()
+        }) || !pass.start.is_empty();
         crate::settings::shortcut_settings::set_agents_running(any_running);
         crate::settings::shortcut_settings::sync_wake_lock(
             &crate::settings::AppSettings::global().dev_permissions,
@@ -693,13 +882,14 @@ impl AutomationRuntime {
                     .window_runs
                     .insert(run.id.clone(), (run.clone(), Instant::now()));
                 if org_key == dragent_paths::organisation_id() {
+                    rows::note(&run);
                     ctx.emit(AutomationEvent::StartInWindow(run));
                 }
             } else if let Ok(Some(run)) = runtime.store.get_run(run_id) {
                 if run.status == RunStatus::Started {
                     started = Some(run);
-                } else if let Some(alert) =
-                    RunAlert::for_failure(&run).filter(|_| org_key == dragent_paths::organisation_id())
+                } else if let Some(alert) = RunAlert::for_failure(&run)
+                    .filter(|_| org_key == dragent_paths::organisation_id())
                 {
                     failed = Some(alert);
                 }
@@ -709,6 +899,7 @@ impl AutomationRuntime {
             self.alert(alert, ctx);
         }
         if let Some(run) = started.filter(|_| org_key == dragent_paths::organisation_id()) {
+            rows::note(&run);
             ctx.emit(AutomationEvent::RunStarted(run));
         }
         self.changed(ctx);
@@ -721,7 +912,8 @@ impl AutomationRuntime {
 
     /// The first window to ask places a started run's workspace.
     pub fn claim_placement(&mut self, run_id: &str) -> bool {
-        self.org().is_some_and(|org| org.placed.insert(run_id.to_string()))
+        self.org()
+            .is_some_and(|org| org.placed.insert(run_id.to_string()))
     }
 
     /// Runs started in this session whose workspace no window placed yet
@@ -759,7 +951,12 @@ impl AutomationRuntime {
     /// Runs waiting for a window right now.
     pub fn waiting_window_runs(&self) -> Vec<Run> {
         self.current()
-            .map(|org| org.window_runs.values().map(|(run, _)| run.clone()).collect())
+            .map(|org| {
+                org.window_runs
+                    .values()
+                    .map(|(run, _)| run.clone())
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -804,6 +1001,8 @@ impl AutomationRuntime {
             Ok(run) => run.as_ref().and_then(RunAlert::for_failure),
         };
         org.placed.insert(run_id.to_string());
+        // Which pane its agent works in is known now.
+        org.reload_run_workspaces();
         if let Some(alert) = failure {
             self.alert(alert, ctx);
         }
@@ -831,7 +1030,13 @@ impl AutomationRuntime {
                 RunError::new(RunStep::Agent, "no_window"),
                 now_ms(),
             );
-            failures.extend(failed.ok().flatten().as_ref().and_then(RunAlert::for_failure));
+            failures.extend(
+                failed
+                    .ok()
+                    .flatten()
+                    .as_ref()
+                    .and_then(RunAlert::for_failure),
+            );
         }
         for alert in failures {
             self.alert(alert, ctx);
@@ -894,7 +1099,10 @@ impl AutomationRuntime {
     }
 
     pub fn latest_run(&self, automation_id: &str) -> Option<Run> {
-        self.current_store()?.latest_run(automation_id).ok().flatten()
+        self.current_store()?
+            .latest_run(automation_id)
+            .ok()
+            .flatten()
     }
 
     /// Each automation's latest run that actually happened.
@@ -905,7 +1113,10 @@ impl AutomationRuntime {
     }
 
     pub fn scheduled_run(&self, automation_id: &str) -> Option<Run> {
-        self.current_store()?.scheduled_run(automation_id).ok().flatten()
+        self.current_store()?
+            .scheduled_run(automation_id)
+            .ok()
+            .flatten()
     }
 
     pub fn run(&self, run_id: &str) -> Option<Run> {
@@ -1165,9 +1376,12 @@ impl AutomationRuntime {
         automation.tags = dragent_automations::normalize_tags(automation.tags);
         automation.validate().map_err(|error| error.to_string())?;
         let store = self.store().ok_or_else(|| {
-            self.error
-                .clone()
-                .unwrap_or_else(|| "Automations are unavailable.".into())
+            self.error.clone().unwrap_or_else(|| {
+                crate::i18n::translate(
+                    "automations.error.unavailable",
+                    "Automations are unavailable.",
+                )
+            })
         })?;
         match store.get_automation(&automation.id) {
             Ok(Some(existing)) => {
@@ -1180,7 +1394,10 @@ impl AutomationRuntime {
             }
             _ => {
                 if self.at_limit() {
-                    return Err(LIMIT_MESSAGE.into());
+                    return Err(crate::i18n::translate(
+                        "automations.limit.message",
+                        "The free plan includes 4 automations. Upgrade to Pro for unlimited automations.",
+                    ));
                 }
                 if automation.owner_id.is_empty() {
                     automation.owner_id = self.account.user_id.clone().unwrap_or_default();
@@ -1188,9 +1405,13 @@ impl AutomationRuntime {
             }
         }
         automation.updated_at_ms = now_ms();
-        store
-            .save_automation(&automation)
-            .map_err(|error| format!("Couldn't save the automation: {error:#}"))?;
+        store.save_automation(&automation).map_err(|error| {
+            crate::i18n::translate_fmt(
+                "automations.error.save-failed",
+                "Couldn't save the automation: {detail}",
+                &[("detail", &format!("{error:#}"))],
+            )
+        })?;
         let _ = store.add_prompt_version(&automation.id, &automation.prompt, source, now_ms());
         self.changed(ctx);
         self.reconcile(ctx);
@@ -1205,13 +1426,19 @@ impl AutomationRuntime {
         ctx: &mut ModelContext<Self>,
     ) -> Result<(), String> {
         let Some(mut automation) = self.automation(id) else {
-            return Err("This automation no longer exists.".into());
+            return Err(crate::i18n::translate(
+                "automations.error.no-automation",
+                "This automation no longer exists.",
+            ));
         };
         if automation.enabled == enabled {
             return Ok(());
         }
         if enabled && self.is_over_allowance(id) {
-            return Err(LIMIT_MESSAGE.into());
+            return Err(crate::i18n::translate(
+                "automations.limit.message",
+                "The free plan includes 4 automations. Upgrade to Pro for unlimited automations.",
+            ));
         }
         automation.enabled = enabled;
         self.save(automation, ctx).map(|_| ())
@@ -1224,18 +1451,32 @@ impl AutomationRuntime {
         version_id: i64,
         ctx: &mut ModelContext<Self>,
     ) -> Result<(), String> {
-        let store = self.store().ok_or_else(|| "Automations are unavailable.".to_string())?;
+        let store = self.store().ok_or_else(|| {
+            crate::i18n::translate(
+                "automations.error.unavailable",
+                "Automations are unavailable.",
+            )
+        })?;
         let version = store
             .prompt_version(version_id)
             .ok()
             .flatten()
             .filter(|version| version.automation_id == automation_id)
-            .ok_or_else(|| "That version no longer exists.".to_string())?;
-        let mut automation = self
-            .automation(automation_id)
-            .ok_or_else(|| "This automation no longer exists.".to_string())?;
+            .ok_or_else(|| {
+                crate::i18n::translate(
+                    "automations.error.no-version",
+                    "That version no longer exists.",
+                )
+            })?;
+        let mut automation = self.automation(automation_id).ok_or_else(|| {
+            crate::i18n::translate(
+                "automations.error.no-automation",
+                "This automation no longer exists.",
+            )
+        })?;
         automation.prompt = version.prompt;
-        self.save_from(automation, PromptSource::Restore, ctx).map(|_| ())
+        self.save_from(automation, PromptSource::Restore, ctx)
+            .map(|_| ())
     }
 
     pub fn set_copy_patterns(
@@ -1274,29 +1515,52 @@ impl AutomationRuntime {
                 let _ = scheduler.cancel(&org.store, run_id, now_ms());
             }
         }
-        org.window_runs.retain(|_, (run, _)| run.automation_id != id);
+        org.window_runs
+            .retain(|_, (run, _)| run.automation_id != id);
         if let Err(error) = org.store.delete_automation(id) {
             log::error!("[automations] deleting {id}: {error:#}");
         }
         team::queue_delete(&org.store, id);
+        // What its runs left shows in the sidebar again.
+        org.reload_run_workspaces();
         self.changed(ctx);
         self.schedule_sync(ctx);
     }
 
     pub fn run_now(&mut self, id: &str, ctx: &mut ModelContext<Self>) -> Result<(), String> {
-        let automation = self
-            .automation(id)
-            .ok_or_else(|| "This automation no longer exists.".to_string())?;
+        let automation = self.automation(id).ok_or_else(|| {
+            crate::i18n::translate(
+                "automations.error.no-automation",
+                "This automation no longer exists.",
+            )
+        })?;
         if !automation.enabled {
-            return Err("Turn the automation on before running it.".into());
+            return Err(crate::i18n::translate(
+                "automations.error.paused",
+                "Turn the automation on before running it.",
+            ));
         }
         if self.is_over_allowance(id) {
-            return Err(LIMIT_MESSAGE.into());
+            return Err(crate::i18n::translate(
+                "automations.limit.message",
+                "The free plan includes 4 automations. Upgrade to Pro for unlimited automations.",
+            ));
         }
-        let store = self.store().ok_or_else(|| "Automations are unavailable.".to_string())?;
+        let store = self.store().ok_or_else(|| {
+            crate::i18n::translate(
+                "automations.error.unavailable",
+                "Automations are unavailable.",
+            )
+        })?;
         self.scheduler
             .run_now(&store, &automation)
-            .map_err(|error| format!("Couldn't queue the run: {error:#}"))?;
+            .map_err(|error| {
+                crate::i18n::translate_fmt(
+                    "automations.error.queue-failed",
+                    "Couldn't queue the run: {detail}",
+                    &[("detail", &format!("{error:#}"))],
+                )
+            })?;
         self.changed(ctx);
         self.reconcile(ctx);
         Ok(())
@@ -1425,25 +1689,28 @@ impl AutomationRuntime {
                 let _ = tx.send_blocking(team::fetch(&fetch_org));
             })
             .ok();
-        ctx.spawn(async move { rx.recv().await.ok() }, move |this, result, ctx| {
-            if this.team.org != context {
-                return;
-            }
-            this.team.loading = false;
-            this.team.fetched_at = Some(Instant::now());
-            match result {
-                Some(Ok((automations, allowance))) => {
-                    this.team.automations = automations;
-                    this.team.allowance = Some(allowance);
-                    this.team.error = None;
-                    this.apply_plan();
-                    this.reconcile(ctx);
+        ctx.spawn(
+            async move { rx.recv().await.ok() },
+            move |this, result, ctx| {
+                if this.team.org != context {
+                    return;
                 }
-                Some(Err(error)) => this.team.error = Some(error),
-                None => {}
-            }
-            this.changed(ctx);
-        });
+                this.team.loading = false;
+                this.team.fetched_at = Some(Instant::now());
+                match result {
+                    Some(Ok((automations, allowance))) => {
+                        this.team.automations = automations;
+                        this.team.allowance = Some(allowance);
+                        this.team.error = None;
+                        this.apply_plan();
+                        this.reconcile(ctx);
+                    }
+                    Some(Err(error)) => this.team.error = Some(error),
+                    None => {}
+                }
+                this.changed(ctx);
+            },
+        );
     }
 }
 
@@ -1453,6 +1720,8 @@ mod tests {
 
     #[test]
     fn relative_times_read_compactly() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("en");
         let now = 1_000_000_000_000;
         assert_eq!(compact_ago(now - 20_000, now), "just now");
         assert_eq!(compact_ago(now - 5 * 60_000, now), "5m ago");
@@ -1502,22 +1771,42 @@ mod tests {
         assert_eq!(run_id_from_alert(&alert.data()), Some(run.id.as_str()));
 
         let waiting = progress(AgentState::NeedsInput, None);
-        assert!(RunAlert::for_progress(&run, Some(&working), &waiting).unwrap().urgent);
-        assert!(RunAlert::for_progress(&run, Some(&waiting), &progress(AgentState::TimedOut, None)).is_some());
-        assert!(RunAlert::for_progress(&run, Some(&working), &progress(AgentState::Failed, None)).is_some());
+        assert!(
+            RunAlert::for_progress(&run, Some(&working), &waiting)
+                .unwrap()
+                .urgent
+        );
+        assert!(RunAlert::for_progress(
+            &run,
+            Some(&waiting),
+            &progress(AgentState::TimedOut, None)
+        )
+        .is_some());
+        assert!(
+            RunAlert::for_progress(&run, Some(&working), &progress(AgentState::Failed, None))
+                .is_some()
+        );
 
         // Nothing to report files itself away quietly.
-        let quiet = progress(AgentState::Done, Some("Nothing to report. All checks pass."));
+        let quiet = progress(
+            AgentState::Done,
+            Some("Nothing to report. All checks pass."),
+        );
         assert!(RunAlert::for_progress(&run, Some(&working), &quiet).is_none());
 
         // Starting, the same state again, or a closed session: nothing to say.
         assert!(RunAlert::for_progress(&run, None, &working).is_none());
         assert!(RunAlert::for_progress(&run, Some(&done), &done).is_none());
-        assert!(RunAlert::for_progress(&run, Some(&working), &progress(AgentState::Ended, None)).is_none());
+        assert!(
+            RunAlert::for_progress(&run, Some(&working), &progress(AgentState::Ended, None))
+                .is_none()
+        );
     }
 
     #[test]
     fn runs_that_fail_to_start_alert_with_the_reason() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("en");
         let mut run = started_run();
         assert!(RunAlert::for_failure(&run).is_none());
         run.status = RunStatus::Failed;

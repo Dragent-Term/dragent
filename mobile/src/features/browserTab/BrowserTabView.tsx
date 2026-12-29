@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, AppState, Image, Keyboard, PanResponder, ScrollView, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { useLingui } from "@lingui/react";
 import { useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, IconButton } from "../../components";
@@ -30,9 +31,9 @@ interface PageSize {
   readonly full: number;
 }
 
-function messageOf(failure: unknown): string {
+function messageOf(failure: unknown, fallback: string): string {
   const text = (failure as { message?: unknown } | null)?.message;
-  return typeof text === "string" && text !== "" ? text : "The desktop didn't answer. Try again.";
+  return typeof text === "string" && text !== "" ? text : fallback;
 }
 
 /** Actions after which the page may be a different page: what was seen before is forgotten. */
@@ -59,6 +60,7 @@ const CHANGES_PAGE: ReadonlySet<BrowserAction> = new Set(["open", "back", "forwa
  * `onTakenByDesktop` runs when the desktop takes the tab back.
  */
 export function BrowserTabView({ tabId, onTakenByDesktop }: { tabId: number; onTakenByDesktop?: () => void }) {
+  const { i18n } = useLingui();
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   const keyboard = useSoftKeyboard(insets.bottom);
@@ -140,7 +142,7 @@ export function BrowserTabView({ tabId, onTakenByDesktop }: { tabId: number; onT
   /** Do one thing in the tab (or just look) and take in the page that comes back. */
   const run = useCallback((action: BrowserAction, extra: Extra = {}, quiet = false): Promise<void> => {
     if (!rpc || !ready) {
-      if (!quiet) setError("Not connected to your desktop.");
+      if (!quiet) setError(i18n._({ id: "browser.tab.error.not-connected", message: "Not connected to your desktop." }));
       return Promise.resolve();
     }
     waiting.current += 1;
@@ -157,7 +159,7 @@ export function BrowserTabView({ tabId, onTakenByDesktop }: { tabId: number; onT
         claimed.current = true;
         if (left.current) return;
         if (result.kind === "no_page") {
-          setNoPage(result.message || "No page is open in this tab yet.");
+          setNoPage(result.message || i18n._({ id: "browser.tab.no-page", message: "No page is open in this tab yet." }));
           setTiles([]);
           setOverlays([]);
           setPage(null);
@@ -215,7 +217,7 @@ export function BrowserTabView({ tabId, onTakenByDesktop }: { tabId: number; onT
           taken.current?.();
           return;
         }
-        if (!quiet) setError(messageOf(failure));
+        if (!quiet) setError(messageOf(failure, i18n._({ id: "browser.tab.error.no-answer", message: "The desktop didn't answer. Try again." })));
       } finally {
         waiting.current -= 1;
         if (waiting.current === 0) setWorking(false);
@@ -223,7 +225,7 @@ export function BrowserTabView({ tabId, onTakenByDesktop }: { tabId: number; onT
     });
     chain.current = next;
     return next;
-  }, [rpc, ready, tabId, setScroll]);
+  }, [rpc, ready, tabId, setScroll, i18n]);
   const runRef = useRef(run);
   runRef.current = run;
 
@@ -468,9 +470,9 @@ export function BrowserTabView({ tabId, onTakenByDesktop }: { tabId: number; onT
   return (
     <View style={[styles.frame, { paddingBottom: keyboard.height }]}>
       <View style={[styles.bar, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
-        <IconButton name="arrow-left" label="Back" size="sm" disabled={!ready} onPress={() => void run("back")} />
-        <IconButton name="chevron-right" label="Forward" size="sm" disabled={!ready} onPress={() => void run("forward")} />
-        <IconButton name="refresh" label="Reload" size="sm" disabled={!ready} onPress={() => void run("reload")} />
+        <IconButton name="arrow-left" label={i18n._({ id: "browser.tab.back", message: "Back" })} size="sm" disabled={!ready} onPress={() => void run("back")} />
+        <IconButton name="chevron-right" label={i18n._({ id: "browser.tab.forward", message: "Forward" })} size="sm" disabled={!ready} onPress={() => void run("forward")} />
+        <IconButton name="refresh" label={i18n._({ id: "browser.tab.reload", message: "Reload" })} size="sm" disabled={!ready} onPress={() => void run("reload")} />
         <FieldInput
           containerStyle={styles.address}
           style={styles.addressInput}
@@ -479,8 +481,8 @@ export function BrowserTabView({ tabId, onTakenByDesktop }: { tabId: number; onT
           onFocus={() => setEditing(true)}
           onBlur={() => setEditing(false)}
           onSubmitEditing={go}
-          placeholder="Search or enter an address"
-          accessibilityLabel="Address"
+          placeholder={i18n._({ id: "browser.tab.address-placeholder", message: "Search or enter an address" })}
+          accessibilityLabel={i18n._({ id: "browser.tab.address-label", message: "Address" })}
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
@@ -496,16 +498,16 @@ export function BrowserTabView({ tabId, onTakenByDesktop }: { tabId: number; onT
       <View style={styles.page} onLayout={onFrame}>
         {noPage ? (
           <View style={styles.center}>
-            <AppText style={styles.centerText}>{noPage.replace(/Run `dragent browser[^`]*`\.?/gu, "").trim() || "No page is open in this tab yet."}</AppText>
+            <AppText style={styles.centerText}>{noPage.replace(/Run `dragent browser[^`]*`\.?/gu, "").trim() || i18n._({ id: "browser.tab.no-page", message: "No page is open in this tab yet." })}</AppText>
             <AppText variant="caption" tone="textMuted" style={styles.centerText}>
-              Enter an address above, such as localhost:3000.
+              {i18n._({ id: "browser.tab.no-page.help", message: "Enter an address above, such as localhost:3000." })}
             </AppText>
           </View>
         ) : !page || scale <= 0 || tiles.length === 0 ? (
           <View style={styles.center}>
             <ActivityIndicator color={theme.colors.accent} />
             <AppText variant="caption" tone="textMuted" style={styles.centerText}>
-              Showing the tab on your desktop…
+              {i18n._({ id: "browser.tab.loading", message: "Showing the tab on your desktop…" })}
             </AppText>
           </View>
         ) : (
@@ -514,7 +516,7 @@ export function BrowserTabView({ tabId, onTakenByDesktop }: { tabId: number; onT
           <View
             {...touch.panHandlers}
             accessible
-            accessibilityLabel="Page. Tap to click, drag to scroll."
+            accessibilityLabel={i18n._({ id: "browser.tab.page-label", message: "Page. Tap to click, drag to scroll." })}
             style={[styles.screen, { width: frame.width, height: boxHeight, backgroundColor: background ?? theme.colors.background }]}
           >
             <Animated.View pointerEvents="none" style={{ transform: [{ translateY: up }] }}>
@@ -545,20 +547,20 @@ export function BrowserTabView({ tabId, onTakenByDesktop }: { tabId: number; onT
       <View style={[styles.dock, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
         <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.keys}>
           <Button
-            label={mode === "mobile" ? "Mobile view" : "Desktop view"}
-            accessibilityLabel={mode === "mobile" ? "Mobile view. Switch to desktop view." : "Desktop view. Switch to mobile view."}
+            label={mode === "mobile" ? i18n._({ id: "browser.tab.view.mobile", message: "Mobile view" }) : i18n._({ id: "browser.tab.view.desktop", message: "Desktop view" })}
+            accessibilityLabel={mode === "mobile" ? i18n._({ id: "browser.tab.view.mobile-label", message: "Mobile view. Switch to desktop view." }) : i18n._({ id: "browser.tab.view.desktop-label", message: "Desktop view. Switch to mobile view." })}
             size="sm"
             variant="ghost"
             disabled={!ready}
             onPress={() => setMode((current) => (current === "mobile" ? "desktop" : "mobile"))}
           />
-          <Button label="↑ Page" size="sm" variant="ghost" disabled={!ready} onPress={() => pageBy(-0.8)} />
-          <Button label="↓ Page" size="sm" variant="ghost" disabled={!ready} onPress={() => pageBy(0.8)} />
-          <Button label="Enter" size="sm" variant="ghost" disabled={!ready} onPress={() => press("Enter")} />
-          <Button label="Tab" size="sm" variant="ghost" disabled={!ready} onPress={() => press("Tab")} />
-          <Button label="⌫" accessibilityLabel="Backspace" size="sm" variant="ghost" disabled={!ready} onPress={() => press("Backspace")} />
-          <Button label="Esc" size="sm" variant="ghost" disabled={!ready} onPress={() => press("Escape")} />
-          <Button label="Hide keyboard" size="sm" variant="ghost" onPress={() => Keyboard.dismiss()} />
+          <Button label={i18n._({ id: "browser.tab.page-up", message: "↑ Page" })} size="sm" variant="ghost" disabled={!ready} onPress={() => pageBy(-0.8)} />
+          <Button label={i18n._({ id: "browser.tab.page-down", message: "↓ Page" })} size="sm" variant="ghost" disabled={!ready} onPress={() => pageBy(0.8)} />
+          <Button label={i18n._({ id: "browser.tab.key.enter", message: "Enter" })} size="sm" variant="ghost" disabled={!ready} onPress={() => press("Enter")} />
+          <Button label={i18n._({ id: "browser.tab.key.tab", message: "Tab" })} size="sm" variant="ghost" disabled={!ready} onPress={() => press("Tab")} />
+          <Button label="⌫" accessibilityLabel={i18n._({ id: "browser.tab.key.backspace", message: "Backspace" })} size="sm" variant="ghost" disabled={!ready} onPress={() => press("Backspace")} />
+          <Button label={i18n._({ id: "browser.tab.key.escape", message: "Esc" })} size="sm" variant="ghost" disabled={!ready} onPress={() => press("Escape")} />
+          <Button label={i18n._({ id: "browser.tab.hide-keyboard", message: "Hide keyboard" })} size="sm" variant="ghost" onPress={() => Keyboard.dismiss()} />
         </ScrollView>
         <View style={styles.typeRow}>
           <FieldInput
@@ -567,14 +569,14 @@ export function BrowserTabView({ tabId, onTakenByDesktop }: { tabId: number; onT
             value={typed}
             onChangeText={setTyped}
             onSubmitEditing={sendTyped}
-            placeholder="Tap a field on the page, then type here"
-            accessibilityLabel="Text to type into the page"
+            placeholder={i18n._({ id: "browser.tab.type-placeholder", message: "Tap a field on the page, then type here" })}
+            accessibilityLabel={i18n._({ id: "browser.tab.type-label", message: "Text to type into the page" })}
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="send"
             blurOnSubmit={false}
           />
-          <Button label="Type" size="sm" style={styles.tap} disabled={!ready || typed === ""} onPress={sendTyped} />
+          <Button label={i18n._({ id: "browser.tab.type", message: "Type" })} size="sm" style={styles.tap} disabled={!ready || typed === ""} onPress={sendTyped} />
         </View>
       </View>
     </View>

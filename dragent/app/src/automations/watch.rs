@@ -214,9 +214,10 @@ pub(crate) fn check(
 ) -> Result<Option<Run>, RunError> {
     let by_hand = run.trigger == Trigger::Manual;
     let provider = Provider::from_key(&watch.service).ok_or_else(|| {
-        RunError::new(RunStep::Run, codes::WATCH_FAILED).with_message(format!(
-            "Dragent doesn't know the service “{}”.",
-            watch.service
+        RunError::new(RunStep::Run, codes::WATCH_FAILED).with_message(crate::i18n::translate_fmt(
+            "automations.watch.unknown-service",
+            "Dragent doesn't know the service “{service}”.",
+            &[("service", watch.service.as_str())],
         ))
     })?;
     let found = match items::search(provider, &root(run), &watch.query) {
@@ -244,10 +245,17 @@ pub(crate) fn check(
     match checked {
         Checked::Primed(count) => {
             if by_hand {
-                skip(store, scheduler, run, codes::NOTHING_NEW, format!(
-                    "Watching {} now: the {count} items there are noted, and what shows up next starts a run.",
-                    provider.label()
-                ))?;
+                skip(
+                    store,
+                    scheduler,
+                    run,
+                    codes::NOTHING_NEW,
+                    crate::i18n::translate_fmt(
+                        "automations.watch.primed",
+                        "Watching {service} now: the {count} items there are noted, and what shows up next starts a run.",
+                        &[("service", provider.label()), ("count", &count.to_string())],
+                    ),
+                )?;
             } else {
                 forget(store, run);
             }
@@ -260,7 +268,10 @@ pub(crate) fn check(
                     scheduler,
                     run,
                     codes::NOTHING_NEW,
-                    "Nothing new since the last check.".into(),
+                    crate::i18n::translate(
+                        "automations.watch.nothing-new",
+                        "Nothing new since the last check.",
+                    ),
                 )?;
             } else {
                 forget(store, run);
@@ -269,9 +280,17 @@ pub(crate) fn check(
         }
         Checked::Limited { first } => {
             if first || by_hand {
-                skip(store, scheduler, run, codes::WATCH_LIMIT, format!(
-                    "It started {DAILY_LIMIT} runs today, its limit: what's new waits until tomorrow."
-                ))?;
+                skip(
+                    store,
+                    scheduler,
+                    run,
+                    codes::WATCH_LIMIT,
+                    crate::i18n::translate_fmt(
+                        "automations.watch.limited",
+                        "It started {limit} runs today, its limit: what's new waits until tomorrow.",
+                        &[("limit", &DAILY_LIMIT.to_string())],
+                    ),
+                )?;
             } else {
                 forget(store, run);
             }
@@ -298,12 +317,37 @@ pub(crate) fn describe(watch: &Watch, schedule: &str) -> String {
         .unwrap_or(watch.service.as_str());
     let every = interval_minutes(schedule)
         .map(|minutes| match minutes {
-            60 => "every hour".to_string(),
-            1 => "every minute".to_string(),
-            minutes => format!("every {minutes} minutes"),
+            60 => crate::i18n::translate("automations.watch.every-hour", "every hour"),
+            1 => crate::i18n::translate("automations.watch.every-minute", "every minute"),
+            minutes => {
+                let count = minutes.to_string();
+                if minutes == 1 {
+                    crate::i18n::translate_fmt(
+                        "automations.watch.every-minutes-one",
+                        "every {count} minutes",
+                        &[("count", count.as_str())],
+                    )
+                } else {
+                    crate::i18n::translate_fmt(
+                        "automations.watch.every-minutes-other",
+                        "every {count} minutes",
+                        &[("count", count.as_str())],
+                    )
+                }
+            }
         })
-        .unwrap_or_else(|| format!("on the schedule “{schedule}”"));
-    format!("Checks {service} {every}")
+        .unwrap_or_else(|| {
+            crate::i18n::translate_fmt(
+                "automations.watch.on-schedule",
+                "on the schedule “{schedule}”",
+                &[("schedule", schedule)],
+            )
+        });
+    crate::i18n::translate_fmt(
+        "automations.watch.describe",
+        "Checks {service} {every}",
+        &[("service", service), ("every", every.as_str())],
+    )
 }
 
 /// Minutes between checks for the intervals the form offers.
@@ -424,6 +468,8 @@ mod tests {
 
     #[test]
     fn intervals_read_back_from_their_schedules() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("en");
         for minutes in INTERVALS {
             assert_eq!(interval_minutes(&interval_schedule(minutes)), Some(minutes));
         }

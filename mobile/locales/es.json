@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Dragent",
+    "NSCameraUsageDescription": "Permite que Dragent escanee el código QR de emparejamiento desde tu escritorio.",
+    "NSMicrophoneUsageDescription": "Dragent usa el micrófono cuando tocas el micrófono, para que puedas hablarle a tu agente en lugar de escribir un mensaje.",
+    "NSPhotoLibraryUsageDescription": "Dragent solo abre tu fototeca si eliges una imagen para enviar a tu agente.",
+    "NSSpeechRecognitionUsageDescription": "Dragent convierte lo que dices en texto en el cuadro de mensaje. El reconocimiento se ejecuta en este iPhone cuando es posible."
+  },
+  "android": {
+    "app_name": "Dragent"
+  }
+}

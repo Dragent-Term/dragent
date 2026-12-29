@@ -79,7 +79,9 @@ impl TransientHostTerminal {
                                 return false;
                             }
                             if chunk.resume.is_some() {
-                                if !feed(&chunk) { return false; }
+                                if !feed(&chunk) {
+                                    return false;
+                                }
                                 offset = chunk.base;
                             }
                             if !chunk.data.is_empty() && chunk.total > offset {
@@ -109,9 +111,10 @@ impl TransientHostTerminal {
                             s.id == session
                                 && matches!(s.state, dragent_host::TerminalState::Running)
                         }) {
-                            let _ = tx.try_send(TransientHostEvent::Error(
-                                "Terminal session ended. Reopen sign-in to retry.".into(),
-                            ));
+                            let _ = tx.try_send(TransientHostEvent::Error(crate::i18n::translate(
+                                crate::terminal::ids::ERR_SESSION_ENDED,
+                                "Terminal session ended. Reopen sign-in to retry.",
+                            )));
                             return Ok(true);
                         }
                     }

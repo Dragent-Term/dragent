@@ -2,6 +2,7 @@
 //! and only lays out the elements that are visible in the viewport.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -156,6 +157,17 @@ impl<T> ListState<T> {
 }
 
 impl ListState<()> {
+    /// A list whose scrolling `anchor` decides. It starts empty; rows come
+    /// from [`ListAnchor::splices`].
+    pub fn anchored(
+        render_fn: impl Fn(usize, ScrollOffset, &AppContext) -> Box<dyn Element> + 'static,
+        anchor: Rc<dyn ListAnchor>,
+    ) -> Self {
+        let state = Self::new(render_fn);
+        state.0.borrow_mut().anchor = Some(anchor);
+        state
+    }
+
     pub fn new(
         render_fn: impl Fn(usize, ScrollOffset, &AppContext) -> Box<dyn Element> + 'static,
     ) -> Self {
@@ -165,6 +177,28 @@ impl ListState<()> {
 }
 
 type ListItemRenderFn = dyn Fn(usize, ScrollOffset, &AppContext) -> Box<dyn Element>;
+
+/// Keeps a list's place by its rows rather than by pixels from the top, so rows
+/// outside the view never need measuring: the owner says where the view is and
+/// hears when the person scrolls. See [`ListState::anchored`].
+pub trait ListAnchor {
+    /// Rows replaced since the last layout, as (old range, new count) applied in
+    /// order. New rows start unmeasured.
+    fn splices(&self) -> Vec<(Range<usize>, usize)>;
+
+    /// The first row to draw and how far its top is above the view. `height`
+    /// measures a row, once per layout; ask only for rows near the view.
+    fn place(
+        &self,
+        viewport: Pixels,
+        count: usize,
+        height: &mut dyn FnMut(usize) -> Pixels,
+    ) -> (usize, Pixels);
+
+    /// The person scrolled by `delta`, positive towards the start, as
+    /// [`ScrollableElement::scroll`] has it.
+    fn scrolled(&self, delta: Pixels);
+}
 
 /// An element that holds elements of various sizes and only lays out the elements that are visible in the viewport.
 /// If each element is provably the same size, consider using [`UniformList`] instead for a vastly simpler API.
@@ -190,6 +224,12 @@ impl<T: 'static> List<T> {
     }
 
     fn scroll_vertically(&mut self, delta: Pixels, ctx: &mut super::EventContext) {
+        let anchor = self.list_state.0.borrow().anchor.clone();
+        if let Some(anchor) = anchor {
+            anchor.scrolled(delta);
+            ctx.notify();
+            return;
+        }
         let mut list_state = self.list_state.0.borrow_mut();
 
         let viewport_height = self.size.y().into_pixels();
@@ -207,11 +247,72 @@ impl<T: 'static> List<T> {
 
     fn vertical_scroll_data(&self) -> ScrollData {
         let list_state = self.list_state.0.borrow();
+        if let Some(data) = list_state.anchored_scroll {
+            return data;
+        }
         ScrollData {
             scroll_start: list_state.scroll_top_pixels(),
             visible_px: self.size.y().into_pixels(),
             total_size: list_state.approximate_height(),
         }
+    }
+
+    /// Lay out from where the anchor says, measuring only what it asks for and
+    /// what is drawn.
+    fn layout_anchored(
+        &mut self,
+        anchor: &dyn ListAnchor,
+        child_constraint: SizeConstraint,
+        viewport: Pixels,
+        ctx: &mut super::LayoutContext,
+        app: &AppContext,
+    ) {
+        let (render_fn, count, scroll_top) = {
+            let mut list_state = self.list_state.0.borrow_mut();
+            for (range, count) in anchor.splices() {
+                list_state.splice(range, count);
+            }
+            // Text wraps differently at another width.
+            let width = child_constraint.max.x();
+            if list_state.width != width {
+                list_state.width = width;
+                let count = list_state.content.summary().count;
+                list_state.splice(0..count, count);
+            }
+            list_state.viewport_height = viewport;
+            let count = list_state.content.summary().count;
+            (list_state.render_fn.clone(), count, list_state.scroll_top)
+        };
+
+        // Rows built this pass: each element until drawn, and its height.
+        let mut built: BTreeMap<usize, (Option<Box<dyn Element>>, Pixels)> = BTreeMap::new();
+        let build = |index: usize, ctx: &mut super::LayoutContext| {
+            let mut element = (render_fn)(index, scroll_top, app);
+            let size = element.layout(child_constraint, ctx, app);
+            (Some(element), size.y().into_pixels())
+        };
+        let (first, offset) = anchor.place(viewport, count, &mut |index| {
+            built.entry(index).or_insert_with(|| build(index, ctx)).1
+        });
+        let mut bottom = Pixels::zero() - offset;
+        let mut next = first;
+        while next < count && bottom < viewport {
+            let row = built.entry(next).or_insert_with(|| build(next, ctx));
+            bottom += row.1;
+            self.children.extend(row.0.take());
+            next += 1;
+        }
+
+        let mut list_state = self.list_state.0.borrow_mut();
+        for (index, (_, height)) in built {
+            list_state.set_height(index, height);
+        }
+        list_state.scroll_top = ScrollOffset {
+            list_item_index: Count(first),
+            offset_from_start: offset,
+        };
+        let at_end = next >= count && bottom <= viewport;
+        list_state.anchored_scroll = Some(list_state.estimated_scroll(viewport, at_end));
     }
 
     /// Find all visible items in the viewport, and call the render function.
@@ -303,6 +404,14 @@ impl<T: 'static> Element for List<T> {
         };
 
         self.children.clear();
+        let anchor = self.list_state.0.borrow().anchor.clone();
+        if let Some(anchor) = anchor {
+            let size = constraint.max;
+            let viewport = size.y().into_pixels();
+            self.layout_anchored(anchor.as_ref(), child_constraint, viewport, ctx, app);
+            self.size = size;
+            return size;
+        }
         let mut list_state = self.list_state.0.borrow_mut();
 
         // Check if the current scroll item's height has been invalidated (set to None)
@@ -573,6 +682,11 @@ struct ListStateInner<T> {
     /// user scrolls. Created by [`ListState::new_with_scroll_preservation`].
     /// Cleared automatically if the receiver is dropped (channel closed).
     scroll_tx: Option<async_channel::Sender<ScrollOffset>>,
+    /// Set for an anchored list, with the width its rows were measured at and
+    /// the scrollbar's figures from the last layout.
+    anchor: Option<Rc<dyn ListAnchor>>,
+    width: f32,
+    anchored_scroll: Option<ScrollData>,
 }
 
 impl ListStateInner<()> {
@@ -586,6 +700,9 @@ impl ListStateInner<()> {
             scroll_preservation: None,
             current_scroll_context: None,
             scroll_tx: None,
+            anchor: None,
+            width: 0.0,
+            anchored_scroll: None,
         }
     }
 }
@@ -607,6 +724,9 @@ impl<T> ListStateInner<T> {
             }),
             current_scroll_context: None,
             scroll_tx: Some(scroll_tx),
+            anchor: None,
+            width: 0.0,
+            anchored_scroll: None,
         }
     }
 }
@@ -705,6 +825,63 @@ impl<T> ListStateInner<T> {
         self.last_measured_index = self.last_measured_index.min(last_measured);
     }
 
+    fn splice(&mut self, range: Range<usize>, count: usize) {
+        let new_tree = {
+            let mut cursor = self.content.cursor::<Count>(());
+            let mut new_items = cursor.slice(&Count(range.start), Bias::Right);
+            cursor.seek_forward(&Count(range.end), Bias::Right);
+            new_items.extend((0..count).map(|_| ListItem { height: None }), ());
+            new_items.append(cursor.suffix(), ());
+            new_items
+        };
+        self.content = new_tree;
+    }
+
+    fn set_height(&mut self, index: usize, height: Pixels) {
+        let new_tree = {
+            let mut cursor = self.content.cursor::<Count>(());
+            let mut new_items = cursor.slice(&Count(index), Bias::Right);
+            new_items.push(
+                ListItem {
+                    height: Some(height),
+                },
+                (),
+            );
+            cursor.next();
+            new_items.append(cursor.suffix(), ());
+            new_items
+        };
+        self.content = new_tree;
+    }
+
+    /// The scrollbar's view of an anchored list, taking rows never measured to
+    /// be of average height. `at_end` keeps the thumb at the bottom.
+    fn estimated_scroll(&self, viewport: Pixels, at_end: bool) -> ScrollData {
+        let summary = self.content.summary();
+        let average = match summary.measured_count {
+            0 => 0.0,
+            measured => summary.height.as_f32() / measured as f32,
+        };
+        let mut cursor = self
+            .content
+            .cursor::<Dimensions<Count, Height, Measured>>(());
+        cursor.seek(&self.scroll_top.list_item_index, Bias::Right);
+        let start = cursor.start();
+        let unmeasured_above = start.0 .0.saturating_sub(start.2 .0) as f32;
+        let above = (start.1 .0 .0.as_f32()
+            + unmeasured_above * average
+            + self.scroll_top.offset_from_start.as_f32())
+        .max(0.0);
+        let total =
+            summary.height.as_f32() + (summary.count - summary.measured_count) as f32 * average;
+        let end = above + viewport.as_f32();
+        ScrollData {
+            scroll_start: above.into_pixels(),
+            visible_px: viewport,
+            total_size: if at_end { end } else { total.max(end + 1.0) }.into_pixels(),
+        }
+    }
+
     fn remove(&mut self, index: usize) {
         let (new_tree, last_measured) = {
             let mut cursor = self.content.cursor::<Count>(());
@@ -777,6 +954,19 @@ impl<T> ListStateInner<T> {
             list_item_index: index,
             offset_from_start: offset,
         }
+    }
+}
+
+/// How many rows before a point have a height.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Measured(usize);
+
+impl<'a> Dimension<'a, LayoutSummary> for Measured {
+    fn zero(_: ()) -> Self {
+        Self::default()
+    }
+    fn add_summary(&mut self, summary: &'a LayoutSummary, _: ()) {
+        self.0 += summary.measured_count;
     }
 }
 

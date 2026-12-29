@@ -25,7 +25,8 @@ dragent panes open --down --label "tests" "cargo test 2>&1 | tee /tmp/dragent-te
 ```
 
 Quote the whole command when it has pipes or redirects, so the pane's shell gets
-it intact. Read `/tmp/dragent-tests.log` for the result; the pane closing or the
+it intact. Read `/tmp/dragent-tests.log`, or the pane with `dragent panes read ID`, for
+the result; the pane closing or the
 command finishing doesn't tell you whether tests passed.
 
 ## Watching workers

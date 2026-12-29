@@ -370,6 +370,30 @@ pub struct Task {
     /// When its changes were last brought into the person's checkout.
     #[serde(default)]
     pub integrated: Option<Integration>,
+    /// Where its earlier attempts worked: still the team's, not places of
+    /// the person's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<Seat>,
+}
+
+/// Where one attempt at a task worked.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seat {
+    #[serde(default)]
+    pub workspace: Option<String>,
+    #[serde(default)]
+    pub pane: Option<String>,
+}
+
+impl Task {
+    /// Keep where its last worker sat before another takes the task.
+    fn keep_seat(&mut self) {
+        let Some(worker) = self.worker.take() else { return };
+        let seat = Seat { workspace: self.workspace.clone(), pane: worker.pane };
+        if !self.earlier.contains(&seat) {
+            self.earlier.push(seat);
+        }
+    }
 }
 
 /// Work brought into the person's checkout as uncommitted changes.
@@ -839,6 +863,7 @@ impl Team {
                 .filter(|_| matches!(self.status, TeamStatus::Planning | TeamStatus::Running))
                 .and_then(|lead| lead.pane.clone()),
             lead_model: self.lead_model.clone(),
+            lead_pane: self.lead.as_ref().and_then(|lead| lead.pane.clone()),
         }
     }
 
@@ -923,12 +948,21 @@ impl Team {
         Ok(())
     }
 
-    /// Work was finished but no QA pass has tested it (one the lead
-    /// cancelled counts: that was their call).
+    /// Work that changed files was finished but no QA pass has tested it (one
+    /// the lead cancelled counts: that was their call). Work that only read
+    /// or reported leaves nothing to test.
     fn needs_qa(&self) -> bool {
         self.tasks
             .iter()
-            .any(|task| task.kind == TaskKind::Work && task.status == TaskStatus::Done)
+            .any(|task| {
+                task.kind == TaskKind::Work
+                    && task.status == TaskStatus::Done
+                    && (task.integrated.is_some()
+                        || task
+                            .result
+                            .as_ref()
+                            .is_some_and(|result| !result.files.is_empty()))
+            })
             && !self.tasks.iter().any(|task| {
                 task.qa && matches!(task.status, TaskStatus::Done | TaskStatus::Cancelled)
             })
@@ -958,12 +992,40 @@ impl Team {
             .count()
     }
 
+    /// Every task in the plan is finished.
+    fn plan_finished(&self) -> bool {
+        !self.tasks.is_empty() && self.tasks.iter().all(|task| task.status.is_finished())
+    }
+
+    /// Only a QA pass, which nobody has added, keeps the team from done.
+    pub(crate) fn awaits_qa(&self) -> bool {
+        self.plan_finished() && self.needs_qa()
+    }
+
+    /// The team is done though nothing tested its work: its lead was asked
+    /// for a QA pass and left it. Anything added to the plan reopens it.
+    pub(crate) fn finish_untested(&mut self) {
+        if self.status == TeamStatus::Running && self.awaits_qa() {
+            self.status = TeamStatus::Done;
+            self.change(Change::Team {
+                status: TeamStatus::Done,
+            });
+        }
+    }
+
+    /// A team saved as at work with nothing left to do is done. Its lead
+    /// knows its tasks finished, so that isn't news.
+    fn settle_saved(&mut self) {
+        if self.status == TeamStatus::Running && self.plan_finished() && !self.needs_qa() {
+            self.status = TeamStatus::Done;
+        }
+    }
+
     fn settle_status(&mut self) {
-        let finished =
-            !self.tasks.is_empty() && self.tasks.iter().all(|task| task.status.is_finished());
+        let finished = self.plan_finished();
         let next = if self.status == TeamStatus::Stopped {
             return;
-        } else if finished && self.needs_qa() {
+        } else if finished && self.status != TeamStatus::Done && self.needs_qa() {
             // Built, but not tested as a whole: say so once.
             if !self.qa_asked() {
                 self.change(Change::QaNeeded);
@@ -1011,6 +1073,9 @@ pub struct TeamSummary {
     /// The model its lead runs on, as the person chose it.
     #[serde(default)]
     pub lead_model: Option<String>,
+    /// The session of its lead, whatever its agent.
+    #[serde(default)]
+    pub lead_pane: Option<String>,
 }
 
 /// Fields a task can change before it starts.
@@ -1155,6 +1220,9 @@ pub enum TeamRequest {
         team: String,
         task: String,
         model: Option<String>,
+        /// The person gives it to another agent too.
+        #[serde(default)]
+        agent: Option<String>,
     },
     EditTask {
         team: String,
@@ -1555,6 +1623,7 @@ impl TeamStore {
                     }) {
                     Ok(mut team) => {
                         relabel_review_limits(&mut team);
+                        team.settle_saved();
                         teams.insert(team.id.clone(), team);
                     }
                     Err(error) => log::warn!("[team] couldn't load {}: {error}", path.display()),
@@ -2075,7 +2144,7 @@ impl TeamStore {
                     moved.status = TaskStatus::Pending;
                     moved.reason = Some(note);
                     // Its old worker is out of the team from here on.
-                    moved.worker = None;
+                    moved.keep_seat();
                     moved.updated_at_ms = now;
                     let moved = moved.clone();
                     team.courier.remove(&task);
@@ -2085,7 +2154,8 @@ impl TeamStore {
                     });
                     team.change(Change::Reassigned {
                         task: task.clone(),
-                        from: current.agent,
+                        // Who had it: the plan may name the next one already.
+                        from: current.worker.and_then(|worker| worker.agent).or(current.agent),
                         to: agent,
                     });
                     Ok(moved)
@@ -2170,6 +2240,7 @@ impl TeamStore {
                         owns: areas(owns)?,
                         base: None,
                         integrated: None,
+                        earlier: Vec::new(),
                     };
                     team.next_task += 1;
                     team.tasks.push(task.clone());
@@ -2178,11 +2249,13 @@ impl TeamStore {
                 })?;
                 Ok(TeamResponse::Task(Box::new(task)))
             }
-            TeamRequest::SetTaskModel { team, task, model } => {
+            TeamRequest::SetTaskModel { team, task, model, agent } => {
                 let task = self.update(&team, |team| {
                     let current = team.task(&task).ok_or_else(|| format!("No task {task}"))?;
-                    team.check_agent(current.agent.as_deref(), model.as_deref())?;
+                    let agent = agent.or_else(|| current.agent.clone());
+                    team.check_agent(agent.as_deref(), model.as_deref())?;
                     let task_record = team.task_mut(&task)?;
+                    task_record.agent = agent;
                     task_record.user_model = model.clone();
                     task_record.model_locked = true;
                     if task_record.status == TaskStatus::Pending {
@@ -2315,6 +2388,9 @@ impl TeamStore {
                     &[TaskStatus::Starting],
                     TaskStatus::Running,
                     |task| {
+                        if task.worker.as_ref().is_some_and(|last| last.pane != worker.pane) {
+                            task.keep_seat();
+                        }
                         task.workspace = Some(workspace);
                         task.branch = branch.or(task.branch.take());
                         task.worker = Some(worker);
@@ -2602,6 +2678,11 @@ impl TeamStore {
                                 status: TaskStatus::Running,
                             });
                         }
+                    }
+                    // Whoever writes to the lead has seen what it said.
+                    if message.from == Party::User && to == Party::Lead {
+                        let said = team.messages.iter_mut().filter(|said| said.to == Party::User);
+                        said.for_each(|said| said.read = true);
                     }
                     team.messages.push(message.clone());
                     if team.messages.len() > MAX_MESSAGES {
@@ -3025,6 +3106,12 @@ pub fn session_identity(pane: Option<&str>, terminal: Option<&str>) -> Option<Se
         Some(pane) => uuid::Uuid::parse_str(pane).ok()?,
         None => crate::agent_sessions::pane_for_terminal(terminal?)?,
     };
+    if let Some(chat) = crate::chat_seat::find(&pane.to_string()) {
+        return Some(SessionIdentity {
+            conversation: chat.session?,
+            agent: chat.agent,
+        });
+    }
     let record = crate::agent_sessions::load(pane)?;
     Some(SessionIdentity {
         conversation: record.conversation_id.filter(|id| !id.is_empty())?,
@@ -3358,6 +3445,7 @@ mod tests {
                 team: team.clone(),
                 task: task.clone(),
                 model: Some("opus".into()),
+                agent: None,
             })
             .unwrap();
         assert!(
@@ -3383,6 +3471,7 @@ mod tests {
                 team: team.clone(),
                 task: task.clone(),
                 model: None,
+                agent: None,
             })
             .unwrap();
         assert_eq!(
@@ -3694,6 +3783,19 @@ mod tests {
         assert_eq!(kept, vec!["Start", "Change the plan", "A", "B"], "trimmed, no blanks, at most {MAX_CHOICES}");
         let kept = send(&mut store, Party::User, vec![&long]);
         assert_eq!(kept[0].chars().count(), MAX_CHOICE_CHARS);
+        // Answered, it no longer waits to be read.
+        assert_eq!(store.team(&team).unwrap().unread(&Party::User), 2);
+        let answer = TeamRequest::Send {
+            team: team.clone(),
+            from: Party::User,
+            to: Party::Lead,
+            kind: MessageKind::Answer,
+            body: "Start".into(),
+            reply_to: None,
+            choices: Vec::new(),
+        };
+        store.execute(answer).unwrap();
+        assert_eq!(store.team(&team).unwrap().unread(&Party::User), 0);
     }
 
     #[test]
@@ -4203,6 +4305,7 @@ mod tests {
                     task: id.into(),
                     result: TaskResult {
                         summary: "s".into(),
+                        files: vec!["src/api.rs".into()],
                         verdict,
                         ..Default::default()
                     },
@@ -4296,6 +4399,7 @@ mod tests {
                 task: "t1".into(),
                 result: TaskResult {
                     summary: "s".into(),
+                    files: vec!["src/docs.rs".into()],
                     ..Default::default()
                 },
             })
@@ -4597,6 +4701,11 @@ mod tests {
         assert_eq!(moved.status, TaskStatus::Pending);
         assert_eq!(moved.agent.as_deref(), Some("claude"));
         assert_eq!(moved.worker, None, "its old worker is out of the team");
+        assert_eq!(
+            moved.earlier,
+            [Seat { workspace: Some("/w/t1".into()), pane: Some("old-worker".into()) }],
+            "where it sat is still the team's"
+        );
         assert_eq!(moved.workspace.as_deref(), Some("/w/t1"), "it keeps its checkout");
         assert_eq!(moved.branch.as_deref(), Some("api-t1"));
         assert_eq!(moved.attempts, 1);

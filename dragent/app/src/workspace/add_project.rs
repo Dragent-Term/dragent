@@ -119,7 +119,7 @@ pub(crate) struct AddProjectDialog {
     pub location_menu_open: bool,
     pub inspection: Inspection,
     pub init_git: bool,
-    pub busy: Option<&'static str>,
+    pub busy: Option<String>,
     pub error: Option<String>,
     pub browser: Option<DirectoryBrowser>,
     /// Browse or submit once the selected machine finishes connecting.
@@ -365,17 +365,17 @@ impl WorkspaceView {
         self.add_project_menu = super::view::AddProjectMenu::Closed;
         self.close_settings(ctx);
         let editors = AddProjectEditors {
-            name: self.add_project_editor("Defaults to the folder name", "name", 13.0, ctx),
-            url: self.add_project_editor("Enter a repository URL", "url", 13.0, ctx),
-            folder: self.add_project_editor("Enter a repository name", "folder", 13.0, ctx),
-            search: self.add_project_editor("Search", "search", 12.5, ctx),
+            name: self.add_project_editor(&crate::i18n::translate("workspace.add_project.name-placeholder", "Defaults to the folder name"), "name", 13.0, ctx),
+            url: self.add_project_editor(&crate::i18n::translate("workspace.add_project.url-placeholder", "Enter a repository URL"), "url", 13.0, ctx),
+            folder: self.add_project_editor(&crate::i18n::translate("workspace.add_project.folder-placeholder", "Enter a repository name"), "folder", 13.0, ctx),
+            search: self.add_project_editor(&crate::i18n::translate("automations.search.placeholder", "Search"), "search", 12.5, ctx),
             location: self.add_project_editor(
-                "Absolute path, or ~/projects",
+                &crate::i18n::translate("workspace.add_project.location-placeholder", "Absolute path, or ~/projects"),
                 "location",
                 12.5,
                 ctx,
             ),
-            new_folder: self.add_project_editor("Untitled folder", "new_folder", 12.5, ctx),
+            new_folder: self.add_project_editor(&crate::i18n::translate("workspace.add_project.new-folder-placeholder", "Untitled folder"), "new_folder", 12.5, ctx),
         };
         ctx.subscribe_to_view(&editors.search, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
@@ -393,7 +393,7 @@ impl WorkspaceView {
                     ctx.update_view(&name, |e, c| {
                         e.set_placeholder(
                             if generated.is_empty() {
-                                "Project name"
+                                crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.project-name", crate::i18n::intern_label(crate::i18n::translate("workspace.overlays_sharing.project-name", &crate::i18n::translate("workspace.add_project.project-name", "Project name")))))
                             } else {
                                 &generated
                             },
@@ -412,7 +412,7 @@ impl WorkspaceView {
                     ctx.update_view(&name, |e, c| {
                         e.set_placeholder(
                             if text.is_empty() {
-                                "Project name"
+                                crate::i18n::intern_label(crate::i18n::translate("workspace.add_project.project-name-placeholder", "Project name"))
                             } else {
                                 &text
                             },
@@ -506,7 +506,7 @@ impl WorkspaceView {
             if status == MachineStatus::Error && dialog.after_connect.take().is_some() {
                 dialog.busy = None;
                 dialog.error =
-                    Some(error.unwrap_or_else(|| "Could not connect to the machine.".into()))
+                    Some(error.unwrap_or_else(|| crate::i18n::translate("workspace.add_project.could-not-connect-to-the-machine", "Could not connect to the machine.").into()))
                         .filter(|_| !host_key_pending);
                 ctx.notify();
             }
@@ -615,14 +615,14 @@ impl WorkspaceView {
                 let Response::Project { root, .. } =
                     client.development(Request::OpenProject { path })?
                 else {
-                    return Err("Could not resolve this folder".to_string());
+                    return Err(crate::i18n::translate("workspace.add_project.could-not-resolve-this-folder", "Could not resolve this folder").to_string());
                 };
                 let Response::Entries(entries) = client.development(Request::List {
                     root: root.clone(),
                     path: String::new(),
                 })?
                 else {
-                    return Err("Could not list this folder".into());
+                    return Err(crate::i18n::translate("workspace.add_project.could-not-list-this-folder", "Could not list this folder").into());
                 };
                 Ok((root, entries))
             },
@@ -697,7 +697,7 @@ impl WorkspaceView {
                     .read(ctx, |e, _| e.get_text().trim().to_string());
                 if path.is_empty() || !(path.starts_with('/') || path.starts_with('~')) {
                     browser.listing = Listing::Failed(
-                        "Enter an absolute path, such as /home/you/projects or ~/projects.".into(),
+                        crate::i18n::translate("workspace.add_project.enter-an-absolute-path-such-as-home-you-projects", "Enter an absolute path, such as /home/you/projects or ~/projects.").into(),
                     );
                 } else {
                     browser.selected = None;
@@ -753,7 +753,7 @@ impl WorkspaceView {
         browser.creating_folder = false;
         if !valid_project_name(&name) {
             browser.listing =
-                Listing::Failed("Folder names cannot contain path separators.".into());
+                Listing::Failed(crate::i18n::translate("workspace.add_project.folder-names-cannot-contain-path-separators", "Folder names cannot contain path separators.").into());
             return;
         }
         let Some(client) = dialog
@@ -793,7 +793,7 @@ impl WorkspaceView {
                             view.add_project.as_mut().and_then(|d| d.browser.as_mut())
                         {
                             browser.listing =
-                                Listing::Failed(format!("Could not create folder: {e}"));
+                                Listing::Failed(crate::i18n::translate_fmt("workspace.add_project.could-not-create-folder", "Could not create folder: {error}", &[("error", &e.to_string())]));
                         }
                     }
                 }
@@ -822,7 +822,7 @@ impl WorkspaceView {
             async move {
                 match client.development(Request::OpenProject { path })? {
                     Response::Project { root, git } => Ok((root, git)),
-                    _ => Err("Could not inspect this directory.".to_string()),
+                    _ => Err(crate::i18n::translate("workspace.add_project.could-not-inspect-this-directory", "Could not inspect this directory.").to_string()),
                 }
             },
             move |view, result, ctx| {
@@ -866,15 +866,15 @@ impl WorkspaceView {
         dialog.error = None;
 
         let validation = match mode {
-            AddProjectMode::Pick if path.is_empty() => Some("Choose a directory."),
+            AddProjectMode::Pick if path.is_empty() => Some(crate::i18n::translate("workspace.add_project.choose-directory", "Choose a directory.")),
             AddProjectMode::Create if !valid_project_name(&folder) => {
-                Some("Enter a repository name without path separators.")
+                Some(crate::i18n::translate("workspace.add_project.enter-repo-name", "Enter a repository name without path separators."))
             }
             AddProjectMode::Clone if clone_target_name(&url).is_none() => {
-                Some("Enter a valid HTTPS or Git SSH repository URL.")
+                Some(crate::i18n::translate("workspace.action_projects.enter-a-valid-https-or-git-ssh-repository-url", &crate::i18n::translate("workspace.add_project.enter-valid-url", "Enter a valid HTTPS or Git SSH repository URL.")).to_string())
             }
             AddProjectMode::Create | AddProjectMode::Clone if path.is_empty() => {
-                Some("Choose a project directory.")
+                Some(crate::i18n::translate("workspace.action_projects.choose-a-project-directory", &crate::i18n::translate("workspace.add_project.choose-project-directory", "Choose a project directory.")).to_string())
             }
             _ => None,
         };
@@ -891,14 +891,14 @@ impl WorkspaceView {
         let store = MachinesStore::handle(ctx);
         let Some(client) = store.read(ctx, |s, _| s.ready_client(&machine_id)) else {
             dialog.after_connect = Some(AddProjectAction::Submit);
-            dialog.busy = Some("Connecting…");
+            dialog.busy = Some(crate::i18n::translate("workspace.add_project.connecting", "Connecting…").to_string());
             self.ensure_add_project_machine(ctx);
             return;
         };
         let init_git = dialog.init_git;
         dialog.busy = Some(match mode {
-            AddProjectMode::Clone => "Cloning…",
-            _ => "Creating…",
+            AddProjectMode::Clone => crate::i18n::translate("workspace.add_project.cloning", "Cloning…"),
+            _ => crate::i18n::translate("workspace.add_project.creating", "Creating…"),
         });
         let display_name = (!name.is_empty()).then_some(name);
         ctx.spawn(
@@ -908,7 +908,7 @@ impl WorkspaceView {
                         let Response::Project { root, git } =
                             client.development(Request::OpenProject { path })?
                         else {
-                            return Err("Could not open this directory.".to_string());
+                            return Err(crate::i18n::translate("workspace.add_project.could-not-open-this-directory", "Could not open this directory.").to_string());
                         };
                         if !git && init_git {
                             client.development(Request::Init { path: root.clone() })?;
@@ -924,7 +924,7 @@ impl WorkspaceView {
                             path: join(&path, &folder),
                         })?
                         else {
-                            return Err("Could not initialize the repository.".into());
+                            return Err(crate::i18n::translate("workspace.add_project.could-not-initialize-the-repository", "Could not initialize the repository.").into());
                         };
                         root
                     }
@@ -937,7 +937,7 @@ impl WorkspaceView {
                                 name,
                             })?
                         else {
-                            return Err("Could not clone the repository.".into());
+                            return Err(crate::i18n::translate("workspace.add_project.could-not-clone-the-repository", "Could not clone the repository.").into());
                         };
                         root
                     }
@@ -983,10 +983,10 @@ impl WorkspaceView {
             AddProjectMode::Create => {
                 let dir = path.join(&folder);
                 let result = if dir.exists() {
-                    Err(format!("{} already exists.", dir.display()))
+                    Err(crate::i18n::translate_fmt("workspace.add_project.already-exists", "{path} already exists.", &[("path", &dir.display().to_string())]))
                 } else {
                     std::fs::create_dir_all(&dir)
-                        .map_err(|e| format!("Could not create {}: {e}", dir.display()))
+                        .map_err(|e| crate::i18n::translate_fmt("workspace.add_project.could-not-create", "Could not create {path}: {error}", &[("path", &dir.display().to_string()), ("error", &e.to_string())]))
                 };
                 if let Err(e) = result {
                     if let Some(dialog) = self.add_project.as_mut() {
@@ -1002,7 +1002,7 @@ impl WorkspaceView {
                             .current_dir(&init_dir)
                             .no_window()
                             .output()
-                            .map_err(|error| format!("Could not start git init: {error}"))
+                            .map_err(|error| crate::i18n::translate_fmt("workspace.add_project.could-not-start-git-init", "Could not start git init: {error}", &[("error", &error.to_string())]))
                     },
                     |_, _, _| {},
                 );

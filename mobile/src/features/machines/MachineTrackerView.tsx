@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLingui } from "@lingui/react";
 import { FlatList, Linking, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import {
@@ -27,7 +28,7 @@ import {
 import {
   TASK_STATUSES,
   TASK_STATUS_META,
-  shortAge,
+  shortAgeLocalized,
   type TaskListFilter,
   type TaskOptions,
   type TaskStatus,
@@ -35,16 +36,12 @@ import {
   type TrackerItem,
 } from "../../tasks/types";
 import { AgentChips } from "./StartPickers";
-import { MoveBar, statusesFor } from "./TaskMove";
+import { MoveBar, statusesFor, taskStatusLabel } from "./TaskMove";
 
 const HOME = "";
 /** Code hosts answer per repository: they need a project. */
 const CODE_HOSTS = ["github", "gitlab", "forgejo"];
-const STATUS_OPTIONS = [
-  { id: "open", label: "Open" },
-  { id: "closed", label: "Closed" },
-  { id: "all", label: "All" },
-] as const;
+const STATUS_IDS = ["open", "closed", "all"] as const;
 
 /**
  * A connected tracker's items, as the desktop's Tasks page shows them when
@@ -63,6 +60,9 @@ export function MachineTrackerView({
   options: TaskOptions | null;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t = (id: string, message: string, values?: Record<string, string | number>): string =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const machine = useMachine();
   const rpc = machine.rpc;
   const projects = options?.projects ?? [];
@@ -90,13 +90,13 @@ export function MachineTrackerView({
       () => {
         if (cancelled) return;
         setItems((current) => current ?? []);
-        setError(`Couldn't read ${tracker.label} through the desktop. Check it's online and still connected there.`);
+        setError(i18n._({ id: "machines.tracker.load-error", message: "Couldn't read {tracker} through the desktop. Check it's online and still connected there.", values: { tracker: tracker.label } }));
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [rpc, tracker.key, tracker.label, where]);
+  }, [rpc, tracker.key, tracker.label, where, i18n]);
   useEffect(() => {
     setItems(null);
     return load();
@@ -137,22 +137,22 @@ export function MachineTrackerView({
       <View style={styles.controls}>
         <View style={styles.toolbar}>
           <SearchField
-            label={`Search ${tracker.label}`}
-            placeholder="Search key or title…"
+            label={t("machines.tracker.search-label", "Search {tracker}", { tracker: tracker.label })}
+            placeholder={t("machines.tracker.search-placeholder", "Search key or title…")}
             value={search}
             onChangeText={setSearch}
             style={styles.grow}
             autoCapitalize="none"
             autoCorrect={false}
           />
-          <Button label="New item" size="sm" onPress={() => setForm({ title: "", body: "", place: "" })} />
+          <Button label={t("machines.tracker.new-item", "New item")} size="sm" onPress={() => setForm({ title: "", body: "", place: "" })} />
         </View>
         <View style={styles.toolbar}>
           <SelectPopover
-            label="Ask from"
-            caption="PROJECT"
+            label={t("machines.tracker.ask-from", "Ask from")}
+            caption={t("machines.new-session.project-caption", "PROJECT")}
             options={[
-              { id: HOME, label: "No project", hint: `${tracker.label}'s default` },
+              { id: HOME, label: t("machines.task-detail.no-project", "No project"), hint: t("machines.tracker.default-hint", "{tracker}'s default", { tracker: tracker.label }) },
               ...projects.map((entry) => ({ id: entry.path, label: entry.label, hint: entry.path })),
             ]}
             value={chosenProject}
@@ -160,26 +160,26 @@ export function MachineTrackerView({
             open={menu === "project"}
             onOpenChange={(open) => setMenu(open ? "project" : null)}
             searchable={projects.length > 8}
-            searchPlaceholder="Find a project"
+            searchPlaceholder={t("machines.new-session.find-project", "Find a project")}
           />
-          <Button label="Refresh" size="sm" variant="ghost" disabled={busy} onPress={() => load()} />
+          <Button label={t("machines.tracker.refresh", "Refresh")} size="sm" variant="ghost" disabled={busy} onPress={() => load()} />
         </View>
-        <TabStrip label={`${tracker.label} status`} options={STATUS_OPTIONS} value={status} onChange={setStatus} />
+        <TabStrip label={t("machines.tracker.status-label", "{tracker} status", { tracker: tracker.label })} options={STATUS_IDS.map((id) => ({ id, label: id === "open" ? t("machines.tasks.filter.open", "Open") : id === "closed" ? t("machines.tasks.filter.closed", "Closed") : t("machines.tasks.filter.all", "All") }))} value={status} onChange={setStatus} />
         {form ? (
           <View style={[styles.panel, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
-            <AppText style={styles.name}>{`New ${tracker.label} item`}</AppText>
-            <FormField label="Title" value={form.title} onChangeText={(title) => setForm({ ...form, title })} maxLength={500} autoFocus />
+            <AppText style={styles.name}>{t("machines.tracker.new-item-title", "New {tracker} item", { tracker: tracker.label })}</AppText>
+            <FormField label={t("machines.new-task.field-title", "Title")} value={form.title} onChangeText={(title) => setForm({ ...form, title })} maxLength={500} autoFocus />
             <FormField
-              label="Description"
-              placeholder="Optional"
+              label={t("machines.new-task.field-description", "Description")}
+              placeholder={t("machines.tracker.description-placeholder", "Optional")}
               value={form.body}
               onChangeText={(body) => setForm({ ...form, body })}
               multiline
               maxLength={20_000}
             />
             <FormField
-              label="Where"
-              placeholder="Team, project or owner/repo — blank for the default"
+              label={t("machines.tracker.where-label", "Where")}
+              placeholder={t("machines.tracker.where-placeholder", "Team, project or owner/repo — blank for the default")}
               value={form.place}
               onChangeText={(place) => setForm({ ...form, place })}
               autoCapitalize="none"
@@ -187,9 +187,9 @@ export function MachineTrackerView({
               maxLength={200}
             />
             <View style={styles.actions}>
-              <Button label="Cancel" size="sm" variant="ghost" onPress={() => setForm(null)} />
+              <Button label={t("machines.common.cancel", "Cancel")} size="sm" variant="ghost" onPress={() => setForm(null)} />
               <Button
-                label="Create"
+                label={t("machines.tracker.create", "Create")}
                 size="sm"
                 loading={busy}
                 disabled={busy || !form.title.trim()}
@@ -204,8 +204,8 @@ export function MachineTrackerView({
                     });
                     setItems((list) => [item, ...(list ?? []).filter((known) => known.id !== item.id)]);
                     setForm(null);
-                    setNote(`Created ${item.key} in ${tracker.label}.`);
-                  }, `It wasn't created in ${tracker.label}. Check "Where", then try again.`)
+                    setNote(t("machines.tracker.created", "Created {key} in {tracker}.", { key: item.key, tracker: tracker.label }));
+                  }, t("machines.tracker.create-error", "It wasn't created in {tracker}. Check \"Where\", then try again.", { tracker: tracker.label }))
                 }
               />
             </View>
@@ -213,7 +213,7 @@ export function MachineTrackerView({
         ) : null}
         {moving ? (
           <MoveBar
-            label={`Move ${moving.key} to`}
+            label={t("machines.tasks.move-key-to", "Move {key} to", { key: moving.key })}
             current={moving.status}
             statuses={TASK_STATUSES}
             busy={busy}
@@ -222,22 +222,22 @@ export function MachineTrackerView({
                 const moved = await moveTrackerItem(rpc!, { provider: tracker.key, project: where, item: moving.id, status: to });
                 replace(moved);
                 setMoving(null);
-              }, `${tracker.label} didn't take that change. It may have no such state.`)
+              }, t("machines.tracker.move-error", "{tracker} didn't take that change. It may have no such state.", { tracker: tracker.label }))
             }
             onCancel={() => setMoving(null)}
           />
         ) : null}
         {starting ? (
           <View style={[styles.panel, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
-            <AppText style={styles.name} numberOfLines={2}>{`Start ${starting.key}: ${starting.title}`}</AppText>
+            <AppText style={styles.name} numberOfLines={2}>{t("machines.tracker.start-title", "Start {key}: {title}", { key: starting.key, title: starting.title })}</AppText>
             <AppText variant="caption" tone="textMuted">
-              An agent works on it in a new workspace on the desktop, in its repository or the project above.
+              {t("machines.tracker.start-subtitle", "An agent works on it in a new workspace on the desktop, in its repository or the project above.")}
             </AppText>
-            <AgentChips label="Agent" agents={agents} selected={chosenAgent ? [chosenAgent] : []} onChange={(next) => setAgent(next[0] ?? null)} single />
+            <AgentChips label={t("machines.new-session.agent", "Agent")} agents={agents} selected={chosenAgent ? [chosenAgent] : []} onChange={(next) => setAgent(next[0] ?? null)} single />
             <View style={styles.actions}>
-              <Button label="Cancel" size="sm" variant="ghost" onPress={() => setStarting(null)} />
+              <Button label={t("machines.common.cancel", "Cancel")} size="sm" variant="ghost" onPress={() => setStarting(null)} />
               <Button
-                label="Start"
+                label={t("machines.tasks.start", "Start")}
                 size="sm"
                 loading={busy}
                 disabled={busy || !chosenAgent}
@@ -245,12 +245,12 @@ export function MachineTrackerView({
                   void run(async () => {
                     const result = await startTrackerItem(rpc!, { provider: tracker.key, project: where, item: starting.id, agent: chosenAgent! });
                     if (result.started) {
-                      setNote(`Started on the desktop: a new workspace is opening for ${starting.key}.`);
+                      setNote(t("machines.tracker.started-note", "Started on the desktop: a new workspace is opening for {key}.", { key: starting.key }));
                       setStarting(null);
                     } else {
-                      setError(result.reason ?? "The desktop didn't start it.");
+                      setError(result.reason ?? t("machines.new-session.not-started", "The desktop didn't start it."));
                     }
-                  }, "The desktop didn't answer. Check it's online, then try again.")
+                  }, t("machines.common.no-answer-error", "The desktop didn't answer. Check it's online, then try again."))
                 }
               />
             </View>
@@ -260,7 +260,7 @@ export function MachineTrackerView({
         <Feedback message={error} />
       </View>
       {items === null ? (
-        <LoadingState label={`Loading ${tracker.label}…`} />
+        <LoadingState label={t("machines.tracker.loading", "Loading {tracker}…", { tracker: tracker.label })} />
       ) : (
         <FlatList
           data={visible}
@@ -275,24 +275,24 @@ export function MachineTrackerView({
                   <View style={styles.grow}>
                     <AppText style={styles.name} numberOfLines={2}>{item.title}</AppText>
                     <AppText variant="caption" tone="textMuted" numberOfLines={1}>
-                      {[item.key, item.stateLabel, item.assignee, item.updatedAt ? shortAge(item.updatedAt) : null].filter(Boolean).join(" · ")}
+                      {[item.key, item.stateLabel, item.assignee, item.updatedAt ? shortAgeLocalized(item.updatedAt, Date.now(), t) : null].filter(Boolean).join(" · ")}
                     </AppText>
                   </View>
-                  <StatusBadge label={meta.label} tone={meta.tone} />
+                  <StatusBadge label={taskStatusLabel(t, item.status)} tone={meta.tone} />
                 </View>
                 <View style={styles.rowActions}>
-                  {item.url ? <Button label="Open" size="sm" variant="ghost" onPress={() => void Linking.openURL(item.url!)} /> : null}
-                  <Button label="Start" size="sm" variant="ghost" disabled={busy} onPress={() => setStarting(item)} />
+                  {item.url ? <Button label={t("machines.tracker.open", "Open")} size="sm" variant="ghost" onPress={() => void Linking.openURL(item.url!)} /> : null}
+                  <Button label={t("machines.tasks.start", "Start")} size="sm" variant="ghost" disabled={busy} onPress={() => setStarting(item)} />
                   {item.importedTask ? (
                     <Button
-                      label={`Open ${item.importedTask}`}
+                      label={t("machines.tracker.open-task", "Open {task}", { task: item.importedTask })}
                       size="sm"
                       variant="ghost"
                       onPress={() => router.push(machineTaskPath(deviceId, item.importedTask!))}
                     />
                   ) : (
                     <Button
-                      label="Import as task"
+                      label={t("machines.tracker.import-as-task", "Import as task")}
                       size="sm"
                       variant="ghost"
                       disabled={busy}
@@ -300,23 +300,23 @@ export function MachineTrackerView({
                         void run(async () => {
                           const task = await importTrackerItem(rpc!, { provider: tracker.key, project: where, item: item.id });
                           replace({ ...item, importedTask: task.key });
-                          setNote(`Saved as ${task.key}.`);
-                        }, "It wasn't imported. Try again.")
+                          setNote(t("machines.tracker.saved-as", "Saved as {key}.", { key: task.key }));
+                        }, t("machines.tracker.import-error", "It wasn't imported. Try again."))
                       }
                     />
                   )}
-                  <Button label="Move" size="sm" variant="ghost" disabled={busy} onPress={() => setMoving(item)} />
+                  <Button label={t("machines.tracker.move", "Move")} size="sm" variant="ghost" disabled={busy} onPress={() => setMoving(item)} />
                 </View>
               </View>
             );
           }}
           ListEmptyComponent={
             <EmptyState
-              title={search ? "No items match" : `Nothing in ${tracker.label} here`}
+              title={search ? t("machines.tracker.no-match", "No items match") : t("machines.tracker.nothing-here", "Nothing in {tracker} here", { tracker: tracker.label })}
               message={
                 CODE_HOSTS.includes(tracker.key) && where === null
-                  ? `${tracker.label} answers per repository: choose a project above.`
-                  : "Try another status or project."
+                  ? t("machines.tracker.per-repository", "{tracker} answers per repository: choose a project above.", { tracker: tracker.label })
+                  : t("machines.tracker.try-another", "Try another status or project.")
               }
             />
           }

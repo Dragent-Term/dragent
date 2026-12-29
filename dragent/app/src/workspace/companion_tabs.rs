@@ -74,7 +74,11 @@ impl WorkspaceView {
     /// A phone opened this agent's tab: what it finished or failed is seen,
     /// as when the tab is selected here. Clears the stop record and the
     /// sidebar row now, and redraws so the catalog the phone reads agrees.
-    fn phone_saw_pane(&mut self, saw: crate::realtime::companion_host::PhoneSaw, ctx: &mut ViewContext<Self>) {
+    fn phone_saw_pane(
+        &mut self,
+        saw: crate::realtime::companion_host::PhoneSaw,
+        ctx: &mut ViewContext<Self>,
+    ) {
         use crate::realtime::companion_host::PhoneSaw;
         log::info!("[phone-seen] window heard {saw:?}");
         let pane = match saw {
@@ -98,7 +102,10 @@ impl WorkspaceView {
                     return;
                 };
                 let Some(pane) = self.surfaces().find_map(|(_, panes)| {
-                    panes.iter().find(|tab| tab.id == tab_id).map(|tab| tab.pane.pane_uuid(ctx))
+                    panes
+                        .iter()
+                        .find(|tab| tab.id == tab_id)
+                        .map(|tab| tab.pane.pane_uuid(ctx))
                 }) else {
                     return;
                 };
@@ -118,8 +125,14 @@ impl WorkspaceView {
         // Tell the phone now: a window nobody is looking at (the screen
         // locked, the desktop asleep) may not draw again for a long while.
         super::desktop_catalog::note_rendered(self, ctx);
-        if let Some(tab) = self.surfaces().find_map(|(_, panes)| panes.iter().find(|tab| tab.pane.pane_uuid(ctx) == pane)) {
-            log::info!("[phone-seen] pane {pane} now {:?}", self.effective_pane_status(tab, ctx));
+        if let Some(tab) = self
+            .surfaces()
+            .find_map(|(_, panes)| panes.iter().find(|tab| tab.pane.pane_uuid(ctx) == pane))
+        {
+            log::info!(
+                "[phone-seen] pane {pane} now {:?}",
+                self.effective_pane_status(tab, ctx)
+            );
         }
     }
 
@@ -128,10 +141,13 @@ impl WorkspaceView {
     /// leave the phone on old statuses, so note it every few seconds too;
     /// unchanged catalogs aren't sent again.
     fn keep_catalog_fresh(&mut self, ctx: &mut ViewContext<Self>) {
-        ctx.spawn(warpui::r#async::Timer::after(std::time::Duration::from_secs(2)), |view, _, ctx| {
-            super::desktop_catalog::note_rendered(view, ctx);
-            view.keep_catalog_fresh(ctx);
-        });
+        ctx.spawn(
+            warpui::r#async::Timer::after(std::time::Duration::from_secs(2)),
+            |view, _, ctx| {
+                super::desktop_catalog::note_rendered(view, ctx);
+                view.keep_catalog_fresh(ctx);
+            },
+        );
     }
 
     /// Carry out a phone's browser action in the browser tab it named, with
@@ -144,7 +160,10 @@ impl WorkspaceView {
     ) {
         let reply = request.replier();
         if self.current_account(ctx).as_ref() != Some(&request.account) {
-            return reply(Err("This desktop is signed in to another account.".into()));
+            return reply(Err(crate::i18n::translate(
+                "workspace.companion_tabs.this-desktop-is-signed-in-to-another-account",
+                "This desktop is signed in to another account.",
+            )));
         }
         let found = self.surfaces().find_map(|(surface, panes)| {
             panes.iter().find_map(|tab| match &tab.pane {
@@ -155,7 +174,10 @@ impl WorkspaceView {
             })
         });
         let Some((surface, tab_id, browser)) = found else {
-            return reply(Err("That browser tab isn't open any more.".into()));
+            return reply(Err(crate::i18n::translate(
+                "workspace.companion_tabs.that-browser-tab-isn-t-open-any-more",
+                "That browser tab isn't open any more.",
+            )));
         };
         if request.tool == "release" {
             browser.update(ctx, |view, view_ctx| view.phone_release(view_ctx));
@@ -165,22 +187,30 @@ impl WorkspaceView {
         // phone is refused until it opens the tab again.
         let allowed = request.cleanup
             || browser.update(ctx, |view, view_ctx| {
-                view.phone_touch(&request.phone_name, request.claim, request.viewport, view_ctx)
+                view.phone_touch(
+                    &request.phone_name,
+                    request.claim,
+                    request.viewport,
+                    view_ctx,
+                )
             });
         if !allowed {
             return reply(Err(crate::realtime::phone_browser::TAKEN_BACK.into()));
         }
-        let command = match crate::browser::agent::AgentCommand::parse(&request.tool, &request.arguments) {
-            Ok(command) => command,
-            Err(error) => return reply(Err(error)),
-        };
+        let command =
+            match crate::browser::agent::AgentCommand::parse(&request.tool, &request.arguments) {
+                Ok(command) => command,
+                Err(error) => return reply(Err(error)),
+            };
         // The page only runs while its tab is the one shown: bring it into
         // view when the phone opens it (not on every step, which would fight
         // whoever is at the desktop).
         if request.claim {
             self.reveal_browser(surface, tab_id, ctx);
         }
-        browser.update(ctx, |view, view_ctx| view.agent_now(command, reply, view_ctx));
+        browser.update(ctx, |view, view_ctx| {
+            view.agent_now(command, reply, view_ctx)
+        });
     }
 
     /// Delete the workspace a phone named, as confirming the close dialog

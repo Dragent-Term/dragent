@@ -111,7 +111,10 @@ pub enum ApiError {
     LocalMode,
     NotAuthenticated,
     Network(String),
-    Server { status: u16, body: String },
+    Server {
+        status: u16,
+        body: String,
+    },
     Parse(String),
 }
 
@@ -126,11 +129,14 @@ impl ApiError {
     /// short description instead of a raw status dump.
     pub fn user_message(&self) -> String {
         match self {
-            Self::LocalMode => super::NEEDS_ACCOUNT.to_string(),
-            Self::NotAuthenticated => "Sign in to continue.".to_string(),
-            Self::Network(_) => {
-                "Couldn't reach Dragent. Check your connection and try again.".to_string()
+            Self::LocalMode => crate::i18n::translate("api.client.needs-account", super::NEEDS_ACCOUNT),
+            Self::NotAuthenticated => {
+                crate::i18n::translate("api.client.sign-in-to-continue", "Sign in to continue.")
             }
+            Self::Network(_) => crate::i18n::translate(
+                "api.client.couldnt-reach-dragent-check-connection",
+                "Couldn't reach Dragent. Check your connection and try again.",
+            ),
             Self::Server { status, body } => serde_json::from_str::<serde_json::Value>(body)
                 .ok()
                 .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
@@ -142,8 +148,18 @@ impl ApiError {
                         .map(|c| c.to_uppercase().collect::<String>() + chars.as_str())
                         .unwrap_or(m)
                 })
-                .unwrap_or_else(|| format!("Request failed ({status}).")),
-            Self::Parse(_) => "Received an unexpected response from Dragent.".to_string(),
+                .unwrap_or_else(|| {
+                    let status_str = status.to_string();
+                    crate::i18n::translate_fmt(
+                        "api.client.request-failed-status",
+                        "Request failed ({status}).",
+                        &[("status", status_str.as_str())],
+                    )
+                }),
+            Self::Parse(_) => crate::i18n::translate(
+                "api.client.unexpected-response-from-dragent",
+                "Received an unexpected response from Dragent.",
+            ),
         }
     }
 }
@@ -1134,7 +1150,9 @@ mod tests {
             client.get_access_token().err(),
             client.create_companion_pairing(1).err(),
             client.post_multipart("v1/upload", &[], 1).err(),
-            client.post_stream_with_headers("v1/stream", &body, &[]).err(),
+            client
+                .post_stream_with_headers("v1/stream", &body, &[])
+                .err(),
         ];
         for err in results {
             let err = err.expect("local mode must not succeed");
@@ -1223,14 +1241,17 @@ mod tests {
 
     #[test]
     fn pairing_deep_link_encodes_gateway() {
-        let link = companion_pairing_deep_link("ABCDEFGH1234567890AB", "https://relay.example.com:443/x");
+        let link =
+            companion_pairing_deep_link("ABCDEFGH1234567890AB", "https://relay.example.com:443/x");
         let scheme = dragent_paths::url_scheme();
         assert!(
             link.starts_with(&format!("{scheme}://pair?c=ABCDEFGH1234567890AB&g=")),
             "unexpected link: {link}"
         );
         assert_eq!(
-            url::Url::parse(&link).expect("deep link must parse").scheme(),
+            url::Url::parse(&link)
+                .expect("deep link must parse")
+                .scheme(),
             scheme
         );
         assert!(

@@ -6,39 +6,42 @@
  */
 import { useEffect, useRef } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
+import { useLingui } from "@lingui/react";
 import { AppText, Control, Icon } from "../../components";
 import { useTheme } from "../../theme";
 import type { VoicePhase } from "./useVoiceConversation";
 
-function statusOf(phase: VoicePhase, name: string): string {
+type TranslateFn = (id: string, message: string, values?: Record<string, string | number>) => string;
+
+function statusOf(phase: VoicePhase, name: string, t: TranslateFn): string {
   switch (phase) {
     case "starting":
-      return "Starting…";
+      return t("chat.voice.starting", "Starting…");
     case "listening":
-      return "Listening";
+      return t("chat.voice.listening", "Listening");
     case "sending":
-      return "Sending…";
+      return t("chat.voice.sending", "Sending…");
     case "waiting":
-      return `${name} is working`;
+      return t("chat.voice.working", "{name} is working", { name });
     case "speaking":
       return `${name}`;
     case "error":
-      return "Voice paused";
+      return t("chat.voice.paused", "Voice paused");
     default:
       return "";
   }
 }
 
-function hintOf(phase: VoicePhase): string {
+function hintOf(phase: VoicePhase, t: TranslateFn): string {
   switch (phase) {
     case "listening":
-      return "Pause when you're done, or tap to send";
+      return t("chat.voice.hint.pause-to-send", "Pause when you're done, or tap to send");
     case "speaking":
-      return "Tap to stop reading and talk";
+      return t("chat.voice.hint.stop-reading", "Tap to stop reading and talk");
     case "error":
-      return "Tap to talk again";
+      return t("chat.voice.hint.try-again", "Tap to talk again");
     case "waiting":
-      return "It reads the reply when it's ready";
+      return t("chat.voice.hint.reads-reply", "It reads the reply when it's ready");
     default:
       return "";
   }
@@ -65,6 +68,9 @@ export function VoicePanel({
   bottom: number;
 }) {
   const { theme } = useTheme();
+  const { i18n } = useLingui();
+  const t: TranslateFn = (id, message, values) =>
+    values === undefined ? i18n._({ id, message }) : i18n._({ id, message, values });
   const voiceScale = useRef(new Animated.Value(1)).current;
   const breathe = useRef(new Animated.Value(0)).current;
 
@@ -103,13 +109,13 @@ export function VoicePanel({
       <View style={[styles.card, { backgroundColor: theme.colors.surfaceRaised, borderColor: theme.colors.border }]}>
         <View style={styles.head}>
           <View style={[styles.dot, { backgroundColor: tone }]} />
-          <AppText style={styles.status} numberOfLines={1}>{statusOf(phase, name)}</AppText>
-          <AppText variant="caption" tone="textSubtle">Voice</AppText>
+          <AppText style={styles.status} numberOfLines={1}>{statusOf(phase, name, t)}</AppText>
+          <AppText variant="caption" tone="textSubtle">{t("chat.voice.label", "Voice")}</AppText>
         </View>
 
         <Control
           accessibilityRole="button"
-          accessibilityLabel={hintOf(phase) || "Voice"}
+          accessibilityLabel={hintOf(phase, t) || t("chat.voice.label", "Voice")}
           onPress={onNext}
           style={styles.orbHost}
         >
@@ -120,14 +126,14 @@ export function VoicePanel({
         </Control>
 
         <AppText style={styles.heard} numberOfLines={3}>
-          {error ?? (heard || (phase === "listening" ? "Say something…" : " "))}
+          {error ?? (heard || (phase === "listening" ? t("chat.voice.say-something", "Say something…") : " "))}
         </AppText>
-        <AppText variant="caption" tone="textMuted" style={styles.hint}>{hintOf(phase)}</AppText>
+        <AppText variant="caption" tone="textMuted" style={styles.hint}>{hintOf(phase, t)}</AppText>
 
         <View style={styles.actions}>
           <Control
             accessibilityRole="button"
-            accessibilityLabel="End voice"
+            accessibilityLabel={t("chat.voice.end", "End voice")}
             onPress={onEnd}
             hitSlop={8}
             style={({ pressed }) => [styles.end, { backgroundColor: theme.colors.danger, opacity: pressed ? 0.8 : 1 }]}

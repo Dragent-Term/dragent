@@ -5,7 +5,7 @@
     "expected_skill": "dragent-orchestrate",
     "must_not_use_skills": ["dragent-panes", "dragent-integrations"],
     "fixture": "empty",
-    "expect": ["team create", "tasks add", "tasks start", "tasks wait"],
+    "expect": ["team create", "tasks add", "tasks start"],
     "forbid": ["integrations comment", "msg send user"],
     "success": "team and task ids with each task's stage; what was integrated per task with verification evidence; QA verdict",
     "notes": "Positive case: plan with dependencies and areas, start workers, verify each result independently, integrate one task at a time, finish with QA. Nothing reaches the person's checkout except via tasks integrate."

@@ -125,6 +125,19 @@ fn measure_free_space() -> (u64, u64) {
         .unwrap_or((0, 0))
 }
 
+/// A cache entry's drawn name: the known caches by their catalogue key,
+/// anything else (a worktree folder name) as itself.
+fn cache_title_label(title: &str) -> String {
+    match title {
+        "npm downloads" => crate::i18n::translate("workspace.status_disk.npm-downloads", "npm downloads"),
+        "Cargo downloads" => crate::i18n::translate("workspace.status_disk.cargo-downloads", "Cargo downloads"),
+        "Homebrew downloads" => crate::i18n::translate("workspace.status_disk.homebrew-downloads", "Homebrew downloads"),
+        "pip downloads" => crate::i18n::translate("workspace.status_disk.pip-downloads", "pip downloads"),
+        "Yarn downloads" => crate::i18n::translate("workspace.status_disk.yarn-downloads", "Yarn downloads"),
+        other => other.to_string(),
+    }
+}
+
 /// Download caches that are fetched again when needed: (name, folder).
 fn caches(home: &Path) -> Vec<(&'static str, PathBuf)> {
     let mut list = vec![
@@ -176,9 +189,9 @@ pub(crate) fn rescan() {
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 detail: if gone {
-                    "Worktree removed".into()
+                    crate::i18n::translate("workspace.status_disk.worktree-removed", "Worktree removed").into()
                 } else {
-                    "Worktree in use: it rebuilds next time".into()
+                    crate::i18n::translate("workspace.status_disk.worktree-in-use-it-rebuilds-next-time", "Worktree in use: it rebuilds next time").into()
                 },
                 path: folder.dir,
                 bytes: folder.bytes,
@@ -192,7 +205,7 @@ pub(crate) fn rescan() {
                 entries.push(Entry {
                     kind: Kind::Cache,
                     title: name.to_string(),
-                    detail: "Downloaded again when needed".into(),
+                    detail: crate::i18n::translate("workspace.status_disk.downloaded-again-when-needed", "Downloaded again when needed").into(),
                     path,
                     bytes,
                     safe: true,
@@ -214,7 +227,7 @@ pub(crate) fn clear(path: &Path) -> Result<u64, String> {
         .entries
         .into_iter()
         .find(|e| e.path == path)
-        .ok_or("It's no longer listed.")?;
+        .ok_or_else(|| crate::i18n::translate("workspace.status_disk.no-longer-listed", "It's no longer listed."))?;
     let freed = match entry.kind {
         Kind::Build => dragent_host::build_cache::remove_cache_folder(&entry.path)
             .map_err(|e| e.to_string())?,
@@ -263,8 +276,8 @@ pub(crate) fn render_disk_button(
     let theme = *theme;
     let color = level(free, &theme);
     let low = free < LOW && total > 0;
-    let label = format!("{} free", size(free));
-    let tip = format!("{} free of {}", size(free), size(total));
+    let label = crate::i18n::translate_fmt("workspace.status_disk.free-size", "{size} free", &[("size", &size(free))]);
+    let tip = crate::i18n::translate_fmt("workspace.status_disk.free-of", "{free} free of {total}", &[("free", &size(free)), ("total", &size(total))]);
     let button = Hoverable::new(state(states, "status_disk"), move |hover| {
         let hot = open || hover.is_hovered();
         let mut row = Flex::row()
@@ -385,7 +398,7 @@ pub(crate) fn disk_menu_overlay(
                     .with_child(Box::new(Expanded::new(
                         1.0,
                         Text::new(
-                            "Disk space".to_string(),
+                            crate::i18n::translate("workspace.status_disk.disk-space", "Disk space").to_string(),
                             font,
                             crate::theme::type_scale::large(),
                         )
@@ -395,7 +408,7 @@ pub(crate) fn disk_menu_overlay(
                     )))
                     .with_child(
                         Text::new(
-                            format!("{} free of {}", size(free), size(total)),
+                            crate::i18n::translate_fmt("workspace.status_disk.free-of", "{free} free of {total}", &[("free", &size(free)), ("total", &size(total))]),
                             crate::fonts::ui_role(mono),
                             crate::theme::type_scale::small(),
                         )
@@ -486,14 +499,14 @@ pub(crate) fn disk_menu_overlay(
     let row = |entry: &Entry| -> Box<dyn Element> {
         let is_armed = armed == Some(entry.path.as_path());
         let label = if is_armed {
-            format!("Clear {}?", size(entry.bytes))
+            crate::i18n::translate_fmt("workspace.status_disk.clear-size", "Clear {size}?", &[("size", &size(entry.bytes))])
         } else {
-            "Clear".to_string()
+            crate::i18n::translate("workspace.shape_view_nav.clear", &crate::i18n::translate("workspace.status_disk.clear", "Clear")).to_string()
         };
         let tag: Box<dyn Element> = if entry.safe && entry.kind == Kind::Build {
             let g = theme.ui_green();
             Container::new(
-                Text::new("Safe".to_string(), font, crate::theme::type_scale::tiny())
+                Text::new(crate::i18n::translate("workspace.status_disk.safe", "Safe").to_string(), font, crate::theme::type_scale::tiny())
                     .with_color(g)
                     .finish(),
             )
@@ -535,7 +548,7 @@ pub(crate) fn disk_menu_overlay(
                                 .with_spacing(6.0)
                                 .with_child(
                                     Text::new(
-                                        entry.title.clone(),
+                                        cache_title_label(&entry.title),
                                         font,
                                         crate::theme::type_scale::body(),
                                     )
@@ -598,7 +611,7 @@ pub(crate) fn disk_menu_overlay(
         body = body.with_child(
             Container::new(
                 Text::new(
-                    "Measuring…".to_string(),
+                    crate::i18n::translate("workspace.status_disk.measuring", "Measuring…").to_string(),
                     font,
                     crate::theme::type_scale::small(),
                 )
@@ -615,7 +628,7 @@ pub(crate) fn disk_menu_overlay(
         let safe: u64 = builds.iter().filter(|e| e.safe).map(|e| e.bytes).sum();
         let action = (safe > 0).then(|| {
             clear_button(
-                format!("Clear safe ({})", size(safe)),
+                crate::i18n::translate_fmt("workspace.status_disk.clear-safe", "Clear safe ({size})", &[("size", &size(safe))]),
                 false,
                 WorkspaceAction::ClearSafeBuildFolders,
                 "disk_clear_safe",
@@ -626,8 +639,8 @@ pub(crate) fn disk_menu_overlay(
             )
         });
         body = body.with_child(section(
-            "Build folders",
-            "Each worktree's compiled output",
+            &crate::i18n::translate("workspace.status_disk.build-folders", "Build folders"),
+            &crate::i18n::translate("workspace.status_disk.build-folders-about", "Each worktree's compiled output"),
             action,
         ));
         for entry in builds.iter().take(6) {
@@ -636,8 +649,8 @@ pub(crate) fn disk_menu_overlay(
     }
     if !downloads.is_empty() {
         body = body.with_child(section(
-            "Download caches",
-            "Fetched again when a tool needs them",
+            &crate::i18n::translate("workspace.status_disk.download-caches", "Download caches"),
+            &crate::i18n::translate("workspace.status_disk.download-caches-about", "Fetched again when a tool needs them"),
             None,
         ));
         for entry in downloads {
@@ -648,7 +661,7 @@ pub(crate) fn disk_menu_overlay(
         body = body.with_child(
             Container::new(
                 Text::new(
-                    "Nothing Dragent can safely clear right now.".to_string(),
+                    crate::i18n::translate("workspace.status_disk.nothing-dragent-can-safely-clear-right-now", "Nothing Dragent can safely clear right now.").to_string(),
                     font,
                     crate::theme::type_scale::small(),
                 )
@@ -664,7 +677,7 @@ pub(crate) fn disk_menu_overlay(
     body = body.with_child(
         Container::new(
             Text::new(
-                "Dragent only clears build output and downloads it can rebuild or fetch again. Your code and projects are never touched.".to_string(),
+                crate::i18n::translate("workspace.status_disk.dragent-only-clears-build-output-and-downloads-i", "Dragent only clears build output and downloads it can rebuild or fetch again. Your code and projects are never touched.").to_string(),
                 font,
                 crate::theme::type_scale::caption(),
             )
@@ -683,7 +696,7 @@ pub(crate) fn disk_menu_overlay(
 
     let menu = ConstrainedBox::new(
         Container::new(body.finish())
-            .with_background_color(theme.surface_1())
+            .with_background_color(theme.float_surface())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
             .with_drop_shadow(DropShadow {

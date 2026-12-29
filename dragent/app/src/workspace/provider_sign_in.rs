@@ -39,6 +39,8 @@ pub struct SignInRequest {
     /// What the account said before; only a change counts as signed in.
     pub baseline: Option<pa::Probe>,
     pub close_when_connected: bool,
+    /// The chat tab (its pane) that waits for this sign-in.
+    pub chat: Option<uuid::Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,8 +51,10 @@ pub enum SignInAction {
     OpenLink,
     CopyLink,
     SubmitCode,
-    /// pi/omp: type `/login` into the session once.
+    /// Type the agent's own sign-in command into its session once.
     Options,
+    /// The person says they are done, where nothing else can tell.
+    Finished,
 }
 
 pub(crate) struct ProviderSignIn {
@@ -94,7 +98,8 @@ impl WorkspaceView {
         request: SignInRequest,
         ctx: &mut ViewContext<Self>,
     ) {
-        let title = format!("Sign in to {}", pa::provider_name(&request.provider));
+        let provider_name = pa::provider_name(&request.provider);
+        let title = crate::i18n::translate_fmt("workspace.provider_sign_in.sign-in-to", "Sign in to {provider}", &[("provider", provider_name.as_str())]);
         match &request.machine_id {
             None => self.open_page_command_terminal(&title, None, &request.command, ctx),
             Some(id) => self.open_account_sign_in_terminal(id, &title, &request.command, ctx),
@@ -105,7 +110,7 @@ impl WorkspaceView {
         let mut attempt = pa::Attempt::new(flow, request.baseline.clone());
         if self.prompt_install_terminal.is_none() {
             attempt.on_failed(
-                "The machine is not connected. Connect it in Settings → Machines.".into(),
+                crate::i18n::translate("workspace.provider_sign_in.machine-not-connected", "The machine is not connected. Connect it in Settings → Machines."),
             );
         }
         let theme = self.theme;
@@ -113,7 +118,7 @@ impl WorkspaceView {
             .update(ctx, |cache, _| crate::fonts::code_family(cache));
         let code = ctx.add_typed_action_view(|c| {
             InputEditor::new(
-                "Paste code",
+                &crate::i18n::translate("workspace.provider_sign_in.paste-code", "Paste code"),
                 mono,
                 crate::theme::scaled(13.0),
                 theme.main_text(),
@@ -267,9 +272,9 @@ impl WorkspaceView {
                             .into_iter()
                             .find(|i| i.provider == provider && i.target == target)
                             .ok_or_else(|| {
-                                "The account is not on this machine any more.".to_string()
+                                crate::i18n::translate("workspace.provider_sign_in.account-not-on-machine", "The account is not on this machine any more.")
                             }),
-                        Ok(_) => Err("The machine returned an invalid answer.".to_string()),
+                        Ok(_) => Err(crate::i18n::translate("workspace.provider_sign_in.invalid-answer", "The machine returned an invalid answer.")),
                         Err(error) => Err(error),
                     },
                 }
@@ -310,6 +315,10 @@ impl WorkspaceView {
         if now == Phase::Ended {
             sign_in.details_open = true;
         }
+        if now == Phase::Unverified && sign_in.request.chat.is_some() {
+            // Its message goes out: that shows whether it worked.
+            return self.sign_in_is_done(ctx);
+        }
         if now == Phase::Connected && was != Phase::Connected {
             self.sign_in_finished(ctx);
             ctx.spawn(
@@ -327,11 +336,23 @@ impl WorkspaceView {
         ctx.notify();
     }
 
-    /// Tell Settings to read the accounts again.
+    /// Close the dialog and let what waited for the sign-in go on.
+    fn sign_in_is_done(&mut self, ctx: &mut ViewContext<Self>) {
+        self.sign_in_finished(ctx);
+        self.close_prompt_agent_install(ctx);
+    }
+
+    /// Tell the chat that asked, and Settings to read the accounts again.
     fn sign_in_finished(&mut self, ctx: &mut ViewContext<Self>) {
+        let asked = self.provider_sign_in.as_ref().and_then(|sign_in| sign_in.request.chat);
+        if let Some(chat) = asked.and_then(|pane| self.chat_in_pane(pane, ctx)) {
+            chat.update(ctx, |chat, ctx| chat.signed_in(ctx));
+        }
         ctx.update_view(&self.settings_view, |page, c| {
             page.handle_agent_account(&crate::settings::AccountAction::SignInFinished, c)
         });
+        #[cfg(not(target_family = "wasm"))]
+        self.look_who_is_signed_in(true, ctx);
     }
 
     pub(crate) fn handle_sign_in_action(
@@ -393,11 +414,15 @@ impl WorkspaceView {
                     return;
                 }
                 sign_in.options_sent = true;
-                if let Some(terminal) = self.prompt_install_terminal.clone() {
-                    ctx.update_view(&terminal, |view, _| view.write_pty_bytes(b"/login\r"));
+                let command = pa::sign_in(&sign_in.request.provider).and_then(|s| s.slash);
+                if let Some((terminal, command)) = self.prompt_install_terminal.clone().zip(command) {
+                    let typed = format!("{command}\r");
+                    ctx.update_view(&terminal, |view, _| view.write_pty_bytes(typed.as_bytes()));
+                    ctx.focus(&terminal);
                 }
                 ctx.notify();
             }
+            SignInAction::Finished => self.sign_in_is_done(ctx),
         }
     }
 }
@@ -505,28 +530,26 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
         ))
         .finish();
     let title = match phase {
-        Phase::Waiting if interactive => format!("Sign in to {name}"),
-        Phase::Waiting => format!("Finish signing in to {name} in your browser"),
-        Phase::Connected => format!("{name} is connected"),
-        Phase::Stalled => format!("Still waiting for {name}"),
-        Phase::Ended => "The sign-in stopped early".to_string(),
-        Phase::Unverified => format!("Finished {name}'s sign-in?"),
-        Phase::Failed => "The sign-in could not start".to_string(),
+        Phase::Waiting if interactive => crate::i18n::translate_fmt("workspace.provider_sign_in.sign-in-to", "Sign in to {provider}", &[("provider", name.as_str())]),
+        Phase::Waiting => crate::i18n::translate_fmt("workspace.provider_sign_in.finish-signing-in", "Finish signing in to {name} in your browser", &[("name", name.as_str())]),
+        Phase::Connected => crate::i18n::translate_fmt("workspace.provider_sign_in.name-connected", "{name} is connected", &[("name", name.as_str())]),
+        Phase::Stalled => crate::i18n::translate_fmt("workspace.provider_sign_in.still-waiting", "Still waiting for {name}", &[("name", name.as_str())]),
+        Phase::Ended => crate::i18n::translate("workspace.provider_sign_in.sign-in-stopped-early", "The sign-in stopped early"),
+        Phase::Unverified => crate::i18n::translate_fmt("workspace.provider_sign_in.finished-name-sign-in", "Finished {name}'s sign-in?", &[("name", name.as_str())]),
+        Phase::Failed => crate::i18n::translate("workspace.provider_sign_in.sign-in-could-not-start", "The sign-in could not start"),
     };
-    let instructions = pa::sign_in(provider)
-        .map(|s| s.instructions)
-        .unwrap_or_default();
+    let instructions = super::sign_in_words::instructions(provider);
     let description = match phase {
-        Phase::Waiting if interactive && !instructions.is_empty() => instructions.to_string(),
-        Phase::Waiting => "Sign in on the page that just opened and allow access. Dragent finishes the connection on its own.".to_string(),
+        Phase::Waiting if interactive => instructions,
+        Phase::Waiting => crate::i18n::translate("workspace.provider_sign_in.sign-in-on-page", "Sign in on the page that just opened and allow access. Dragent finishes the connection on its own."),
         Phase::Connected => match attempt.email.as_deref().filter(|e| !e.is_empty()) {
-            Some(account) => format!("Signed in as {account}. {name} is ready in the model picker."),
-            None => format!("{name} is ready in the model picker."),
+            Some(account) => crate::i18n::translate_fmt("workspace.provider_sign_in.signed-in-as", "Signed in as {account}. {name} is ready in the model picker.", &[("account", account), ("name", &name)]),
+            None => crate::i18n::translate_fmt("workspace.provider_sign_in.name-ready-in-picker", "{name} is ready in the model picker.", &[("name", name.as_str())]),
         },
-        Phase::Stalled => "No response in 2 minutes. Maybe the browser tab was closed, or access was never granted.".to_string(),
-        Phase::Ended => format!("{name}'s login exited before the account got connected. Try once more, or check the technical details below."),
-        Phase::Unverified => format!("{name} gives Dragent no way to confirm a sign-in. If you went through its steps, the account is ready."),
-        Phase::Failed => format!("Dragent was unable to launch {name}'s login. See the technical details below for the error."),
+        Phase::Stalled => crate::i18n::translate("workspace.provider_sign_in.no-response-2-minutes", "No response in 2 minutes. Maybe the browser tab was closed, or access was never granted."),
+        Phase::Ended => crate::i18n::translate_fmt("workspace.provider_sign_in.login-exited-early", "{name}'s login exited before the account got connected. Try once more, or check the technical details below.", &[("name", name.as_str())]),
+        Phase::Unverified => crate::i18n::translate_fmt("workspace.provider_sign_in.no-way-to-confirm", "{name} gives Dragent no way to confirm a sign-in. If you went through its steps, the account is ready.", &[("name", name.as_str())]),
+        Phase::Failed => crate::i18n::translate_fmt("workspace.provider_sign_in.unable-to-launch-login", "Dragent was unable to launch {name}'s login. See the technical details below for the error.", &[("name", name.as_str())]),
     };
     let header = Container::new(
         Flex::column()
@@ -578,11 +601,11 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
                 let (bg, fg, border) = if primary {
                     (
                         if hovered {
-                            mui::alpha(theme.accent, 220)
+                            mui::alpha(theme.solid_button_background(), 220)
                         } else {
-                            theme.accent
+                            theme.solid_button_background()
                         },
-                        theme.accent_text(),
+                        theme.solid_button_text(),
                         None,
                     )
                 } else {
@@ -609,7 +632,7 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
                     .finish(),
                 )
                 .with_background_color(bg)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(mui::RADIUS_CONTROL)));
+                .with_corner_radius(CornerRadius::with_all(crate::theme::PILL));
                 if let Some(border) = border {
                     c = c.with_border(Border::all(1.0).with_border_color(border));
                 }
@@ -626,7 +649,7 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
             .with_spacing(8.0)
             .with_child(wide(
                 "done",
-                "Done",
+                &crate::i18n::translate("automations.agent-state.done", "Done"),
                 true,
                 SignInAction::Close,
                 width - 64.0,
@@ -634,7 +657,7 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
             .with_child(
                 Align::new(mui::text(
                     ui,
-                    "This window will close shortly on its own.",
+                    &crate::i18n::translate("workspace.provider_sign_in.window-will-close", "This window will close shortly on its own."),
                     12.0,
                     theme.sub_text(),
                 ))
@@ -723,11 +746,11 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
     };
     let started = sign_in.elapsed > 0 || sign_in.url.is_some() || !sign_in.output.is_empty();
     let first_label = if sign_in.url.is_some() {
-        "Browser tab opened"
+        crate::i18n::translate("workspace.provider_sign_in.browser-tab-opened", "Browser tab opened")
     } else if started {
-        "Sign-in started"
+        crate::i18n::translate("workspace.provider_sign_in.sign-in-started", "Sign-in started")
     } else {
-        "Starting sign-in…"
+        crate::i18n::translate("workspace.provider_sign_in.starting-sign-in", "Starting sign-in…")
     };
     let first_mark = if started || phase != Phase::Waiting {
         Mark::Done
@@ -738,13 +761,13 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
         Flex::row()
             .with_main_axis_size(MainAxisSize::Min)
             .with_spacing(12.0)
-            .with_child(link("open", "Open again", SignInAction::OpenLink))
+            .with_child(link("open", crate::i18n::intern_label(crate::i18n::translate("workspace.provider_sign_in.open-again", "Open again")), SignInAction::OpenLink))
             .with_child(link(
                 "copy",
                 if sign_in.copied {
-                    "Copied"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.provider_sign_in.copied", "Copied"))
                 } else {
-                    "Copy link"
+                    crate::i18n::intern_label(crate::i18n::translate("workspace.provider_sign_in.copy-link", "Copy link"))
                 },
                 SignInAction::CopyLink,
             ))
@@ -752,20 +775,20 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
     });
     let (second_mark, second_label, clock) = match phase {
         Phase::Waiting if attempt.exited => {
-            (Mark::Current, "Checking the account…".to_string(), false)
+            (Mark::Current, crate::i18n::translate("workspace.provider_sign_in.checking-account", "Checking the account…"), false)
         }
         Phase::Waiting if interactive => (
             Mark::Current,
-            "Waiting on you to complete the steps below".to_string(),
+            crate::i18n::translate("workspace.provider_sign_in.waiting-on-you-steps", "Waiting on you to complete the steps below"),
             true,
         ),
         Phase::Waiting => (
             Mark::Current,
-            "Waiting on you to allow access in the browser".to_string(),
+            crate::i18n::translate("workspace.provider_sign_in.waiting-on-you-browser", "Waiting on you to allow access in the browser"),
             true,
         ),
-        Phase::Stalled => (Mark::Warning, "No approval yet".to_string(), true),
-        _ => (Mark::Warning, "Account not connected".to_string(), false),
+        Phase::Stalled => (Mark::Warning, crate::i18n::translate("workspace.provider_sign_in.no-approval-yet", "No approval yet"), true),
+        _ => (Mark::Warning, crate::i18n::translate("workspace.provider_sign_in.account-not-connected", "Account not connected"), false),
     };
     let second_trailing = clock.then(|| {
         mui::line(
@@ -781,7 +804,7 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
         .with_child(hairline(row(second_mark, second_label, second_trailing)))
         .with_child(hairline(row(
             Mark::Upcoming(3),
-            format!("{name} ready in Dragent"),
+            crate::i18n::translate_fmt("workspace.provider_sign_in.name-ready-in-dragent", "{name} ready in Dragent", &[("name", name.as_str())]),
             None,
         )))
         .finish();
@@ -800,7 +823,7 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
                 .with_spacing(8.0)
                 .with_child(mui::text(
                     ui,
-                    "Got a code in the browser rather than a redirect? Paste it here.",
+                    &crate::i18n::translate("workspace.provider_sign_in.got-a-code", "Got a code in the browser rather than a redirect? Paste it here."),
                     12.0,
                     theme.sub_text(),
                 ))
@@ -815,7 +838,7 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
                             view_id,
                             state(states, "code"),
                             None,
-                            "Continue",
+                            crate::i18n::intern_label(crate::i18n::translate("workspace.provider_sign_in.continue", "Continue")),
                             Variant::Secondary,
                             Size::Md,
                             true,
@@ -843,13 +866,13 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
         let row = if phase == Phase::Unverified {
             Flex::row()
                 .with_spacing(8.0)
-                .with_child(wide("done", "Done", true, SignInAction::Close, half))
-                .with_child(wide("retry", "Try again", false, SignInAction::Retry, half))
+                .with_child(wide("done", crate::i18n::intern_label(crate::i18n::translate("automations.agent-state.done", "Done")), true, SignInAction::Close, half))
+                .with_child(wide("retry", &crate::i18n::translate("reviews.empty.retry", "Try again"), false, SignInAction::Retry, half))
         } else {
             Flex::row()
                 .with_spacing(8.0)
-                .with_child(wide("retry", "Try again", true, SignInAction::Retry, half))
-                .with_child(wide("cancel", "Cancel", false, SignInAction::Close, half))
+                .with_child(wide("retry", crate::i18n::intern_label(crate::i18n::translate("reviews.empty.retry", "Try again")), true, SignInAction::Retry, half))
+                .with_child(wide("cancel", &crate::i18n::translate("tasks.form.cancel", "Cancel"), false, SignInAction::Close, half))
         };
         body = body.with_child(hairline(
             Container::new(row.finish())
@@ -876,11 +899,11 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
     let toggle = {
         let theme = *theme;
         let label = if sign_in.details_open {
-            "Hide technical details"
+            crate::i18n::translate("workspace.provider_sign_in.hide-details", "Hide technical details")
         } else {
-            "Show technical details"
+            crate::i18n::translate("workspace.provider_sign_in.show-details", "Show technical details")
         };
-        warpui_core::elements::Hoverable::new(state(states, "details"), move |mouse| {
+        warpui_core::elements::Hoverable::new(state(states, &crate::i18n::translate("teams.details.details", "details")), move |mouse| {
             let color = if mouse.is_hovered() {
                 theme.main_text()
             } else {
@@ -898,14 +921,14 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(8.0);
-    if pa::sign_in(provider).is_some_and(|s| s.slash_login) && sign_in.running() {
+    if pa::sign_in(provider).is_some_and(|s| s.slash.is_some()) && sign_in.running() {
         right = right.with_child(mui::button(
             theme,
             ui,
             view_id,
             state(states, "options"),
             None,
-            "Sign-in options",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.provider_sign_in.sign-in-options", "Sign-in options")),
             Variant::Secondary,
             Size::Xs,
             !sign_in.options_sent,
@@ -919,12 +942,27 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
             view_id,
             state(states, "cancel_waiting"),
             None,
-            "Cancel",
+            crate::i18n::intern_label(crate::i18n::translate("workspace.common.cancel", "Cancel")),
             Variant::Ghost,
             Size::Xs,
             true,
             act(SignInAction::Close),
         ));
+        // Such a login goes on as the agent itself, and never ends.
+        if interactive && sign_in.request.chat.is_some() {
+            right = right.with_child(mui::button(
+                theme,
+                ui,
+                view_id,
+                state(states, "finished"),
+                None,
+                crate::i18n::intern_label(crate::i18n::translate("workspace.provider_sign_in.signed-in-now", "I've signed in")),
+                Variant::Primary,
+                Size::Xs,
+                true,
+                act(SignInAction::Finished),
+            ));
+        }
     }
     let bar = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -946,18 +984,18 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
     ));
     if sign_in.details_open {
         let location = match &sign_in.request.machine_id {
-            None => "this computer".to_string(),
-            Some(id) => format!("the machine {id}"),
+            None => crate::i18n::translate("workspace.provider_sign_in.this-computer-lower", "this computer"),
+            Some(id) => crate::i18n::translate_fmt("workspace.provider_sign_in.the-machine-id", "the machine {id}", &[("id", id.as_str())]),
         };
         let account = if sign_in.request.label.is_empty() {
             name.clone()
         } else {
             sign_in.request.label.clone()
         };
-        let caption = format!("This runs on {location} for the {account} account.");
+        let caption = crate::i18n::translate_fmt("workspace.provider_sign_in.runs-on-location", "This runs on {location} for the {account} account.", &[("location", location.as_str()), ("account", account.as_str())]);
         let height = if interactive { 320.0 } else { 208.0 };
         let terminal = terminal.unwrap_or_else(|| {
-            Align::new(mui::text(ui, "Connecting…", 12.0, theme.sub_text())).finish()
+            Align::new(mui::text(ui, &crate::i18n::translate("workspace.add_project.connecting", "Connecting…"), 12.0, theme.sub_text())).finish()
         });
         let terminal_box = Container::new(
             warpui::elements::SavePosition::new(

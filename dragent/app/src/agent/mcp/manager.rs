@@ -37,8 +37,8 @@ impl McpServerState {
     /// Short plain label for the settings row.
     pub fn label(&self) -> String {
         match self {
-            Self::Connected => "Connected".to_string(),
-            Self::Connecting => "Connecting…".to_string(),
+            Self::Connected => crate::i18n::translate("machines.status.connected", "Connected").to_string(),
+            Self::Connecting => crate::i18n::translate("machines.status.connecting-tooltip", "Connecting…").to_string(),
             Self::NeedsSignIn => "Needs sign-in".to_string(),
             Self::CommandNotFound => "Command not found".to_string(),
             Self::Unreachable => "Can't reach".to_string(),
@@ -363,7 +363,10 @@ impl McpRuntimeManager {
             None => {
                 let connected: Vec<_> = self.servers.iter().map(|s| s.name.as_str()).collect();
                 log::warn!("[mcp] tool call for unknown server '{server_name}' — connected servers: {connected:?}");
-                return (format!("MCP server '{server_name}' not connected"), true);
+                return (
+                    format!("MCP server '{server}' not connected", server = server_name),
+                    true,
+                );
             }
         };
 
@@ -402,7 +405,7 @@ impl McpRuntimeManager {
                 Err(_) => {
                     log::warn!("[mcp] ✗ {server_name}::{original_tool_name} TIMED OUT after {}ms",
                         t.elapsed().as_millis());
-                    (format!("MCP tool timed out after 60s — '{original_tool_name}' on server '{server_name}' did not respond"), true)
+                    (format!("MCP tool timed out after 60s — '{tool}' on server '{server}' did not respond", tool = original_tool_name.as_str(), server = server_name), true)
                 }
                 Ok(Ok(result)) => {
                     let text = mcp_content_to_string(&result.content);
@@ -585,7 +588,7 @@ impl McpRuntimeManager {
                 Err(_) => {
                     log::warn!("[mcp] ✗ prompt {server_name}::{original_name} TIMED OUT after {}ms",
                         t.elapsed().as_millis());
-                    (format!("MCP prompt timed out after 60s — '{original_name}' on server '{server_name}' did not respond"), true)
+                    (format!("MCP prompt timed out after 60s — '{prompt}' on server '{server}' did not respond", prompt = original_name.as_str(), server = server_name), true)
                 }
                 Ok(Ok(result)) => {
                     let text = prompt_messages_to_string(&result.messages);

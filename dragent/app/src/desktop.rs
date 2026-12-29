@@ -101,6 +101,19 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[global_allocator]
 static GLOBAL: big_alloc_trace::TracingAlloc = big_alloc_trace::TracingAlloc;
 
+/// Keep a chat share link for the tab about to open; false for any other URL.
+fn shared_chat_link(url: &str) -> bool {
+    #[cfg(all(feature = "e2ee", not(target_family = "wasm")))]
+    {
+        crate::chat::tab::share::open_link(url)
+    }
+    #[cfg(not(all(feature = "e2ee", not(target_family = "wasm"))))]
+    {
+        let _ = url;
+        false
+    }
+}
+
 /// Parse a shared-session join link into `(session, secret)`. Accepts this
 /// edition's `<scheme>://join?session=…&secret=…` deep link and a `…/join?…`
 /// web URL. Links for the other edition's scheme are rejected: they belong
@@ -157,7 +170,7 @@ fn init_logging() {
 ///
 /// Both `aws-lc-rs` and `ring` reach rustls through our dependency graph, and
 /// when it sees two candidates rustls refuses to guess: the first TLS handshake
-/// *panics* rather than returning an error. That killed the Deepgram voice
+/// *panics* rather than returning an error. That once killed a dictation
 /// thread mid-handshake — and because a panicking thread just drops its event
 /// channel, the UI saw no error at all, only a session that never went live.
 ///
@@ -184,13 +197,18 @@ pub fn open_new_window(ctx: &mut warpui::AppContext) {
     );
 }
 
-/// Static "no-op" updater for custom menu items that never change.
+/// Stable catalog IDs for shell menus (t6).
+/// English fallbacks are the current UI copy (the bundled `en` catalog).
 #[cfg(target_os = "macos")]
-fn menu_no_updates(
-    _: &warpui::platform::menu::MenuItemProperties,
-    _: &mut warpui::AppContext,
-) -> warpui::platform::menu::MenuItemPropertyChanges {
-    Default::default()
+mod ids {
+    pub const MENU_NEW_WINDOW: &str = "shell.menu.new-window";
+}
+
+/// "New Window" in the active language, English before a catalogue is loaded.
+/// Read again each time the menu opens, so it follows a language change.
+#[cfg(target_os = "macos")]
+fn new_window_label() -> String {
+    crate::i18n::menu_text(ids::MENU_NEW_WINDOW, "New Window")
 }
 
 /// The macOS Dock right-click (application) menu. Provides "New Window"; macOS
@@ -205,9 +223,12 @@ fn dock_menu() -> warpui::platform::menu::Menu {
     Menu::new(
         "Dock",
         vec![MenuItem::Custom(CustomMenuItem::new(
-            "New Window",
+            &new_window_label(),
             |ctx| open_new_window(ctx),
-            menu_no_updates,
+            |_, _| warpui::platform::menu::MenuItemPropertyChanges {
+                name: Some(new_window_label()),
+                ..Default::default()
+            },
             Keystroke::parse("cmd-n").ok(),
         ))],
     )
@@ -242,12 +263,19 @@ fn menu_bar() -> warpui::platform::menu::MenuBar {
     // close the window, but the app binds Cmd+W to close the active *tab*
     // (WorkspaceAction::CloseActive). macOS menu shortcuts win over app keybindings,
     // so adding it would silently break tab-closing.
+    // i18n (t5): structural titles ("Dragent", "File", "Window") stay English
+    // — "Window" MUST be exactly "Window" for `is_window_menu`, and the app
+    // name is a glossary term (never translated, contract §2.8). Only the
+    // action item goes through the catalog (English fallback pre-init).
     let file_menu = Menu::new(
         "File",
         vec![MenuItem::Custom(CustomMenuItem::new(
-            "New Window",
+            &new_window_label(),
             |ctx| open_new_window(ctx),
-            menu_no_updates,
+            |_, _| warpui::platform::menu::MenuItemPropertyChanges {
+                name: Some(new_window_label()),
+                ..Default::default()
+            },
             Keystroke::parse("cmd-n").ok(),
         ))],
     );
@@ -417,6 +445,13 @@ pub fn run() -> Result<()> {
 
     big_alloc_trace::init();
     init_logging();
+    // i18n (t5): resolve the UI locale before any window/menu exists so the
+    // first menu build already knows the language. Pre-init menus fall back
+    // to English (never blank) by construction (`menu_text`).
+    {
+        let effective = settings::AppSettings::global().effective_ui_locale();
+        crate::i18n::set_main_ui_language(effective);
+    }
     // Dev-only benchmark hooks (scripts/bench): startup timer, --bench-mem
     // 5 s memory logger. No-ops unless the dev build is asked for them.
     crate::bench::note_process_start();
@@ -424,6 +459,8 @@ pub fn run() -> Result<()> {
     crate::bench::install_frame_hook();
     crate::perf_overlay::maybe_autostart();
     init_tls_provider();
+    #[cfg(target_os = "macos")]
+    crate::browser::former_id::adopt_website_data();
     // If an update was downloaded on a previous run, hand off to its installer
     // now (silently upgrades in place and relaunches) — before any UI exists.
     #[cfg(windows)]
@@ -540,12 +577,21 @@ pub fn run() -> Result<()> {
                 }
             } else if agent::mcp::is_mcp_oauth_callback(&url) {
                 agent::mcp::handle_mcp_oauth_callback(&url);
+            } else if shared_chat_link(&url) {
+                crate::workspace::open_shared_chat(ctx);
             } else if let Some((session, secret)) = parse_join_url(&url) {
                 // Shared-session join link → route through the SessionManager
                 // singleton, which the workspace subscribes to (no view ctx here).
                 use warpui::{SingletonEntity, UpdateModel};
                 let sm = crate::realtime::manager::SessionManager::handle(ctx);
                 ctx.update_model(&sm, |m, mctx| m.request_join(mctx, session, secret));
+            } else if crate::chat::prompt_links::is_one(&url) {
+                // The active window opens it within a moment, as it does web links.
+                crate::chat::prompt_links::push(&url);
+            } else if crate::browser::incoming::is_web(&url) {
+                // Dragent is the default browser. The active window takes it
+                // within a moment (see `open_incoming_links`).
+                crate::browser::incoming::push(url);
             } else {
                 handle_open_url(ctx, &url);
             }
@@ -571,6 +617,13 @@ pub fn run() -> Result<()> {
                         crate::workspace::WorkspaceAction::OpenAgentPane {
                             pane: pane.to_string(),
                         }
+                    })
+                })
+                .or_else(|| {
+                    crate::notifications::chat_from_alert(data).map(|chat| {
+                        crate::workspace::WorkspaceAction::AgentChat(
+                            crate::workspace::ChatTabAction::Back(chat),
+                        )
                     })
                 })
         }) else {
@@ -691,6 +744,7 @@ pub fn run() -> Result<()> {
         } else {
             workspace::register_bindings(ctx);
             crate::browser::register_bindings(ctx);
+            ctx.set_event_munger(crate::voice::keys::see);
             // Re-apply persisted shortcut overrides (register() already does;
             // this is the documented startup entry point) and reconcile the
             // keep-awake lock with the loaded settings.

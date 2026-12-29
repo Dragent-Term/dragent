@@ -1,5 +1,6 @@
 import type { AgentDotState } from "../components/AgentStateDot";
 import type { RelayTab } from "../transport/relayCatalog";
+import { shownAgent } from "../transport/relayCatalog";
 import { countNeeds, statusDot } from "./attention";
 import { machineWorkspacePath } from "./routes";
 
@@ -28,7 +29,8 @@ export interface LiveTabStripItem {
 
 /** Kind words for a live tab, mirroring `LiveTabRow`. */
 export function liveTabKindLabel(tab: RelayTab): string {
-  if (tab.kind === "agent") return tab.agent_kind ? `${tab.agent_kind} tab` : "Agent tab";
+  const agent = shownAgent(tab);
+  if (tab.kind === "agent") return agent ? `${agent} tab` : "Agent tab";
   if (tab.kind === "terminal") return tab.agent_kind ? `Terminal · ${tab.agent_kind}` : "Terminal tab";
   if (tab.kind === "browser") return "Browser tab";
   return "Settings tab";
@@ -47,7 +49,7 @@ export function liveTabDot(tab: RelayTab): AgentDotState {
 /** Strip options in catalog order; the open tab is selected by the caller. */
 export function buildTabStripItems(tabs: readonly RelayTab[]): readonly LiveTabStripItem[] {
   return tabs.map((tab) => {
-    const agent = (tab.agent_kind ?? "").trim();
+    const agent = (shownAgent(tab) ?? "").trim();
     return {
       id: String(tab.id),
       tabId: tab.id,

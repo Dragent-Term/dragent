@@ -50,7 +50,7 @@ fn read_value(root: &Path) -> Result<Option<Value>, String> {
             .map(Some)
             .map_err(|error| format!("{CONFIG_REL} isn't valid JSON: {error}")),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("Couldn't read {CONFIG_REL}: {error}")),
+        Err(error) => Err(crate::i18n::translate_fmt("settings.project_config.couldn-t-read-config-rel-error", "Couldn't read {CONFIG_REL}: {error}", &[("CONFIG_REL", CONFIG_REL.to_string().as_str()), ("error", error.to_string().as_str())])),
     }
 }
 
@@ -250,12 +250,12 @@ pub fn save(root: &Path, files: &ProjectFiles) -> Result<(), Vec<String>> {
     let path = root.join(CONFIG_REL);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|error| vec![format!("Couldn't create {}: {error}", parent.display())])?;
+            .map_err(|error| vec![crate::i18n::translate_fmt("settings.project_config.couldn-t-create-error", "Couldn't create {value}: {error}", &[("error", error.to_string().as_str()), ("value", &(parent.display()).to_string())])])?;
     }
     let mut text = serde_json::to_string_pretty(&value).map_err(|error| vec![error.to_string()])?;
     text.push('\n');
     std::fs::write(&path, text)
-        .map_err(|error| vec![format!("Couldn't write {CONFIG_REL}: {error}")])
+        .map_err(|error| vec![crate::i18n::translate_fmt("settings.project_config.couldn-t-write-config-rel-error", "Couldn't write {CONFIG_REL}: {error}", &[("CONFIG_REL", CONFIG_REL.to_string().as_str()), ("error", error.to_string().as_str())])])
 }
 
 /// Start the file empty, so the editors have something to write into.
@@ -324,7 +324,7 @@ fn read_local_value(root: &Path) -> Result<Value, String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             Ok(json!({ "version": VERSION }))
         }
-        Err(error) => Err(format!("Couldn't read {LOCAL_REL}: {error}")),
+        Err(error) => Err(crate::i18n::translate_fmt("settings.project_config.couldn-t-read-local-rel-error", "Couldn't read {LOCAL_REL}: {error}", &[("LOCAL_REL", LOCAL_REL.to_string().as_str()), ("error", error.to_string().as_str())])),
     }
 }
 
@@ -332,13 +332,13 @@ fn write_local_value(root: &Path, value: &Value) -> Result<(), String> {
     let path = root.join(LOCAL_REL);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|error| format!("Couldn't create {}: {error}", parent.display()))?;
+            .map_err(|error| crate::i18n::translate_fmt("settings.project_config.couldn-t-create-error", "Couldn't create {value}: {error}", &[("error", error.to_string().as_str()), ("value", &(parent.display()).to_string())]))?;
     }
     let mut text = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
     text.push('\n');
     let part = path.with_extension("json.part");
-    std::fs::write(&part, text).map_err(|error| format!("Couldn't write {LOCAL_REL}: {error}"))?;
-    std::fs::rename(&part, &path).map_err(|error| format!("Couldn't write {LOCAL_REL}: {error}"))
+    std::fs::write(&part, text).map_err(|error| crate::i18n::translate_fmt("settings.project_config.couldn-t-write-local-rel-error", "Couldn't write {LOCAL_REL}: {error}", &[("LOCAL_REL", LOCAL_REL.to_string().as_str()), ("error", error.to_string().as_str())]))?;
+    std::fs::rename(&part, &path).map_err(|error| crate::i18n::translate_fmt("settings.project_config.couldn-t-write-local-rel-error", "Couldn't write {LOCAL_REL}: {error}", &[("LOCAL_REL", LOCAL_REL.to_string().as_str()), ("error", error.to_string().as_str())]))
 }
 
 /// Upsert one JSON action into the local value's `actions` array by id.
@@ -547,7 +547,7 @@ pub fn parse_color(hex: &str) -> Option<warpui::color::ColorU> {
 // ── field checks (None = fine) ───────────────────────────────────────────────
 
 pub fn check_display_name(value: &str) -> Option<String> {
-    (value.trim().chars().count() > 60).then(|| "Keep the name under 60 characters.".to_string())
+    (value.trim().chars().count() > 60).then(|| crate::i18n::translate("settings.project_config.keep-the-name-under-60-characters", "Keep the name under 60 characters.").to_string())
 }
 
 pub fn check_base_ref(value: &str) -> Option<String> {
@@ -556,14 +556,14 @@ pub fn check_base_ref(value: &str) -> Option<String> {
         return None;
     }
     if value.chars().any(char::is_whitespace) {
-        return Some("A branch name can't contain spaces.".into());
+        return Some(crate::i18n::translate("settings.project_config.a-branch-name-can-t-contain-spaces", "A branch name can't contain spaces.").into());
     }
     if value.starts_with('-')
         || value.contains("..")
         || value.ends_with('/')
         || value.ends_with(".lock")
     {
-        return Some("That isn't a valid branch name.".into());
+        return Some(crate::i18n::translate("settings.project_config.that-isn-t-a-valid-branch-name", "That isn't a valid branch name.").into());
     }
     None
 }
@@ -577,7 +577,7 @@ pub fn check_base_path(value: &str) -> Option<String> {
         || value.starts_with('~')
         || value.starts_with("\\\\")
         || value.chars().nth(1) == Some(':');
-    (!absolute).then(|| "Use a full path, like ~/worktrees.".to_string())
+    (!absolute).then(|| crate::i18n::translate("settings.project_config.use-a-full-path-like-worktrees", "Use a full path, like ~/worktrees.").to_string())
 }
 
 pub fn check_identity(value: &str) -> Option<String> {
@@ -588,7 +588,7 @@ pub fn check_identity(value: &str) -> Option<String> {
     let ok = value.rsplit_once('<').is_some_and(|(name, email)| {
         !name.trim().is_empty() && email.trim_end().ends_with('>') && email.contains('@')
     });
-    (!ok).then(|| "Use the form Name <email@example.com>.".to_string())
+    (!ok).then(|| crate::i18n::translate("settings.project_config.use-the-form-name-email-example-com", "Use the form Name <email@example.com>.").to_string())
 }
 
 /// A problem with a chosen project icon path, if any: it must stay
@@ -599,18 +599,18 @@ pub fn check_icon_path(root: &Path, value: &str) -> Option<String> {
         return None;
     }
     if !valid_repo_path(value) {
-        return Some("Use a path inside this project, like assets/icon.png.".into());
+        return Some(crate::i18n::translate("settings.project_config.use-a-path-inside-this-project-like-assets-icon", "Use a path inside this project, like assets/icon.png.").into());
     }
     match crate::workspace::project_icons::user_icon(root, value) {
         Some(_) => None,
-        None => Some("No usable PNG, JPG or SVG image at that path.".into()),
+        None => Some(crate::i18n::translate("settings.project_config.no-usable-png-jpg-or-svg-image-at-that-path", "No usable PNG, JPG or SVG image at that path.").into()),
     }
 }
 
 pub fn check_dev_command(value: &str) -> Option<String> {
     value
         .contains('\n')
-        .then(|| "Use one line. Put several commands in the Dev editor.".to_string())
+        .then(|| crate::i18n::translate("settings.project_config.use-one-line-put-several-commands-in-the-dev-edi", "Use one line. Put several commands in the Dev editor.").to_string())
 }
 
 // ── linked repository ────────────────────────────────────────────────────────
@@ -846,7 +846,7 @@ mod tests {
         .unwrap();
         let next = dragent_workspace_setup::ProjectAction {
             id: "setup-app".into(),
-            name: "Set up app".into(),
+            name: crate::i18n::translate("settings.project_config.set-up-app", "Set up app").into(),
             command: "make setup".into(),
             icon: "build".into(),
             run_on_create: true,

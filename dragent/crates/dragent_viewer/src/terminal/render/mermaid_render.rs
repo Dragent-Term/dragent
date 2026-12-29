@@ -55,16 +55,16 @@ pub static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// True while at least one render is in flight (drives the repaint poll).
 pub static PENDING_COUNT: AtomicU64 = AtomicU64::new(0);
 
-fn hash_source(src: &str) -> u64 {
+fn hash_source(src: &str, dark: bool) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    src.hash(&mut h);
+    (src, dark).hash(&mut h);
     h.finish()
 }
 
 /// Current render state for `source`, kicking off a background render the first
 /// time a given diagram is seen. Safe to call every frame.
-pub fn get_or_render(source: &str) -> DiagramState {
-    let key = hash_source(source);
+pub fn get_or_render(source: &str, dark: bool) -> DiagramState {
+    let key = hash_source(source, dark);
 
     {
         let map = CACHE.lock().unwrap();
@@ -85,7 +85,7 @@ pub fn get_or_render(source: &str) -> DiagramState {
     PENDING_COUNT.fetch_add(1, Ordering::Relaxed);
     let owned = source.to_string();
     std::thread::spawn(move || {
-        let result = render_blocking(&owned, key);
+        let result = render_blocking(&owned, dark, key);
         {
             let mut map = CACHE.lock().unwrap();
             map.insert(key, result);
@@ -97,10 +97,17 @@ pub fn get_or_render(source: &str) -> DiagramState {
     DiagramState::Pending
 }
 
-fn render_blocking(source: &str, key: u64) -> DiagramState {
-    let svg = match render_mermaid_to_svg(source, Some(&MermaidTheme::dark())) {
+/// The diagram's SVG, for a dark or a light page. Slow: call it in the
+/// background.
+pub(crate) fn svg(source: &str, dark: bool) -> Result<String, String> {
+    let theme = if dark { MermaidTheme::dark() } else { MermaidTheme::light() };
+    render_mermaid_to_svg(source, Some(&theme)).map_err(|e| e.to_string())
+}
+
+fn render_blocking(source: &str, dark: bool, key: u64) -> DiagramState {
+    let svg = match svg(source, dark) {
         Ok(svg) => svg,
-        Err(e) => return DiagramState::Failed(e.to_string()),
+        Err(e) => return DiagramState::Failed(e),
     };
     let (width, height) = parse_viewbox(&svg).unwrap_or((400.0, 300.0));
 
@@ -123,7 +130,7 @@ mod tests {
 
     #[test]
     fn renders_a_simple_flowchart() {
-        let state = render_blocking("flowchart TD\n  A[Start] --> B[End]", 0);
+        let state = render_blocking("flowchart TD\n  A[Start] --> B[End]", true, 0);
         match state {
             DiagramState::Ready {
                 path,
@@ -138,5 +145,12 @@ mod tests {
             DiagramState::Failed(e) => panic!("expected Ready, got Failed({e})"),
             DiagramState::Pending => panic!("expected Ready, got Pending"),
         }
+    }
+
+    #[test]
+    fn a_light_page_gets_a_light_diagram() {
+        let code = "flowchart TD\n  A[Start] --> B[End]";
+        assert_ne!(svg(code, true).unwrap(), svg(code, false).unwrap());
+        assert_ne!(hash_source(code, true), hash_source(code, false));
     }
 }

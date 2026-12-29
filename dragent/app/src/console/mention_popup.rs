@@ -64,7 +64,7 @@ pub fn project_files(cwd: &Path) -> (PathBuf, Arc<Vec<PathBuf>>) {
 
 /// A single `@`-mention candidate: a project file the user can pick to embed
 /// as a chip.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MentionEntry {
     /// Absolute path — this is what gets loaded as attachment content at submit time.
     pub path: PathBuf,
@@ -92,12 +92,15 @@ pub struct MentionEntry {
 }
 
 /// What an `@` pick names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MentionKind {
     #[default]
     File,
     Skill,
     Mcp,
+    /// Another agent chat; `path` is its link.
+    Chat,
     Command,
     /// Something to do: attach files, connect a service (`payload`).
     Action,
@@ -106,6 +109,9 @@ pub enum MentionKind {
     LinkKind,
     /// One piece of linked work found by that search; `payload` is it, as JSON.
     Link,
+    /// Something the agent is told in other words than the chip shows:
+    /// `path` is those words.
+    Said,
 }
 
 /// Score `candidates` (paths relative to `repo_root`, as returned by

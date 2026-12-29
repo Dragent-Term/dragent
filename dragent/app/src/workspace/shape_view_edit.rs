@@ -107,7 +107,11 @@ pub(crate) fn editable_record_list(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(Expanded::new(1.0, edit).finish())
             .with_child(record_edit_button(
-                if armed { "Confirm remove" } else { "Remove" },
+                if armed {
+                    crate::i18n::translate("settings.org.confirm-remove", "Confirm remove")
+                } else {
+                    crate::i18n::translate("reviews.detail.remove", "Remove")
+                },
                 WorkspaceAction::RemoveShapeRecord { target },
                 !ui.pending,
                 armed,
@@ -118,7 +122,7 @@ pub(crate) fn editable_record_list(
         if armed {
             actions = actions.with_child(
                 Container::new(record_edit_button(
-                    "Cancel",
+                    &crate::i18n::translate("workspace.common.cancel", &crate::i18n::translate("tasks.form.cancel", "Cancel")),
                     WorkspaceAction::CancelRemoveConfirm,
                     !ui.pending,
                     false,
@@ -169,7 +173,10 @@ pub(crate) fn editable_decision_list(
         .with_spacing(4.0);
     if decisions.is_empty() {
         return Container::new(label(
-            "No open decisions",
+            &crate::i18n::translate(
+                "workspace.shape_view_edit.no-open-decisions",
+                "No open decisions",
+            ),
             theme.disabled_text(),
             WI_BODY,
             font,
@@ -178,6 +185,11 @@ pub(crate) fn editable_decision_list(
     }
     for (index, record) in decisions.iter().enumerate() {
         let resolved = record.status == DecisionStatus::Resolved;
+        let state_label = if resolved {
+            crate::i18n::translate("workspace.shape_view_edit.resolved", "Resolved")
+        } else {
+            crate::i18n::translate("workspace.shape_view_edit.needs-decision", "Needs decision")
+        };
         let reword_target = super::ShapeRecordEditTarget::Decision(record.id);
         let resolve_target = super::ShapeRecordEditTarget::DecisionResolution(record.id);
         let reword_active = ui.target == Some(&reword_target);
@@ -200,11 +212,7 @@ pub(crate) fn editable_decision_list(
                             .finish(),
                         )
                         .with_child(status_badge(
-                            if resolved {
-                                "Resolved"
-                            } else {
-                                "Needs decision"
-                            },
+                            &state_label,
                             if resolved {
                                 theme.ui_green()
                             } else {
@@ -246,7 +254,7 @@ pub(crate) fn editable_decision_list(
             .with_child(Expanded::new(1.0, edit).finish());
         if !resolved {
             actions = actions.with_child(record_edit_button(
-                "Resolve",
+                crate::i18n::translate("workspace.shape_view_edit.resolve", "Resolve"),
                 WorkspaceAction::StartShapeRecordEdit {
                     target: resolve_target,
                 },
@@ -258,7 +266,11 @@ pub(crate) fn editable_decision_list(
             ));
         }
         actions = actions.with_child(record_edit_button(
-            if armed { "Confirm remove" } else { "Remove" },
+            if armed {
+                crate::i18n::translate("settings.org.confirm-remove", "Confirm remove")
+            } else {
+                crate::i18n::translate("reviews.detail.remove", "Remove")
+            },
             WorkspaceAction::RemoveShapeRecord {
                 target: reword_target,
             },
@@ -271,7 +283,7 @@ pub(crate) fn editable_decision_list(
         if armed {
             actions = actions.with_child(
                 Container::new(record_edit_button(
-                    "Cancel",
+                    &crate::i18n::translate("workspace.common.cancel", "Cancel"),
                     WorkspaceAction::CancelRemoveConfirm,
                     !ui.pending,
                     false,
@@ -334,7 +346,7 @@ pub(crate) fn editable_decision_list(
 
 pub(crate) fn with_add_control(
     body: Box<dyn Element>,
-    label_text: &'static str,
+    label_text: impl Into<String>,
     target: super::ShapeRecordEditTarget,
     workspace_view_id: EntityId,
     ui: &RecordEditUi<'_>,
@@ -389,17 +401,27 @@ pub(crate) fn plan_task_row(
     font: FamilyId,
 ) -> Box<dyn Element> {
     let detail = if task.description.trim().is_empty() {
-        format!(
-            "{} dependencies · {} criteria",
-            task.depends_on.len(),
-            task.acceptance_criteria.len()
+        let dependencies = task.depends_on.len().to_string();
+        let criteria = task.acceptance_criteria.len().to_string();
+        crate::i18n::translate_fmt(
+            "workspace.shape_view_edit.task-meta",
+            "{dependencies} dependencies · {criteria} criteria",
+            &[
+                ("dependencies", dependencies.as_str()),
+                ("criteria", criteria.as_str()),
+            ],
         )
     } else {
-        format!(
-            "{} · {} dependencies · {} criteria",
-            task.description,
-            task.depends_on.len(),
-            task.acceptance_criteria.len()
+        let dependencies = task.depends_on.len().to_string();
+        let criteria = task.acceptance_criteria.len().to_string();
+        crate::i18n::translate_fmt(
+            "workspace.shape_view_edit.task-meta-with-description",
+            "{description} · {dependencies} dependencies · {criteria} criteria",
+            &[
+                ("description", task.description.as_str()),
+                ("dependencies", dependencies.as_str()),
+                ("criteria", criteria.as_str()),
+            ],
         )
     };
     let target = super::ShapeRecordEditTarget::PlanTask(task.id);
@@ -489,9 +511,9 @@ pub(crate) fn plan_task_row(
                 ))
                 .with_child(record_edit_button(
                     if ui.remove_armed == Some(&target) {
-                        "Confirm remove"
+                        crate::i18n::translate("settings.org.confirm-remove", "Confirm remove")
                     } else {
-                        "Remove"
+                        crate::i18n::translate("reviews.detail.remove", "Remove")
                     },
                     WorkspaceAction::RemoveShapePlanTask { task_id: task.id },
                     total_tasks > 1 && !pending,
@@ -504,7 +526,7 @@ pub(crate) fn plan_task_row(
             if ui.remove_armed == Some(&target) {
                 actions = actions.with_child(
                     Container::new(record_edit_button(
-                        "Cancel",
+                        &crate::i18n::translate("workspace.common.cancel", "Cancel"),
                         WorkspaceAction::CancelRemoveConfirm,
                         !pending,
                         false,
@@ -546,65 +568,114 @@ pub(crate) fn record_edit_panel(
     font: FamilyId,
 ) -> Box<dyn Element> {
     let title = match target {
-        super::ShapeRecordEditTarget::WorkBriefOutcome => "Edit work brief goal",
-        super::ShapeRecordEditTarget::WorkBriefSummary => "Edit work brief approach",
-        super::ShapeRecordEditTarget::NewRequirement => "Add requirement",
-        super::ShapeRecordEditTarget::Requirement(_) => "Edit requirement",
-        super::ShapeRecordEditTarget::NewDecision => "Add open decision",
-        super::ShapeRecordEditTarget::Decision(_) => "Edit open decision",
-        super::ShapeRecordEditTarget::DecisionResolution(_) => {
-            "Resolve decision — record what was decided"
-        }
-        super::ShapeRecordEditTarget::NewAcceptanceCriterion => "Add acceptance criterion",
-        super::ShapeRecordEditTarget::AcceptanceCriterion(_) => "Edit acceptance criterion",
-        super::ShapeRecordEditTarget::NewArtifact => "Add repository artifact (path=, kind=)",
-        super::ShapeRecordEditTarget::Artifact(_) => "Edit repository artifact (path=, kind=)",
-        super::ShapeRecordEditTarget::NewPlanTask => {
-            "Add task (title, description, role, dependency, criterion)"
-        }
-        super::ShapeRecordEditTarget::PlanTask(_) => {
-            "Revise task (title, description, role, dependency, criterion)"
-        }
-        super::ShapeRecordEditTarget::RoleMission(_) => "Edit role mission",
-        super::ShapeRecordEditTarget::RoleCapabilities(_) => {
-            "Edit capabilities (one per line or comma separated)"
-        }
-        super::ShapeRecordEditTarget::RoleTools(_) => {
-            "Edit tools (one per line or comma separated)"
-        }
-        super::ShapeRecordEditTarget::RoleWriteScope(_) => "Edit project-relative write scopes",
-        super::ShapeRecordEditTarget::RolePermissions(_) => {
+        super::ShapeRecordEditTarget::WorkBriefOutcome => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-work-brief-goal",
+            "Edit work brief goal",
+        ),
+        super::ShapeRecordEditTarget::WorkBriefSummary => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-work-brief-approach",
+            "Edit work brief approach",
+        ),
+        super::ShapeRecordEditTarget::NewRequirement => crate::i18n::translate(
+            "workspace.shape_view_edit.add-requirement",
+            "Add requirement",
+        ),
+        super::ShapeRecordEditTarget::Requirement(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-requirement",
+            "Edit requirement",
+        ),
+        super::ShapeRecordEditTarget::NewDecision => crate::i18n::translate(
+            "workspace.shape_view_edit.add-decision",
+            "Add open decision",
+        ),
+        super::ShapeRecordEditTarget::Decision(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-decision",
+            "Edit open decision",
+        ),
+        super::ShapeRecordEditTarget::DecisionResolution(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.resolve-decision",
+            "Resolve decision — record what was decided",
+        ),
+        super::ShapeRecordEditTarget::NewAcceptanceCriterion => crate::i18n::translate(
+            "workspace.shape_view_edit.add-criterion",
+            "Add acceptance criterion",
+        ),
+        super::ShapeRecordEditTarget::AcceptanceCriterion(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-criterion",
+            "Edit acceptance criterion",
+        ),
+        super::ShapeRecordEditTarget::NewArtifact => crate::i18n::translate(
+            "workspace.shape_view_edit.add-artifact",
+            "Add repository artifact (path=, kind=)",
+        ),
+        super::ShapeRecordEditTarget::Artifact(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-artifact",
+            "Edit repository artifact (path=, kind=)",
+        ),
+        super::ShapeRecordEditTarget::NewPlanTask => crate::i18n::translate(
+            "workspace.shape_view_edit.add-task",
+            "Add task (title, description, role, dependency, criterion)",
+        ),
+        super::ShapeRecordEditTarget::PlanTask(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.revise-task",
+            "Revise task (title, description, role, dependency, criterion)",
+        ),
+        super::ShapeRecordEditTarget::RoleMission(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-role-mission",
+            "Edit role mission",
+        ),
+        super::ShapeRecordEditTarget::RoleCapabilities(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-role-capabilities",
+            "Edit capabilities (one per line or comma separated)",
+        ),
+        super::ShapeRecordEditTarget::RoleTools(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-role-tools",
+            "Edit tools (one per line or comma separated)",
+        ),
+        super::ShapeRecordEditTarget::RoleWriteScope(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-role-write-scope",
+            "Edit project-relative write scopes",
+        ),
+        super::ShapeRecordEditTarget::RolePermissions(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-role-permissions",
             "Edit permissions (permission=ask or permission=allow). \
              command_execute=allow still asks live for a PR, a database write, \
              file deletion, or a destructive command (e.g. git push) — those \
-             are never pre-approved."
-        }
-        super::ShapeRecordEditTarget::RoleExpectedOutputs(_) => {
-            "Edit expected outputs (one per line or comma separated)"
-        }
-        super::ShapeRecordEditTarget::RoleInputArtifacts(_) => {
-            "Assign repository artifacts (one exact path per line)"
-        }
-        super::ShapeRecordEditTarget::RoleSuccessCriteria(_) => {
-            "Assign acceptance criteria (one exact criterion per line)"
-        }
-        super::ShapeRecordEditTarget::RoleEscalationRules(_) => {
-            "Edit escalation rules (one per line or comma separated)"
-        }
-        super::ShapeRecordEditTarget::RoleExecutionLocation(_) => {
-            "Edit execution location (Local, Cloud, or Hybrid)"
-        }
-        super::ShapeRecordEditTarget::RoleModelRoute(_) => {
-            "Edit model route (Auto or an exact model ID)"
-        }
-        super::ShapeRecordEditTarget::RoleBudget(_) => {
-            "Edit budget limits (name=value; use unset for no limit)"
-        }
+             are never pre-approved.",
+        ),
+        super::ShapeRecordEditTarget::RoleExpectedOutputs(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-role-outputs",
+            "Edit expected outputs (one per line or comma separated)",
+        ),
+        super::ShapeRecordEditTarget::RoleInputArtifacts(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-role-artifacts",
+            "Assign repository artifacts (one exact path per line)",
+        ),
+        super::ShapeRecordEditTarget::RoleSuccessCriteria(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-role-criteria",
+            "Assign acceptance criteria (one exact criterion per line)",
+        ),
+        super::ShapeRecordEditTarget::RoleEscalationRules(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-role-escalation",
+            "Edit escalation rules (one per line or comma separated)",
+        ),
+        super::ShapeRecordEditTarget::RoleExecutionLocation(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-role-location",
+            "Edit execution location (Local, Cloud, or Hybrid)",
+        ),
+        super::ShapeRecordEditTarget::RoleModelRoute(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-role-model-route",
+            "Edit model route (Auto or an exact model ID)",
+        ),
+        super::ShapeRecordEditTarget::RoleBudget(_) => crate::i18n::translate(
+            "workspace.shape_view_edit.edit-role-budget",
+            "Edit budget limits (name=value; use unset for no limit)",
+        ),
     };
     let mut panel = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(8.0)
-        .with_child(label(title, theme.main_text(), WI_SUBHEAD, font))
+        .with_child(label(&title, theme.main_text(), WI_SUBHEAD, font))
         .with_child(
             ConstrainedBox::new(
                 Container::new(ChildView::new(&editor).finish())
@@ -634,22 +705,21 @@ pub(crate) fn record_edit_panel(
     if let Some(error) = error {
         panel = panel.with_child(label(error, theme.ui_red(), WI_SMALL, font));
     }
+    let save_label = if pending {
+        crate::i18n::translate("workspace.shape_view_edit.saving", "Saving…")
+    } else {
+        crate::i18n::translate(
+            "workspace.shape_view_edit.saved-to-history",
+            "Changes are saved to workspace history",
+        )
+    };
     panel = panel.with_child(
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_child(label(
-                if pending {
-                    "Saving…"
-                } else {
-                    "Changes are saved to workspace history"
-                },
-                theme.disabled_text(),
-                WI_SMALL,
-                font,
-            ))
+            .with_child(label(&save_label, theme.disabled_text(), WI_SMALL, font))
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
             .with_child(record_edit_button(
-                "Cancel",
+                &crate::i18n::translate("workspace.common.cancel", "Cancel"),
                 WorkspaceAction::CancelShapeRecordEdit,
                 !pending,
                 false,
@@ -659,7 +729,7 @@ pub(crate) fn record_edit_panel(
             ))
             .with_child(
                 Container::new(record_edit_button(
-                    "Save",
+                    &crate::i18n::translate("workspace.common.save", "Save"),
                     WorkspaceAction::SaveShapeRecordEdit,
                     has_text && !pending,
                     true,
@@ -683,7 +753,7 @@ pub(crate) fn record_edit_panel(
 }
 
 pub(crate) fn record_edit_button(
-    text: &'static str,
+    text: impl Into<String>,
     action: WorkspaceAction,
     enabled: bool,
     primary: bool,
@@ -691,14 +761,15 @@ pub(crate) fn record_edit_button(
     theme: &Theme,
     font: FamilyId,
 ) -> Box<dyn Element> {
+    let text: String = text.into();
     let theme = *theme;
     Hoverable::new(
         super::execution_workspace::stable_mouse(format!("shape:button:{text}:{action:?}")),
         move |state| {
             Container::new(label(
-                text,
+                &text,
                 if primary && enabled {
-                    theme.accent_text()
+                    theme.solid_button_text()
                 } else if enabled {
                     theme.main_text()
                 } else {
@@ -713,9 +784,9 @@ pub(crate) fn record_edit_button(
             .with_padding_bottom(5.0)
             .with_background_color(if primary && enabled {
                 if state.is_hovered() {
-                    theme.link()
+                    theme.solid_button_hover()
                 } else {
-                    theme.accent
+                    theme.solid_button_background()
                 }
             } else if state.is_hovered() && enabled {
                 theme.surface_2()
@@ -723,7 +794,7 @@ pub(crate) fn record_edit_button(
                 theme.content_background()
             })
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
+            .with_corner_radius(CornerRadius::with_all(crate::theme::PILL))
             .finish()
         },
     )

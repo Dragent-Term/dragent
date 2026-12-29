@@ -27,8 +27,13 @@ pub struct GitCommand {
 }
 
 impl GitCommand {
+    /// Only looking (`status`) never takes the repository's lock to
+    /// save git some work: the person's own `git add` would fail meanwhile.
+    /// Said here as well as in the host, for a computer with an older host.
     pub fn new() -> Self {
-        Self::default()
+        let mut command = Self::default();
+        command.env(dragent_host::GIT_NO_LOCKS.0, dragent_host::GIT_NO_LOCKS.1);
+        command
     }
 
     pub fn arg(&mut self, arg: impl AsRef<OsStr>) -> &mut Self {
@@ -115,8 +120,18 @@ impl GitCommand {
 
     fn run(&self, stdin: &[u8]) -> io::Result<Output> {
         let (cwd, args) = self.resolved();
+        if let Some(looking) = without_lock(&args) {
+            let output = self.run_in(&cwd, looking, stdin)?;
+            if !lists_binary(&args, &output.stdout) {
+                return Ok(output);
+            }
+        }
+        self.run_in(&cwd, args, stdin)
+    }
+
+    fn run_in(&self, cwd: &Path, args: Vec<String>, stdin: &[u8]) -> io::Result<Output> {
         // Remote project folders run git on their own machine.
-        if let Some(remote) = crate::remote_fs::resolve(&cwd) {
+        if let Some(remote) = crate::remote_fs::resolve(cwd) {
             return self.run_remote(&remote, &args, stdin);
         }
         #[cfg(not(test))]
@@ -143,7 +158,7 @@ impl GitCommand {
                 }
             }
         }
-        self.run_locally(&cwd, &args, stdin)
+        self.run_locally(cwd, &args, stdin)
     }
 
     fn run_remote(
@@ -206,6 +221,41 @@ impl GitCommand {
     }
 }
 
+/// `git diff` of the working folder, told not to take the repository's lock.
+/// Git has no such mode for it as [`dragent_host::GIT_NO_LOCKS`]: after a file
+/// was touched but not changed, it notes the file's new time in the index.
+/// Told not to, it also stops leaving such files out of the outputs that only
+/// name files, so those are left as they are.
+fn without_lock(args: &[String]) -> Option<Vec<String>> {
+    let options: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .take_while(|arg| *arg != "--")
+        .collect();
+    let has = |names: &[&str]| options.iter().any(|arg| names.contains(arg));
+    let of_the_folder =
+        options.first() == Some(&"diff") && !has(&["--cached", "--staged", "--no-index"]);
+    let names_files = has(&["--name-only", "--name-status", "--raw"])
+        || options.iter().any(|arg| arg.starts_with("--stat"))
+        || has(&["--shortstat"]) && !has(&["--numstat"]);
+    (of_the_folder && !names_files).then(|| {
+        ["-c", "diff.autoRefreshIndex=false"]
+            .map(String::from)
+            .into_iter()
+            .chain(args.iter().cloned())
+            .collect()
+    })
+}
+
+/// Counted without the lock, a binary file is listed whether it changed or
+/// was only touched. Git has to say which.
+fn lists_binary(args: &[String], output: &[u8]) -> bool {
+    args.iter().any(|arg| arg == "--numstat")
+        && output
+            .split(|byte| matches!(byte, b'\n' | 0))
+            .any(|row| row.starts_with(b"-\t-\t"))
+}
+
 impl crate::process_ext::NoWindow for GitCommand {
     /// The host (or the local fallback) already suppresses console windows.
     fn no_window(&mut self) -> &mut Self {
@@ -265,6 +315,61 @@ mod tests {
                 vec!["log".to_string(), "-C".to_string()]
             )
         );
+    }
+
+    #[test]
+    fn looking_leaves_the_index_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let output = GitCommand::new().current_dir(&dir).args(args).output();
+            let output = output.unwrap();
+            assert!(output.status.success(), "{args:?} {output:?}");
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        };
+        let index = || std::fs::read(dir.path().join(".git/index")).unwrap();
+        // The same text at another time, which git would note in the index.
+        let touch = |name: &str| {
+            let file = std::fs::File::options()
+                .write(true)
+                .open(dir.path().join(name))
+                .unwrap();
+            let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+            file.set_modified(earlier).unwrap();
+        };
+        std::fs::write(dir.path().join("touched"), "one\n").unwrap();
+        std::fs::write(dir.path().join("changed"), "one\n").unwrap();
+        std::fs::write(dir.path().join("picture"), [0u8, 1, 2, 3]).unwrap();
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        let who = ["-c", "user.name=T", "-c", "user.email=t@example.com"];
+        let commit = ["-c", "commit.gpgsign=false", "commit", "-qm", "first"];
+        git(&[&who[..], &commit].concat());
+
+        touch("touched");
+        std::fs::write(dir.path().join("changed"), "one\ntwo\n").unwrap();
+        let before = index();
+        assert_eq!(git(&["status", "--short"]), " M changed\n");
+        assert_eq!(git(&["diff", "--numstat", "HEAD"]), "1\t0\tchanged\n");
+        let patch = git(&["diff"]);
+        assert!(patch.contains("+two") && !patch.contains("touched"));
+        assert!(index() == before, "looking wrote the index");
+
+        // Git itself does write it here, so the check above means something.
+        let plain = std::process::Command::new("git")
+            .args(["diff", "--numstat"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(plain.status.success());
+        assert!(index() != before);
+
+        // A picture only touched isn't a change; one that changed is.
+        touch("picture");
+        assert_eq!(git(&["diff", "--numstat"]), "1\t0\tchanged\n");
+        touch("touched");
+        assert_eq!(git(&["diff", "--name-only"]), "changed\n");
+        std::fs::write(dir.path().join("picture"), [0u8, 9]).unwrap();
+        assert!(git(&["diff", "--numstat"]).contains("-\t-\tpicture\n"));
     }
 
     #[test]

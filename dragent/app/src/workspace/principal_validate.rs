@@ -253,9 +253,15 @@ pub(crate) fn parse_shape_json(json: &str) -> Result<PrincipalShapeResult, Strin
 /// surfacing the global "could not produce a consistent work proposal" error.
 pub(crate) fn synthesize_assistant_message(result: &PrincipalShapeResult) -> String {
     if result.turn_kind == PrincipalTurnKind::Proposal {
-        "I've structured the work — review the outcome, plan, and proposed team below.".into()
+        crate::i18n::translate(
+            "workspace.principal_validate.i-ve-structured-the-work-review-the-outcome-plan",
+            "I've structured the work — review the outcome, plan, and proposed team below.",
+        )
     } else {
-        "Got it — tell me anything else to fold into the shape and I'll keep refining it.".into()
+        crate::i18n::translate(
+            "workspace.principal_validate.got-it-tell-me-anything-else-to-fold-into-the-sh",
+            "Got it — tell me anything else to fold into the shape and I'll keep refining it.",
+        )
     }
 }
 
@@ -298,7 +304,10 @@ pub(crate) fn parse_response(content: &str) -> Result<PrincipalShapeResult, Stri
     // user preference or a settled decision for the brain.
     result.memory_notes = normalize_memory_notes(result.memory_notes);
     if result.assistant_message.is_empty() {
-        return Err("Principal response did not include a message".into());
+        return Err(crate::i18n::translate(
+            "workspace.principal_validate.principal-response-did-not-include-a-message",
+            "Principal response did not include a message",
+        ));
     }
     if result.turn_kind == PrincipalTurnKind::Conversation {
         // Conversation must remain inert even if a provider includes stale or
@@ -314,16 +323,28 @@ pub(crate) fn parse_response(content: &str) -> Result<PrincipalShapeResult, Stri
         return Ok(result);
     }
     if result.outcome.is_empty() {
-        return Err("Principal response did not include an outcome".into());
+        return Err(crate::i18n::translate(
+            "workspace.principal_validate.principal-response-did-not-include-an-outcome",
+            "Principal response did not include an outcome",
+        ));
     }
     if result.plan_summary.is_empty() {
-        return Err("Principal response did not include a plan summary".into());
+        return Err(crate::i18n::translate(
+            "workspace.principal_validate.principal-response-did-not-include-a-plan-summar",
+            "Principal response did not include a plan summary",
+        ));
     }
     if result.acceptance_criteria.is_empty() {
-        return Err("Principal response did not include acceptance criteria".into());
+        return Err(crate::i18n::translate(
+            "workspace.principal_validate.principal-response-did-not-include-acceptance-cr",
+            "Principal response did not include acceptance criteria",
+        ));
     }
     if result.proposed_roles.is_empty() {
-        return Err("Principal response did not include a proposed team".into());
+        return Err(crate::i18n::translate(
+            "workspace.principal_validate.principal-response-did-not-include-a-proposed-te",
+            "Principal response did not include a proposed team",
+        ));
     }
     if let Some(role) = result
         .proposed_roles

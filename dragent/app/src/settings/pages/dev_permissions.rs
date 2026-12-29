@@ -11,7 +11,7 @@ use super::super::action::SettingsAction;
 use super::super::settings_view::SettingsView;
 use super::super::shortcut_settings::{self, AwakeMode, PermissionState};
 use super::super::widgets::{
-    card_rows, group_label, page_header, secondary_button, segmented_control, setting_row,
+    card_rows, first_group_label, group_label, page_header, secondary_button, segmented_control, setting_row,
     status_badge, toggle_row, SegmentOption,
 };
 
@@ -36,21 +36,13 @@ fn permission_row(
                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
                         .with_main_axis_size(MainAxisSize::Min)
                         .with_child(
-                            Text::new(
-                                label.to_string(),
-                                ui_font,
-                                crate::theme::type_scale::large(),
-                            )
-                            .with_color(theme.main_text())
+                            crate::settings::widgets::title_text(label.to_string(), ui_font)
+                            .with_color(theme.main_text()).with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Medium))
                             .finish(),
                         )
                         .with_child(
                             Container::new(
-                                Text::new(
-                                    description.to_string(),
-                                    ui_font,
-                                    crate::theme::type_scale::body(),
-                                )
+                                crate::settings::widgets::note_text(description.to_string(), ui_font)
                                 .with_color(theme.sub_text())
                                 .finish(),
                             )
@@ -61,7 +53,12 @@ fn permission_row(
                 )
                 .finish(),
             )
-            .with_child(status_badge(theme, ui_font, state.label(), state.granted()))
+            .with_child(status_badge(
+                theme,
+                ui_font,
+                &state.label(),
+                state.granted(),
+            ))
             .finish(),
     )
     .with_padding_left(crate::settings::widgets::ROW_INSET_X)
@@ -78,34 +75,57 @@ pub fn render_developer_permissions(view: &SettingsView, theme: &Theme) -> Box<d
     let dev = &view.app_settings.dev_permissions;
     let report = shortcut_settings::query_permission_report();
 
+    let accessibility_label =
+        crate::i18n::translate("settings.dev-permissions.accessibility", "Accessibility");
+    let accessibility_desc = crate::i18n::translate(
+        "settings.dev-permissions.accessibility-desc",
+        "Required for computer use and global shortcuts. Grant in System Settings → Privacy & Security → Accessibility.",
+    );
+    let disk_label = crate::i18n::translate(
+        "settings.dev-permissions.full-disk-access",
+        "Full Disk Access",
+    );
+    let disk_desc = crate::i18n::translate(
+        "settings.dev-permissions.full-disk-access-desc",
+        "Required to read files anywhere on disk. Grant in System Settings → Privacy & Security → Full Disk Access.",
+    );
+    let status_label = crate::i18n::translate(
+        "settings.dev-permissions.permission-status",
+        "Permission status",
+    );
+    let status_desc = crate::i18n::translate(
+        "settings.dev-permissions.permission-status-desc",
+        "Re-query the OS state (no prompts — pure queries).",
+    );
+    let recheck_label = crate::i18n::translate("settings.dev-permissions.recheck", "Recheck");
     let permissions_card = card_rows(
         theme,
         vec![
             permission_row(
                 view,
                 theme,
-                "Accessibility",
-                "Required for computer use and global shortcuts. Grant in System Settings → Privacy & Security → Accessibility.",
+                &accessibility_label,
+                accessibility_desc.as_str(),
                 report.accessibility,
             ),
             permission_row(
                 view,
                 theme,
-                "Full Disk Access",
-                "Required to read files anywhere on disk. Grant in System Settings → Privacy & Security → Full Disk Access.",
+                &disk_label,
+                disk_desc.as_str(),
                 report.full_disk_access,
             ),
             setting_row(
                 theme,
                 ui_font,
-                "Permission status",
-                Some("Re-query the OS state (no prompts — pure queries)."),
+                &status_label,
+                Some(status_desc.as_str()),
                 secondary_button(
                     theme,
                     ui_font,
                     id,
                     view.hover("dev_perm_recheck"),
-                    "Recheck",
+                    &recheck_label,
                     SettingsAction::RecheckDeveloperPermissions,
                 ),
             ),
@@ -127,6 +147,27 @@ pub fn render_developer_permissions(view: &SettingsView, theme: &Theme) -> Box<d
             .collect(),
     );
     let held = shortcut_settings::wake_lock_held();
+    let keep_awake_label = crate::i18n::translate(
+        "settings.dev-permissions.keep-awake",
+        "Keep computer awake while agents run",
+    );
+    let keep_awake_desc = crate::i18n::translate(
+        "settings.dev-permissions.keep-awake-desc",
+        "Holds an OS wake lock during automation runs (Auto mode).",
+    );
+    let awake_mode_label =
+        crate::i18n::translate("settings.dev-permissions.awake-mode", "Computer awake mode");
+    let awake_desc = if held {
+        crate::i18n::translate(
+            "settings.dev-permissions.awake-held",
+            "Wake lock is currently held.",
+        )
+    } else {
+        crate::i18n::translate(
+            "settings.dev-permissions.awake-idle",
+            "No wake lock held right now.",
+        )
+    };
     let awake_card = card_rows(
         theme,
         vec![
@@ -135,47 +176,51 @@ pub fn render_developer_permissions(view: &SettingsView, theme: &Theme) -> Box<d
                 ui_font,
                 id,
                 view.hover("keep_awake"),
-                "Keep computer awake while agents run",
-                Some("Holds an OS wake lock during automation runs (Auto mode)."),
+                &keep_awake_label,
+                Some(keep_awake_desc.as_str()),
                 dev.keep_awake_while_agents_run,
                 SettingsAction::ToggleKeepAwake,
             ),
             setting_row(
                 theme,
                 ui_font,
-                "Computer awake mode",
-                Some(if held {
-                    "Wake lock is currently held."
-                } else {
-                    "No wake lock held right now."
-                }),
+                &awake_mode_label,
+                Some(awake_desc.as_str()),
                 awake_control,
             ),
         ],
     );
 
+    let page_title =
+        crate::i18n::translate("settings.dev-permissions.title", "Developer permissions");
+    let page_subtitle = crate::i18n::translate(
+        "settings.dev-permissions.subtitle",
+        "OS permissions and keep-awake behaviour for long agent runs.",
+    );
+    let macos_title = crate::i18n::translate("settings.dev-permissions.macos", "macOS permissions");
+    let keep_awake_title =
+        crate::i18n::translate("settings.dev-permissions.keep-awake-group", "Keep awake");
     let mut page = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(page_header(
             theme,
             ui_font,
-            "Developer permissions",
-            "OS permissions and keep-awake behaviour for long agent runs.",
+            &page_title,
+            page_subtitle.as_str(),
         ))
-        .with_child(group_label(theme, ui_font, "macOS permissions"))
+        .with_child(first_group_label(theme, ui_font, &macos_title))
         .with_child(permissions_card)
-        .with_child(group_label(theme, ui_font, "Keep awake"))
+        .with_child(group_label(theme, ui_font, &keep_awake_title))
         .with_child(awake_card);
 
     if let Some(note) = &view.dev_perm_note {
         page = page.with_child(
             Container::new(
                 Text::new(note.clone(), ui_font, crate::theme::type_scale::body())
-                    .with_color(theme.accent)
+                    .with_color(theme.accent_ink())
                     .finish(),
             )
-            .with_padding_left(4.0)
             .finish(),
         );
     }

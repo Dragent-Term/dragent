@@ -54,6 +54,7 @@ pub(super) fn assemble(
         workspace_recovery_notice,
         work_surface_ids,
         parked_workspace_work,
+        dictation_pill,
         settings_view,
         automations_view,
         pull_requests_view,
@@ -226,9 +227,8 @@ pub(super) fn assemble(
         sidebar_tab_menu_open: false,
         overlay_before_sidebar: false,
         environment_overlay_floating: false,
-        tour_step: None,
+        tour: Default::default(),
         scripts_collapsed: crate::setup::settings::UiSettings::load().scripts_collapsed,
-        tour_mouse_states: Default::default(),
         editor_expanded: false,
         docked_editor_state: resizable_state_handle(
             crate::workspace::environment_panel::saved_editor_width(),
@@ -280,6 +280,7 @@ pub(super) fn assemble(
         review_pr_tick: 0,
         review_pr_request_epoch: 0,
         review_pr_poll_scheduled: false,
+        sidebar_pr_turn: 0,
         left_panel_sync_scheduled: false,
         agent_theme_restarts_scheduled: false,
         project_roots_resolving: std::cell::Cell::new(false),
@@ -309,10 +310,10 @@ pub(super) fn assemble(
         prompt_agent_account: dragent_host::agent_accounts::Selection::Inherit,
         prompt_access: None,
         prompt_mode_chat: false,
-        prompt_model: None,
-        prompt_effort: None,
+        prompt_model: crate::workspace::prompt_picks::last(restored_prompt_agent).model,
+        prompt_effort: crate::workspace::prompt_picks::last(restored_prompt_agent).effort,
         prompt_team: false,
-        prompt_lead_model: None,
+        prompt_lead_model: crate::workspace::prompt_picks::last(restored_prompt_agent).model,
         prompt_model_tab: crate::teams::models::ModelTab::Agent(restored_prompt_agent),
         prompt_team_agents: Vec::new(),
         prompt_team_cost: dragent_host::team::Cost::Balanced,
@@ -328,8 +329,9 @@ pub(super) fn assemble(
         provider_sign_in: None,
         prompt_install_error: None,
         prompt_install_generation: 0,
-        remote_tool_install: None,
-        remote_tool_checking: false,
+        installs: Default::default(),
+        #[cfg(not(target_family = "wasm"))]
+        agent_set_up: Default::default(),
         prompt_text: restored_document.prompt_text.clone(),
         prompt_attachments: Vec::new(),
         prompt_links: serde_json::from_str(&restored_document.prompt_links_json)
@@ -383,6 +385,8 @@ pub(super) fn assemble(
         workspace_repos_cache: std::cell::RefCell::new(None),
         workspace_repos_refreshed: None,
         changes_repo: None,
+        member_git_models: Vec::new(),
+        changes_choice: Default::default(),
         batch_excluded: std::collections::HashSet::new(),
         batch_busy: None,
         workspace_git_watchers: Vec::new(),
@@ -523,6 +527,7 @@ pub(super) fn assemble(
         definition_hover_resolution: None,
         new_tab_picker_from_sidebar: false,
         new_tab_picker_mouse_states: RefCell::new(HashMap::new()),
+        dictation_pill,
         settings_view,
         automations_open: false,
         #[cfg(not(target_family = "wasm"))]
@@ -551,6 +556,7 @@ pub(super) fn assemble(
         teams_needing_you: 0,
         // Last run's grouping, so coordination workspaces sit in their
         // group from the first frame; the live overview replaces it.
+        team_place: Default::default(),
         coordination_groups: crate::teams::sidebar::load_cached(),
         teams_listed_once: false,
         teams_waiting: std::collections::HashMap::new(),
@@ -599,11 +605,16 @@ pub(super) fn assemble(
         rail_tokens_loading: false,
         rail_automation_failures: std::cell::Cell::new(0),
         usage_tabs_scroll: ClippedScrollStateHandle::new(),
+        usage_accounts_scroll: ClippedScrollStateHandle::new(),
         load_agents_scroll: ClippedScrollStateHandle::new(),
         #[cfg(not(target_family = "wasm"))]
         agent_usage: Vec::new(),
         agent_usage_loading: false,
-        agent_usage_live_loading: false,
+        agent_usage_stale: false,
+        chat_tabs: super::super::chat_tabs::ChatTabs::restored(&restored_document.chat_copies),
+        chat_list: Default::default(),
+        #[cfg(not(target_family = "wasm"))]
+        open_noted: Default::default(),
         past_sessions_open: false,
         #[cfg(not(target_family = "wasm"))]
         past_sessions: Vec::new(),
@@ -612,6 +623,7 @@ pub(super) fn assemble(
         past_sessions_search_editor,
         past_sessions_search: String::new(),
         past_sessions_confirm: None,
+        past_sessions_snoozing: None,
         past_sessions_busy: None,
         past_sessions_note: None,
         past_sessions_reclaimable: Vec::new(),
@@ -742,9 +754,6 @@ pub(super) fn assemble(
     // The rail's update control follows the updater on its own.
     #[cfg(not(any(test, target_family = "wasm")))]
     view.watch_app_updates(ctx);
-    // First run: the guided tour over the workspace, once.
-    if !crate::setup::settings::UiSettings::load().app_tour_seen && !view.project_start_visible {
-        view.tour_step = Some(0);
-    }
+    view.tour_watch_launch(ctx);
     view
 }

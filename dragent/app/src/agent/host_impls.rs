@@ -256,6 +256,9 @@ pub struct AppPipeline {
     /// The terminal tab the agent answers in, as of its latest turn: a tab
     /// that leads coordinated work gets the lead's tools.
     pane: Mutex<Option<Uuid>>,
+    /// The person's own agent, when that one does the turns.
+    #[cfg(not(target_family = "wasm"))]
+    helper: Mutex<Option<crate::agent::terminal_helper::Helper>>,
 }
 
 impl AppPipeline {
@@ -263,6 +266,24 @@ impl AppPipeline {
         if let Ok(mut current) = self.pane.lock() {
             *current = Some(pane);
         }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn set_helper(&self, helper: Option<crate::agent::terminal_helper::Helper>) {
+        *self.helper.lock().unwrap_or_else(|e| e.into_inner()) = helper;
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn helper(&self) -> Option<crate::agent::terminal_helper::Helper> {
+        self.helper.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Dragent's own agent does the turns.
+    fn is_own_agent(&self) -> bool {
+        #[cfg(not(target_family = "wasm"))]
+        return self.helper().is_none();
+        #[cfg(target_family = "wasm")]
+        true
     }
 
     /// Tools this turn gets beyond everyone's: the lead's, while its tab
@@ -292,6 +313,10 @@ impl AppPipeline {
 impl PipelineLauncher for AppPipeline {
     fn launch_stream(&self, request: StreamLaunchRequest, tx: StreamSender) {
         use crate::agent::pipeline as pipe;
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(helper) = self.helper() {
+            return crate::agent::terminal_helper::launch(helper, request, tx);
+        }
         let StreamLaunchRequest {
             model_name,
             system,
@@ -392,10 +417,18 @@ impl PipelineLauncher for AppPipeline {
         output: &str,
         is_error: bool,
     ) -> Result<(), StreamError> {
+        #[cfg(not(target_family = "wasm"))]
+        if crate::agent::terminal_helper::answer(task_id, call_id, output, is_error) {
+            return Ok(());
+        }
         crate::agent::pipeline::post_tool_result(task_id, call_id, output, is_error)
     }
 
     fn cancel_task(&self, task_id: &str) -> bool {
+        #[cfg(not(target_family = "wasm"))]
+        if crate::agent::terminal_helper::cancel(task_id) {
+            return true;
+        }
         crate::agent::pipeline::cancel_local_task(task_id)
     }
 
@@ -428,19 +461,27 @@ impl PipelineLauncher for AppPipeline {
 // ── Hooks ─────────────────────────────────────────────────────────────────────
 
 /// Engine [`AgentHooks`] over the app's memory/verification services.
-pub struct AppHooks;
+pub struct AppHooks {
+    /// What Dragent learns from its own agent's turns costs requests of its
+    /// own; the person's agent has its own memory.
+    pipeline: Arc<AppPipeline>,
+}
 
 impl AgentHooks for AppHooks {
     fn looks_like_directive(&self, msg: &str) -> bool {
-        crate::agent::memory_extractor::looks_like_directive(msg)
+        self.pipeline.is_own_agent() && crate::agent::memory_extractor::looks_like_directive(msg)
     }
 
     fn try_extract_and_save(&self, model_name: &str, history: &[SessionMessage], cwd: &Path) {
-        crate::agent::memory_extractor::try_extract_and_save(model_name, history, cwd);
+        if self.pipeline.is_own_agent() {
+            crate::agent::memory_extractor::try_extract_and_save(model_name, history, cwd);
+        }
     }
 
     fn on_session_start(&self, model_name: &str, cwd: &Path) {
-        crate::agent::dream_consolidator::on_session_start(model_name, cwd);
+        if self.pipeline.is_own_agent() {
+            crate::agent::dream_consolidator::on_session_start(model_name, cwd);
+        }
     }
 
     fn is_scoped_check(&self, pane_id: Uuid, args_json: &str) -> bool {
@@ -473,7 +514,7 @@ pub fn controller_deps(
         tools: tools.clone(),
         transcripts: Arc::new(AppTranscripts),
         pipeline: pipeline.clone(),
-        hooks: Arc::new(AppHooks),
+        hooks: Arc::new(AppHooks { pipeline: pipeline.clone() }),
         config,
     };
     (deps, tools, pipeline)

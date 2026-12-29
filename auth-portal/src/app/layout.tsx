@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Outfit, Inter } from "next/font/google";
 import "./globals.css";
+import { I18nProvider } from "@/i18n/client";
+import { getLocaleAndCatalog } from "@/i18n/server";
 
 const outfit = Outfit({
   variable: "--font-outfit",
@@ -38,18 +40,23 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Per-request locale: cookie → Accept-Language → en. Preload here AND in
+  // pages: layouts don't re-run on client navigation (contract §7b).
+  const { locale, catalog } = await getLocaleAndCatalog();
   return (
     <html
-      lang="en"
+      lang={locale}
       className={`${outfit.variable} ${inter.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-[#111111] text-[#fcfcfc] selection:bg-[#f2612d]/30">
-        {children}
+        <I18nProvider locale={locale} initialMessages={{ locale, catalog }}>
+          {children}
+        </I18nProvider>
       </body>
     </html>
   );

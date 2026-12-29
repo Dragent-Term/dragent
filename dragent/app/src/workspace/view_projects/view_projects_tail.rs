@@ -78,13 +78,14 @@ impl WorkspaceView {
         workspace_view_id: EntityId,
         mouse_states: &RefCell<HashMap<String, MouseStateHandle>>,
         key: &str,
-        label: &'static str,
+        label: impl Into<String>,
         action: WorkspaceAction,
     ) -> Box<dyn Element> {
         let theme_owned = *theme;
+        let label: String = label.into();
         Hoverable::new(Self::add_project_mouse(mouse_states, key), move |state| {
             Container::new(
-                Text::new(label.to_string(), ui_font, crate::theme::type_scale::body())
+                Text::new(label.clone(), ui_font, crate::theme::type_scale::body())
                     .with_color(if state.is_hovered() {
                         theme_owned.background
                     } else {
@@ -229,13 +230,14 @@ impl WorkspaceView {
         intent: ProjectFolderIntent,
         ctx: &mut ViewContext<Self>,
     ) {
+        self.chat_tabs.place = None;
         self.selected_project_root = Some(root.clone());
         if !self.open_project_roots.contains(&root) {
             self.open_project_roots.push(root.clone());
         }
         // A project with its own default agent starts new work with it.
         if let Some(agent) = crate::workspace::action_projects::project_default_agent(&root) {
-            self.prompt_agent = agent;
+            self.turn_prompt_to(agent);
         }
         // New Work on a folder that already holds one untouched Draft must
         // resume it instead of stacking another blank tab. Work that started
@@ -262,7 +264,7 @@ impl WorkspaceView {
             }
         }
         let label = match intent {
-            ProjectFolderIntent::OpenFolder => "Develop".to_string(),
+            ProjectFolderIntent::OpenFolder => crate::i18n::translate("workspace.view_projects.develop", "Develop"),
             ProjectFolderIntent::NewWork => NEW_WORK_LABEL.to_string(),
         };
         // Opening a folder enters the selected-project launcher. It does not
@@ -335,8 +337,6 @@ impl WorkspaceView {
         self.project_start_recent_projects = self.workspace_trust.recent_roots();
         self.switch_workspace_work_for_tab(self.active_tab_id, ctx);
         self.left_panel_visible = true;
-        self.right_panel_visible = true;
-        self.right_panel_user_closed = false;
         self.set_active_terminal_sticky_headers(true, ctx);
         self.update_active_pane(ctx);
         self.refresh_all_tab_titles(ctx);

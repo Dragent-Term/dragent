@@ -7,6 +7,7 @@
 //! Not responsible for: building the initial value (view_build::build).
 //!
 //! Moved verbatim; the `view` parameter is the value under construction.
+use crate::workspace::ErrorNotice;
 
 use super::share_sheet;
 use super::viewer_bar;
@@ -152,6 +153,12 @@ impl WorkspaceView {
         view.reconcile_workspace_tool_outcomes(ctx);
         view.reconcile_workspace_integrations(ctx);
         view.poll_agent_usage(ctx);
+        #[cfg(not(target_family = "wasm"))]
+        view.watch_snoozed_chats(ctx);
+        #[cfg(not(target_family = "wasm"))]
+        view.watch_chat_list(ctx);
+        #[cfg(not(target_family = "wasm"))]
+        view.note_open_now(ctx);
         view.refresh_community(ctx);
 
         view.restore_dock_browsers(restored_document, ctx);
@@ -216,6 +223,8 @@ impl WorkspaceView {
                 pane,
                 borrowed: false,
                 owner_root,
+                label: None,
+                by_agent: false,
             });
         }
         if view.document_center_open && view.document_terminal_visible {
@@ -262,33 +271,34 @@ impl WorkspaceView {
             if *event == super::left_panel::LeftPanelEvent::PreferencesChanged {
                 view.schedule_session_save(ctx);
             }
+            view.sync_chat_list(ctx);
             ctx.notify();
         });
         let shape_composer_editor = view.shape_composer_editor.clone();
         ctx.subscribe_to_view(&shape_composer_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.shape_composer_text = text.clone();
+                view.shape_composer_text = text.to_string();
                 ctx.notify();
             }
         });
         let attention_response_editor = view.attention_response_editor.clone();
         ctx.subscribe_to_view(&attention_response_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.attention_response_text = text.clone();
+                view.attention_response_text = text.to_string();
                 ctx.notify();
             }
         });
         let shape_record_editor = view.shape_record_editor.clone();
         ctx.subscribe_to_view(&shape_record_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.shape_record_edit_text = text.clone();
+                view.shape_record_edit_text = text.to_string();
                 ctx.notify();
             }
         });
         let project_start_editor = view.project_start_editor.clone();
         ctx.subscribe_to_view(&project_start_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.project_start_text = text.clone();
+                view.project_start_text = text.to_string();
                 view.project_start_error = None;
                 ctx.notify();
             }
@@ -296,7 +306,7 @@ impl WorkspaceView {
         let clone_url_editor = view.clone_url_editor.clone();
         ctx.subscribe_to_view(&clone_url_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.clone_url_text = text.clone();
+                view.clone_url_text = text.to_string();
                 if !view.clone_busy {
                     view.clone_url_error = None;
                 }
@@ -306,7 +316,7 @@ impl WorkspaceView {
         let clone_location_editor = view.clone_location_editor.clone();
         ctx.subscribe_to_view(&clone_location_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.clone_location_text = text.clone();
+                view.clone_location_text = text.to_string();
                 if !view.clone_busy {
                     view.clone_url_error = None;
                 }
@@ -318,7 +328,7 @@ impl WorkspaceView {
             let editor = view.review_instructions_editor.clone();
             ctx.subscribe_to_view(&editor, |view, _, event, ctx| {
                 if let InputEditorEvent::Changed { text, .. } = event {
-                    view.review_instructions = text.clone();
+                    view.review_instructions = text.to_string();
                     ctx.notify();
                 }
             });
@@ -326,7 +336,7 @@ impl WorkspaceView {
         let prompt_editor = view.prompt_editor.clone();
         ctx.subscribe_to_view(&prompt_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.prompt_text = text.clone();
+                view.prompt_text = text.to_string();
                 view.save_session(ctx);
                 ctx.notify();
             }
@@ -334,14 +344,14 @@ impl WorkspaceView {
         let link_search_editor = view.prompt_link_search_editor.clone();
         ctx.subscribe_to_view(&link_search_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.prompt_link_query = text.clone();
+                view.prompt_link_query = text.to_string();
                 view.refresh_prompt_links(ctx);
             }
         });
         let branch_search_editor = view.prompt_branch_search_editor.clone();
         ctx.subscribe_to_view(&branch_search_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.prompt_branch_search = text.clone();
+                view.prompt_branch_search = text.to_string();
                 view.prompt_menu_scroll = ClippedScrollStateHandle::new();
                 ctx.notify();
             }
@@ -349,13 +359,13 @@ impl WorkspaceView {
         let search_palette_editor = view.search_palette_editor.clone();
         ctx.subscribe_to_view(&search_palette_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.search_palette_query_changed(text.clone(), ctx);
+                view.search_palette_query_changed(text.to_string(), ctx);
             }
         });
         let past_sessions_search_editor = view.past_sessions_search_editor.clone();
         ctx.subscribe_to_view(&past_sessions_search_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.past_sessions_search = text.clone();
+                view.past_sessions_search = text.to_string();
                 view.past_sessions_scroll = Default::default();
                 ctx.notify();
             }
@@ -363,7 +373,7 @@ impl WorkspaceView {
         let agent_search_editor = view.prompt_agent_search_editor.clone();
         ctx.subscribe_to_view(&agent_search_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                view.prompt_agent_search = text.clone();
+                view.prompt_agent_search = text.to_string();
                 view.prompt_menu_scroll = ClippedScrollStateHandle::new();
                 ctx.notify();
             }
@@ -382,6 +392,8 @@ impl WorkspaceView {
         // responsive to its state without requiring Settings → Check for
         // Updates or another unrelated UI event to trigger a repaint.
         view.schedule_update_poll(ctx);
+        // An agent's own model may be known only after the screen is up.
+        ctx.spawn_stream_local(crate::teams::model_news::listen(), |_, (), ctx| ctx.notify(), |_, _| {});
         // A remote workspace's machine is asked off-thread which ports
         // listen there; the Environment panel reads the cache.
         #[cfg(not(target_family = "wasm"))]
@@ -427,7 +439,7 @@ impl WorkspaceView {
                         if let Some(active_path) = active_path {
                             if !copies.iter().any(|copy| copy.relative_path == active_path) {
                                 view.persistence_writer.stage_working_copy_delete(
-                                    view.document_index_root.clone(),
+                                    view.open_buffer_root(ctx),
                                     active_path,
                                 );
                             }
@@ -523,8 +535,12 @@ impl WorkspaceView {
             let teams = view.teams_view.clone();
             ctx.subscribe_to_view(&teams, |ws, _, event, ctx| match event {
                 crate::teams::TeamsEvent::OpenPane { pane, workspace } => {
+                    let board = ws.teams_view.read(ctx, |page, _| page.team_with_worker(pane));
                     ws.close_teams(ctx);
-                    ws.open_team_pane(pane, workspace.clone(), ctx);
+                    match board {
+                        Some(team) => ws.open_worker(pane, workspace.clone(), Some(team), ctx),
+                        None => ws.open_team_pane(pane, workspace.clone(), ctx),
+                    }
                 }
                 crate::teams::TeamsEvent::NewLead {
                     team,
@@ -559,6 +575,8 @@ impl WorkspaceView {
             let inbox = crate::cli::inbox::CliInbox::handle(ctx);
             ctx.subscribe_to_model(&inbox, |ws, _, event, ctx| match event {
                 crate::cli::inbox::CliInboxEvent::Request(id) => ws.on_cli_request(id, ctx),
+                crate::cli::inbox::CliInboxEvent::NeedsAccount { asked, away } => ws.agent_needs_account(*asked, *away, ctx),
+                crate::cli::inbox::CliInboxEvent::HasAccount => ws.signed_in_for_agents(ctx),
             });
             ctx.update_model(&inbox, |inbox, _| inbox.window_ready());
             // A paired phone's "+ New tab" in one of this window's workspaces.
@@ -572,9 +590,11 @@ impl WorkspaceView {
             ctx.spawn(warpui::r#async::Timer::after(std::time::Duration::from_secs(4)), |view, _, ctx| {
                 if let Some(note) = crate::cli::agent_skill::take_cleanup_note() {
                     view.show_error_notice(
-                        "Your other agents",
-                        format!(
-                            "{note} Dragent now changes your other agents only when you ask: agents you start from Dragent still get its skills and tools for that session. To use a skill outside Dragent too, install it in Settings → Skills."
+                        ErrorNotice::YourOtherAgents,
+                        crate::i18n::translate_fmt(
+                            "workspace.build_finish.other-agents-skills-note",
+                            "{note} Dragent now changes your other agents only when you ask: agents you start from Dragent still get its skills and tools for that session. To use a skill outside Dragent too, install it in Settings → Skills.",
+                            &[("note", note.as_str())],
                         ),
                         ctx,
                     );
@@ -600,7 +620,7 @@ impl WorkspaceView {
         ctx.subscribe_to_view(&settings_handle, |ws, _, event, ctx| {
             match event {
                 SettingsEvent::AgentAccountError(error) => {
-                    ws.show_error_notice("Provider accounts", error.clone(), ctx)
+                    ws.show_error_notice(ErrorNotice::ProviderAccounts, error.clone(), ctx)
                 }
                 SettingsEvent::ProviderSignIn(request) => {
                     // Settings never routes to a terminal tab: sign-in runs
@@ -877,7 +897,7 @@ impl WorkspaceView {
             }
             SessionManagerEvent::Error(_) => ctx.notify(),
             SessionManagerEvent::ForwardCreated { .. } => {
-                ws.show_ports_notice("Port forward ready", ctx);
+                ws.show_ports_notice(crate::i18n::translate("workspace.build_finish.port-forward-ready", "Port forward ready"), ctx);
             }
             SessionManagerEvent::ForwardOpFinished { notice, error } => {
                 ws.show_ports_notice(error.clone().unwrap_or_else(|| notice.clone()), ctx);
@@ -905,10 +925,10 @@ impl WorkspaceView {
             SessionManagerEvent::ShareOpFinished { op, error } => {
                 use crate::workspace::share_sheet::ShareOp;
                 let msg = match (op, error.as_ref()) {
-                    (ShareOp::LinkAccess, None) => "Link updated",
-                    (ShareOp::Invite, None) => "Invite sent",
-                    (ShareOp::LinkAccess, Some(_)) => "Couldn't update the link",
-                    (ShareOp::Invite, Some(_)) => "Couldn't send the invite",
+                    (ShareOp::LinkAccess, None) => &crate::i18n::translate("workspace.build_finish.link-updated", "Link updated"),
+                    (ShareOp::Invite, None) => &crate::i18n::translate("workspace.build_finish.invite-sent", "Invite sent"),
+                    (ShareOp::LinkAccess, Some(_)) => &crate::i18n::translate("workspace.build_finish.couldnt-update-link", "Couldn't update the link"),
+                    (ShareOp::Invite, Some(_)) => &crate::i18n::translate("workspace.build_finish.couldnt-send-invite", "Couldn't send the invite"),
                 };
                 ws.show_share_notice(msg, ctx);
                 ws.refresh_share_snapshot(ctx);
@@ -948,7 +968,7 @@ impl WorkspaceView {
                         .find(|participant| participant.id == *from)
                         .map(|participant| crate::agent::controller::AgentAuthor {
                             display_name: if participant.display_name.is_empty() {
-                                "Guest".to_string()
+                                crate::i18n::translate("workspace.build_finish.guest", "Guest")
                             } else {
                                 participant.display_name.clone()
                             },
@@ -1004,7 +1024,7 @@ impl WorkspaceView {
                         .find(|participant| participant.id == *from)
                         .map(|participant| crate::agent::controller::AgentAuthor {
                             display_name: if participant.display_name.is_empty() {
-                                "Guest".to_string()
+                                crate::i18n::translate("workspace.build_finish.guest", "Guest")
                             } else {
                                 participant.display_name.clone()
                             },
@@ -1031,7 +1051,7 @@ impl WorkspaceView {
                         .find(|participant| participant.id == *from)
                         .map(|participant| crate::agent::controller::AgentAuthor {
                             display_name: if participant.display_name.is_empty() {
-                                "Guest".to_string()
+                                crate::i18n::translate("workspace.build_finish.guest", "Guest")
                             } else {
                                 participant.display_name.clone()
                             },
@@ -1139,7 +1159,7 @@ impl WorkspaceView {
                         WorkspaceAutomationCommand::Shape(text) => {
                             if !view.agentic_workspace_enabled {
                                 view.record_principal_error(
-                                    "Enable Agentic Workspace before submitting Shape work.".into(),
+                                    crate::i18n::translate("workspace.build_finish.enable-agentic-workspace", "Enable Agentic Workspace before submitting Shape work."),
                                     ctx,
                                 );
                                 ctx.notify();
@@ -1168,7 +1188,7 @@ impl WorkspaceView {
                                 view.select_workspace_layout(layout, ctx);
                             } else {
                                 view.record_principal_error(
-                                    "Unknown automated workspace layout.".into(),
+                                    crate::i18n::translate("workspace.build_finish.unknown-workspace-layout", "Unknown automated workspace layout."),
                                     ctx,
                                 );
                                 ctx.notify();
@@ -1266,7 +1286,7 @@ impl WorkspaceView {
                                     view.open_project_roots.push(project.clone());
                                 }
                                 view.selected_project_root = Some(project);
-                                view.prompt_agent = agent;
+                                view.turn_prompt_to(agent);
                                 view.prompt_text = prompt;
                                 view.project_start_error = None;
                                 view.handle_action(&WorkspaceAction::SubmitPrompt, ctx);
@@ -1284,6 +1304,12 @@ impl WorkspaceView {
                                 );
                             });
                         }
+                        #[cfg(not(target_family = "wasm"))]
+                        WorkspaceAutomationCommand::Team { ask, reply } => {
+                            let _ = reply.send(view.team_automation(&ask, ctx));
+                        }
+                        #[cfg(target_family = "wasm")]
+                        WorkspaceAutomationCommand::Team { .. } => {}
                         WorkspaceAutomationCommand::AgentPanes(reply) => {
                             let _ = reply.send(view.automation_agent_panes(ctx));
                         }

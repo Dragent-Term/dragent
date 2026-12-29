@@ -53,14 +53,19 @@ pub fn run(target: &Target, op: Operation) -> Result<String, String> {
             root: remote.path,
             ..request
         };
-        match client.development(dragent_host::development::DevelopmentRequest::PullRequests(request))?{dragent_host::development::DevelopmentResponse::Text(s)=>Ok(s),_=>Err("The remote runtime did not return pull request data. Update the runtime and reconnect.".into())}
+        match client.development(dragent_host::development::DevelopmentRequest::PullRequests(request))?{dragent_host::development::DevelopmentResponse::Text(s)=>Ok(s),_=>Err(crate::i18n::translate("reviews.errors.remote_runtime", "The remote runtime did not return pull request data. Update the runtime and reconnect."))}
     } else {
         dragent_host::pull_requests::execute(request)
     }
 }
 pub fn json(target: &Target, op: Operation) -> Result<Value, String> {
-    serde_json::from_str(&run(target, op)?)
-        .map_err(|e| format!("The repository provider returned an unreadable response: {e}"))
+    serde_json::from_str(&run(target, op)?).map_err(|e| {
+        crate::i18n::translate_fmt(
+            "reviews.errors.unreadable_response",
+            "The repository provider returned an unreadable response: {error}",
+            &[("error", &e.to_string())],
+        )
+    })
 }
 
 /// Provider CLIs and SSH requests block; never poll them on the UI executor.
@@ -71,8 +76,12 @@ pub async fn background<T: Send + 'static>(
     crate::bg::detach(move || {
         let _ = tx.send(job());
     });
-    rx.await
-        .map_err(|_| "The code review worker stopped unexpectedly".to_string())?
+    rx.await.map_err(|_| {
+        crate::i18n::translate(
+            "reviews.errors.worker_stopped",
+            "The code review worker stopped unexpectedly",
+        )
+    })?
 }
 
 #[derive(Clone)]
@@ -110,7 +119,10 @@ fn fetch_parallel<J: Clone + Send + Sync>(
                 };
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fetch(job)))
                     .unwrap_or_else(|_| {
-                        Err("The provider request worker stopped unexpectedly".into())
+                        Err(crate::i18n::translate(
+                            "reviews.errors.provider_worker_stopped",
+                            "The provider request worker stopped unexpectedly",
+                        ))
                     });
                 if tx.send((job.clone(), result)).is_err() {
                     break;
@@ -171,9 +183,10 @@ pub fn inbox_stream(
                             data,
                         }));
                     }
-                    Ok(_) => snapshot.errors.push(format!(
-                        "{}: The provider returned an invalid review list",
-                        target.label
+                    Ok(_) => snapshot.errors.push(crate::i18n::translate_fmt(
+                        "reviews.errors.invalid_review_list",
+                        "{label}: The provider returned an invalid review list",
+                        &[("label", &target.label)],
                     )),
                     Err(error) => snapshot.errors.push(format!("{}: {error}", target.label)),
                 }
@@ -261,20 +274,21 @@ pub fn check_state(v: &Value) -> CheckState {
     }
 }
 pub fn attention(v: &Value) -> (&'static str, &'static str) {
+    let detail = |key: &str, english: &str| crate::i18n::intern_label(crate::i18n::translate(key, english));
     if text(v, "state") != "OPEN" {
         return if text(v, "state") == "MERGED" {
-            ("Merged", "This pull request has landed.")
+            ("Merged", crate::i18n::intern_label(crate::i18n::translate("reviews.status.merged_detail", "This pull request has landed.")))
         } else {
-            ("Closed", "This pull request is closed.")
+            ("Closed", crate::i18n::intern_label(crate::i18n::translate("reviews.status.closed_detail", "This pull request is closed.")))
         };
     }
     if v["isDraft"].as_bool().unwrap_or(false) {
-        return ("Draft", "Mark ready when the changes are ready for review.");
+        return ("Draft", crate::i18n::intern_label(crate::i18n::translate("reviews.status.draft_detail", "Mark ready when the changes are ready for review.")));
     }
     if text(v, "mergeable") == "CONFLICTING" {
         return (
             "Conflicts",
-            "Resolve conflicts with the base branch before merging.",
+            crate::i18n::intern_label(crate::i18n::translate("reviews.status.conflicts_detail", "Resolve conflicts with the base branch before merging.")),
         );
     }
     if array(v, "statusCheckRollup")
@@ -283,40 +297,62 @@ pub fn attention(v: &Value) -> (&'static str, &'static str) {
     {
         return (
             "Checks failing",
-            "Inspect the failed checks or ask an agent to investigate.",
+            crate::i18n::intern_label(crate::i18n::translate("reviews.status.checks_failing_detail", "Inspect the failed checks or ask an agent to investigate.")),
         );
     }
     if text(v, "reviewDecision") == "CHANGES_REQUESTED" {
         return (
             "Changes requested",
-            "Address the review feedback and request another review.",
+            crate::i18n::intern_label(crate::i18n::translate("reviews.status.changes_requested_detail", "Address the review feedback and request another review.")),
         );
     }
     if array(v, "statusCheckRollup")
         .iter()
         .any(|x| check_state(x) == CheckState::Running)
     {
-        return ("Checks running", "Waiting for CI to finish.");
+        return ("Checks running", crate::i18n::intern_label(crate::i18n::translate("reviews.status.checks_running_detail", "Waiting for CI to finish.")));
     }
     if text(v, "reviewDecision") == "REVIEW_REQUIRED" {
-        return ("Review needed", "Request a reviewer or start your review.");
+        return ("Review needed", crate::i18n::intern_label(crate::i18n::translate("reviews.status.review_needed_detail", "Request a reviewer or start your review.")));
     }
     if text(v, "mergeable") == "MERGEABLE"
         && ["CLEAN", "HAS_HOOKS"].contains(&text(v, "mergeStateStatus"))
     {
         (
             "Ready to merge",
-            "The latest reported merge requirements are satisfied.",
+            crate::i18n::intern_label(crate::i18n::translate("reviews.status.ready_detail", "The latest reported merge requirements are satisfied.")),
         )
     } else {
         (
             "Check requirements",
             if is_gitlab(v) {
-                "GitLab has not confirmed that all merge requirements are satisfied."
+                crate::i18n::intern_label(crate::i18n::translate("reviews.status.check_requirements_detail_gitlab", "GitLab has not confirmed that all merge requirements are satisfied."))
             } else {
-                "GitHub has not confirmed that all merge requirements are satisfied."
+                crate::i18n::intern_label(crate::i18n::translate("reviews.status.check_requirements_detail_github", "GitHub has not confirmed that all merge requirements are satisfied."))
             },
         )
+    }
+}
+
+/// The status as drawn. Comparisons keep using the English id from
+/// [`attention`], which never changes with the language.
+pub fn attention_label(status: &str) -> String {
+    match status {
+        "Merged" => crate::i18n::translate("reviews.status.merged", "Merged"),
+        "Closed" => crate::i18n::translate("reviews.status.closed", "Closed"),
+        "Draft" => crate::i18n::translate("reviews.status.draft", "Draft"),
+        "Conflicts" => crate::i18n::translate("reviews.status.conflicts", "Conflicts"),
+        "Checks failing" => crate::i18n::translate("reviews.status.checks_failing", "Checks failing"),
+        "Changes requested" => {
+            crate::i18n::translate("reviews.status.changes_requested", "Changes requested")
+        }
+        "Checks running" => crate::i18n::translate("reviews.status.checks_running", "Checks running"),
+        "Review needed" => crate::i18n::translate("reviews.status.review_needed", "Review needed"),
+        "Ready to merge" => crate::i18n::translate("reviews.status.ready", "Ready to merge"),
+        "Check requirements" => {
+            crate::i18n::translate("reviews.status.check_requirements", "Check requirements")
+        }
+        other => other.to_string(),
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -486,6 +522,16 @@ mod tests {
         };
         assert!(reconcile_inbox(&previous, snapshot, &[b]).0.is_empty());
     }
+    #[test]
+    fn attention_keeps_its_ids_when_the_language_changes() {
+        let _guard = crate::i18n::test_lock().lock().unwrap();
+        crate::i18n::set_main_ui_language("de");
+        let data = json!({"state":"OPEN","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN"});
+        assert_eq!(attention(&data).0, "Ready to merge");
+        assert_ne!(attention_label(attention(&data).0), "Ready to merge");
+        crate::i18n::set_main_ui_language("en");
+    }
+
     #[test]
     fn skipped_is_not_passing_and_pending_is_not_failed() {
         assert_eq!(

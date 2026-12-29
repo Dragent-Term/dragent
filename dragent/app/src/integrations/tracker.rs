@@ -101,10 +101,10 @@ fn is_tracker(provider: Provider) -> bool {
 /// like today's search, else the ones matching every word.
 pub fn list(provider: Provider, root: &Path, words: &str) -> Result<Vec<TrackerItem>, String> {
     if !is_tracker(provider) {
-        return Err(format!(
-            "{} isn't a work tracker: the Tasks page only lists {}.",
-            provider.label(),
-            readable_providers(),
+        return Err(crate::i18n::translate_fmt(
+            "integrations.tracker.not-a-tracker",
+            "{provider} isn't a work tracker: the Tasks page only lists {providers}.",
+            &[("provider", provider.label()), ("providers", &readable_providers())],
         ));
     }
     Ok(super::items::search(provider, root, words)?
@@ -167,19 +167,19 @@ fn status_target(provider: Provider, status: Status) -> Result<&'static str, Str
         Provider::Github | Provider::Gitlab | Provider::Forgejo => match status {
             Status::Done | Status::Canceled => Ok("closed"),
             Status::Backlog | Status::Todo => Ok("open"),
-            Status::InProgress | Status::InReview => Err(format!(
-                "{} issues are either open or closed: they have no “{}” state.",
-                provider.label(),
-                status.label(),
+            Status::InProgress | Status::InReview => Err(crate::i18n::translate_fmt(
+                "integrations.tracker.open-or-closed-issues",
+                "{provider} issues are either open or closed: they have no “{status}” state.",
+                &[("provider", provider.label()), ("status", status.label())],
             )),
         },
         Provider::Asana => match status {
             Status::Done | Status::Canceled => Ok("complete"),
             Status::Backlog | Status::Todo => Ok("incomplete"),
-            Status::InProgress | Status::InReview => Err(format!(
-                "{} tasks are either complete or incomplete: they have no “{}” state.",
-                provider.label(),
-                status.label(),
+            Status::InProgress | Status::InReview => Err(crate::i18n::translate_fmt(
+                "integrations.tracker.complete-or-not-tasks",
+                "{provider} tasks are either complete or incomplete: they have no “{status}” state.",
+                &[("provider", provider.label()), ("status", status.label())],
             )),
         },
         Provider::Trello => match status {
