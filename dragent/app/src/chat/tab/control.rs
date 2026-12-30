@@ -221,7 +221,9 @@ impl ChatTabView {
             return self.open_file_at(comment.path.into(), line, ctx);
         }
         // Markdown is drawn apart, so one whole line is looked for.
+        let answer = crate::chat::composer::answers::read(words);
         let (quoted, _) = crate::chat::composer::quotes::commented(words);
+        let quoted = answer.as_ref().map_or(quoted, |answer| &answer.question);
         let line = quoted.lines().max_by_key(|line| line.chars().count()).unwrap_or_default();
         let line: String = line.trim().chars().take(120).collect();
         let mut search = super::find::Search::default();
@@ -313,6 +315,18 @@ impl ChatTabView {
             }
             "work_done" => self.chat.show_work(Some(WorkShown::HideDone)),
             "work_answers" => self.chat.show_work(Some(WorkShown::AnswersOnly)),
+            "asks_picked" => {
+                use dragent_viewer::terminal::render::cards::choices::Pick;
+                let page = "What should the page show?";
+                for (question, answer, many) in [
+                    ("Which vibe fits you best?", "Vibe and playful", false),
+                    (page, "Selected work", true),
+                    (page, "Writing", true),
+                ] {
+                    let pick = Pick { question: question.into(), answer: answer.into(), many };
+                    self.row_action(crate::chat::actions::ChatAction::PickAnswer(pick), ctx);
+                }
+            }
             "comment" | "commented" => self.preview_comment(state == "comment", ctx),
             "inside" => {
                 self.chat.view_agent(Some("a1".into()));

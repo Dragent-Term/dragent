@@ -199,8 +199,10 @@ impl Fake {
                         }),
                     );
                 }
+                // `{turn}`: a file of its own for each turn.
                 "wait" => {
-                    self.wait_for(|| self.has(rest));
+                    let file = rest.replace("{turn}", &turn.to_string());
+                    self.wait_for(|| self.has(&file));
                 }
                 "ask" => {
                     let option = |id: &str| PermissionOption {
@@ -371,6 +373,7 @@ impl ChatDriver for Running {
                 model: Some(pick("small", &["small", "big"], "model")),
                 mode: None,
                 effort: None,
+                switches: Vec::new(),
             },
         })
     }

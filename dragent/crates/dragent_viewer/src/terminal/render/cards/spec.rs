@@ -89,7 +89,8 @@ pub(crate) struct CompareOption {
 #[derive(Clone, Debug)]
 pub(crate) struct Choice {
     pub(crate) label: String,
-    pub(crate) sends: String,
+    /// A line under it on what choosing it means.
+    pub(crate) note: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -161,6 +162,8 @@ pub(crate) enum Card {
     },
     Choices {
         question: String,
+        /// More than one of them can be chosen.
+        many: bool,
         options: Vec<Choice>,
     },
     Tabs {
@@ -552,27 +555,23 @@ fn choices(obj: &Map<String, Value>) -> Result<Card, String> {
             Value::Object(item) => {
                 let label = first_str(item, &["label", "text", "title", "name"])
                     .ok_or_else(|| format!("{where_}: needs a label"))?;
-                let sends = match item.get("value") {
-                    None | Some(Value::Null) => label.clone(),
-                    Some(other) => {
-                        scalar_text(other).ok_or_else(|| format!("{where_}.value: needs text"))?
-                    }
-                };
-                Choice { label, sends }
-            }
-            other => {
-                let label = scalar_text(other).ok_or_else(|| format!("{where_}: needs text"))?;
-                Choice {
-                    sends: label.clone(),
-                    label,
+                let note = first_str(item, &["note", "description"]);
+                if let Some(note) = &note {
+                    check_len(note, 300, &format!("{where_}.note"))?;
                 }
+                Choice { label, note }
             }
+            other => Choice {
+                label: scalar_text(other).ok_or_else(|| format!("{where_}: needs text"))?,
+                note: None,
+            },
         };
         check_len(&choice.label, 120, &where_)?;
         out.push(choice);
     }
     Ok(Card::Choices {
         question,
+        many: opt_bool(obj, "many")?.unwrap_or(false),
         options: out,
     })
 }

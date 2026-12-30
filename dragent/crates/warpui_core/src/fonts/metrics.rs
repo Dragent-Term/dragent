@@ -18,6 +18,10 @@ pub struct Metrics {
 
     /// Distance between baselines, in font units.
     pub line_gap: i16,
+
+    /// How far capital letters rise above the baseline, in font units.
+    /// Zero when the font does not say.
+    pub cap_height: i16,
 }
 
 #[cfg(native)]
@@ -28,6 +32,7 @@ impl From<font_kit::metrics::Metrics> for Metrics {
             ascent: value.ascent as i16,
             descent: value.descent as i16,
             line_gap: value.line_gap as i16,
+            cap_height: value.cap_height as i16,
         }
     }
 }

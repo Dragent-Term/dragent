@@ -89,6 +89,7 @@ impl LiveChat {
     /// What `agent` (the chat's own when `None`) needs to go on with a copy
     /// of this chat in a terminal.
     pub fn to_terminal(&self, agent: Option<String>) -> Result<TerminalCopy, String> {
+        self.settle();
         if !self.is_quiet() {
             return Err(BUSY.into());
         }

@@ -20,9 +20,9 @@ if (-not (Test-Path (Join-Path $folder "bin\cmake.exe"))) {
   New-Item -ItemType Directory -Force $tools | Out-Null
   $zip = Join-Path $tools "cmake-$PID.zip"
   try {
-    $ProgressPreference = "SilentlyContinue"
-    Invoke-WebRequest -UseBasicParsing -OutFile $zip `
+    curl.exe -fsSL --retry 8 --retry-delay 15 --retry-all-errors -o $zip `
       "https://github.com/Kitware/CMake/releases/download/v$version/cmake-$version-$name.zip"
+    if ($LASTEXITCODE -ne 0) { throw "Couldn't download CMake." }
     if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $sum) { throw "The downloaded CMake is not the expected one." }
     Expand-Archive -Force $zip $tools
   } finally {

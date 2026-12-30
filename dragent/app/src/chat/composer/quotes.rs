@@ -103,6 +103,10 @@ fn with_comment(words: &str, comment: &str) -> String {
 pub fn named_by(message: &str) -> String {
     let (quotes, rest) = split(message);
     if rest.trim().is_empty() {
+        let answers = super::answers::all(&quotes);
+        if !answers.is_empty() {
+            return answers.iter().map(|answer| answer.line()).collect::<Vec<_>>().join(", ");
+        }
         let first = quotes.into_iter().next().unwrap_or_default();
         match LineComment::read(&first) {
             Some(comment) => comment.text,
@@ -236,6 +240,13 @@ impl ChatComposer {
     pub(super) fn render_quote(&self, at: usize, words: &str) -> Box<dyn Element> {
         let theme = self.theme;
         let font = self.ui_font();
+        if let Some(answer) = super::answers::read(words) {
+            let remove =
+                self.render_remove(Stop::RemoveQuote(at), ComposerAction::RemoveQuote(at), false);
+            let label = answer.tag();
+            let icon = render_icon(AppIcon::Check, theme.accent, 12.0);
+            return click(self.render_chip(icon, &label, false, remove), ComposerAction::GoToQuote(at));
+        }
         let flat = |words: &str| words.split_whitespace().collect::<Vec<_>>().join(" ");
         let comment = LineComment::read(words);
         let (icon, label) = match &comment {

@@ -136,6 +136,17 @@ impl WorkspaceView {
         ids
     }
 
+    /// The Setup terminal of the active workspace, while it is open: the
+    /// card's terminal button goes to it.
+    pub(crate) fn setup_terminal_tab(&self) -> Option<usize> {
+        let workspace = self
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.active_tab_id == self.active_workspace_tab_id)?;
+        let tab = *self.setup_tabs.get(&workspace.root)?;
+        self.setup_live_tab_ids().contains(&tab).then_some(tab)
+    }
+
     /// Clear the setup-running tracking if its Setup tab is gone.
     pub(crate) fn prune_stale_setup_running(&mut self) -> bool {
         let live = self.setup_live_tab_ids();
@@ -553,6 +564,7 @@ impl WorkspaceView {
             dragent_env(&main_env, &workspace_env),
             ctx,
         ) {
+            self.setup_tabs.insert(root.clone(), tab_id);
             self.setup_running_root = Some(root);
             self.setup_running_tab = Some(tab_id);
         }

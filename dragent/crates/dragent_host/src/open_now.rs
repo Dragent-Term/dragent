@@ -133,15 +133,23 @@ fn runs(_pid: u32) -> bool {
     true
 }
 
+fn real(path: &Path) -> PathBuf {
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+impl Place {
+    /// `folder`, already real, is in it or holds it.
+    fn is_around(&self, folder: &Path) -> bool {
+        let root = real(&self.root);
+        self.machine.is_none() && (folder.starts_with(&root) || root.starts_with(folder))
+    }
+}
+
 /// The one an agent working in `folder` works in: the shown one first, then
 /// the closest. An agent that works in no project is with whatever is shown.
 pub fn around<'a>(places: &'a [Place], folder: &Path) -> Option<&'a Place> {
-    let real = |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let folder = real(folder);
-    let near = |place: &&Place| {
-        let root = real(&place.root);
-        place.machine.is_none() && (folder.starts_with(&root) || root.starts_with(&folder))
-    };
+    let near = |place: &&Place| place.is_around(&folder);
     let depth = |place: &&Place| (place.shown, place.root.components().count());
     places.iter().filter(near).max_by_key(depth).or_else(|| {
         let in_project = folder.ancestors().any(|folder| folder.join(".git").exists());
@@ -233,7 +241,18 @@ impl Told {
     }
 
     pub(crate) fn news_of(&mut self, places: &[Place], folder: &Path) -> Option<String> {
-        let open = around(places, folder).map(open_words).unwrap_or_default();
+        let open = around(places, folder).map_or_else(String::new, |place| {
+            let words = open_words(place);
+            match words.is_empty() || place.is_around(&real(folder)) {
+                true => words,
+                // Or it takes "my site" for the project on screen, and changes that.
+                false => format!(
+                    "{words}\nThat is another folder than yours. You work in {}: what the person asks is about that, \
+                     and only its files are yours to change, unless they mean the file or the project above.",
+                    path(folder)
+                ),
+            }
+        });
         if self.how && open == self.open {
             return None;
         }
@@ -311,6 +330,16 @@ mod tests {
         assert!(!next.contains("editor_open"), "how it works is said once");
         assert!(told.news_of(&[], held.path()).unwrap().contains("closed"));
         assert_eq!(told.news_of(&[], held.path()), None);
+    }
+
+    #[test]
+    fn a_file_open_in_another_project_is_not_taken_for_the_work() {
+        let (held, other) = (Held::new(), Held::new());
+        let open = place(held.path(), true, "src/pay.rs");
+        let words = Told::default().news_of(&[open.clone()], other.path()).unwrap();
+        assert!(words.contains("That is another folder than yours. You work in"), "{words}");
+        assert!(words.contains(&plain(&other.path().to_string_lossy())));
+        assert!(!Told::default().news_of(&[open], held.path()).unwrap().contains("another folder"));
     }
 
     #[test]

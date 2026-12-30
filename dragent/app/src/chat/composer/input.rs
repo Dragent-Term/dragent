@@ -93,8 +93,12 @@ impl ChatComposer {
         if menu::available(&self.state, Menu::Project) && !self.guest {
             stops.push(Stop::Menu(Menu::Project));
         }
-        for at in 0..self.quotes.len() {
-            stops.extend([Stop::CommentQuote(at), Stop::RemoveQuote(at)]);
+        for (at, quote) in self.quotes.iter().enumerate() {
+            // An answer says it all already.
+            if super::answers::read(quote).is_none() {
+                stops.push(Stop::CommentQuote(at));
+            }
+            stops.push(Stop::RemoveQuote(at));
         }
         stops.extend((0..self.others.len()).map(Stop::RemoveOther));
         for item in self.attachments.items() {

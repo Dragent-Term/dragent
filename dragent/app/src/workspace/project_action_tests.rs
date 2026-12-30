@@ -214,6 +214,24 @@ fn isolated_project_actions_settle_and_bind() {
             // A closed terminal has nothing to open.
             view.project_action_runs.values_mut().for_each(|run| run.tab_id = usize::MAX);
             assert!(terminals(view).is_empty());
+
+            // The setup card opens its run's terminal the same way, while it
+            // runs and once it has finished.
+            assert_eq!(view.setup_terminal_tab(), None);
+            let config = super::workspace_setup::effective_config(&root).expect("the workspace has a config");
+            view.start_setup_run(root.clone(), root.clone(), String::new(), config, ctx);
+            let setup = view.setup_running_tab.expect("setup has a terminal");
+            view.handle_action(&super::action::WorkspaceAction::NewWorkspaceTab, ctx);
+            assert_ne!(view.active_tab_id, setup);
+            view.on_project_action_block_completed(setup, "setup", Some(0), ctx);
+            assert_eq!(view.setup_running_tab, None);
+            let tab_id = view.setup_terminal_tab().expect("a finished setup keeps its terminal");
+            assert_eq!(tab_id, setup);
+            assert_eq!(view.left_panel_view.read(ctx, |panel, _| panel.setup_terminal), Some(setup));
+            view.handle_action(&super::action::WorkspaceAction::SelectTab { tab_id }, ctx);
+            assert_eq!(view.active_tab_id, setup);
+            view.setup_tabs.values_mut().for_each(|tab| *tab = usize::MAX);
+            assert_eq!(view.setup_terminal_tab(), None);
         });
     });
 }

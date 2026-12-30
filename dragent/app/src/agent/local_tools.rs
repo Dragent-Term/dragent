@@ -557,14 +557,23 @@ mod orchestration_tests {
     fn running_snapshot_reports_last_output_line() {
         let (_, _) = run(
             serde_json::json!({
-                "command": "echo first_line; echo second_line; sleep 5",
+                "command": "echo first_line; echo second_line; sleep 60",
                 "wait_ms_before_async": 500
             }),
             "call-bg-2",
         );
-        let runs = running_agent_commands();
-        let run = runs.iter().find(|r| r.id == "call-bg-2").expect("visible");
-        assert_eq!(run.last_line.as_deref(), Some("second_line"));
+        // A busy machine may not have started the shell yet.
+        let last_line = || {
+            let runs = running_agent_commands();
+            let run = runs.iter().find(|r| r.id == "call-bg-2").expect("visible");
+            run.last_line.clone()
+        };
+        let started = std::time::Instant::now();
+        while last_line().as_deref() != Some("second_line") && started.elapsed().as_secs() < 30 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let last = last_line();
         kill_command("call-bg-2");
+        assert_eq!(last.as_deref(), Some("second_line"));
     }
 }

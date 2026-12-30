@@ -20,6 +20,8 @@ struct Namer {
     answers: Mutex<Vec<&'static str>>,
     asked: Arc<Mutex<Vec<String>>>,
     launched: Mutex<Vec<Launch>>,
+    /// An answer takes until this is let go.
+    held: Mutex<()>,
 }
 
 impl StartAgent for Namer {
@@ -33,6 +35,7 @@ impl StartAgent for Namer {
 
     fn start_alone(&self, launch: &Launch) -> Result<Arc<dyn ChatDriver>, StartError> {
         self.launched.lock().unwrap().push(launch.clone());
+        drop(self.held.lock().unwrap());
         let mut answers = self.answers.lock().unwrap();
         if answers.is_empty() {
             return Err(StartError::Other("It has no answer.".into()));
@@ -174,6 +177,22 @@ fn a_chat_is_named_once_it_says_what_it_is_about() {
     let launched = rig.namer.launched.lock().unwrap().clone();
     assert!(launched.iter().all(|launch| launch.closed.files && launch.closed.logins && launch.access == Access::Plan));
     assert!(launched.iter().all(|launch| !launch.folder.starts_with(&rig.base) && launch.model.as_deref() == Some("haiku")));
+}
+
+/// What is said while it looks for a name is looked at next, and only once.
+#[test]
+fn what_is_said_during_a_try_counts_too() {
+    let rig = rig(&[r#"{"unclear": true}"#, r#"{"unclear": false, "title": "Fix invoice totals"}"#]);
+    let held = rig.namer.held.lock().unwrap();
+    rig.say("fix this");
+    rig.until("a try", || rig.namer.launched.lock().unwrap().len() == 1);
+    rig.quiet();
+    rig.say("the totals are wrong");
+    rig.quiet();
+    drop(held);
+    rig.until("named", || rig.chat.chat().title == "Fix invoice totals");
+    rig.quiet();
+    assert_eq!(rig.asked(), 2);
 }
 
 #[test]

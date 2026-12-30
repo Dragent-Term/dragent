@@ -40,6 +40,7 @@ impl ChatTabView {
     }
 
     pub(super) fn draft_changed(&mut self, ctx: &mut ViewContext<Self>) {
+        self.note_answers(ctx);
         if !self.keeper.ready || std::mem::replace(&mut self.keeper.busy, true) {
             return;
         }

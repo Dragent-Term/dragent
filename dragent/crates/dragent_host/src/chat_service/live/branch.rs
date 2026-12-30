@@ -90,6 +90,7 @@ impl LiveChat {
 
     pub fn go_back(&self, to: Uuid) -> Result<(), String> {
         const BUSY: &str = "Stop the agent first, then go back.";
+        self.settle();
         if !self.is_quiet() {
             return Err(BUSY.into());
         }

@@ -367,6 +367,13 @@ impl Cache {
         metrics.descent as f32 * metrics.font_scale(point_size)
     }
 
+    /// How far a capital letter rises above the baseline, for this font at
+    /// the given size. Zero when the font does not say.
+    pub fn cap_height(&self, font: FontId, point_size: f32) -> f32 {
+        let metrics = self.metrics(font);
+        metrics.cap_height as f32 * metrics.font_scale(point_size)
+    }
+
     /// Returns the "leading" - the gap between two lines - for this font at the
     /// given size.
     pub fn leading(&self, font: FontId, point_size: f32) -> f32 {

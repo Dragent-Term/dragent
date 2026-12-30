@@ -7,6 +7,7 @@ use super::*;
 impl LiveChat {
     /// Have the agent sum up the older part of the conversation.
     pub fn compact(self: &Arc<Self>) -> Result<(), String> {
+        self.settle();
         let number = {
             let mut inner = self.lock();
             if inner.deleted {

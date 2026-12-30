@@ -28,6 +28,7 @@ use warpui::{
 use warpui_core::zoom::Scale;
 
 use super::message::{HeightLimit, PageMessage};
+use super::screen::{Screen, Sight};
 use super::web::{PageWeb, Shot, PICTURES};
 use crate::chat::media::tile::media_button;
 use crate::icons::{render_icon, AppIcon};
@@ -58,6 +59,9 @@ pub enum PageAct {
     Step(isize),
     /// The pane has room for both now, or no longer.
     Fits,
+    /// Tried on another screen, drawn another size.
+    Screen(Screen),
+    Zoom(i8),
     Copy,
     Reload,
     /// Its bridge posted this.
@@ -100,6 +104,8 @@ pub struct PageShared {
     pub pointed_at: bool,
     /// It is open beside the conversation: its picture stands in for it there.
     pub open: bool,
+    /// How it is looked at while it is.
+    pub sight: Sight,
     /// When the person last clicked or typed in it.
     pub used_ms: Option<u64>,
     limit: HeightLimit,
@@ -122,6 +128,7 @@ impl PageShared {
             ready: false,
             pointed_at: false,
             open: false,
+            sight: Sight::default(),
             used_ms: None,
             limit: HeightLimit::new(),
         }
@@ -197,21 +204,14 @@ fn icon_button(
 #[derive(Clone, Default)]
 pub struct Mouse {
     pub block: MouseStateHandle,
-    pub buttons: [MouseStateHandle; 7],
+    pub buttons: [MouseStateHandle; 12],
 }
 
-fn buttons(row: Flex, mouse: &Mouse, theme: Theme, ui: FamilyId, ask: &Ask, full: bool, picture_only: bool) -> Flex {
-    let mut all = vec![
+fn buttons(row: Flex, mouse: &Mouse, theme: Theme, ui: FamilyId, ask: &Ask) -> Flex {
+    let all = [
         (AppIcon::Copy, crate::i18n::translate("chat.page.copy", "Copy source"), PageAct::Copy),
         (AppIcon::RefreshCw, crate::i18n::translate("chat.page.reload", "Reload"), PageAct::Reload),
     ];
-    if !full {
-        let (icon, label) = match picture_only {
-            false => (AppIcon::SplitHorizontal, crate::i18n::translate("chat.page.open-beside", "Open beside the conversation")),
-            true => (AppIcon::Maximize2, crate::i18n::translate("chat.page.open-full", "Open full size")),
-        };
-        all.insert(0, (icon, label, PageAct::Open));
-    }
     all.into_iter().zip(&mouse.buttons).fold(row, |row, ((icon, label, act), mouse)| {
         row.with_child(icon_button(icon, label, mouse.clone(), theme, ui, ask, act))
     })
@@ -224,6 +224,66 @@ fn title(words: String, ui: FamilyId, size: f32, color: warpui::color::ColorU) -
         .with_clip(ClipConfig::ellipsis())
         .finish();
     Expanded::new(1.0, words).finish()
+}
+
+/// "Open": the page in a pane of its own, always there to be found.
+fn open_button(mouse: &Mouse, theme: Theme, ui: FamilyId, ask: &Ask) -> Box<dyn Element> {
+    let ask = ask.clone();
+    Hoverable::new(mouse.buttons[2].clone(), move |state| {
+        let color = if state.is_hovered() { theme.main_text() } else { theme.sub_text() };
+        let words = Text::new(crate::i18n::translate("chat.page.open", "Open"), ui, type_scale::small())
+            .with_color(color)
+            .soft_wrap(false)
+            .finish();
+        let row = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(5.0)
+            .with_child(render_icon(AppIcon::Maximize2, color, 11.0))
+            .with_child(words)
+            .finish();
+        let mut button = warpui::elements::Container::new(row)
+            .with_horizontal_padding(7.0)
+            .with_vertical_padding(3.0)
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)));
+        if state.is_hovered() {
+            button = button.with_background_color(theme.surface_2());
+        }
+        button.finish()
+    })
+    .with_cursor(Cursor::PointingHand)
+    .on_click(move |_, _, _| ask(PageAct::Open))
+    .finish()
+}
+
+/// What is left in the conversation of a page that is open next to it: never
+/// the same page twice. A click brings it back.
+fn elsewhere(name: String, ask: &Ask, theme: Theme, ui: FamilyId, mouse: &Mouse) -> Box<dyn Element> {
+    let ask = ask.clone();
+    let quiet = |words: String, color| {
+        Text::new(words, ui, type_scale::small()).with_color(color).soft_wrap(false).finish()
+    };
+    Hoverable::new(mouse.block.clone(), move |state| {
+        let lit = state.is_hovered();
+        let back = if lit { theme.main_text() } else { theme.sub_text() };
+        let row = Flex::row()
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(10.0)
+            .with_child(render_icon(AppIcon::SplitHorizontal, theme.accent, 14.0))
+            .with_child(title(name, ui, type_scale::body(), theme.main_text()))
+            .with_child(quiet(crate::i18n::translate("chat.page.is-open", "Open on the right"), theme.sub_text()))
+            .with_child(quiet(crate::i18n::translate("chat.page.show-here", "Show here"), back))
+            .finish();
+        warpui::elements::Container::new(ConstrainedBox::new(row).with_height(40.0).finish())
+            .with_horizontal_padding(12.0)
+            .with_background_color(if lit { theme.surface_2() } else { theme.surface_1() })
+            .with_border(Border::all(1.0).with_border_color(theme.outline()))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+            .finish()
+    })
+    .with_cursor(Cursor::PointingHand)
+    .on_click(move |_, _, _| ask(PageAct::Close))
+    .finish()
 }
 
 /// One page in the conversation.
@@ -241,6 +301,9 @@ pub fn render_page_block(
         (shared.title.clone(), shared.problem.clone())
     };
     let usable = problem.is_none();
+    if shared.borrow().open {
+        return elsewhere(name, ask, theme, ui, mouse);
+    }
     let page = Page {
         shared: shared.clone(),
         around: around.clone(),
@@ -270,8 +333,11 @@ pub fn render_page_block(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(2.0)
             .with_child(title(name, ui, type_scale::small(), theme.sub_text()));
-        if state.is_hovered() && usable {
-            header = buttons(header, &parts, theme, ui, &ask, false, picture_only);
+        if usable {
+            if state.is_hovered() {
+                header = buttons(header, &parts, theme, ui, &ask);
+            }
+            header = header.with_child(open_button(&parts, theme, ui, &ask));
         }
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -281,6 +347,61 @@ pub fn render_page_block(
     })
     .on_hover(move |hovered, _, _, _| pointing(PageAct::Point(hovered)))
     .finish()
+}
+
+/// A bar narrower than this has no room for the zoom.
+const ZOOM_FROM: f32 = 520.0;
+
+/// The screens to try an open page on, and its zoom.
+fn sizes(sight: Sight, with_zoom: bool, mouse: &Mouse, theme: Theme, ui: FamilyId, ask: &Ask) -> Box<dyn Element> {
+    let screen = |icon: AppIcon, label: String, mouse: MouseStateHandle, screen: Screen| {
+        let (ask, on) = (ask.clone(), sight.screen == screen);
+        Hoverable::new(mouse, move |state| {
+            let color = if on || state.is_hovered() { theme.main_text() } else { theme.sub_text() };
+            let mut icon = warpui::elements::Container::new(render_icon(icon, color, 13.0))
+                .with_uniform_padding(5.0)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)));
+            if on {
+                icon = icon.with_background_color(theme.surface_2());
+            }
+            crate::workspace::ide_chrome::tooltip_above(icon.finish(), state.is_hovered(), label, &theme, ui)
+        })
+        .with_cursor(Cursor::PointingHand)
+        .on_click(move |_, _, _| ask(PageAct::Screen(screen)))
+        .finish()
+    };
+    let screens = {
+        let computer = crate::i18n::translate("chat.page.computer", "On a computer’s screen");
+        let phone = crate::i18n::translate("chat.page.phone", "On a phone");
+        Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(2.0)
+            .with_child(screen(AppIcon::Monitor, computer, mouse.buttons[7].clone(), Screen::Computer))
+            .with_child(screen(AppIcon::Smartphone, phone, mouse.buttons[8].clone(), Screen::Phone))
+    };
+    let zoom = |icon, label, at: usize, by| {
+        icon_button(icon, label, mouse.buttons[at].clone(), theme, ui, ask, PageAct::Zoom(by))
+    };
+    let asked = ask.clone();
+    let percent = Hoverable::new(mouse.buttons[11].clone(), move |state| {
+        let color = if state.is_hovered() { theme.main_text() } else { theme.sub_text() };
+        let words = Text::new(format!("{}%", sight.zoom), ui, type_scale::small())
+            .with_color(color)
+            .soft_wrap(false)
+            .finish();
+        ConstrainedBox::new(Align::new(words).finish()).with_width(38.0).with_height(20.0).finish()
+    })
+    .with_cursor(Cursor::PointingHand)
+    .on_click(move |_, _, _| asked(PageAct::Zoom(0)))
+    .finish();
+    if !with_zoom {
+        return screens.finish();
+    }
+    let all = screens
+        .with_child(zoom(AppIcon::Minus, crate::i18n::translate("chat.page.smaller", "Smaller"), 9, -1))
+        .with_child(percent)
+        .with_child(zoom(AppIcon::Plus, crate::i18n::translate("chat.page.larger", "Larger"), 10, 1));
+    all.finish()
 }
 
 /// Which of the chat's pages is open, and how.
@@ -310,52 +431,63 @@ pub fn render_full_page(
     let button = |icon, label, mouse: usize, act| {
         icon_button(icon, label, buttons_mouse[mouse].clone(), theme, ui, ask, act)
     };
-    let mut bar = Flex::row()
-        .with_main_axis_size(MainAxisSize::Max)
-        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_spacing(6.0)
-        .with_child(title(name, ui, type_scale::body(), theme.main_text()));
-    if place.of > 1 {
-        let count = crate::i18n::translate_fmt(
-            "chat.page.count",
-            "{at} of {of}",
-            &[("at", &(place.at + 1).to_string()), ("of", &place.of.to_string())],
-        );
-        let before = crate::i18n::translate("chat.page.before", "Previous page");
-        let after = crate::i18n::translate("chat.page.after", "Next page");
-        bar = bar
-            .with_child(button(AppIcon::ChevronLeft, before, 3, PageAct::Step(-1)))
-            .with_child(
-                Text::new(count, ui, type_scale::small())
-                    .with_color(theme.sub_text())
-                    .soft_wrap(false)
-                    .finish(),
-            )
-            .with_child(button(AppIcon::ChevronRight, after, 4, PageAct::Step(1)));
-    }
-    bar = buttons(bar, mouse, theme, ui, ask, true, false);
-    if place.fits {
-        let (icon, label) = match place.covers {
-            false => (
-                AppIcon::Maximize2,
-                crate::i18n::translate("chat.page.open-full", "Open full size"),
-            ),
-            true => (
-                AppIcon::SplitHorizontal,
-                crate::i18n::translate("chat.page.open-beside", "Open beside the conversation"),
-            ),
+    let sight = shared.borrow().sight;
+    let bar_with = |with_zoom: bool| {
+        let mut bar = Flex::row()
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(6.0)
+            .with_child(title(name.clone(), ui, type_scale::body(), theme.main_text()));
+        if place.of > 1 {
+            let count = crate::i18n::translate_fmt(
+                "chat.page.count",
+                "{at} of {of}",
+                &[("at", &(place.at + 1).to_string()), ("of", &place.of.to_string())],
+            );
+            let before = crate::i18n::translate("chat.page.before", "Previous page");
+            let after = crate::i18n::translate("chat.page.after", "Next page");
+            bar = bar
+                .with_child(button(AppIcon::ChevronLeft, before, 3, PageAct::Step(-1)))
+                .with_child(
+                    Text::new(count, ui, type_scale::small())
+                        .with_color(theme.sub_text())
+                        .soft_wrap(false)
+                        .finish(),
+                )
+                .with_child(button(AppIcon::ChevronRight, after, 4, PageAct::Step(1)));
+        }
+        bar = bar.with_child(sizes(sight, with_zoom, mouse, theme, ui, ask));
+        bar = buttons(bar, mouse, theme, ui, ask);
+        if place.fits {
+            let (icon, label) = match place.covers {
+                false => (
+                    AppIcon::Maximize2,
+                    crate::i18n::translate("chat.page.open-full", "Open full size"),
+                ),
+                true => (
+                    AppIcon::SplitHorizontal,
+                    crate::i18n::translate("chat.page.open-beside", "Open beside the conversation"),
+                ),
+            };
+            bar = bar.with_child(button(icon, label, 5, PageAct::Whole(!place.covers)));
+        }
+        let close = match place.covers {
+            true => crate::i18n::translate("chat.agents.back", "Back to the conversation"),
+            false => crate::i18n::translate("chat.page.close", "Close the page"),
         };
-        bar = bar.with_child(button(icon, label, 5, PageAct::Whole(!place.covers)));
-    }
-    let close = match place.covers {
-        true => crate::i18n::translate("chat.agents.back", "Back to the conversation"),
-        false => crate::i18n::translate("chat.page.close", "Close the page"),
+        bar = bar.with_child(button(AppIcon::XClose, close, 6, PageAct::Close));
+        warpui::elements::Container::new(bar.finish())
+            // Level with the page's own margin.
+            .with_padding_left(24.0)
+            .with_padding_right(12.0)
+            .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
+            .finish()
     };
-    bar = bar.with_child(button(AppIcon::XClose, close, 6, PageAct::Close));
-    let bar = warpui::elements::Container::new(bar.finish())
-        .with_horizontal_padding(12.0)
-        .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
-        .finish();
+    let bar = warpui::elements::SizeConstraintSwitch::new(
+        bar_with(true),
+        [(warpui::elements::SizeConstraintCondition::WidthLessThan(ZOOM_FROM), bar_with(false))],
+    )
+    .finish();
     let page = Page {
         shared: shared.clone(),
         around: around.clone(),
@@ -460,6 +592,16 @@ impl Element for Page {
             .with_background(self.theme.content_background())
             .with_corner_radius(round);
         let shared = self.shared.borrow();
+        if self.full && shared.sight.screen == Screen::Phone {
+            // The phone's edge, around the live page.
+            let (phone, _) = shared.sight.place(area);
+            let edge = RectF::new(phone.origin() - vec2f(1.0, 1.0), phone.size() + vec2f(2.0, 2.0));
+            ctx.scene.draw_rect_without_hit_recording(area).with_background(self.theme.surface_1());
+            ctx.scene
+                .draw_rect_without_hit_recording(edge)
+                .with_background(self.theme.content_background())
+                .with_border(Border::all(1.0).with_border_color(self.theme.outline()));
+        }
         if let Some(picture) = shared.picture.clone().filter(|_| !self.full) {
             // At its own proportions, also while the page has another size.
             let tall = size.x() * picture.height() as f32 / picture.width().max(1) as f32;
@@ -472,6 +614,11 @@ impl Element for Page {
         let live = shared.ready && (self.full || (shared.pointed_at && !shared.open && !self.around.scrolling.get()));
         if let Some(web) = shared.web.clone().filter(|_| live) {
             let zoom = app.zoom_factor();
+            let (at, drawn) = match self.full {
+                true => shared.sight.place(area),
+                false => (area, 1.0),
+            };
+            let (origin, size) = (at.origin(), at.size());
             let page = RectF::new(origin.scale_up(zoom), size.scale_up(zoom));
             let mut seen = size;
             if !self.full {
@@ -486,7 +633,10 @@ impl Element for Page {
                     Rc::new(move |placement| {
                         let mut web = web.borrow_mut();
                         match placement {
-                            NativePlacement::Shown(visible) => web.place(visible, page),
+                            NativePlacement::Shown(visible) => {
+                                web.zoom(drawn);
+                                web.place(visible, page);
+                            }
                             NativePlacement::Covered(_) | NativePlacement::Hidden => web.hide(),
                         }
                     }),

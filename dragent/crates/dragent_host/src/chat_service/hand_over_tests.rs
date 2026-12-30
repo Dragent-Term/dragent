@@ -550,3 +550,21 @@ fn a_message_can_hand_the_chat_over_as_it_is_sent() {
     let heard = rig.agent_heard("send");
     assert!(heard[1].contains("first thing") && heard[1].contains("go on"), "{heard:?}");
 }
+
+/// A chat shows that its turn has ended a moment before the turn's thread is
+/// done. What is asked right then is not refused as if the agent still worked.
+#[test]
+fn what_is_asked_the_moment_a_turn_ends_is_done() {
+    let rig = Rig::with(&[(live::SLOW_END_ENV, "300")]);
+    let chat = rig.new_chat();
+    let first = rig.send(chat, "one");
+    rig.wait_state(chat, ChatState::Idle);
+    rig.wait_ends(chat, 1);
+    rig.done(ChatRequest::HandOver { chat, to: to("codex") });
+    rig.send(chat, "two");
+    rig.wait_ends(chat, 2);
+    rig.done(ChatRequest::NewSession { chat });
+    rig.send(chat, "three");
+    rig.wait_ends(chat, 3);
+    rig.done(ChatRequest::GoBack { chat, to: first });
+}

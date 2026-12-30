@@ -239,7 +239,7 @@ impl Codex {
             via: SetVia::ConfigOption(EFFORT.into()),
         });
         let mode = access::picker(state.access.map_or_else(String::new, |a| a.id().to_string()));
-        SessionOptions { model, mode: Some(mode), effort }
+        SessionOptions { model, mode: Some(mode), effort, switches: Vec::new() }
     }
 
     /// The turn's input: a known skill named first goes as itself.
