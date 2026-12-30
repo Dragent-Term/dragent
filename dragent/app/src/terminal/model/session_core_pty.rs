@@ -560,8 +560,24 @@ impl super::session_core_types::TerminalSessionCore {
         if self.draining_block_id.is_some() || self.active_block_id.is_some() {
             return self.feed_split_at_fence(bytes, theme);
         }
-        let (events, emitted) = self.feed_active_emulator(bytes);
-        self.process_events(events, theme);
+        // A shell hook changes which emulator owns what follows it, so each is
+        // processed before the bytes behind it: else a prompt that arrives
+        // together with a command's last output becomes part of that output.
+        let mut emitted = 0;
+        let mut rest = bytes;
+        while let Some(end) = string_end(rest) {
+            let (head, tail) = rest.split_at(end);
+            let (events, fed) = self.feed_active_emulator(head);
+            self.process_events(events, theme);
+            emitted += fed;
+            rest = tail;
+        }
+        // An empty chunk is the expiry tick, which has to get there too.
+        if !rest.is_empty() || bytes.is_empty() {
+            let (events, fed) = self.feed_active_emulator(rest);
+            self.process_events(events, theme);
+            emitted += fed;
+        }
         emitted
     }
 
@@ -1123,6 +1139,57 @@ impl super::session_core_types::TerminalSessionCore {
             .push(SessionEffect::Ui(TerminalEvent::BlockCompleted {
                 context: Arc::new(context),
             }));
+    }
+}
+
+/// Just behind the first BEL or `ESC \\` in `bytes`: where a shell hook may
+/// end. The hook, or the ESC of its end, may have come in an earlier chunk.
+fn string_end(bytes: &[u8]) -> Option<usize> {
+    if bytes.first() == Some(&b'\\') {
+        return Some(1);
+    }
+    let bell = bytes.iter().position(|&byte| byte == 0x07).map(|at| at + 1);
+    let within = &bytes[..bell.unwrap_or(bytes.len())];
+    within.windows(2).position(|pair| pair == b"\x1b\\").map(|at| at + 2).or(bell)
+}
+
+#[cfg(all(test, not(windows)))]
+mod prompt_after_output_tests {
+    use super::*;
+    use crate::terminal::model::TerminalSessionCore;
+
+    /// However the bytes of two commands arrive, the prompt behind each is
+    /// not part of its output.
+    #[test]
+    fn a_prompt_never_ends_up_in_the_output_before_it() {
+        let theme = Theme::default();
+        let size = SizeInfo {
+            cols: 80,
+            rows: 24,
+            cell_width: 8.0,
+            cell_height: 14.0,
+            viewport_width_px: 640.0,
+            viewport_height_px: 336.0,
+        };
+        for end in ["\x07", "\x1b\\"] {
+            let runs = [("make", "the disk is full", 1), ("ls", "one two", 0)].map(|(command, said, code)| {
+                let echo = format!("{command}\r\n\x1b]7979;preexec;{command}{end}");
+                (command, format!("{echo}{said}\r\n\x1b]7979;precmd;{code};/repo{end}me@box:~$ "))
+            });
+            for chunk in 1..=runs[0].1.len() {
+                let mut core = TerminalSessionCore::new(PathBuf::from("/repo"), size, false);
+                for (command, bytes) in &runs {
+                    core.begin_command(command.to_string());
+                    for bytes in bytes.as_bytes().chunks(chunk) {
+                        core.feed_pty_bytes(bytes, &theme);
+                    }
+                }
+                let blocks = core.blocks().blocks();
+                let outputs: Vec<String> =
+                    blocks.iter().map(|block| block.finished.plain_text().trim().to_string()).collect();
+                assert_eq!(outputs, ["the disk is full", "one two"], "{chunk} bytes at a time");
+            }
+        }
     }
 }
 

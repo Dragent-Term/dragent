@@ -4,6 +4,7 @@
 
 use super::model::*;
 use super::text::*;
+use crate::console::editor_settings::{CursorStyle, EditorSettings};
 use crate::console::command_intel::{
     diagnostic_cols_on_line, diagnostics_for, CommandDiagnostic,
 };
@@ -72,6 +73,14 @@ use warpui_core::units::IntoPixels;
 
 use super::InputEditor;
 
+/// Used for a caret's height only when a font does not say how tall its
+/// capital letters are.
+const TYPICAL_CAP_HEIGHT_RATIO: f32 = 0.7;
+
+/// How far an input's caret reaches past a capital letter, above and below,
+/// as a share of the text size.
+const INPUT_CARET_OVERHANG_RATIO: f32 = 0.12;
+
 impl InputEditor {
     pub(crate) fn line_with_overlays(
         &self,
@@ -84,6 +93,7 @@ impl InputEditor {
         app: &AppContext,
         syntax_highlighted: bool,
         draw_ghost_arrow: bool,
+        text_line_height: f32,
     ) -> Box<dyn Element> {
         let mut stack = Stack::new();
 
@@ -308,33 +318,37 @@ impl InputEditor {
         if self.remote_caret.is_some() || self.focus_handle.is_focused(app) {
             if let Some(cursor_col) = line_cursor_col {
                 let cursor_x = self.caret_x_in_row(line_text, line_char_offset, cursor_col, app, syntax_highlighted);
-                // Centred on the line, as the line's text (and an empty
-                // input's placeholder) is: pinned to the line's bottom it
-                // sat off the text in the terminal-style inputs.
-                let centered_caret = self.remote_caret.is_none();
-                let cursor_y = if self.remote_caret.is_some() || centered_caret {
-                    0.0
+                let local_caret = self.remote_caret.is_none();
+                // A local caret sits on the text: the code editor's fills its
+                // line, every other input's is centred on the letters.
+                let cursor_y = if local_caret {
+                    self.cursor_top(text_line_height, app)
                 } else {
-                    -2.0
+                    0.0
+                };
+                let cursor_x = if local_caret {
+                    let letter_follows =
+                        draw_ghost_arrow || cursor_col < line_text.chars().count();
+                    self.cursor_left(cursor_x, letter_follows, true)
+                } else {
+                    cursor_x
                 };
                 let cursor_offset = OffsetPositioning::offset_from_parent(
                     vec2f(cursor_x, cursor_y),
                     ParentOffsetBounds::Unbounded,
-                    if centered_caret {
-                        ParentAnchor::MiddleLeft
+                    if local_caret {
+                        ParentAnchor::TopLeft
                     } else {
                         ParentAnchor::BottomLeft
                     },
-                    if self.remote_caret.is_some() {
-                        ChildAnchor::BottomMiddle
-                    } else if centered_caret {
-                        ChildAnchor::MiddleLeft
+                    if local_caret {
+                        ChildAnchor::TopLeft
                     } else {
-                        ChildAnchor::BottomLeft
+                        ChildAnchor::BottomMiddle
                     },
                 );
                 let cursor = self.remote_caret_element().unwrap_or_else(|| {
-                    PaintGate::new(self.cursor_element(), self.cursor_visible.clone()).finish()
+                    PaintGate::new(self.cursor_element(app), self.cursor_visible.clone()).finish()
                 });
                 stack = stack.with_positioned_child(cursor, cursor_offset);
             }
@@ -1076,20 +1090,82 @@ impl InputEditor {
         found
     }
 
-    /// In a file the caret fills its line's highlight from edge to edge.
-    pub(crate) fn cursor_height(&self) -> f32 {
+    /// How tall the caret is. The two are apart on purpose: a change to the
+    /// code editor's must not reach the inputs.
+    pub(crate) fn cursor_height(&self, app: &AppContext) -> f32 {
         if self.is_source_editor() {
-            self.line_height()
+            self.file_caret_height()
         } else {
-            self.font_size() + 2.0
+            self.input_caret_height(app)
         }
     }
 
-    pub(crate) fn cursor_element(&self) -> Box<dyn Element> {
-        use crate::console::editor_settings::{CursorStyle, EditorSettings};
+    /// In a file it fills its line's highlight from edge to edge.
+    fn file_caret_height(&self) -> f32 {
+        self.line_height()
+    }
+
+    /// In every other input it follows the letters, whatever font and size
+    /// the person chose: a touch taller than a capital, above and below.
+    fn input_caret_height(&self, app: &AppContext) -> f32 {
+        self.capital_height(app) + 2.0 * self.input_caret_overhang()
+    }
+
+    fn input_caret_overhang(&self) -> f32 {
+        self.font_size() * INPUT_CARET_OVERHANG_RATIO
+    }
+
+    fn capital_height(&self, app: &AppContext) -> f32 {
+        let cache = app.font_cache();
+        let font = cache.select_font(self.ui_font, Properties::default().weight(self.font_weight));
+        let cap = cache.cap_height(font, self.font_size());
+        if cap > 0.0 {
+            cap
+        } else {
+            self.font_size() * TYPICAL_CAP_HEIGHT_RATIO
+        }
+    }
+
+    /// Where the top of the caret sits, measured from the top of its text
+    /// line. The code editor's fills the line; every other input's is centred
+    /// on the letters, which many fonts draw above or below the line's middle.
+    pub(crate) fn cursor_top(&self, text_line_height: f32, app: &AppContext) -> f32 {
+        if self.is_source_editor() {
+            return 0.0;
+        }
+        let cache = app.font_cache();
+        let font = cache.select_font(self.ui_font, Properties::default().weight(self.font_weight));
+        let size = self.font_size();
+        let baseline = warpui_core::text_layout::default_compute_baseline_position(
+            size,
+            text_line_height / size,
+            cache.ascent(font, size),
+            cache.descent(font, size).abs(),
+        );
+        baseline - self.capital_height(app) - self.input_caret_overhang()
+    }
+
+    /// Where a bar caret is drawn for an insertion point at `x`: a little
+    /// before it when a letter follows, so the two don't touch. `clipped` text
+    /// starts at the edge of its viewport, which the caret can't go past.
+    pub(crate) fn cursor_left(&self, x: f32, letter_follows: bool, clipped: bool) -> f32 {
+        if self.is_source_editor() || self.cursor_style() != CursorStyle::Bar {
+            x
+        } else if self.buffer.is_empty() {
+            x - 2.0
+        } else if !letter_follows {
+            x
+        } else if clipped {
+            (x - 1.0).max(0.0)
+        } else {
+            x - 1.0
+        }
+    }
+
+    fn cursor_style(&self) -> CursorStyle {
         // Editors and text boxes always draw a bar; only the terminal's own
         // command line follows the terminal cursor setting.
-        let style = self.cursor_style_override.unwrap_or_else(|| {
+        self.cursor_style_override.unwrap_or_else(|| {
             // An agent's input (the chat's, Dragent's) is a text box too.
             if matches!(self.mode, InputMode::TerminalCommand)
                 && !self.mention_sources
@@ -1100,9 +1176,12 @@ impl InputEditor {
             } else {
                 CursorStyle::Bar
             }
-        });
-        let h = self.cursor_height();
-        match style {
+        })
+    }
+
+    pub(crate) fn cursor_element(&self, app: &AppContext) -> Box<dyn Element> {
+        let h = self.cursor_height(app);
+        match self.cursor_style() {
             CursorStyle::Bar => Container::new(
                 ConstrainedBox::new(Empty::new().finish())
                     .with_width(2.0)

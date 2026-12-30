@@ -94,6 +94,8 @@ pub(crate) struct ChatTabs {
     pub(super) place: Option<super::open_in_owner::Place>,
     /// Opens once the person trusts its project.
     pub(super) after_trust: Option<super::open_in_owner::AfterTrust>,
+    /// The saved chat that was asked for last: it ends up in front.
+    pub(super) asked_last: Option<Uuid>,
     buttons: [MouseStateHandle; 2],
 }
 

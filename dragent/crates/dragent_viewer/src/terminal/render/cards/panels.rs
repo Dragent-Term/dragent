@@ -12,7 +12,7 @@ use warpui::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, Radius};
 
 use super::spec::{
-    Align as ColAlign, Choice, CompareOption, Figure, Item, Status, Tab, TabBody, Tone,
+    Align as ColAlign, CompareOption, Figure, Item, Status, Tab, TabBody, Tone,
 };
 use crate::icons::{render_icon, AppIcon};
 use crate::terminal::render::markdown_blocks::MarkdownStyle;
@@ -522,106 +522,6 @@ pub(crate) fn render_compare(
     )
     .finish();
     super::card_shell(title, body, theme, style)
-}
-
-// ── Choices ───────────────────────────────────────────────────────────────────
-
-fn choice_button(
-    choice: &Choice,
-    index: usize,
-    key: &str,
-    handler: Option<super::ChoiceHandler>,
-    theme: Theme,
-    style: MarkdownStyle,
-) -> Box<dyn Element> {
-    let label_text = choice.label.clone();
-    let build = move |hovered: bool| -> Box<dyn Element> {
-        let label = super::inline_el(
-            &label_text,
-            crate::theme::type_scale::body(),
-            Weight::Normal,
-            theme.main_text(),
-            theme,
-            style,
-        );
-        Container::new(label)
-            .with_padding_left(12.0)
-            .with_padding_right(12.0)
-            .with_padding_top(6.0)
-            .with_padding_bottom(6.0)
-            .with_background_color(if hovered {
-                theme.accent_bg()
-            } else {
-                theme.surface_2()
-            })
-            .with_border(Border::all(1.0).with_border_color(if hovered {
-                theme.accent
-            } else {
-                theme.outline()
-            }))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
-            .finish()
-    };
-    let Some(handler) = handler else {
-        return build(false);
-    };
-    let sends = choice.sends.clone();
-    Hoverable::new(
-        mouse_handle(&format!("{key}:choice:{index}")),
-        move |state| build(state.is_hovered()),
-    )
-    .with_cursor(Cursor::PointingHand)
-    .on_click(move |event_ctx, _, _| {
-        handler(&sends, event_ctx);
-    })
-    .finish()
-}
-
-pub(crate) fn render_choices(
-    question: &str,
-    options: &[Choice],
-    key: &str,
-    theme: Theme,
-    style: MarkdownStyle,
-) -> Box<dyn Element> {
-    let handler = super::current_choices_handler();
-    let mut column = Flex::column()
-        .with_cross_axis_alignment(CrossAxisAlignment::Start)
-        .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(9.0)
-        .with_child(super::inline_el(
-            question,
-            crate::theme::type_scale::large(),
-            Weight::Semibold,
-            theme.main_text(),
-            theme,
-            style,
-        ));
-    let per_row = if options.len() <= 3 {
-        options.len().max(1)
-    } else {
-        2
-    };
-    for chunk_start in (0..options.len()).step_by(per_row) {
-        let mut row = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(8.0);
-        for (offset, choice) in options[chunk_start..(chunk_start + per_row).min(options.len())]
-            .iter()
-            .enumerate()
-        {
-            row = row.with_child(choice_button(
-                choice,
-                chunk_start + offset,
-                key,
-                handler.clone(),
-                theme,
-                style,
-            ));
-        }
-        column = column.with_child(row.finish());
-    }
-    super::card_shell(None, column.finish(), theme, style)
 }
 
 // ── Tabs ──────────────────────────────────────────────────────────────────────

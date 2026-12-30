@@ -2,7 +2,7 @@
 
 use warpui::event::{Event, ModifiersState};
 use warpui::geometry::vector::{vec2f, Vector2F};
-use warpui::{App, UpdateView, ViewHandle, WindowId};
+use warpui::{App, UpdateModel, UpdateView, ViewHandle, WindowId};
 use warpui_core::presenter::DispatchedActionKind;
 
 use super::actions::TerminalAction;
@@ -34,7 +34,8 @@ fn click(app: &mut App, window: WindowId, pane: &ViewHandle<TerminalView>, from:
 #[test]
 fn a_click_on_a_file_in_output_opens_it() {
     with_pane(|app, window, pane| {
-        feed(app, pane, b"\x1b]7979;preexec;ls\x07src/pay/checkout.ts:12 failed\r\nplain words here\r\n\x1b]7979;precmd;0;/repo\x07");
+        pane.update(app, |view, ctx| ctx.update_model(&view.model, |model, ctx| model.begin_command("make".into(), ctx)));
+        feed(app, pane, b"make\r\n\x1b]7979;preexec;make\x07src/pay/checkout.ts:12 failed\r\nplain words here\r\n\x1b]7979;precmd;0;/repo\x07");
         pane.update(app, |view, ctx| {
             view.handle_terminal_wakeup(ctx);
             view.rebuild_height_index(ctx);

@@ -13,6 +13,7 @@ const MAX_AHEAD_MS: i64 = 35 * 24 * 60 * 60 * 1000;
 impl LiveChat {
     /// Go on at `at_ms`; `None` takes it back.
     pub fn go_on_at(&self, at_ms: Option<i64>) -> Result<(), String> {
+        self.settle();
         let mut inner = self.lock();
         if let Some(at) = at_ms {
             if inner.turn.is_some() || inner.worker {

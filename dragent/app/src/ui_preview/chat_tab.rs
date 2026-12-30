@@ -106,6 +106,8 @@ impl Host for Sample {
             "workflow" => super::chat_work::workflow(),
             "agents" | "inside" | "jobs" => super::chat_work::agents(),
             "comment" | "commented" => super::chat_rows::commented(),
+            "asks" | "asks_picked" => super::chat_rows::asks(false),
+            "asks_answered" => super::chat_rows::asks(true),
             "narrow" | "find" | "reading" | "go_back" | "undo_question" => super::chat_rows::several(),
             "hand_over_limit" => {
                 let mut log = super::chat_rows::finished();
@@ -380,22 +382,26 @@ impl Preview {
             }
             view
         });
-        self.dictation_pill = state.strip_prefix("dictate_").map(|what| {
-            use crate::voice::live::{Live, Phase};
-            let place = view.read(ctx, |view, _| view.box_id());
-            let (phase, words) = match what {
-                "download" => (Phase::Downloading { model: "Parakeet Unified".into(), percent: 43 }, ""),
-                "finishing" => (Phase::Finishing, ""),
-                "failed" => (Phase::Note { text: crate::voice::try_again_notice(), failed: true }, ""),
-                "review" => (Phase::Listening, "Rename the export button and add a test for it"),
-                _ => (Phase::Listening, ""),
-            };
-            ctx.add_typed_action_view(move |ctx| {
-                let mut pill = crate::voice::pill::DictationPill::new(ctx);
-                pill.show(Live::drawn(place, phase, words), theme, ui);
-                pill
-            })
-        });
+        // The pill's preview helpers exist only in debug builds.
+        #[cfg(debug_assertions)]
+        {
+            self.dictation_pill = state.strip_prefix("dictate_").map(|what| {
+                use crate::voice::live::{Live, Phase};
+                let place = view.read(ctx, |view, _| view.box_id());
+                let (phase, words) = match what {
+                    "download" => (Phase::Downloading { model: "Parakeet Unified".into(), percent: 43 }, ""),
+                    "finishing" => (Phase::Finishing, ""),
+                    "failed" => (Phase::Note { text: crate::voice::try_again_notice(), failed: true }, ""),
+                    "review" => (Phase::Listening, "Rename the export button and add a test for it"),
+                    _ => (Phase::Listening, ""),
+                };
+                ctx.add_typed_action_view(move |ctx| {
+                    let mut pill = crate::voice::pill::DictationPill::new(ctx);
+                    pill.show(Live::drawn(place, phase, words), theme, ui);
+                    pill
+                })
+            });
+        }
         self.chat_tab = Some(view);
     }
 

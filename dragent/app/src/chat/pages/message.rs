@@ -15,6 +15,9 @@ pub const MAX_IMAGE_BYTES: usize = 1_500_000;
 /// The longest link we carry back.
 pub const MAX_LINK_CHARS: usize = 2048;
 
+/// The longest question or answer a button in a page gives.
+pub const MAX_PICK_CHARS: usize = 300;
+
 /// One message from a page.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PageMessage {
@@ -28,6 +31,9 @@ pub enum PageMessage {
         width: u32,
         height: u32,
     },
+    /// A button that chooses something was clicked: what it answers, and with
+    /// what. Only words: they go with the person's next message if they send it.
+    Pick { question: String, answer: String },
     /// Escape was pressed in the page.
     Escape,
     /// The person clicked or typed in it.
@@ -99,6 +105,13 @@ pub fn parse(text: &str) -> Option<PageMessage> {
                 width: side("width"),
                 height: side("height"),
             })
+        }
+        "pick" => {
+            let words = |name: &str| {
+                let words = object.get(name)?.as_str()?.split_whitespace().collect::<Vec<_>>().join(" ");
+                (!words.is_empty() && words.chars().count() <= MAX_PICK_CHARS).then_some(words)
+            };
+            Some(PageMessage::Pick { question: words("question")?, answer: words("answer")? })
         }
         "escape" => Some(PageMessage::Escape),
         "used" => Some(PageMessage::Used),
@@ -227,6 +240,17 @@ mod tests {
         ] {
             assert_eq!(parse(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn a_choice_is_a_few_words_on_one_line() {
+        assert_eq!(
+            parse(r#"{"kind":"pick","question":"Which\n one?","answer":" A "}"#),
+            Some(PageMessage::Pick { question: "Which one?".into(), answer: "A".into() })
+        );
+        assert_eq!(parse(r#"{"kind":"pick","question":"Which?","answer":" "}"#), None);
+        let long = format!(r#"{{"kind":"pick","question":"q","answer":"{}"}}"#, "a".repeat(301));
+        assert_eq!(parse(&long), None);
     }
 
     #[test]

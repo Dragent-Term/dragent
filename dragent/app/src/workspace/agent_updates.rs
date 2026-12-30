@@ -448,8 +448,12 @@ mod tests {
         drop(ours);
         let next = File::create(&path).unwrap();
         assert!(!free(&next), "the installer still holds it");
-        std::thread::sleep(Duration::from_secs(3));
-        assert!(free(&next));
+        // Its two seconds may take longer on a busy machine.
+        let started = std::time::Instant::now();
+        while !free(&next) {
+            assert!(started.elapsed() < Duration::from_secs(20), "it never let go");
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     #[test]

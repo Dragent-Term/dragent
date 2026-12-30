@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use dragent_agent::attachments::MessageAttachment;
-use dragent_agent::pipeline::AgentEventKind;
-use dragent_agent::runtime::StreamLaunchRequest;
+use dragent_agent::pipeline::{AgentEventKind, PipelineEvent};
+use dragent_agent::runtime::{StreamLaunchRequest, StreamSender};
 use dragent_agent::types::SessionMessage;
 use dragent_host::chat::{Chat, ChatEvent, Entry, Question, Waiting};
 use uuid::Uuid;
@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::turn::{cancel, launch_watched, project_of, Reply, Watch};
 use super::work::{News, Tell};
 use super::{Failure, Helper, Told};
+use crate::agent::pipeline::stream::keepalive_event;
 use crate::chat::tab::link::{host_of, Host};
 use crate::terminal::suggestion::change::prepare;
 use crate::terminal::suggestion::offer::{read, Offer, What, FORM};
@@ -57,8 +58,6 @@ struct Reins {
     all: AtomicBool,
     /// The team it leads is at work no more.
     team_over: AtomicBool,
-    /// It wanted what it may not have, and said nothing since.
-    refused: AtomicBool,
     /// Its chat, and the message that began this.
     at: Mutex<Option<(Uuid, Uuid)>>,
     /// Nothing more comes of the ask.
@@ -170,7 +169,12 @@ struct Listener {
     tell: Tell,
     own: Vec<Uuid>,
     stop: Stop,
+    /// Where its words go too: what is said there is heard in its turn.
+    tx: StreamSender,
 }
+
+/// Among its words: it wanted what it may not have.
+const REFUSED: &str = "__refused__";
 
 impl Watch for Listener {
     fn began(&mut self, chat: &Chat, message: Uuid) {
@@ -197,7 +201,8 @@ impl Watch for Listener {
     }
 
     fn turned_down(&mut self) {
-        self.stop.0.refused.store(true, Ordering::SeqCst);
+        // Whoever stopped listening needs no answer.
+        let _ = self.tx.send(Ok(PipelineEvent { error: Some(REFUSED.into()), ..keepalive_event() }));
     }
 
     fn stays(&self) -> bool {
@@ -298,15 +303,16 @@ fn say(
     tell: &Tell,
     aloud: bool,
 ) -> Result<Option<Offer>, String> {
-    stop.0.refused.store(false, Ordering::SeqCst);
     let request = message(query, images, told);
     let (tx, rx) = std::sync::mpsc::channel();
     let (on, who) = (host.clone(), helper.clone());
-    let listens = Listener { tell: tell.clone(), own: Vec::new(), stop: stop.clone() };
+    let listens = Listener { tell: tell.clone(), own: Vec::new(), stop: stop.clone(), tx: tx.clone() };
     crate::bg::detach(move || launch_watched(on, who, request, tx, Some(Box::new(listens))));
     let mut said = String::new();
     // It did something since it last spoke.
     let mut moved = false;
+    // It wanted what it may not have, and said nothing since.
+    let mut refused = false;
     let mut until = Instant::now() + LONGEST;
     loop {
         if stop.is_set() {
@@ -314,6 +320,7 @@ fn say(
         }
         match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
             Ok(Ok(event)) => match event.kind {
+                AgentEventKind::TextDelta if event.error.as_deref() == Some(REFUSED) => refused = true,
                 AgentEventKind::TextDelta => {
                     if let Some(id) = event.error.as_deref().and_then(|mark| mark.strip_prefix("__task_id__")) {
                         stop.began(id.to_string());
@@ -328,7 +335,7 @@ fn say(
                     }
                     said += text;
                     if !text.trim().is_empty() {
-                        stop.0.refused.store(false, Ordering::SeqCst);
+                        refused = false;
                     }
                     if aloud && !text.is_empty() {
                         tell(News::Said { words: text.to_string(), anew });
@@ -358,7 +365,7 @@ fn say(
         return Err(String::new());
     }
     // What it said before it was turned down only announced that.
-    Ok(read(&said).filter(|_| !stop.0.refused.load(Ordering::SeqCst)))
+    Ok(read(&said).filter(|_| !refused))
 }
 
 const LONGEST: Duration = Duration::from_secs(180);

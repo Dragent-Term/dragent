@@ -48,6 +48,8 @@ pub struct LeftPanelProps<'a> {
     pub projects: &'a [ProjectData],
     /// The active workspace's setup-script card, when it has one.
     pub setup_card: Option<&'a super::workspace_setup::SetupCardState>,
+    /// The tab its last run is in, while that is open.
+    pub setup_terminal: Option<usize>,
     /// The active workspace's launch profiles (Scripts section).
     pub launch_profiles: &'a [super::workspace_setup::LaunchProfileRow],
     /// The active workspace's named actions (Scripts section).

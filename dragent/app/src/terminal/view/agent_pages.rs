@@ -192,6 +192,14 @@ impl TerminalView {
                     web.borrow_mut().load(&document);
                 }
             }
+            PageAct::Screen(screen) => {
+                let mut shared = page.shared.borrow_mut();
+                shared.sight = shared.sight.on(screen);
+            }
+            PageAct::Zoom(by) => {
+                let mut shared = page.shared.borrow_mut();
+                shared.sight = shared.sight.zoomed(by);
+            }
             PageAct::Said(text) => self.block_page_said(id, &page, &text, ctx),
             // It is never live among the blocks, and always alone.
             PageAct::Point(_)
@@ -332,7 +340,14 @@ impl TerminalView {
             return;
         };
         match message {
-            PageMessage::Height(_) => page.shared.borrow_mut().ready = true,
+            PageMessage::Height(_) => {
+                let mut shared = page.shared.borrow_mut();
+                if !std::mem::replace(&mut shared.ready, true) {
+                    if let Some(web) = &shared.web {
+                        web.borrow().run(&document::room_script(true));
+                    }
+                }
+            }
             PageMessage::Escape => self.block_page_act(id, PageAct::Close, ctx),
             PageMessage::OpenLink(url) => self.open_web_link(url, ctx),
             PageMessage::OpenImage { url, .. } => {
@@ -346,7 +361,8 @@ impl TerminalView {
                     },
                 );
             }
-            PageMessage::Used | PageMessage::Wheel(_) => {}
+            // There is no message box to put a choice in here.
+            PageMessage::Used | PageMessage::Wheel(_) | PageMessage::Pick { .. } => {}
         }
     }
 }

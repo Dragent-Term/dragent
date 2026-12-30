@@ -16,6 +16,7 @@ mod page_words;
 mod paste;
 pub(in crate::chat) mod pictures;
 mod project;
+pub mod answers;
 pub mod quotes;
 mod render;
 mod render_menus;

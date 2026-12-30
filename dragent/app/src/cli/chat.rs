@@ -10,7 +10,7 @@ use dragent_host::outcome::{Failure, Status};
 use dragent_host::HostClient;
 use serde_json::{json, Value};
 
-use super::requests;
+use super::{page_files, requests};
 
 const HELP: &str = "\
 Show more than text in the chat you are talking in. Only for agents in a Dragent chat.
@@ -31,15 +31,41 @@ Pages: for something to look at or try out that no block covers (a drawing, a si
 an interactive explanation), write one HTML file and show it in the conversation with page_show \
 (`dragent chat show FILE --title TITLE`). Look at it with page_preview (`dragent chat preview FILE`) \
 first, and fix what is wrong, script errors above all.
-- Everything is in the one file, at most 2 MB: inline CSS and JavaScript, pictures as data: addresses. \
-The page has no network, no storage, no forms and no frames.
+- Everything ends up in the one page, at most 2 MB. Name files of this computer as usual (<img src=\"logo.png\">, \
+url(font.woff2), <script src=\"app.js\">, a stylesheet): they are put in for you, and large pictures made smaller. \
+The shown page has no network, no storage, no forms and no frames.
+- It is a real browser page: canvas, WebGL, SVG, sound and animation work, so nearly anything can be shown or played \
+with: a game, a 3D model, a map, a simulation, an instrument, a timeline, a lesson, a planner. For a library, download \
+its single-file build (not its modules) next to the page and name that file.
 - It is as wide as the conversation (about 700 px, less in a narrow window) and as tall as its content: \
 no fixed heights, no height of 100vh, no scrolling inside.
 - Use the app's colours, which follow light and dark: var(--background), var(--foreground), var(--muted), \
 var(--faint), var(--card), var(--card-2), var(--border), var(--accent), var(--accent-text). Text starts at \
 the app's font and size. Leave the page's own background out.
+- When you offer a choice in a page, give each button data-pick=\"what it means\" and what is around them \
+data-question=\"what is asked\". A click puts that answer in the person's next message, and the button is marked with \
+data-picked while it is there. Don't add your own handler to it.
 - A link opens in the person's browser, a clicked picture in full size.
 - Say in your reply what the page shows; don't repeat its content as text.";
+
+/// How a design is offered before it is built.
+const MOCKUPS: &str = "\
+Mock-ups: when the person doesn't like how something looks, asks for a redesign, or a new screen's look is open, \
+show it before you build it, unless they say to change the code at once. Read the code first: its real screens, \
+words, data, logo and pictures. Then make one page that works like the product:
+- The whole interface, not a picture of one part: every main screen, and moving between them with the product's own \
+menu, tabs and buttons. What can be clicked does something: menus open, dialogs come and go, fields take text, lists \
+filter, forms answer. Hover, empty, loading and error states where they matter. Use real words and data, no filler.
+- Two or three directions that really differ (layout, type, colour, tone), switched in a slim bar at the top; the \
+screen the person is on stays when they switch. In that bar, one button for the direction shown, \
+data-pick=\"its name\" inside data-question=\"Which design should I build?\", saying Use this design.
+- The person opens it beside the chat or in full, on a computer's or a phone's screen, so it works from 360 to \
+1400 px wide. Put data-full on <body>: it goes to the edges, and you keep the margins inside. Here its own colours and \
+background are right. In the conversation give it a height of 560px; opened, <html> has data-open: \
+:root[data-open] .app { height: 100vh }.
+- Check each screen and direction with page_preview (width 1280 and 390) before page_show; then say in a line or two \
+how the directions differ. When they pick one, build that one, true to the mock-up. When they want changes, change \
+the mock-up and show it again.";
 
 const LINKS: &str = "\
 Pictures: a file you name as a Markdown picture ![what it shows](/full/path.png) is shown in the reply; \
@@ -54,7 +80,7 @@ const PREVIEW_WAIT: Duration = Duration::from_secs(40);
 const MAX_PAGE: u64 = 2 * 1024 * 1024;
 
 fn guide() -> String {
-    format!("{}\n\n{PAGES}\n\n{LINKS}", dragent_viewer::terminal::render::cards::GUIDE.trim())
+    format!("{}\n\n{PAGES}\n\n{MOCKUPS}\n\n{LINKS}", dragent_viewer::terminal::render::cards::GUIDE.trim())
 }
 
 /// The chat this process's agent talks in.
@@ -78,8 +104,31 @@ fn needs_chat() -> String {
     Failure::new(Status::Unsupported, "not_a_chat", words).encode()
 }
 
-/// The page: `html` itself, or the file named by `file`.
+/// The page, with every file of this computer it names put into it.
 fn page(arguments: &Value) -> Result<String, String> {
+    let html = as_written(arguments)?;
+    let file = arguments["file"].as_str().map(std::path::Path::new).and_then(std::path::Path::parent);
+    let folder = file.map(std::path::Path::to_path_buf).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+    let packed = page_files::pack(&html, &folder).map_err(|missing| {
+        let vars = [("files", missing.join(", "))];
+        let vars = vars.each_ref().map(|(name, value)| (*name, value.as_str()));
+        invalid(
+            "missing_files",
+            crate::i18n::translate_fmt("cli.chat.missing-files", "The page names files that can't be read: {files}", &vars),
+        )
+    })?;
+    if packed.len() as u64 > MAX_PAGE {
+        let words = crate::i18n::translate(
+            "cli.chat.packed-too-big",
+            "The page is bigger than 2 MB with its files in it. Use fewer or smaller ones.",
+        );
+        return Err(invalid("page_too_big", words));
+    }
+    Ok(packed)
+}
+
+/// `html` itself, or the file named by `file`.
+fn as_written(arguments: &Value) -> Result<String, String> {
     if let Some(html) = arguments["html"].as_str().filter(|html| !html.trim().is_empty()) {
         return Ok(html.to_string());
     }
@@ -275,7 +324,8 @@ pub fn run(args: &[String]) -> Result<String, String> {
 
 /// Said to agents in a chat, beside what every agent is told of the tools.
 pub(crate) const INSTRUCTIONS: &str = " The person reads you in a chat that shows more than text: \
-call chat_guide once before you first show numbers, a comparison, a choice, a picture or an interactive page. \
+call chat_guide once before you first show numbers, a comparison, a choice, a picture or an interactive page, and \
+before you change how something looks: a redesign is shown first as a mock-up they can click through. \
 When you changed something that can be seen and it can run here, look at it with browser_open and \
 browser_screenshot before you say it is done; the person sees the picture too.";
 
@@ -324,7 +374,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "page_show",
-            "Show an HTML page in this conversation, where the person can use it. Read chat_guide first for what a page can do.",
+            "Show an HTML page in this conversation, where the person can use it: a mock-up of an interface to click through, a simulation, a report. Read chat_guide first for what a page can do.",
             json!(with(title)),
             &["title"],
             false,

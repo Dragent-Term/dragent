@@ -6,6 +6,26 @@ use dragent_acp::{RpcError, StopReason};
 use super::*;
 use crate::chat::Answers;
 
+/// How long a turn's thread may take to finish once its turn has ended.
+const WINDING_DOWN: Duration = Duration::from_secs(5);
+
+impl LiveChat {
+    /// Wait out the moment in which a turn has ended, and shows so, while its
+    /// thread is still finishing: what is asked then isn't too early. Returns
+    /// at once when there is a turn to stop, or one to come.
+    pub(super) fn settle(&self) {
+        let asked = Instant::now();
+        while asked.elapsed() < WINDING_DOWN {
+            let inner = self.lock();
+            if !inner.worker || inner.turn.is_some() || inner.has_next() {
+                return;
+            }
+            drop(inner);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+}
+
 /// How a turn ended, with a missing sign-in said in plain words.
 pub(super) fn plain_end(
     agent: String,
@@ -50,6 +70,17 @@ impl Inner {
         let held = self.saved.undelivered.is_some() && self.let_in(false);
         self.continue_asked |= held;
         held
+    }
+
+    /// A message is on its way to a turn that its thread hasn't begun yet. One
+    /// sent now waits behind it, as it would once the turn runs.
+    pub(super) fn about_to_begin(&self) -> bool {
+        let waiting = &self.chat().waiting;
+        let sent_now = |id: &Uuid| waiting.iter().any(|message| message.id == *id);
+        self.worker
+            && (self.continue_asked
+                || self.first.iter().any(sent_now)
+                || (self.chat().paused.is_none() && !waiting.is_empty()))
     }
 
     /// The person signed in, or installed the agent: messages that waited for

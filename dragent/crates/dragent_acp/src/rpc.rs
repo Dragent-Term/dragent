@@ -240,7 +240,12 @@ impl Agent {
             "initialize",
             json!({
                 "protocolVersion": 1,
-                "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+                "clientCapabilities": {
+                    "fs": {"readTextFile": false, "writeTextFile": false},
+                    "terminal": false,
+                    // A model, its effort and its speed as choices of their own.
+                    "_meta": {"parameterizedModelPicker": true},
+                },
                 "clientInfo": {"name": "dragent", "title": "Dragent", "version": env!("CARGO_PKG_VERSION")},
             }),
             Some(Duration::from_secs(120)),

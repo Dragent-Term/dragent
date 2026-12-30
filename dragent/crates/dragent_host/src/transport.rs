@@ -85,6 +85,47 @@ impl Stream {
         }
     }
 
+    /// The other side has hung up. For a connection that sends nothing more
+    /// once it is set up, like a subscription: a byte it did send is lost.
+    /// Doesn't wait, and leaves the read timeout alone: macOS refuses to set
+    /// one (`EINVAL`) on exactly the connections this has to notice, those
+    /// whose other end is closed.
+    #[cfg(unix)]
+    pub fn hung_up(&self) -> bool {
+        use std::os::fd::AsRawFd;
+        let fd = match self {
+            Stream::Tcp(s) => s.as_raw_fd(),
+            Stream::Unix(s) => s.as_raw_fd(),
+        };
+        let mut byte = 0u8;
+        // The stream owns this descriptor throughout the call, which writes
+        // at most the one byte.
+        let read = unsafe { libc::recv(fd, (&raw mut byte).cast(), 1, libc::MSG_DONTWAIT) };
+        read == 0 || (read < 0 && is_hang_up(&io::Error::last_os_error()))
+    }
+
+    /// The other side has hung up. For a connection that sends nothing more
+    /// once it is set up, like a subscription: a byte it did send is lost.
+    /// Waits about a millisecond; the read timeout is put back after.
+    #[cfg(not(unix))]
+    pub fn hung_up(&self) -> bool {
+        let Stream::Tcp(s) = self;
+        let Ok(before) = s.read_timeout() else {
+            return false;
+        };
+        // Reading must not wait when the timeout can't be set.
+        if s.set_read_timeout(Some(Duration::from_millis(1))).is_err() {
+            return false;
+        }
+        let mut byte = [0u8; 1];
+        let gone = match (&*s).read(&mut byte) {
+            Ok(read) => read == 0,
+            Err(error) => is_hang_up(&error),
+        };
+        let _ = s.set_read_timeout(before);
+        gone
+    }
+
     pub fn shutdown(&self) {
         let _ = match self {
             Stream::Tcp(s) => s.shutdown(Shutdown::Both),
@@ -102,6 +143,14 @@ impl Stream {
             Stream::Unix(_) => true,
         }
     }
+}
+
+/// Not merely "nothing to read yet".
+fn is_hang_up(error: &io::Error) -> bool {
+    !matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
+    )
 }
 
 impl Read for &Stream {
@@ -335,6 +384,59 @@ mod tests {
         let address = Address::Tcp(listener.port());
         assert!(listener.socket_path().is_none());
         round_trip(listener, address);
+    }
+
+    /// However the other end goes, and again on every later look.
+    fn hears_a_hang_up(listener: &Listener, address: &Address) {
+        let connected = || {
+            let far = Stream::connect(address, Duration::from_secs(1)).expect("connect");
+            let near = listener.accept().expect("accept");
+            near.set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            assert!(!near.hung_up(), "still there");
+            (near, far)
+        };
+        let gone = |near: &Stream, how: &str| {
+            // Loopback TCP takes a moment to deliver it.
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while !near.hung_up() {
+                assert!(std::time::Instant::now() < deadline, "not heard: {how}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(near.hung_up(), "heard only once: {how}");
+        };
+        let (near, far) = connected();
+        far.shutdown();
+        gone(&near, "shut down, still open");
+        let (near, far) = connected();
+        drop(far);
+        gone(&near, "closed");
+        let (near, far) = connected();
+        far.shutdown();
+        drop(far);
+        gone(&near, "shut down and closed");
+        // A quiet connection still works after being looked at.
+        let (near, far) = connected();
+        (&near).write_all(b"news").unwrap();
+        let mut heard = [0u8; 4];
+        (&far).read_exact(&mut heard).unwrap();
+        assert!(!near.hung_up() && !far.hung_up());
+    }
+
+    #[test]
+    fn tcp_hears_a_hang_up() {
+        let listener = Listener::bind_local(None, &[]).expect("bind");
+        hears_a_hang_up(&listener, &Address::Tcp(listener.port()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_hears_a_hang_up() {
+        let path = std::env::temp_dir().join(format!("dhu-{}.sock", std::process::id()));
+        let listener = Listener::bind_local(Some(&path), &[]).expect("bind");
+        assert!(listener.socket_path().is_some());
+        hears_a_hang_up(&listener, &Address::Unix(path));
+        listener.remove_socket_file();
     }
 
     #[cfg(unix)]

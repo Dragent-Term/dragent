@@ -33,7 +33,7 @@ pub(crate) struct AfterTrust {
 }
 
 /// What a folder no workspace has open turned out to be.
-struct Looked {
+pub(super) struct Looked {
     /// Its real path.
     real: PathBuf,
     /// The folder its workspace is made for.
@@ -62,7 +62,7 @@ fn is_gone(folder: &Path) -> bool {
 }
 
 /// Reads the disk. Waits for no other computer.
-fn look(folder: &Path, known: &[PathBuf], trust: &WorkspaceTrustStore) -> Looked {
+pub(super) fn look(folder: &Path, known: &[PathBuf], trust: &WorkspaceTrustStore) -> Looked {
     let remote = crate::remote_fs::is_remote(folder);
     let real = match remote {
         true => folder.to_path_buf(),
@@ -110,6 +110,7 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
     ) {
         self.new_tab_picker_open = false;
+        self.chat_tabs.asked_last = address.chat;
         if address.chat.is_some_and(|chat| self.go_to_chat(chat, ctx)) {
             return;
         }
@@ -125,26 +126,56 @@ impl WorkspaceView {
                 (folder, looked)
             },
             move |view, (folder, looked), ctx| {
-                // Clicked twice: the first click opened it.
-                if address.chat.is_some_and(|chat| view.go_to_chat(chat, ctx)) {
-                    return;
-                }
-                if from.is_some_and(|from| !view.can_move_chat(from, ctx)) {
-                    return;
-                }
-                if !view.show_owner(&looked.real, ctx) {
-                    if view.ask_for_trust(&looked, None, ctx) {
-                        view.chat_tabs.after_trust =
-                            Some(AfterTrust { root: looked.root, address, folder, from });
-                        return;
-                    }
-                    if !view.make_place_for(looked, ctx) {
-                        return;
-                    }
-                }
-                view.open_chat_in_front(address, folder, from, ctx);
+                view.chat_looked_at(address, folder, looked, from, ctx)
             },
         );
+    }
+
+    /// What was found out about the folder of a chat that was asked for.
+    pub(super) fn chat_looked_at(
+        &mut self,
+        address: Address,
+        folder: PathBuf,
+        looked: Looked,
+        from: Option<Uuid>,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let chat = address.chat;
+        self.open_chat_looked_at(address, folder, looked, from, ctx);
+        // Folders are looked at side by side: when another chat was asked for
+        // since and is open already, that one stays in front.
+        let last = self.chat_tabs.asked_last.filter(|last| Some(*last) != chat);
+        if let Some(last) = last {
+            self.go_to_chat(last, ctx);
+        }
+    }
+
+    fn open_chat_looked_at(
+        &mut self,
+        address: Address,
+        folder: PathBuf,
+        looked: Looked,
+        from: Option<Uuid>,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        // Clicked twice: the first click opened it.
+        if address.chat.is_some_and(|chat| self.go_to_chat(chat, ctx)) {
+            return;
+        }
+        if from.is_some_and(|from| !self.can_move_chat(from, ctx)) {
+            return;
+        }
+        if !self.show_owner(&looked.real, ctx) {
+            if self.ask_for_trust(&looked, None, ctx) {
+                self.chat_tabs.after_trust =
+                    Some(AfterTrust { root: looked.root, address, folder, from });
+                return;
+            }
+            if !self.make_place_for(looked, ctx) {
+                return;
+            }
+        }
+        self.open_chat_in_front(address, folder, from, ctx);
     }
 
     /// Bring the workspace that owns `folder` to the front, made when there is

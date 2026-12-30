@@ -58,6 +58,11 @@ fn a_new_chat_moves_to_a_project_and_back() {
     run("isolated_a_new_chat_moves_to_a_project_and_back");
 }
 
+#[test]
+fn the_chat_clicked_last_is_in_front() {
+    run("isolated_the_chat_clicked_last_is_in_front");
+}
+
 /// Folder `name` in the private home, a git repository.
 fn repository(name: &str) -> PathBuf {
     let root = plain(name);
@@ -494,6 +499,28 @@ fn isolated_a_new_chat_moves_to_a_project_and_back() {
             assert_eq!(words(view, ctx).unwrap(), ["take me along"]);
             assert_eq!(chats_open(view), 1);
             assert!(view.open_project_roots.contains(&b), "the project stays listed");
+        });
+    });
+}
+
+#[test]
+#[ignore = "launched in a private DRAGENT_HOME"]
+fn isolated_the_chat_clicked_last_is_in_front() {
+    App::test(dragent_assets::DragentAssets, |mut app| async move {
+        trust_asked(false);
+        let (a, b) = (repository("a"), repository("b"));
+        let workspace = open(&mut app, &a);
+        workspace.update(&mut app, |view, ctx| {
+            for id in [1, 1, 2] {
+                view.open_chat_in_its_place(saved(id), b.clone(), ctx);
+            }
+            // The last one's folder is known first.
+            for id in [2, 1, 1] {
+                let looked = super::open_in_owner::look(&b, &[], &view.workspace_trust);
+                view.chat_looked_at(saved(id), b.clone(), looked, None, ctx);
+                assert_eq!(front(view, ctx), in_project(2, &b, &b), "after {id}");
+            }
+            assert_eq!(chats_open(view), 2);
         });
     });
 }

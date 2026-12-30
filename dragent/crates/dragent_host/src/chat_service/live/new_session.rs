@@ -28,6 +28,7 @@ pub(super) fn began_before(entries: &[Entry], to: Uuid) -> bool {
 
 impl LiveChat {
     pub fn new_session(&self) -> Result<(), String> {
+        self.settle();
         let agents = {
             let mut inner = self.lock();
             if inner.deleted {

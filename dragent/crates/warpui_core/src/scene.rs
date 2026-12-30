@@ -30,7 +30,7 @@ pub struct Scene {
 
 #[derive(Clone, Default)]
 pub struct Layer {
-    hit_map: RTree<Rectangle<[OrderedFloat<f32>; 2]>>,
+    hit_map: RTree<Rectangle<[f32; 2]>>,
     pub clip_bounds: Option<RectF>,
     pub rects: Vec<Rect>,
     pub images: Vec<Image>,
@@ -143,8 +143,8 @@ impl Layer {
             .map_or(Some(rect), |c| rect.intersection(c))
         {
             self.hit_map.insert(Rectangle::from_corners(
-                [intersected.min_x().into(), intersected.min_y().into()],
-                [intersected.max_x().into(), intersected.max_y().into()],
+                [intersected.min_x(), intersected.min_y()],
+                [intersected.max_x(), intersected.max_y()],
             ));
         }
     }
@@ -550,8 +550,8 @@ impl Scene {
 
     pub fn is_covered(&self, position: Point) -> bool {
         // Does any layer at a higher z-index contain this point?
-        let point = [position.x().into(), position.y().into()];
-        let predicate = |l: &Layer| !l.click_through && l.hit_map.locate_at_point(&point).is_some();
+        let point = [position.x(), position.y()];
+        let predicate = |l: &Layer| !l.click_through && l.hit_map.locate_at_point(point).is_some();
 
         match position.z_index() {
             ZIndex::Normal(index) => self

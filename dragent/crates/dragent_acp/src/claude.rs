@@ -449,7 +449,7 @@ impl Claude {
             .access
             .or_else(|| Access::from_claude_mode(&shared.mode))
             .map_or_else(|| shared.mode.clone(), |a| a.id().to_string());
-        SessionOptions { model: models.picker.clone(), mode: Some(access::picker(mode)), effort }
+        SessionOptions { model: models.picker.clone(), mode: Some(access::picker(mode)), effort, switches: Vec::new() }
     }
 
     /// Restart on the same conversation when a setting needs it.

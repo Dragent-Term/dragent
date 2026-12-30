@@ -96,6 +96,7 @@ impl LiveChat {
     /// Put them back, and tell which were left alone.
     pub fn undo(&self, from: UndoFrom) -> Result<(), String> {
         const BUSY: &str = "Stop the agent first, then undo.";
+        self.settle();
         if !self.is_quiet() {
             return Err(BUSY.into());
         }

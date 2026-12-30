@@ -48,6 +48,7 @@ pub struct PageWeb {
     pub scripts: std::cell::RefCell<Vec<String>>,
     size: Vector2F,
     on_screen: bool,
+    zoom: f32,
 }
 
 impl PageWeb {
@@ -82,12 +83,12 @@ impl PageWeb {
         #[cfg(all(not(target_family = "wasm"), not(test)))]
         {
             let live = live::Live::create(window, html, size, say, addressed)?;
-            Ok(Self { live, size, on_screen: false })
+            Ok(Self { live, size, on_screen: false, zoom: 1.0 })
         }
         #[cfg(any(target_family = "wasm", test))]
         {
             let _ = (window, html, say, addressed);
-            Ok(Self { scripts: Default::default(), size, on_screen: false })
+            Ok(Self { scripts: Default::default(), size, on_screen: false, zoom: 1.0 })
         }
     }
 
@@ -110,8 +111,19 @@ impl PageWeb {
         let _ = visible;
     }
 
+    /// Draw it larger or smaller: it finds itself on a narrower or wider screen.
+    pub fn zoom(&mut self, zoom: f32) {
+        if (self.zoom - zoom).abs() < 0.001 {
+            return;
+        }
+        self.zoom = zoom;
+        #[cfg(all(not(target_family = "wasm"), not(test)))]
+        self.live.zoom(zoom);
+    }
+
     /// Keep it running out of sight at `size`, to take its picture.
     pub fn park(&mut self, size: Vector2F) {
+        self.zoom(1.0);
         self.size = size;
         self.on_screen = false;
         #[cfg(all(not(target_family = "wasm"), not(test)))]
@@ -289,6 +301,10 @@ mod live {
             if !self.visible {
                 self.show(true);
             }
+        }
+
+        pub fn zoom(&self, zoom: f32) {
+            let _ = self.view.zoom(f64::from(zoom));
         }
 
         fn show(&mut self, visible: bool) {

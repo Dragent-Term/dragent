@@ -22,6 +22,7 @@ use warpui::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, Radius};
 
 use super::actions::{terminal_emit, ChatAction, Emit};
+use super::composer::answers;
 use super::detail_view;
 use super::message;
 use super::passed_on;
@@ -38,7 +39,7 @@ use crate::icons::{render_icon, AppIcon};
 use super::transcript::Part;
 use crate::terminal::render::{markdown::render_markdown_agent_document, BlockRenderContext};
 use dragent_viewer::terminal::render::markdown_agent::render_reply_block;
-use dragent_viewer::terminal::render::cards::choices_open;
+use dragent_viewer::terminal::render::cards::choices::choices_open;
 use dragent_viewer::terminal::render::markdown_run::commands_run;
 use dragent_viewer::terminal::render::markdown_stream::Visual;
 use crate::theme::{text_size, Theme};
@@ -83,6 +84,8 @@ pub struct Extras<'a> {
     pub reading: Option<&'a str>,
     /// Lines of its diffs can be commented on.
     pub commenting: Option<super::diff_comment::Commenting<'a>>,
+    /// Questions in its replies can be answered.
+    pub answering: Option<super::composer::answers::Answering<'a>>,
 }
 
 impl Extras<'_> {
@@ -100,6 +103,7 @@ impl Extras<'_> {
             turn_of: None,
             reading: None,
             commenting: None,
+            answering: None,
         }
     }
 }
@@ -386,10 +390,9 @@ pub fn render_reply_part<C>(
                 emit(event, ChatAction::RunCommand(command.to_string()))
             })
         });
-        let _choices = (part.settled && extras.chat.is_some()).then(|| {
-            let emit = extras.emit.clone();
-            choices_open(move |answer, event| emit(event, ChatAction::Suggest(answer.to_string())))
-        });
+        let answers = extras.chat.zip(extras.answering.as_ref()).filter(|_| part.settled);
+        let _choices = answers
+            .map(|(chat, now)| choices_open(answers::of_reply(id, full, chat, now, &extras.emit)));
         column = column.with_child(render_reply_block(
             &piece,
             &part.notes,

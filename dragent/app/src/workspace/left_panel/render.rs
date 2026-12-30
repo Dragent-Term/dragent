@@ -259,29 +259,43 @@ pub(super) fn render_setup_card(
             ],
         ),
     };
+    let mut title = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_spacing(6.0)
+        .with_child(render_icon(AppIcon::Server, theme.accent, 13.0))
+        .with_child(
+            Text::new(
+                crate::i18n::translate("workspace.left_panel.setup-script", "Setup script"),
+                ui,
+                crate::theme::type_scale::body(),
+            )
+            .with_color(theme.main_text())
+            .with_style(
+                warpui::fonts::Properties::default()
+                    .weight(warpui::fonts::Weight::Semibold),
+            )
+            .finish(),
+        );
+    if let Some(tab_id) = props.setup_terminal {
+        title = title
+            .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
+            .with_child(crate::machine_ui::button(
+                theme,
+                ui,
+                view_id,
+                hover("setup-card-terminal"),
+                Some(AppIcon::Terminal),
+                "",
+                crate::machine_ui::Variant::Ghost,
+                crate::machine_ui::Size::Xs,
+                true,
+                super::super::action::WorkspaceAction::SelectTab { tab_id },
+            ));
+    }
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_spacing(6.0)
-        .with_child(
-            Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(6.0)
-                .with_child(render_icon(AppIcon::Server, theme.accent, 13.0))
-                .with_child(
-                    Text::new(
-                        crate::i18n::translate("workspace.left_panel.setup-script", "Setup script"),
-                        ui,
-                        crate::theme::type_scale::body(),
-                    )
-                    .with_color(theme.main_text())
-                    .with_style(
-                        warpui::fonts::Properties::default()
-                            .weight(warpui::fonts::Weight::Semibold),
-                    )
-                    .finish(),
-                )
-                .finish(),
-        )
+        .with_child(title.finish())
         .with_child(
             Text::new(body, ui, crate::theme::type_scale::small())
                 .with_color(theme.sub_text())

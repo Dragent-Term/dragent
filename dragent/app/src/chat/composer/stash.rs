@@ -81,7 +81,10 @@ fn label(draft: &Draft) -> (String, Option<String>) {
         title = draft
             .quotes
             .first()
-            .map(|quote| super::quotes::named_by(quote))
+            .map(|quote| match super::answers::read(quote) {
+                Some(answer) => answer.line(),
+                None => super::quotes::named_by(quote),
+            })
             .unwrap_or_default();
     }
     let with = draft.files.len() + draft.links.len() + draft.quotes.len();
