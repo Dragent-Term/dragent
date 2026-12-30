@@ -1,0 +1,55 @@
+# Throwaway check before a release cut: builds the Windows installers as the
+# release does, and runs the macOS Intel runtime tests a few times. Nothing is
+# uploaded or published. This branch is deleted afterwards.
+name: windows-build-check
+
+on:
+  push:
+    branches: [ci/windows-build-check-rc30]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    env:
+      DRAGENT_RELEASE_EDITION: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Ensure Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+      - name: Build & package (${{ matrix.arch }})
+        working-directory: dragent
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -Build -Arch ${{ matrix.arch }}
+
+  host-macos-intel:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Test the headless runtime, five times
+        working-directory: dragent
+        env:
+          DRAGENT_RELEASE_EDITION: "0"
+        run: |
+          for i in 1 2 3 4 5; do
+            echo "::group::round $i"
+            cargo test --locked -p dragent_host --lib --test host_tools_run_path || echo "ROUND $i FAILED"
+            echo "::endgroup::"
+          done
