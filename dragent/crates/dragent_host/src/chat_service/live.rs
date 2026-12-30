@@ -38,6 +38,9 @@ const IDLE_STOP: Duration = Duration::from_secs(30 * 60);
 const IDLE_STOP_TERMINAL: Duration = Duration::from_secs(5 * 60);
 /// Test override for [`IDLE_STOP`], in milliseconds.
 pub const IDLE_STOP_ENV: &str = "DRAGENT_CHAT_IDLE_STOP_MS";
+/// Holds up the start of a turn, for a test about that moment.
+#[cfg(test)]
+pub const SLOW_START_ENV: &str = "DRAGENT_CHAT_SLOW_START_MS";
 /// How long an agent has to stop when asked, before it is made to.
 const STOP_GRACE: Duration = Duration::from_secs(10);
 /// Test override for [`STOP_GRACE`], in milliseconds.
@@ -385,11 +388,9 @@ impl Inner {
         }
         let waiting = &self.saved.chat.waiting;
         let held = self.saved.chat.paused.is_some() || waiting.is_empty();
-        let mut wanted = None;
-        while let (None, Some(id)) = (wanted, self.first.pop_front()) {
-            // Gone when the person removed it meanwhile.
-            wanted = waiting.iter().position(|message| message.id == id);
-        }
+        // One that isn't waiting was removed by the person meanwhile.
+        let place = |id: Uuid| waiting.iter().position(|message| message.id == id);
+        let wanted = std::iter::from_fn(|| self.first.pop_front()).find_map(place);
         let Some(at) = wanted.or((!held).then_some(0)) else {
             return self.begin_goal_turn();
         };
@@ -803,7 +804,7 @@ impl LiveChat {
         if inner.deleted {
             return Err(CHAT_GONE.into());
         }
-        if inner.turn.is_none() && !inner.tries_held_first() {
+        if inner.turn.is_none() && !inner.tries_held_first() && !inner.about_to_begin() {
             inner.first.push_back(message.id);
         }
         inner.saved.chat.waiting.push(message);
@@ -814,6 +815,11 @@ impl LiveChat {
 
     pub fn stop(&self) {
         let mut inner = self.lock();
+        // Asked for, but its thread hasn't begun it yet: begin it here, so
+        // that there is a turn to stop. The thread then finds nothing to do.
+        if inner.turn.is_none() && inner.worker {
+            inner.begin_next();
+        }
         let Some(turn) = inner.turn.as_mut() else {
             return;
         };
@@ -1006,6 +1012,8 @@ impl LiveChat {
         inner.worker = true;
         let chat = self.clone();
         std::thread::spawn(move || {
+            #[cfg(test)]
+            std::thread::sleep(millis_from(SLOW_START_ENV, Duration::ZERO));
             loop {
                 let job = {
                     let mut inner = chat.lock();

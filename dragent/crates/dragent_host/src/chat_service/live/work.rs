@@ -52,6 +52,17 @@ impl Inner {
         held
     }
 
+    /// A message is on its way to a turn that its thread hasn't begun yet. One
+    /// sent now waits behind it, as it would once the turn runs.
+    pub(super) fn about_to_begin(&self) -> bool {
+        let waiting = &self.chat().waiting;
+        let sent_now = |id: &Uuid| waiting.iter().any(|message| message.id == *id);
+        self.worker
+            && (self.continue_asked
+                || self.first.iter().any(sent_now)
+                || (self.chat().paused.is_none() && !waiting.is_empty()))
+    }
+
     /// The person signed in, or installed the agent: messages that waited for
     /// that may go. Whether the chat was held up by it. With `nothing` to
     /// send again, the next message finds out whether it worked.
