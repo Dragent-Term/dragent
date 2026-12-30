@@ -77,9 +77,11 @@ ignore = [
   { id = "RUSTSEC-2026-0620", reason = "AVX-512 code only on nightly; we build with stable" },
   # zbus 4.4.0 is locked only as keyring 3.6's optional async-secret-service
   # backend, which we never enable (Linux uses sync-secret-service, i.e.
-  # libdbus). The zbus we build is 5.19.1, which has the fix. Drop this once
+  # libdbus). The zbus we build has the fixes. Drop this once
   # keyring is upgraded and zbus 4 leaves Cargo.lock.
-  { id = "RUSTSEC-2026-0724", reason = "only in unused zbus 4.4.0; built zbus 5.19.1 is patched" },
+  { id = "RUSTSEC-2026-0724", reason = "only in unused zbus 4.4.0; built zbus 5.19.2 is patched" },
+  { id = "RUSTSEC-2026-0740", reason = "only in unused zbus 4.4.0; built zbus 5.19.2 is patched" },
+  { id = "RUSTSEC-2026-0741", reason = "only in unused zvariant 4.2.0; built zvariant 5.15.2 is patched" },
   # Direct dependencies marked unmaintained (no known vulnerability). Each
   # needs a replacement; listed so a new notice still fails the check.
   { id = "RUSTSEC-2025-0141", reason = "bincode: replace (e.g. postcard)" },
