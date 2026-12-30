@@ -104,7 +104,14 @@ impl Stream {
             return false;
         }
         let mut byte = [0u8; 1];
-        let gone = match (&mut &*self).read(&mut byte) {
+        let got = (&mut &*self).read(&mut byte);
+        {
+            use std::io::Write as _;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("dragent-diag.log")) {
+                let _ = writeln!(f, "pid={} read -> {:?}", std::process::id(), got.as_ref().map_err(|e| (e.kind(), e.raw_os_error())));
+            }
+        }
+        let gone = match got {
             Ok(0) => true,
             Ok(_) => false,
             Err(error) => !matches!(
@@ -113,6 +120,13 @@ impl Stream {
             ),
         };
         let _ = self.set_read_timeout(before);
+        {
+            use std::io::Write as _;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("dragent-diag.log")) {
+                let kind = match self { Stream::Tcp(_) => "tcp", #[cfg(unix)] Stream::Unix(_) => "unix" };
+                let _ = writeln!(f, "pid={} hung_up {kind} before={before:?} gone={gone}", std::process::id());
+            }
+        }
         gone
     }
 

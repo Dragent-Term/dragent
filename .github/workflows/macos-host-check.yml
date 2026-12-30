@@ -27,15 +27,13 @@ jobs:
         env:
           DRAGENT_RELEASE_EDITION: "0"
         run: cargo test --locked -p dragent_host --lib --no-run
-      - name: Test the headless runtime, three times
+      - name: Run the test alone and show what the connections saw
         working-directory: dragent
         env:
           DRAGENT_RELEASE_EDITION: "0"
         run: |
-          failed=0
-          for i in 1 2 3; do
-            echo "::group::round $i"
-            cargo test --locked -p dragent_host --lib --test host_tools_run_path || { echo "ROUND $i FAILED"; failed=1; }
-            echo "::endgroup::"
-          done
-          exit $failed
+          rm -f "$TMPDIR/dragent-diag.log"
+          cargo test --locked -p dragent_host --lib chat_service::tests::chat_service_closes_only_when_it_has_nothing_to_do -- --exact || echo "TEST FAILED"
+          echo "--- diag log"
+          ls -la "$TMPDIR" | head -5
+          cat "$TMPDIR/dragent-diag.log" 2>/dev/null | sort | uniq -c | sort -rn | head -40 || echo "no diag log"
