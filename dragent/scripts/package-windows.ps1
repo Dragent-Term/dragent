@@ -87,8 +87,8 @@ if (Test-Path $SkillsSrc) {
 }
 
 # Ship the third-party license notices with the app so every recipient receives
-# a copy of each bundled open-source license. Required by the Apache License 2.0
-# (section 4(a)) and by the MIT / SIL OFL / ISC / NCSA notice requirements.
+# a copy of each bundled open-source license. Required by the AGPL-3.0-only
+# (sections 4-6) and by the MIT / SIL OFL / ISC / NCSA notice requirements.
 foreach ($Legal in @("THIRD_PARTY_NOTICES.md", "NOTICE", "LICENSE")) {
     $LegalSrc = Join-Path $Root $Legal
     if (Test-Path $LegalSrc) { Copy-Item $LegalSrc (Join-Path $Stage $Legal) }

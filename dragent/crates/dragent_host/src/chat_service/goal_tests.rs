@@ -1,4 +1,8 @@
 //! Goals: going on turn after turn, and every way one pauses or ends.
+//!
+//! Turns here take milliseconds, and three that change nothing pause a goal.
+//! A test about a goal that is still active has its turn wait for a file, or
+//! on a slow computer it would find it paused.
 
 use super::*;
 use crate::chat::{Goal, GoalState};
@@ -66,7 +70,8 @@ fn goal_sends(rig: &Rig) -> Vec<String> {
 fn a_goal_goes_on_by_itself_with_no_message_of_the_person() {
     let rig = Rig::with(&[(SPACING, "5")]);
     let chat = rig.new_chat();
-    set(&rig, chat, "Ship the tour\nrun check");
+    set(&rig, chat, "Ship the tour\nrun check\nwait go{turn}");
+    rig.touch("go1");
     wait_for("a second goal turn", || goal_sends(&rig).len() >= 2);
     let entries = rig.entries(chat);
     assert!(yours(&entries).is_empty(), "{:?}", yours(&entries));
@@ -85,6 +90,8 @@ fn a_goal_goes_on_by_itself_with_no_message_of_the_person() {
     let reached = goal(&rig, chat).unwrap();
     assert_eq!(reached.state, GoalState::Reached);
     assert_eq!(reached.note.as_deref(), Some("The tests pass"));
+    rig.touch("go2");
+    rig.wait_state(chat, ChatState::Idle);
     let after = starts(&rig.entries(chat)).len();
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(starts(&rig.entries(chat)).len(), after, "no further turns");
@@ -117,7 +124,7 @@ fn the_persons_message_goes_before_the_goal() {
 fn a_stuck_goal_says_why() {
     let rig = Rig::with(&[(SPACING, "5")]);
     let chat = rig.new_chat();
-    set(&rig, chat, "Ship the tour");
+    set(&rig, chat, "Ship the tour\nwait go");
     wait_for("the goal turn", || !goal_sends(&rig).is_empty());
     rig.done(ChatRequest::EndGoal {
         chat,
@@ -127,6 +134,8 @@ fn a_stuck_goal_says_why() {
     let stuck = goal(&rig, chat).unwrap();
     assert_eq!(stuck.state, GoalState::Stuck);
     assert_eq!(stuck.note.as_deref(), Some("Needs the API key"));
+    rig.touch("go");
+    rig.wait_state(chat, ChatState::Idle);
     let after = starts(&rig.entries(chat)).len();
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(starts(&rig.entries(chat)).len(), after);
@@ -136,7 +145,7 @@ fn a_stuck_goal_says_why() {
 fn stopping_the_agent_pauses_the_goal() {
     let rig = Rig::with(&[(SPACING, "200")]);
     let chat = rig.new_chat();
-    set(&rig, chat, "Ship the tour");
+    set(&rig, chat, "Ship the tour\nwait go");
     rig.done(ChatRequest::Stop { chat });
     let paused = wait_goal(&rig, chat, |goal| goal.state == GoalState::Paused);
     assert!(
@@ -217,7 +226,7 @@ fn a_usage_limit_pauses_the_goal_until_it_resets() {
     let chat = rig.new_chat();
     rig.send(chat, "wait go");
     rig.wait_state(chat, ChatState::Working);
-    set(&rig, chat, "Ship the tour");
+    set(&rig, chat, "Ship the tour\nwait done");
     let reset = live::now_ms() + 800;
     rig.send(chat, &format!("fail Usage limit reached|{reset}"));
     rig.touch("go");
@@ -254,13 +263,14 @@ fn a_restart_pauses_a_goal_that_was_mid_turn() {
 fn changing_the_text_keeps_its_time_and_turns() {
     let rig = Rig::with(&[(SPACING, "5")]);
     let chat = rig.new_chat();
-    set(&rig, chat, "First thing");
+    set(&rig, chat, "First thing\nwait go");
     let before = wait_goal(&rig, chat, |goal| goal.turns >= 1);
     set(&rig, chat, "Second thing");
     let after = goal(&rig, chat).unwrap();
     assert_eq!(after.text, "Second thing");
     assert_eq!(after.started_ms, before.started_ms);
     assert!(after.turns >= before.turns);
+    rig.touch("go");
     wait_for("the new text", || {
         goal_sends(&rig)
             .last()

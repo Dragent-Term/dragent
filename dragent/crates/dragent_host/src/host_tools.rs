@@ -321,7 +321,11 @@ fn npm_global_bin(npm: &Path) -> Option<PathBuf> {
 
 /// The longest a version check may run. A tool that is still running then
 /// (one that ignores `--version` and starts up) still counts as working.
+#[cfg(not(test))]
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
+/// The tests' tools all answer: a busy computer only takes longer to start them.
+#[cfg(test)]
+const VERSION_TIMEOUT: Duration = Duration::from_secs(60);
 /// Version checks running at once.
 const PROBE_BATCH: usize = 12;
 

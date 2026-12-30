@@ -50,7 +50,10 @@ if ((Test-Path $stamp) -and (Get-Content $stamp -ErrorAction SilentlyContinue) -
 
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) "dragent-conpty-$Version.nupkg"
 Write-Host "Downloading ConPTY $Version..."
-Invoke-WebRequest -Uri $Url -OutFile $tmp
+# curl.exe comes with Windows and keeps trying when a download is refused,
+# which would otherwise fail a whole release build.
+curl.exe -fsSL --retry 8 --retry-delay 15 --retry-all-errors -o $tmp $Url
+if ($LASTEXITCODE -ne 0) { throw "Couldn't download $Url" }
 
 $actual = (Get-FileHash $tmp -Algorithm SHA256).Hash
 if ($actual -ne $Sha256) {
