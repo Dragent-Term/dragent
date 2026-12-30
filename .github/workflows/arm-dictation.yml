@@ -8,9 +8,6 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    env:
-      CMAKE_GENERATOR: Ninja
-      TRANSCRIBE_CMAKE_ARGS: -DGGML_NATIVE=OFF -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_C_COMPILER_TARGET=arm64-pc-windows-msvc -DCMAKE_CXX_COMPILER_TARGET=arm64-pc-windows-msvc -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -19,7 +16,8 @@ jobs:
       - working-directory: dragent
         shell: pwsh
         run: |
-          Get-Command ninja, clang-cl, cmake | Format-Table Source, Version
+          $env:PATH += ";" + (& ./scripts/cmake.ps1)
+          . ./scripts/recognizer-arm64.ps1
           rustup target add aarch64-pc-windows-msvc
           cargo build --locked --release --target aarch64-pc-windows-msvc -p dragent_speech --features engine --example dictate
           if ($LASTEXITCODE -ne 0) { exit 1 }
