@@ -2,7 +2,7 @@ name: e2ee-proof
 
 on:
   push:
-    branches: [main, staging]
+    branches: [main, staging, try-final-checks]
     paths:
       - "dragent/crates/dragent_e2ee/**"
       - "mobile/modules/dragent-e2ee/**"

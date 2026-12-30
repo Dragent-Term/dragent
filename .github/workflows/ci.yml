@@ -7,7 +7,7 @@ name: ci
 on:
   pull_request:
   push:
-    branches: [main, staging]
+    branches: [main, staging, try-final-checks]
 
 permissions:
   contents: read

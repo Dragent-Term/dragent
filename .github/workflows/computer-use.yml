@@ -17,7 +17,7 @@ on:
       - "dragent/crates/dragent_computer/**"
       - ".github/workflows/computer-use.yml"
   push:
-    branches: [main, staging]
+    branches: [main, staging, try-final-checks]
     paths:
       - "dragent/crates/dragent_computer/**"
       - ".github/workflows/computer-use.yml"

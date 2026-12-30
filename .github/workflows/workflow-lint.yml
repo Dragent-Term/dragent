@@ -8,7 +8,7 @@ on:
     paths:
       - '.github/**'
   push:
-    branches: [main, staging]
+    branches: [main, staging, try-final-checks]
     paths:
       - '.github/**'
 
