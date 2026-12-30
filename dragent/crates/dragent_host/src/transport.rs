@@ -85,6 +85,37 @@ impl Stream {
         }
     }
 
+    /// The other side has hung up. For a connection that sends nothing more
+    /// once it is set up, like a subscription: a byte it did send is lost.
+    /// Waits about a millisecond; the read timeout is put back after.
+    pub fn hung_up(&self) -> bool {
+        let before = match self {
+            Stream::Tcp(s) => s.read_timeout(),
+            #[cfg(unix)]
+            Stream::Unix(s) => s.read_timeout(),
+        };
+        let Ok(before) = before else {
+            return false;
+        };
+        if self
+            .set_read_timeout(Some(Duration::from_millis(1)))
+            .is_err()
+        {
+            return false;
+        }
+        let mut byte = [0u8; 1];
+        let gone = match (&mut &*self).read(&mut byte) {
+            Ok(0) => true,
+            Ok(_) => false,
+            Err(error) => !matches!(
+                error.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
+            ),
+        };
+        let _ = self.set_read_timeout(before);
+        gone
+    }
+
     pub fn shutdown(&self) {
         let _ = match self {
             Stream::Tcp(s) => s.shutdown(Shutdown::Both),

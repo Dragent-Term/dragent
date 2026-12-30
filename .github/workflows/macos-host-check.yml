@@ -27,12 +27,15 @@ jobs:
         env:
           DRAGENT_RELEASE_EDITION: "0"
         run: cargo test --locked -p dragent_host --lib --no-run
-      - name: Run the test alone, watching its processes
+      - name: Test the headless runtime, three times
         working-directory: dragent
         env:
           DRAGENT_RELEASE_EDITION: "0"
-          RUST_LOG: debug
         run: |
-          ( for i in $(seq 1 30); do sleep 2; echo "--- ps at $((i*2))s"; ps -axo pid,ppid,stat,etime,command | grep -E 'serve_chats|dragent_host-' | grep -v grep || true; done ) &
-          cargo test --locked -p dragent_host --lib chat_service::tests::chat_service_closes_only_when_it_has_nothing_to_do -- --exact --nocapture || echo "TEST FAILED"
-          wait
+          failed=0
+          for i in 1 2 3; do
+            echo "::group::round $i"
+            cargo test --locked -p dragent_host --lib --test host_tools_run_path || { echo "ROUND $i FAILED"; failed=1; }
+            echo "::endgroup::"
+          done
+          exit $failed

@@ -532,7 +532,20 @@ impl Service {
         }
         // From here on every entry comes as news, and only once.
         while !self.closing.load(Ordering::SeqCst) {
-            let heard = match subscription.next(wire::KEEPALIVE) {
+            let mut waited = Duration::ZERO;
+            let next = loop {
+                let slice = wire::HANG_UP_LOOK.min(wire::KEEPALIVE - waited);
+                match subscription.next(slice) {
+                    Heard::Quiet if waited + slice < wire::KEEPALIVE => {
+                        if stream.hung_up() {
+                            return Ok(());
+                        }
+                        waited += slice;
+                    }
+                    heard => break heard,
+                }
+            };
+            let heard = match next {
                 Heard::News(news) => tell(news),
                 Heard::Quiet => tell(ChatNews::Entries {
                     chat: id,
