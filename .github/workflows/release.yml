@@ -30,19 +30,29 @@
 # Optional macOS signing secrets (workflow auto-detects; unsigned/ad-hoc without):
 #   MACOS_CERT_P12 (base64 .p12), MACOS_CERT_PASSWORD,
 #   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD (app-specific password)
+#
+# Rehearsal: the same jobs also run on every push to `staging` (and to
+# rehearse/** branches), before there is a tag. They build every app and
+# installer and run the same tests, but use no signing keys or service
+# addresses, keep no files and publish nothing. The release cut waits for it,
+# so a build that fails on a Mac or on Windows is found before a version
+# number is used, not after.
 name: release
+run-name: ${{ startsWith(github.ref, 'refs/tags/') && format('release {0}', github.ref_name) || format('release rehearsal ({0})', github.ref_name) }}
 
 on:
   push:
     tags: ["v*"]
+    branches: [staging, "rehearse/**"]
 
 permissions:
   contents: read # the publish job adds what it needs
 
 # One release at a time: rc-latest is read, compared and replaced as a unit.
+# A rehearsal never holds one up, and makes way for a newer rehearsal.
 concurrency:
-  group: release
-  cancel-in-progress: false
+  group: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || format('rehearsal-{0}', github.ref) }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   # Compile-time bakes (option_env!) picked up by cargo builds in the scripts.
@@ -50,9 +60,9 @@ env:
   # folder, name and link scheme). Containers don't inherit it: pass it with -e.
   DRAGENT_RELEASE_EDITION: "1"
   # A tag with a "-" (v0.3.0-rc.1) is a release candidate: staging servers.
-  DRAGENT_BACKEND_URL_DEFAULT: ${{ contains(github.ref_name, '-') && secrets.STAGING_BACKEND_URL || secrets.RELEASE_BACKEND_URL }}
+  DRAGENT_BACKEND_URL_DEFAULT: ${{ startsWith(github.ref, 'refs/tags/') && (contains(github.ref_name, '-') && secrets.STAGING_BACKEND_URL || secrets.RELEASE_BACKEND_URL) || '' }}
   # Web frontend origin: browser sign-in page + desktop session polling.
-  DRAGENT_WEB_ORIGIN_DEFAULT: ${{ contains(github.ref_name, '-') && secrets.STAGING_WEB_ORIGIN || secrets.RELEASE_WEB_ORIGIN }}
+  DRAGENT_WEB_ORIGIN_DEFAULT: ${{ startsWith(github.ref, 'refs/tags/') && (contains(github.ref_name, '-') && secrets.STAGING_WEB_ORIGIN || secrets.RELEASE_WEB_ORIGIN) || '' }}
   # Candidates update from the rolling rc-latest manifest, releases from Latest.
   DRAGENT_UPDATE_MANIFEST_URL_DEFAULT: ${{ contains(github.ref_name, '-') && format('https://github.com/{0}/releases/download/rc-latest/latest.json', github.repository) || format('https://github.com/{0}/releases/latest/download/latest.json', github.repository) }}
   DRAGENT_UPDATE_PUBLIC_KEYS: ${{ vars.RELEASE_MANIFEST_PUBLIC_KEYS }}
@@ -71,6 +81,8 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME#v}"
           CRATE=$(grep -m1 -E '^version = ' dragent/app/Cargo.toml | sed -E 's/version = "([^"]+)"/\1/')
+          # A rehearsal has no tag: it only checks the two versions agree.
+          [ "$GITHUB_REF_TYPE" = tag ] || TAG="$CRATE"
           if [ "$TAG" != "$CRATE" ]; then
             echo "::error::Tag v$TAG != app/Cargo.toml version $CRATE — bump the crate version first"
             exit 1
@@ -84,7 +96,7 @@ jobs:
           echo "version=$TAG" >> "$GITHUB_OUTPUT"
       # A candidate ("-rc.N") is built for staging: its addresses must be set.
       - name: Check a candidate has its staging addresses
-        if: ${{ contains(github.ref_name, '-') }}
+        if: ${{ startsWith(github.ref, 'refs/tags/') && contains(github.ref_name, '-') }}
         env:
           BACKEND: ${{ secrets.STAGING_BACKEND_URL }}
           WEB: ${{ secrets.STAGING_WEB_ORIGIN }}
@@ -95,7 +107,7 @@ jobs:
       # A release (no "-rc.N") is for production: refuse one that would be
       # built without production addresses or with a staging one.
       - name: Check a release is built for production
-        if: ${{ !contains(github.ref_name, '-') }}
+        if: ${{ startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-') }}
         env:
           BACKEND: ${{ secrets.RELEASE_BACKEND_URL }}
           WEB: ${{ secrets.RELEASE_WEB_ORIGIN }}
@@ -141,6 +153,7 @@ jobs:
     needs: version
     runs-on: macos-15 # Apple Silicon; the x86_64 build cross-compiles (package-macos.sh adds the target)
     strategy:
+      fail-fast: false # one failure must not hide another
       matrix:
         arch: [arm64, x86_64]
     steps:
@@ -152,8 +165,8 @@ jobs:
       - name: Import signing certificate
         id: sign
         env:
-          CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
-          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          CERT_P12: ${{ startsWith(github.ref, 'refs/tags/') && secrets.MACOS_CERT_P12 || '' }}
+          CERT_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/') && secrets.MACOS_CERT_PASSWORD || '' }}
         run: |
           if [ -z "$CERT_P12" ]; then
             echo "identity=-" >> "$GITHUB_OUTPUT"
@@ -197,6 +210,7 @@ jobs:
           xcrun stapler staple "$DMG"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: startsWith(github.ref, 'refs/tags/')
         with:
           name: macos-${{ matrix.arch }}
           path: dragent/dist/Dragent-*-macos-${{ matrix.arch }}.dmg
@@ -207,6 +221,7 @@ jobs:
     needs: version
     runs-on: windows-latest
     strategy:
+      fail-fast: false
       matrix:
         arch: [x64, arm64]
     steps:
@@ -228,7 +243,44 @@ jobs:
         shell: pwsh
         run: ./scripts/package-windows.ps1 -Build -Arch ${{ matrix.arch }}
 
+      # The recognizer must run on people's computers, not only on this one:
+      # nothing in it may be made for a server's processor (AVX-512).
+      - name: The recognizer fits every PC (x64)
+        if: matrix.arch == 'x64'
+        working-directory: dragent
+        shell: bash
+        run: |
+          libs=$(find target/x86_64-pc-windows-msvc/release/build "$LOCALAPPDATA" -iname 'ggml-cpu*.lib' 2>/dev/null || true)
+          [ -n "$libs" ] || { echo "::error::No recognizer library found"; exit 1; }
+          while read -r lib; do
+            wide=$(llvm-objdump -d "$lib" | grep -c 'zmm' || true)
+            ymm=$(llvm-objdump -d "$lib" | grep -c 'ymm' || true)
+            echo "$lib: $wide AVX-512 and $ymm AVX instructions"
+            [ "$wide" = 0 ] || { echo "::error::Built for this server's processor"; exit 1; }
+            [ "$ymm" != 0 ] || { echo "::error::Nothing read from the library"; exit 1; }
+          done <<< "$libs"
+
+      # Rehearsals only, so an unreachable model never fails a release.
+      - name: Say something and have it dictated (x64)
+        if: matrix.arch == 'x64' && !startsWith(github.ref, 'refs/tags/')
+        working-directory: dragent
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, 'Sixteen', 'Mono')
+          $voice.SetOutputToWaveFile("$env:RUNNER_TEMP\said.wav", $format)
+          $voice.Speak('The quick brown fox jumps over the lazy dog.')
+          $voice.Dispose()
+          $env:PATH += ";" + (& .\scripts\cmake.ps1)
+          cargo build --locked --release --target x86_64-pc-windows-msvc -p dragent_speech --features engine --example dictate
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $heard = & .\target\x86_64-pc-windows-msvc\release\examples\dictate.exe whisper-small "$env:RUNNER_TEMP\said.wav" en | Out-String
+          Write-Host $heard
+          if ($heard -notmatch 'brown fox') { Write-Host '::error::Dictation did not hear what was said'; exit 1 }
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: startsWith(github.ref, 'refs/tags/')
         with:
           name: windows-${{ matrix.arch }}
           path: dragent/dist/Dragent-*-windows-${{ matrix.arch }}-setup.exe
@@ -299,6 +351,7 @@ jobs:
           cd remote-artifact
           if command -v sha256sum >/dev/null; then sha256sum dragent-host > dragent-host.sha256; else shasum -a 256 dragent-host > dragent-host.sha256; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: startsWith(github.ref, 'refs/tags/')
         with:
           name: remote-host-${{ matrix.platform }}
           path: remote-artifact/
@@ -306,6 +359,7 @@ jobs:
 
   # ── Publish everything on the tag's GitHub Release ─────────────────────────
   publish:
+    if: startsWith(github.ref, 'refs/tags/')
     needs: [version, macos, windows, host]
     runs-on: ubuntu-latest
     permissions:
