@@ -23,6 +23,9 @@ pub const ASK_AGAIN: &str = "The chat service is restarting; ask again.";
 /// Quiet subscriptions still say something this often (no entries), so both
 /// ends notice when the other is gone.
 pub const KEEPALIVE: Duration = Duration::from_secs(15);
+/// How often a subscription looks whether its reader hung up, so a closed
+/// app doesn't keep the service up until the next keepalive fails.
+pub const HANG_UP_LOOK: Duration = Duration::from_millis(200);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Envelope {

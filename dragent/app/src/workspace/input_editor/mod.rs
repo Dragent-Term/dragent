@@ -1224,4 +1224,6 @@ mod empty_caret_tests {
 }
 
 #[cfg(test)]
+mod height_tests;
+#[cfg(test)]
 mod text_store_tests;

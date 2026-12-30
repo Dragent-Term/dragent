@@ -10,6 +10,7 @@ const LIMIT: usize = retell::OPENING_LIMIT;
 
 impl LiveChat {
     pub fn hand_over(self: &Arc<Self>, to: Successor) -> Result<(), String> {
+        self.settle();
         // What the chat is now, for refusals that need no agent.
         let (now, busy) = {
             let inner = self.lock();

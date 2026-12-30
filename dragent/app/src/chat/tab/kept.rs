@@ -86,9 +86,10 @@ fn reply_words(row: &Row<'_, ChatCard>, props: &Props<'_>, hasher: &mut impl Has
         return false;
     };
     let words = part.piece.text;
-    // Pictures and diagrams arrive while the text stays the same.
-    if !part.settled || words.contains("![") || words.contains("<img") || words.contains("mermaid")
-    {
+    // Pictures and diagrams arrive while the text stays the same, and
+    // questions are answered.
+    let changes = ["![", "<img", "mermaid", "choices"];
+    if !part.settled || changes.iter().any(|sign| words.contains(sign)) {
         return false;
     }
     (id, text.len(), streaming, last_reply, at, after_work).hash(hasher);

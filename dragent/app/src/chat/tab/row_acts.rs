@@ -9,6 +9,17 @@ use super::view::{ChatTabEvent, ChatTabView};
 use crate::chat::actions::ChatAction;
 
 impl ChatTabView {
+    /// The replies show which answers are in the message box.
+    pub(super) fn note_answers(&mut self, ctx: &mut ViewContext<Self>) {
+        let picked = self.message_box.as_ref(ctx).picked_answers();
+        if picked != self.answers {
+            self.answers = picked;
+            self.pages.show_picked(&self.answers);
+            self.rows.redraw();
+            ctx.notify();
+        }
+    }
+
     pub(super) fn row_action(&mut self, action: ChatAction, ctx: &mut ViewContext<Self>) {
         match action {
             ChatAction::Toggle(key) => {
@@ -38,9 +49,13 @@ impl ChatTabView {
             ChatAction::ReadAloud { .. } => {}
             ChatAction::FileMenu { path, at } => self.open_menu(MenuOn::File(path), at, ctx),
             ChatAction::ReplyMenu { id, at } => self.open_menu(MenuOn::Reply(id), at, ctx),
-            ChatAction::Suggest(answer) => self.message_box.update(ctx, |message_box, ctx| {
-                message_box.insert_text(&answer, ctx)
-            }),
+            ChatAction::PickAnswer(pick) => {
+                self.message_box.update(ctx, |message_box, ctx| message_box.pick_answer(&pick, ctx));
+                self.note_answers(ctx);
+            }
+            ChatAction::SendAnswers => {
+                self.message_box.update(ctx, |message_box, ctx| message_box.send(false, ctx))
+            }
             ChatAction::RunCommand(command) => {
                 let title = command.lines().next().unwrap_or_default();
                 ctx.emit(ChatTabEvent::RunInTerminal {

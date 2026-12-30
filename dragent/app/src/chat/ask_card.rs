@@ -52,6 +52,7 @@ pub fn render(
         turn_of: None,
         reading: None,
         commenting: None,
+        answering: None,
     };
     view::render_with(lines, view, &extras, &|c| card(c, view, &extras))
 }

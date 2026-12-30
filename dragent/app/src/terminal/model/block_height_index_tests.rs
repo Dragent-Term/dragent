@@ -10,7 +10,7 @@
 //! count (50 vs 500 blocks) and beats a full rebuild by a wide margin.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use crate::test_clock::Worked;
 
 use super::block_height_tree::{
     BlockHeightIndex, BlockListEntry, ChronologicalEntryData, BLOCK_BOTTOM_PADDING_PX,
@@ -530,7 +530,7 @@ fn best_splice_seconds(block_count: usize) -> (f64, f64) {
     }
     let mut best_splice = f64::INFINITY;
     for _ in 0..5 {
-        let started = Instant::now();
+        let started = Worked::now();
         for i in 0..20_000 {
             index.set_block_height(last_id, 100.0 + (i % 7) as f32);
         }
@@ -541,7 +541,7 @@ fn best_splice_seconds(block_count: usize) -> (f64, f64) {
     // Full rebuild over the same entries, for contrast.
     let mut best_rebuild = f64::INFINITY;
     for _ in 0..3 {
-        let started = Instant::now();
+        let started = Worked::now();
         for _ in 0..200 {
             let mut fresh = BlockHeightIndex::new();
             fresh.rebuild_from_entries(

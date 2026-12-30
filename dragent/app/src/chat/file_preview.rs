@@ -1,7 +1,9 @@
 //! A look at an attached or sent file without leaving the chat: code,
-//! Markdown, tables, JSON, audio, the pages of a PDF and what an archive
-//! holds. Pictures have the picture viewer.
+//! Markdown, tables, JSON, audio, the pages of a PDF, Word, PowerPoint and
+//! Excel files, notebooks and what an archive holds. Pictures have the picture viewer.
 
+mod numbers;
+mod office;
 mod pdf;
 pub mod read;
 

@@ -18,6 +18,9 @@ use warpui_core::clipboard::ClipboardContent;
 
 use super::acts::{Act, Tell};
 use super::view::{in_background, ChatTabEvent, ChatTabView};
+use dragent_viewer::terminal::render::cards::choices::Pick;
+use crate::chat::actions::ChatAction;
+use crate::chat::composer::answers::Answer;
 use crate::chat::pages::app_host::{self, AppParts};
 use crate::chat::pages::beside::{Beside, Split};
 use crate::chat::pages::element::{
@@ -51,6 +54,14 @@ struct Page {
 }
 
 impl Page {
+    /// It has a pane of its own now.
+    fn give_room(&self) {
+        let shared = self.shared.borrow();
+        if let Some(web) = shared.web.as_ref().filter(|_| shared.ready) {
+            web.borrow().run(&document::room_script(true));
+        }
+    }
+
     /// What runs: an app has its host in front of it.
     fn running(&self, source: &str, theme: &Theme) -> String {
         match &self.app {
@@ -183,6 +194,20 @@ impl Pages {
         self.around.floor.clone()
     }
 
+    /// The choices in the pages show which of them are picked.
+    pub fn show_picked(&self, answers: &[Answer]) {
+        let picked: Vec<(String, String)> = answers
+            .iter()
+            .flat_map(|answer| answer.said.iter().map(|said| (answer.question.clone(), said.clone())))
+            .collect();
+        let script = document::picked_script(&picked);
+        for page in self.pages.borrow().values() {
+            if let Some(web) = &page.shared.borrow().web {
+                web.borrow().run(&script);
+            }
+        }
+    }
+
     pub fn set_theme(&self, theme: &Theme) {
         let script = document::theme_script(theme);
         let app = app_host::theme_script(theme);
@@ -296,6 +321,16 @@ impl ChatTabView {
                 }
                 ctx.notify();
             }
+            PageAct::Screen(screen) => {
+                let mut shared = page.shared.borrow_mut();
+                shared.sight = shared.sight.on(screen);
+                ctx.notify();
+            }
+            PageAct::Zoom(by) => {
+                let mut shared = page.shared.borrow_mut();
+                shared.sight = shared.sight.zoomed(by);
+                ctx.notify();
+            }
             PageAct::Copy => {
                 let source = page.shared.borrow().source.clone();
                 if let Some(source) = source {
@@ -355,6 +390,8 @@ impl ChatTabView {
         self.pages.open = Some(id);
         self.pages.last = Some(id);
         self.start_page(id, true, ctx);
+        // One that starts now is given it with its first height.
+        page.give_room();
         if self.pages.way_back().is_some() {
             // Escape comes here.
             ctx.focus_self();
@@ -374,6 +411,7 @@ impl ChatTabView {
             // Back to the reply's width, for its height there.
             let shared = page.shared.borrow();
             web.borrow_mut().park(vec2f(shared.width.max(1.0), shared.shown_height()));
+            web.borrow().run(&document::room_script(false));
             web.borrow().run("window.__dragentMeasure && window.__dragentMeasure();");
         }
         self.photograph_later(id, ctx);
@@ -500,6 +538,12 @@ impl ChatTabView {
         match message {
             PageMessage::Height(height) => {
                 let first = !std::mem::replace(&mut page.shared.borrow_mut().ready, true);
+                if first {
+                    if self.pages.open == Some(id) {
+                        page.give_room();
+                    }
+                    self.pages.show_picked(&self.answers);
+                }
                 // Over the whole pane it has another width, and room to spare.
                 let grew = self.pages.open != Some(id) && page.shared.borrow_mut().grew(height, now);
                 if grew {
@@ -530,6 +574,17 @@ impl ChatTabView {
             PageMessage::OpenImage { url, .. } => {
                 if self.pages.open == Some(id) || page.shared.borrow().pointed_at {
                     self.open_page_image(url, ctx);
+                }
+            }
+            PageMessage::Pick { question, answer } => {
+                if self.pages.open == Some(id) || page.shared.borrow().pointed_at {
+                    let pick = Pick { question, answer, many: false };
+                    self.row_action(ChatAction::PickAnswer(pick), ctx);
+                    // What was chosen is over the message box: let it be seen.
+                    if self.pages.open == Some(id) && self.pages.split.covers() {
+                        let act = if self.pages.split.fits() { PageAct::Whole(false) } else { PageAct::Close };
+                        self.page_act(id, act, ctx);
+                    }
                 }
             }
             PageMessage::Escape => {

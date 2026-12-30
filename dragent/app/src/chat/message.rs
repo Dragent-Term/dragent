@@ -10,6 +10,7 @@ use warpui::elements::{
 use warpui_core::scene::{Border, CornerRadius, Radius};
 
 use super::actions::ChatAction;
+use super::composer::answers::Answer;
 use super::composer::quotes::split as split_quotes;
 use super::line_comment::{self, LineComment};
 use super::layout::{first_line, YouNote};
@@ -262,6 +263,35 @@ fn at_the_right(child: Box<dyn Element>) -> Box<dyn Element> {
 const COMMENT_CODE: usize = 6;
 const COMMENT_WIDTH: f32 = 560.0;
 
+/// A question of the agent's, and what was picked for it.
+fn answered(answer: &Answer, widest: f32, view: &ChatView<'_>) -> Box<dyn Element> {
+    let theme = view.theme;
+    let line = |words: &str, size: f32, color| {
+        Text::new(words.to_string(), view.ui, size).with_line_height_ratio(1.4).with_color(color).finish()
+    };
+    let words = Flex::column()
+        .with_spacing(1.0)
+        .with_child(line(&answer.question, crate::theme::type_scale::small(), theme.sub_text()))
+        .with_children(
+            answer.said.iter().map(|said| line(said, crate::theme::type_scale::body(), theme.main_text())),
+        );
+    let row = Flex::row()
+        .with_main_axis_size(MainAxisSize::Min)
+        .with_cross_axis_alignment(CrossAxisAlignment::Start)
+        .with_spacing(8.0)
+        .with_child(
+            Container::new(render_icon(AppIcon::Check, theme.accent, 13.0)).with_padding_top(3.0).finish(),
+        )
+        .with_child(Shrinkable::new(1.0, words.finish()).finish());
+    let card = Container::new(row.finish())
+        .with_horizontal_padding(12.0)
+        .with_vertical_padding(8.0)
+        .with_border(Border::all(1.0).with_border_color(theme.outline()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+        .finish();
+    ConstrainedBox::new(card).with_max_width(widest).finish()
+}
+
 /// Words the message quotes: two lines of them, all of them when clicked.
 fn quoted(
     key: &str,
@@ -284,6 +314,9 @@ fn quoted(
             .with_max_width(widest.min(COMMENT_WIDTH))
             .finish();
         return clickable(key, card, ChatAction::Toggle(key.to_string()), view, &extras.emit);
+    }
+    if let Some(answer) = super::composer::answers::read(words) {
+        return answered(&answer, widest, view);
     }
     let (words, comment) = super::composer::quotes::commented(words);
     let size = crate::theme::type_scale::body();

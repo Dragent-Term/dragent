@@ -3,8 +3,8 @@
 //! The agent writes a fragment or a whole page; either way it runs with a
 //! strict Content-Security-Policy (`default-src 'none'`, inline styles and
 //! scripts only, media as `data:`) and a small bridge that reports nothing
-//! but its height, an opened link, an opened image, Escape, that it was used,
-//! and scrolling it has no use for.
+//! but its height, an opened link, an opened image, a choice that was clicked,
+//! Escape, that it was used, and scrolling it has no use for.
 //!
 //! Our part always comes first, before a single byte of the agent's: a policy
 //! anywhere but in the head would be ignored. The parser then takes a whole
@@ -89,6 +89,18 @@ const BRIDGE: &str = r#"(() => {
   const used = () => { floor = 0; post({ kind: 'used' }); soon(); };
   addEventListener('pointerdown', used, true);
   addEventListener('input', used, true);
+  // A button with data-pick answers the question around it.
+  const asked = (node) => {
+    const around = node.closest('[data-question]');
+    return (around && around.dataset.question) || document.title || 'Which one?';
+  };
+  window.__dragentPicked = (answers) => {
+    for (const node of document.querySelectorAll('[data-pick]')) {
+      const on = answers.some(([question, answer]) => question === asked(node).split(/\s+/).join(' ').trim() && answer === node.dataset.pick.split(/\s+/).join(' ').trim());
+      node.toggleAttribute('data-picked', on);
+      if (node.tagName === 'BUTTON') node.setAttribute('aria-pressed', String(on));
+    }
+  };
   const pathOf = (event) => (event.composedPath ? event.composedPath() : []);
   document.addEventListener('click', (event) => {
     const path = pathOf(event);
@@ -105,6 +117,11 @@ const BRIDGE: &str = r#"(() => {
       }
       event.preventDefault();
       post({ kind: 'link', url });
+      return;
+    }
+    const choice = path.find((node) => node.dataset && node.dataset.pick);
+    if (choice) {
+      if (event.isTrusted) post({ kind: 'pick', question: asked(choice), answer: choice.dataset.pick });
       return;
     }
     if (event.defaultPrevented || path.some((node) => node.tagName === 'BUTTON' || node.onclick)) return;
@@ -131,6 +148,81 @@ const BRIDGE: &str = r#"(() => {
     post({ kind: 'wheel', by });
   }, { passive: true });
 })();"#;
+
+/// A page out of the conversation has a pane of its own, and was written for
+/// the reply's width without any space around it. This gives it margins, and
+/// in a wide pane a width that can be read, in the middle. One painted from
+/// edge to edge, like a site's front page, keeps the whole pane; one with
+/// margins of its own keeps those.
+const ROOM: &str = r#"(() => {
+  if (window.__dragentRoom) return;
+  const clear = (color) => !color || color === 'transparent' || /[,/]\s*0\)$/.test(color);
+  const paintedToTheEdges = (body, wide) => {
+    const base = getComputedStyle(body).backgroundColor;
+    const plain = [base, getComputedStyle(document.documentElement).backgroundColor];
+    let level = [...body.children];
+    for (let deep = 0; deep < 4 && level.length; deep++) {
+      const next = [];
+      for (const node of level) {
+        const box = node.getBoundingClientRect();
+        if (box.left > 1 || box.right < wide - 1 || box.height < 1) continue;
+        const style = getComputedStyle(node);
+        if (style.position === 'fixed') continue;
+        const paint = style.backgroundImage !== 'none' || !(clear(style.backgroundColor) || plain.includes(style.backgroundColor));
+        const frame = parseFloat(style.borderLeftWidth) || parseFloat(style.borderTopLeftRadius);
+        if ((paint || node.tagName === 'IMG' || node.tagName === 'CANVAS') && !frame) return true;
+        if (!paint) next.push(...node.children);
+      }
+      level = next.slice(0, 200);
+    }
+    return false;
+  };
+  // How far from the edges the page's own content begins.
+  const own = (body) => {
+    let left = Infinity, top = Infinity;
+    const words = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT);
+    for (let seen = 0, node = words.nextNode(); node && seen < 600; node = words.nextNode(), seen++) {
+      const holds = [...node.childNodes].some((child) => child.nodeType === 3 && child.data.trim());
+      const style = getComputedStyle(node);
+      const drawn = holds || node.childElementCount === 0 || !clear(style.backgroundColor) || parseFloat(style.borderLeftWidth);
+      if (!drawn || /SCRIPT|STYLE|TEMPLATE/.test(node.tagName)) continue;
+      const box = node.getBoundingClientRect();
+      if (!box.width || !box.height) continue;
+      left = Math.min(left, box.left);
+      top = Math.min(top, box.top + scrollY);
+    }
+    return { left: isFinite(left) ? Math.max(0, left) : 0, top: isFinite(top) ? Math.max(0, top) : 0 };
+  };
+  window.__dragentRoom = (on) => {
+    const root = document.documentElement, body = document.body;
+    if (!root || !body) return;
+    const style = root.style;
+    for (const name of ['padding-inline', 'padding-block', 'box-sizing']) style.removeProperty(name);
+    root.toggleAttribute('data-open', on);
+    const wide = root.clientWidth;
+    if (on && !root.hasAttribute('data-full') && !body.hasAttribute('data-full') && !paintedToTheEdges(body, wide)) {
+      const has = own(body);
+      const side = Math.max(0, 24 - has.left);
+      const column = has.left < 24 ? 'max(' + side + 'px, calc((100% - 1040px) / 2))' : '0px';
+      style.setProperty('box-sizing', 'border-box');
+      style.setProperty('padding-inline', column);
+      style.setProperty('padding-block', Math.max(0, 24 - has.top) + 'px 32px');
+    }
+    if (window.__dragentMeasure) window.__dragentMeasure();
+  };
+})();"#;
+
+/// The script that marks the choices of the page that are picked now: each a
+/// question and an answer.
+pub fn picked_script(picked: &[(String, String)]) -> String {
+    let picked = serde_json::to_string(picked).unwrap_or_else(|_| "[]".into());
+    format!("window.__dragentPicked && window.__dragentPicked({picked});")
+}
+
+/// The script that gives the page room of its own, or takes it back.
+pub fn room_script(open: bool) -> String {
+    format!("window.__dragentRoom && window.__dragentRoom({open});")
+}
 
 /// Script errors, for drawing a page out of sight while the agent fixes it.
 /// The conversation ignores these messages.
@@ -216,6 +308,8 @@ const BASE: &str = r#"
 :where(button, input, select, textarea) { font: inherit; color: inherit; }
 :where(table) { border-collapse: collapse; }
 :where(th, td) { padding: 4px 8px; border: 1px solid var(--dragent-border); text-align: left; }
+:where([data-pick]) { cursor: pointer; }
+:where([data-picked]) { outline: 2px solid var(--dragent-accent); outline-offset: 2px; }
 :where(hr) { border: none; border-top: 1px solid var(--dragent-border); }
 :where(blockquote) { margin: 0; padding-left: 10px; border-left: 2px solid var(--dragent-border); color: var(--dragent-muted); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -267,7 +361,7 @@ fn escape(text: &str) -> String {
 
 /// The agent's fragment or whole page behind our part.
 pub fn wrap(html: &str, theme: &Theme) -> String {
-    wrap_with(html, theme, &[BRIDGE])
+    wrap_with(html, theme, &[BRIDGE, ROOM])
 }
 
 /// The same, with script errors reported too, for an out-of-sight preview.
@@ -373,7 +467,7 @@ mod tests {
 
     #[test]
     fn the_bridge_reports_only_what_the_spec_allows() {
-        for allowed in ["'height'", "'link'", "'image'", "'escape'", "'used'", "'wheel'"] {
+        for allowed in ["'height'", "'link'", "'image'", "'pick'", "'escape'", "'used'", "'wheel'"] {
             assert!(BRIDGE.contains(allowed), "missing {allowed}");
         }
         for refused in [

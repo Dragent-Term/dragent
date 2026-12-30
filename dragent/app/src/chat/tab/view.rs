@@ -46,6 +46,7 @@ use super::side::Side;
 use super::state::{agent_name, ChatTab, Happened, News, Order};
 use super::welcome::{self, Look};
 use crate::chat::actions::ChatAction;
+use crate::chat::composer::answers::Answer;
 use crate::chat::composer::{
     Account, ChatComposer, ComposerEvent, ComposerFonts, ComposerState, MenuChoice, Place,
     ProjectChoice,
@@ -176,6 +177,8 @@ pub struct ChatTabView {
     pub(super) chat: ChatTab,
     pub(super) link: Link,
     pub(super) host: Arc<dyn Host>,
+    /// Picked in its replies, in the message box now.
+    pub(super) answers: Vec<Answer>,
     /// `None` until read from disk.
     pub(super) choices: Option<Choices>,
     /// The chat is to be created once `choices` is known.
@@ -324,6 +327,7 @@ impl ChatTabView {
             chat,
             link,
             host,
+            answers: Vec::new(),
             choices: None,
             start_waits: false,
             given: None,
@@ -634,6 +638,7 @@ impl ChatTabView {
         let state = self.box_state();
         self.message_box
             .update(ctx, |message_box, ctx| message_box.set_state(state, ctx));
+        self.note_answers(ctx);
         self.ready_agent_box(ctx);
         let outline = Outline {
             title: self.title(),
@@ -1141,6 +1146,7 @@ impl ChatTabView {
             mono: self.mono,
             now_ms: now_ms(),
             copied: self.copied.key(),
+            answers: &self.answers,
             tell: &self.tell,
             search: self.control.marked().is_some().then(|| self.control.find_text()),
             at: self.control.at.as_ref(),

@@ -76,13 +76,20 @@ const PLACEHOLDER_INSET: f32 = 1.0;
 
 impl InputEditor {
     pub(crate) fn render_empty_state(&self, cx: &AppContext) -> Box<dyn Element> {
+        let multiline = matches!(self.mode, InputMode::MultiLine { .. });
+        // Rows of typed text are a little taller than a one-line input's. The
+        // hint takes up as much, or the input grows with the first letter.
+        let row_height = if multiline || self.mode == InputMode::TerminalCommand {
+            self.line_height()
+        } else {
+            self.font_size() * self.line_height_ratio()
+        };
         let placeholder_el = Box::new(
             Text::new(self.placeholder_text(), self.ui_font, self.font_size())
                 .with_style(Properties::default().weight(self.font_weight))
-                .with_line_height_ratio(self.line_height_ratio())
+                .with_line_height_ratio(row_height / self.font_size())
                 .with_color(self.placeholder_color),
         );
-        let multiline = matches!(self.mode, InputMode::MultiLine { .. });
         let canvas = if (self.remote_caret.is_some() || self.focus_handle.is_focused(cx))
             && multiline
         {
@@ -95,10 +102,20 @@ impl InputEditor {
                 .with_padding_left(PLACEHOLDER_INSET)
                 .finish();
             let first_line = ConstrainedBox::new(Empty::new().finish())
-                .with_height(self.font_size() * self.line_height_ratio())
+                .with_height(row_height)
                 .finish();
-            let caret =
-                self.line_with_overlays(first_line, "", 0, Some(0), None, false, cx, false, false);
+            let caret = self.line_with_overlays(
+                first_line,
+                "",
+                0,
+                Some(0),
+                None,
+                false,
+                cx,
+                false,
+                false,
+                row_height,
+            );
             Stack::new()
                 .with_child(placeholder_el)
                 .with_positioned_child(
@@ -130,6 +147,7 @@ impl InputEditor {
                 cx,
                 false,
                 false,
+                row_height,
             )
         } else {
             placeholder_el
@@ -175,8 +193,18 @@ impl InputEditor {
         // Render selection highlight inside the scrollable, but omit the cursor (None).
         // The cursor is drawn outside the ClippedScrollable below so it isn't
         // clipped by the text line's tight vertical clip region.
-        let content =
-            self.line_with_overlays(text_el, &display, 0, None, None, false, app, false, false);
+        let content = self.line_with_overlays(
+            text_el,
+            &display,
+            0,
+            None,
+            None,
+            false,
+            app,
+            false,
+            false,
+            self.font_size() * self.line_height_ratio(),
+        );
         let content_padded = Container::new(content)
             .with_padding_right(PLAIN_CANVAS_RIGHT_PADDING)
             .finish();
@@ -211,24 +239,35 @@ impl InputEditor {
             let max_scroll = (text_w + PLAIN_CANVAS_RIGHT_PADDING - viewport_w).max(0.0);
             let scroll_x = raw_scroll.min(max_scroll);
             let cursor_x = self.caret_x_on_line(&display, self.cursor, app, false) - scroll_x;
-            // Anchor the local caret to the actual laid-out line midpoint.
-            // This stays correct for any font size or line-height ratio.
+            let local_caret = self.remote_caret.is_none();
+            let text_line_height = self.font_size() * self.line_height_ratio();
             let cursor_offset = OffsetPositioning::offset_from_parent(
-                vec2f(cursor_x, 0.0),
+                vec2f(
+                    if local_caret {
+                        self.cursor_left(cursor_x, self.cursor < display.chars().count(), false)
+                    } else {
+                        cursor_x
+                    },
+                    if local_caret {
+                        self.cursor_top(text_line_height, app)
+                    } else {
+                        0.0
+                    },
+                ),
                 ParentOffsetBounds::Unbounded,
-                if self.remote_caret.is_some() {
+                if local_caret {
+                    ParentAnchor::TopLeft
+                } else {
                     ParentAnchor::BottomLeft
-                } else {
-                    ParentAnchor::MiddleLeft
                 },
-                if self.remote_caret.is_some() {
-                    ChildAnchor::BottomMiddle
+                if local_caret {
+                    ChildAnchor::TopLeft
                 } else {
-                    ChildAnchor::MiddleLeft
+                    ChildAnchor::BottomMiddle
                 },
             );
             let cursor = self.remote_caret_element().unwrap_or_else(|| {
-                PaintGate::new(self.cursor_element(), self.cursor_visible.clone()).finish()
+                PaintGate::new(self.cursor_element(app), self.cursor_visible.clone()).finish()
             });
             Stack::new()
                 .with_child(scrollable)
@@ -663,6 +702,7 @@ impl InputEditor {
                 app,
                 is_cmd,
                 draw_ghost_arrow,
+                self.font_size() * self.line_height_ratio(),
             );
             let row = if is_source_editor {
                 let foldable = !visual_line.continuation
@@ -1115,6 +1155,7 @@ impl InputEditor {
                 app,
                 syntax_highlighted,
                 false,
+                self.font_size() * self.line_height_ratio(),
             );
             let code = self.with_comment_tint(source_line, code);
             lines_col =

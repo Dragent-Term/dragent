@@ -28,6 +28,7 @@ pub mod element;
 pub mod message;
 pub mod pool;
 pub mod preview;
+pub mod screen;
 pub mod web;
 
 /// A page in a conversation.

@@ -768,6 +768,8 @@ pub struct WorkspaceView {
     pub(crate) setup_running_root: Option<PathBuf>,
     /// The Setup terminal tab of that run, while it is open.
     pub(crate) setup_running_tab: Option<usize>,
+    /// Each worktree's last Setup terminal, running or finished.
+    pub(crate) setup_tabs: std::collections::HashMap<PathBuf, usize>,
     /// Named actions' latest runs: (workspace root, action id) → the
     /// terminal tab it ran in and whether its command is still running.
     /// Entries whose tab closed are pruned on sync; a finished run keeps

@@ -261,21 +261,36 @@ impl ChatSupervisor {
         };
         let _ = app.set_read_timeout(None);
         let _ = app.set_write_timeout(Some(crate::fanout::STUCK_SUBSCRIBER_TIMEOUT));
-        while let Ok(reply) = read_message::<Result<Reply, String>>(&mut &service) {
-            let result = match reply {
-                Ok(Reply::News(news)) => Ok(Response::ChatNews(news)),
-                Ok(other) => Err(format!("unexpected chat service reply: {other:?}")),
-                Err(error) => Err(error),
-            };
-            let last = result.is_err();
-            let envelope = ResponseEnvelope {
-                version: PROTOCOL_VERSION,
-                result,
-            };
-            if write_message(&mut &*app, &envelope).is_err() || last {
-                break;
+        let relayed = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            // The app sends nothing more: when it hangs up, so does this
+            // relay, and the service hears it without waiting a keepalive.
+            scope.spawn(|| {
+                while !relayed.load(Ordering::SeqCst) {
+                    if app.hung_up() {
+                        service.shutdown();
+                        return;
+                    }
+                    std::thread::sleep(wire::HANG_UP_LOOK);
+                }
+            });
+            while let Ok(reply) = read_message::<Result<Reply, String>>(&mut &service) {
+                let result = match reply {
+                    Ok(Reply::News(news)) => Ok(Response::ChatNews(news)),
+                    Ok(other) => Err(format!("unexpected chat service reply: {other:?}")),
+                    Err(error) => Err(error),
+                };
+                let last = result.is_err();
+                let envelope = ResponseEnvelope {
+                    version: PROTOCOL_VERSION,
+                    result,
+                };
+                if write_message(&mut &*app, &envelope).is_err() || last {
+                    break;
+                }
             }
-        }
+            relayed.store(true, Ordering::SeqCst);
+        });
         service.shutdown();
     }
 

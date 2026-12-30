@@ -9,6 +9,7 @@ use warpui::geometry::vector::Vector2F;
 use warpui_core::EventContext;
 
 use super::form_files::Place;
+use dragent_viewer::terminal::render::cards::choices::Pick;
 use crate::terminal::view::actions::TerminalAction;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -120,8 +121,10 @@ pub enum ChatAction {
     HideSignIn(String),
     /// Run a command of a reply in a terminal beside the chat.
     RunCommand(String),
-    /// An answer picked in a reply: into the message box, to be sent or not.
-    Suggest(String),
+    /// An answer clicked in a reply: it goes with the next message.
+    PickAnswer(Pick),
+    /// Send the answers picked.
+    SendAnswers,
     /// Open an attached file or image.
     OpenFile(PathBuf),
     /// Open a file at a line: a search match, the first line read.

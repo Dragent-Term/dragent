@@ -66,6 +66,8 @@ pub mod startup_timing;
 pub(crate) mod team_source;
 pub mod terminal;
 #[cfg(test)]
+mod test_clock;
+#[cfg(test)]
 pub(crate) mod test_env;
 pub mod viewer_view;
 pub mod voice;

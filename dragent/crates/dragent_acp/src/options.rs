@@ -52,6 +52,8 @@ pub struct SessionOptions {
     pub mode: Option<Picker>,
     /// Reasoning effort, when the agent offers it apart from the model.
     pub effort: Option<Picker>,
+    /// What the current model can have on or off besides, such as speed.
+    pub switches: Vec<Picker>,
 }
 
 /// The effort levels one model takes.
@@ -103,7 +105,17 @@ impl SessionOptions {
     pub fn parse(result: &Value) -> Self {
         let mut options = SessionOptions::default();
         for option in result.get("configOptions").and_then(Value::as_array).into_iter().flatten() {
-            let slot = match option.get("category").and_then(Value::as_str) {
+            // Thinking on or off is no level of effort, whatever it is filed under.
+            let category = option.get("category").and_then(Value::as_str);
+            if matches!(category, Some("model_config" | "thought_level")) {
+                let switch = config_picker(option).filter(|picker| picker.choices.iter().any(|c| c.id == "true"));
+                let is_switch = switch.is_some();
+                options.switches.extend(switch);
+                if is_switch || category == Some("model_config") {
+                    continue;
+                }
+            }
+            let slot = match category {
                 Some("model") => &mut options.model,
                 Some("mode") => &mut options.mode,
                 Some("thought_level") => &mut options.effort,
@@ -164,6 +176,7 @@ impl SessionOptions {
         [&mut self.model, &mut self.mode, &mut self.effort]
             .into_iter()
             .flatten()
+            .chain(&mut self.switches)
             .find(|p| &p.via == via)
     }
 }

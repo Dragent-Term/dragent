@@ -292,6 +292,8 @@ fn server_row(cx: &EnvRowCtx<'_>, prefix: &str, server: &ServerRow) -> Box<dyn E
             .finish()
     })
     .with_cursor(Cursor::PointingHand)
+    // Its stop control's click only stops: the server isn't opened too.
+    .with_defer_events_to_children()
     .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(id, open.clone()))
     .finish()
 }
@@ -330,6 +332,10 @@ impl WorkspaceView {
         ctx.notify();
     }
 }
+
+#[cfg(test)]
+#[path = "local_servers_tests.rs"]
+mod clicks;
 
 #[cfg(test)]
 mod tests {
