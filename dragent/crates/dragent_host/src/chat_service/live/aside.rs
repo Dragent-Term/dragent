@@ -159,8 +159,7 @@ fn set(driver: &dyn ChatDriver, session: &mut dragent_acp::Session, aside: &Asid
         true
     };
     if let Some(model) = &aside.model {
-        let picker = options.model.clone();
-        to(options, picker, model);
+        let _ = dragent_acp::pick_model(driver, &id, options, model);
     }
     if let Some(effort) = &aside.effort {
         let picker = options.effort.clone();

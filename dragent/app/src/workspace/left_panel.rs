@@ -474,6 +474,8 @@ pub struct LeftPanelView {
     /// The active workspace's setup-script card, synced from the
     /// workspace view (config trust + init outcome).
     pub setup_card: Option<super::workspace_setup::SetupCardState>,
+    /// The tab its last run is in, while that is open.
+    pub setup_terminal: Option<usize>,
     /// The active workspace's launch profiles with running state.
     pub launch_profiles: Vec<super::workspace_setup::LaunchProfileRow>,
     /// The active workspace's named actions with running state.

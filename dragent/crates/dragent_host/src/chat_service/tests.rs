@@ -2,6 +2,7 @@
 //! Both are this test program again, running only `serve_host` or
 //! `serve_chats`; the agent is the scripted one in `fake.rs`.
 
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -339,6 +340,31 @@ fn assert_in_order(entries: &[Entry]) {
     assert_eq!(seqs, (1..=entries.len() as u64).collect::<Vec<_>>());
 }
 
+/// Reads a chat's log on to the line that holds `entry`, and stops there: going
+/// over a long log again for every piece of news takes longer than the chat.
+struct SavedLog {
+    path: PathBuf,
+    lines: Option<BufReader<std::fs::File>>,
+}
+
+impl SavedLog {
+    fn has(&mut self, entry: &Entry) -> bool {
+        let entry = serde_json::to_string(entry).unwrap();
+        // From where it was, then once more from the start.
+        self.reads_on_to(&entry) || {
+            self.lines = std::fs::File::open(&self.path).ok().map(BufReader::new);
+            self.reads_on_to(&entry)
+        }
+    }
+
+    fn reads_on_to(&mut self, entry: &str) -> bool {
+        let Some(lines) = &mut self.lines else {
+            return false;
+        };
+        lines.lines().map_while(Result::ok).any(|line| line == entry)
+    }
+}
+
 /// The app's side of one open chat.
 struct Follower {
     heard: Arc<Mutex<Vec<Entry>>>,
@@ -350,7 +376,10 @@ impl Follower {
     fn new(rig: &Rig, chat: Uuid, after: u64) -> Self {
         let (heard, follow) = (Arc::<Mutex<Vec<Entry>>>::default(), ChatFollow::new());
         let (client, into, until) = (rig.client(), heard.clone(), follow.clone());
-        let log = rig.folder(chat).join("events.jsonl");
+        let mut log = SavedLog {
+            path: rig.folder(chat).join("events.jsonl"),
+            lines: None,
+        };
         let thread = std::thread::spawn(move || {
             client.follow_chat(chat, after, &until, |news| {
                 let ChatNews::Entries { entries, .. } = news else {
@@ -358,11 +387,7 @@ impl Follower {
                 };
                 // Whatever is shown is saved already.
                 if let Some(newest) = entries.last() {
-                    let saved = std::fs::read_to_string(&log).unwrap_or_default();
-                    assert!(
-                        saved.contains(&serde_json::to_string(newest).unwrap()),
-                        "shown before it was saved"
-                    );
+                    assert!(log.has(newest), "shown before it was saved");
                 }
                 into.lock().unwrap().extend(entries);
             })
@@ -663,6 +688,22 @@ fn chat_messages_wait_their_turn_and_are_held_when_one_goes_wrong() {
         ]
     );
     assert_eq!(rig.agent_heard("start").len(), 1, "one agent did it all");
+}
+
+/// Sent in the moment before the first turn begins, which is made longer here,
+/// messages still wait in the order the person gave them.
+#[test]
+fn chat_messages_sent_before_the_first_turn_begins_keep_their_order() {
+    let rig = Rig::with(&[(live::SLOW_START_ENV, "400")]);
+    let chat = rig.new_chat();
+    let ids: Vec<Uuid> = ["a", "b", "c", "d"].map(|text| rig.send(chat, text)).into();
+    rig.done(ChatRequest::MoveWaiting {
+        chat,
+        id: ids[3],
+        to: 1,
+    });
+    rig.wait_ends(chat, 4);
+    assert_eq!(yours(&rig.entries(chat)), ["a", "d", "b", "c"]);
 }
 
 #[test]

@@ -6,6 +6,7 @@
 
 pub(crate) mod calculator;
 pub(crate) mod chart;
+pub mod choices;
 pub(crate) mod panels;
 pub(crate) mod spec;
 
@@ -57,8 +58,8 @@ callout - tone note|tip|warning|danger, optional title, Markdown text:
 compare - two to four options side by side with for/against points, one recommended:
 {\"type\":\"compare\",\"options\":[{\"name\":\"Fast\",\"recommended\":true,\"for\":[\"quick\"],\"against\":[\"risky\"]},{\"name\":\"Safe\",\"for\":[\"tested\"],\"against\":[\"slow\"]}]}
 
-choices - a question with buttons; a click puts the option value, or its label when it has none, in the person's message box to send:
-{\"type\":\"choices\",\"question\":\"Ship it?\",\"options\":[{\"label\":\"Yes\",\"value\":\"ship-yes\"},\"Not yet\"]}
+choices - a question the person answers by clicking; many true lets them pick several; an option may have a note on what it means. Ask everything you need in one reply, a block each. The answer comes back as a quote of the question with \"Answer:\" and the label:
+{\"type\":\"choices\",\"question\":\"Ship it?\",\"options\":[{\"label\":\"Yes\",\"note\":\"Goes out at noon\"},\"Not yet\"]}
 
 tabs - named tabs holding Markdown (\"markdown\") or another block (\"card\"):
 {\"type\":\"tabs\",\"tabs\":[{\"label\":\"Notes\",\"markdown\":\"Some **text**.\"},{\"label\":\"Numbers\",\"card\":{\"type\":\"figures\",\"figures\":[{\"value\":\"3\",\"label\":\"open bugs\"}]}}]}
@@ -263,8 +264,8 @@ pub(crate) fn render_card_dispatch(
         spec::Card::Compare { title, options } => {
             panels::render_compare(title.as_deref(), options, theme, style)
         }
-        spec::Card::Choices { question, options } => {
-            panels::render_choices(question, options, key, theme, style)
+        spec::Card::Choices { question, many, options } => {
+            choices::render_choices(question, *many, options, key, theme, style)
         }
         spec::Card::Tabs { title, tabs } => {
             panels::render_tabs(title.as_deref(), tabs, key, theme, style)
@@ -383,40 +384,6 @@ pub(crate) fn markdown_body(text: &str, theme: Theme, style: MarkdownStyle) -> B
     )
 }
 
-// ── Choice buttons ────────────────────────────────────────────────────────────
-
-/// What a clicked choice button hands its text to.
-pub(crate) type ChoiceHandler = Rc<dyn Fn(&str, &mut warpui::EventContext)>;
-
-thread_local! {
-    /// Innermost last, like the link handler in `markdown_links`.
-    static CHOICES: RefCell<Vec<ChoiceHandler>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Leaves its handler when dropped.
-pub struct ChoicesOpen;
-
-impl Drop for ChoicesOpen {
-    fn drop(&mut self) {
-        CHOICES.with(|held| held.borrow_mut().pop());
-    }
-}
-
-/// Until the guard goes, choice buttons drawn in the render call
-/// `handler` with the chosen option's text (its `value` when it has one,
-/// else its label). Without a handler the buttons are plain labels. The
-/// caller that draws a reply holds this for the draw, and connects the
-/// handler to wherever a chosen answer belongs, such as the message box.
-#[must_use]
-pub fn choices_open(handler: impl Fn(&str, &mut warpui::EventContext) + 'static) -> ChoicesOpen {
-    CHOICES.with(|held| held.borrow_mut().push(Rc::new(handler)));
-    ChoicesOpen
-}
-
-pub(crate) fn current_choices_handler() -> Option<ChoiceHandler> {
-    CHOICES.with(|held| held.borrow().last().cloned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -440,15 +407,6 @@ mod tests {
     #[test]
     fn the_guide_stays_under_sixty_lines() {
         assert!(GUIDE.lines().count() < 60, "{}", GUIDE.lines().count());
-    }
-
-    #[test]
-    fn the_choices_handler_is_live_only_while_its_guard_is() {
-        assert!(current_choices_handler().is_none());
-        let _open = choices_open(|_, _| {});
-        assert!(current_choices_handler().is_some());
-        drop(_open);
-        assert!(current_choices_handler().is_none());
     }
 
     #[test]

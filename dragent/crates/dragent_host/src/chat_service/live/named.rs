@@ -17,6 +17,10 @@ const END: usize = 2_000;
 #[derive(Default)]
 pub(super) struct Trying {
     now: bool,
+    /// Asked for again meanwhile.
+    again: bool,
+    /// The newest turn a try has read.
+    read: u64,
     tried: u8,
 }
 
@@ -71,19 +75,21 @@ fn said(entries: Vec<Entry>, folder: &Path) -> Said {
 }
 
 impl LiveChat {
-    /// What was said in it, without the secrets in that. Reads the disk.
-    fn said(&self) -> Result<Said, String> {
-        let (folder, path, places) = {
+    /// What was said in it up to which turn, without the secrets in that.
+    /// Reads the disk.
+    fn said(&self) -> Result<(Said, u64), String> {
+        let (folder, path, places, newest) = {
             let mut inner = self.lock();
             let folder = inner.chat().folder.clone();
             let log = inner.log()?;
             let mut places = log.after(0, START);
             let first = places.last().map_or(0, |place| place.seq);
             places.extend(log.before(None, END).0.into_iter().filter(|place| place.seq > first));
-            (folder, log.path().to_path_buf(), places)
+            (folder, log.path().to_path_buf(), places, log.newest_turn())
         };
         let known = masking::known_in(&folder);
-        Ok(said(read(&path, &places)?, &folder).without(|text| masking::mask(text, &known).text))
+        let said = said(read(&path, &places)?, &folder);
+        Ok((said.without(|text| masking::mask(text, &known).text), newest))
     }
 
     /// Have its agent name a chat that has only the person's first words for
@@ -91,14 +97,19 @@ impl LiveChat {
     pub(super) fn name_it(self: &Arc<Self>) {
         {
             let mut inner = self.lock();
-            if !inner.chat().more.unnamed || inner.naming.now || inner.naming.tried >= MOST_TRIES {
+            if !inner.chat().more.unnamed || inner.naming.tried >= MOST_TRIES {
+                return;
+            }
+            if inner.naming.now {
+                inner.naming.again = true;
                 return;
             }
             inner.naming.now = true;
         }
         let chat = self.clone();
         std::thread::spawn(move || {
-            let answer = chat.said().and_then(|said| {
+            let answer = chat.said().and_then(|(said, newest)| {
+                chat.lock().naming.read = newest;
                 if !said.is_enough() {
                     return Ok(None);
                 }
@@ -123,12 +134,19 @@ impl LiveChat {
                 Ok(_) => {}
                 Err(why) => log::info!("[chat] {} keeps its title: {why}", inner.chat().id),
             }
+            // Said too late for this try to have read it.
+            let read = inner.naming.read;
+            let more = inner.log().is_ok_and(|log| log.newest_turn() > read);
+            if std::mem::take(&mut inner.naming.again) && more {
+                drop(inner);
+                chat.name_it();
+            }
         });
     }
 
     /// Name it anew from the whole conversation. Waits for the agent.
     pub fn name_again(&self) -> Result<(), String> {
-        let said = Said { title: Some(self.chat().title), ..self.said()? };
+        let said = Said { title: Some(self.chat().title), ..self.said()?.0 };
         if !said.is_enough() {
             return Err(naming::NOTHING_SAID.into());
         }

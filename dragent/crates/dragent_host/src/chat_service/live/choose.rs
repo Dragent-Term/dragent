@@ -88,6 +88,11 @@ pub(super) fn choose(
     boosts: &mut Boosts,
 ) -> Chosen {
     let mut problems = Vec::new();
+    if let Some(model) = &chat.model {
+        if let Err(error) = dragent_acp::pick_model(driver, session, options, model) {
+            problems.push(format!("Couldn't change the model to {model}: {error}"));
+        }
+    }
     let mut set = |options: &mut SessionOptions, via: SetVia, what: &str, value: &str| {
         match driver.set_option(session, &via, value) {
             Ok(Some(new)) => *options = new,
@@ -110,11 +115,6 @@ pub(super) fn choose(
             .filter(|picker| picker.current != want)
             .map(|picker| picker.via.clone())
     };
-    if let Some(model) = &chat.model {
-        if let Some(via) = differs(&options.model, model) {
-            set(options, via, "model", model);
-        }
-    }
     // After the model: another model may bring its own effort.
     if let Some(effort) = &chat.effort {
         if let Some(via) = differs(&options.effort, effort) {

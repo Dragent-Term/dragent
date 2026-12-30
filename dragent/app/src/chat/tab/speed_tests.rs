@@ -2,7 +2,7 @@
 //! and scrolling and typing meanwhile.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dragent_host::chat::*;
 use uuid::Uuid;
@@ -11,6 +11,7 @@ use warpui::App;
 use super::state::{News, Page};
 use super::tests::{entry, reply};
 use super::view_tests::Screen;
+use crate::test_clock::Worked;
 
 /// `count` entries of ordinary work: a message, a command and its output, a
 /// file edited, an answer of a few paragraphs.
@@ -79,10 +80,10 @@ fn a_very_long_chat_stays_quick_while_a_very_long_reply_arrives() {
         screen.until("loaded", |view, _| view.loaded()).await;
         let mut seq = 5_000;
         let log: Vec<_> = work(seq).into_iter().map(Arc::new).collect();
-        let before = Instant::now();
+        let before = Worked::now();
         let page = Page::new("claude", log, false);
         let read = before.elapsed();
-        let before = Instant::now();
+        let before = Worked::now();
         screen.with(|view, ctx| view.hear_news(News::Loaded(page), ctx));
         let opened = before.elapsed();
 
@@ -97,24 +98,24 @@ fn a_very_long_chat_stays_quick_while_a_very_long_reply_arrives() {
         for _ in 0..625 {
             seq += 1;
             let news = News::Entries(vec![entry(seq, turn, reply("long", &section.repeat(2)))]);
-            let before = Instant::now();
+            let before = Worked::now();
             let tab = screen.tab.clone();
             tab.update(&mut screen.app, |view, ctx| view.hear_news(news, ctx));
             heard.push(before.elapsed());
-            let before = Instant::now();
+            let before = Worked::now();
             screen.draw();
             drawn.push(before.elapsed());
         }
         let of = |times: &[Duration]| (middle(times[..60].to_vec()), middle(times[565..].to_vec()));
         let mut scrolled = Vec::new();
         for by in 0..40 {
-            let before = Instant::now();
+            let before = Worked::now();
             screen.scroll(if by < 30 { 900.0 } else { -900.0 });
             scrolled.push(before.elapsed());
         }
         let mut typed = Vec::new();
         for _ in 0..20 {
-            let before = Instant::now();
+            let before = Worked::now();
             screen.with(|view, ctx| view.type_for_test("a", ctx));
             typed.push(before.elapsed());
         }

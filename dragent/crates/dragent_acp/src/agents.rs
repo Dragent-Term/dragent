@@ -118,7 +118,9 @@ pub const AGENTS: &[ChatAgent] = &[
         id: "cursor-agent",
         name: "Cursor",
         program: "cursor-agent",
-        args: &["acp"],
+        // It refuses a folder it wasn't told to trust, and can't ask here. The
+        // person was asked by us, before the chat could open in it.
+        args: &["--trust", "acp"],
         env: &[],
         kind: DriverKind::Acp,
         sign_in: Some("cursor-agent login"),

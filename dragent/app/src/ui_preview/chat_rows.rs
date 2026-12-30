@@ -208,6 +208,21 @@ pub(super) fn commented() -> Log {
     log
 }
 
+/// A reply with questions to click, and the message that answers them.
+pub(super) fn asks(answered: bool) -> Log {
+    let mut log = Log::new();
+    log.you(YOU, "Improve the design of my site.", &[]);
+    log.say("q1", "Two things before I start.\n\n```dragent\n{\"type\":\"choices\",\"question\":\"Which vibe fits you best?\",\"options\":[{\"label\":\"Calm and minimal\",\"note\":\"Lots of space, one accent colour, quiet type.\"},{\"label\":\"Vibe and playful\",\"note\":\"Bright colours, big type and small animations.\"},{\"label\":\"Dark and technical\",\"note\":\"Close to a code editor, for engineers.\"}]}\n```\n\n```dragent\n{\"type\":\"choices\",\"question\":\"What should the page show?\",\"many\":true,\"options\":[\"Selected work\",\"About me\",\"Writing\",\"Contact form\"]}\n```\n");
+    log.after(9, ChatEvent::TurnEnded { end: TurnEnd::Finished });
+    if answered {
+        log.turn += 1;
+        let quotes = ["Which vibe fits you best?\n\n**Answer:** Vibe and playful", "What should the page show?\n\n**Answer:** Selected work\n**Answer:** Writing"];
+        log.you(Uuid::from_u128(31), &crate::chat::composer::quotes::joined(&quotes.map(String::from), "Keep my photo."), &[]);
+        log.say("q2", "Playful it is. Starting with the front page.");
+    }
+    log
+}
+
 pub(super) fn finished() -> Log {
     let mut log = Log::new();
     work(&mut log);

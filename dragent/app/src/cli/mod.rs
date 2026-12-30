@@ -26,6 +26,7 @@ mod integrations;
 mod issues;
 mod mcp_exec;
 pub mod model;
+mod page_files;
 mod panes;
 pub(crate) mod plugins;
 pub(crate) mod presentation;

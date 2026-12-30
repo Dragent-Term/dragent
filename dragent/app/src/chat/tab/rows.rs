@@ -26,6 +26,7 @@ use super::pictures::PictureBook;
 use super::state::ChatTab;
 use super::view::ChatTabView;
 use crate::chat::ask_card;
+use crate::chat::composer::answers::{Answer, Answering};
 use crate::chat::form_card::Fill;
 use crate::chat::from_events::ChatCard;
 use crate::chat::layout::Line;
@@ -93,6 +94,8 @@ pub struct Props<'a> {
     pub mono: FamilyId,
     pub now_ms: i64,
     pub copied: Option<&'a str>,
+    /// Picked in its replies, not sent yet.
+    pub answers: &'a [Answer],
     pub tell: &'a Tell,
     /// Words being looked for, and the row and match the person is at.
     pub search: Option<&'a str>,
@@ -390,6 +393,7 @@ impl Rows {
             turn_of: Some(&turn_of),
             reading: props.reading.map(|place| place.line.as_str()),
             commenting: props.commenting,
+            answering: Some(Answering { picked: props.answers, on_the_way: props.chat.on_the_way() }),
         };
 
         let mut column = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);

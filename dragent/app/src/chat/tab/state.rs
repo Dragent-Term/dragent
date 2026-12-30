@@ -623,6 +623,12 @@ impl ChatTab {
         }
     }
 
+    /// The words of your messages the conversation doesn't have yet.
+    pub fn on_the_way(&self) -> Vec<&str> {
+        let waiting = self.chat.iter().flat_map(|chat| &chat.waiting).map(|held| held.text.as_str());
+        waiting.chain(self.sent.iter().map(|sent| sent.message.text.as_str())).collect()
+    }
+
     /// The workers of the teams it leads, for their lines.
     pub fn lead(&mut self, workers: Vec<(i64, crate::chat::layout::Entry<ChatCard>)>) {
         self.workers = workers;

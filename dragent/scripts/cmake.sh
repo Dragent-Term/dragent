@@ -33,7 +33,7 @@ if [[ ! -x "$folder/$inside/cmake" ]]; then
   mkdir -p "$tools"
   work="$(mktemp -d "$tools/cmake.XXXXXX")"
   trap 'rm -rf "$work"' EXIT
-  curl -fsSL --retry 3 -o "$work/cmake.tar.gz" \
+  curl -fsSL --retry 8 --retry-delay 15 --retry-all-errors -o "$work/cmake.tar.gz" \
     "https://github.com/Kitware/CMake/releases/download/v$VERSION/cmake-$VERSION-$name.tar.gz"
   if command -v sha256sum >/dev/null; then
     got="$(sha256sum "$work/cmake.tar.gz" | cut -d' ' -f1)"

@@ -1178,6 +1178,7 @@ impl TextLayoutSystem {
             ascent: font_face.ascender(),
             descent: font_face.descender(),
             line_gap: font_face.line_gap(),
+            cap_height: font_face.capital_height().unwrap_or(0),
         })
     }
 

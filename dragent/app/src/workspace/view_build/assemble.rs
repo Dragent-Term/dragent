@@ -361,6 +361,7 @@ pub(super) fn assemble(
         creation_setup_prompt: None,
         setup_running_root: None,
         setup_running_tab: None,
+        setup_tabs: Default::default(),
         project_action_runs: HashMap::new(),
         settle_handled: HashMap::new(),
         setup_card_cache: std::cell::RefCell::new(None),

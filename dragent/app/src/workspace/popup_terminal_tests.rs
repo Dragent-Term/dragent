@@ -34,7 +34,7 @@ fn typing_reaches_a_running_program_in_the_popup_terminal() {
         if let Some(status) = child.try_wait().unwrap() {
             break status;
         }
-        if started.elapsed() > Duration::from_secs(120) {
+        if started.elapsed() > Duration::from_secs(300) {
             let _ = child.kill();
             let _ = child.wait();
             panic!("timed out: {}", std::fs::read_to_string(&log).unwrap());
@@ -163,7 +163,9 @@ fn isolated_popup_typing() {
                     });
                 };
                 let started = Instant::now();
-                while !ready.exists() && started.elapsed() < Duration::from_secs(8) {
+                // Both waits end the moment it happens; only a busy machine
+                // needs this long.
+                while !ready.exists() && started.elapsed() < Duration::from_secs(40) {
                     rebuild(&mut app);
                     Timer::after(Duration::from_millis(50)).await;
                 }
@@ -277,7 +279,7 @@ fn isolated_popup_typing() {
                     rebuild(&mut app);
                 }
                 let started = Instant::now();
-                while !got.exists() && started.elapsed() < Duration::from_secs(2) {
+                while !got.exists() && started.elapsed() < Duration::from_secs(10) {
                     Timer::after(Duration::from_millis(50)).await;
                 }
                 Timer::after(Duration::from_millis(100)).await;

@@ -111,6 +111,9 @@ fuzzy-matcher = { workspace = true }
 zed-sum-tree = { workspace = true }
 unicode-width = { workspace = true }
 pulldown-cmark = { workspace = true }
+# Office files in a chat are archives of XML.
+flate2 = "1.1.9"
+roxmltree = "0.21.1"
 base64 = { workspace = true }
 # `dirs` compiles on wasm (every lookup returns None there), so it stays an
 # all-targets dep — the viewer's path lookups simply find nothing.

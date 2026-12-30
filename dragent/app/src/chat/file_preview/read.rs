@@ -14,8 +14,8 @@ const MOST_TEXT: u64 = 2 * 1024 * 1024;
 const MOST_LINES: usize = 20_000;
 /// The most Markdown drawn: it is laid out whole.
 const MOST_MARKDOWN: usize = 60 * 1024;
-const MOST_ROWS: usize = 5_000;
-const MOST_COLUMNS: usize = 24;
+pub(super) const MOST_ROWS: usize = 5_000;
+pub(super) const MOST_COLUMNS: usize = 24;
 const MOST_CELL: usize = 200;
 /// The most files of an archive listed, and the longest list read for them.
 const MOST_ENTRIES: usize = 5_000;
@@ -85,6 +85,7 @@ pub fn read(path: &Path, columns: usize) -> Option<Preview> {
     match ending(path).as_str() {
         _ if is_audio_path(path) => return Some(all(Contents::Audio)),
         "pdf" => return super::pdf::pages(path),
+        "docx" | "pptx" | "xlsx" | "ipynb" => return super::office::read(path),
         "zip" => return archive(path),
         _ => {}
     }
@@ -171,7 +172,7 @@ fn lines(text: &str, language: Language, columns: usize) -> Preview {
     }
 }
 
-fn markdown(text: &str) -> Preview {
+pub(super) fn markdown(text: &str) -> Preview {
     if text.len() <= MOST_MARKDOWN {
         return all(Contents::Markdown(text.to_string()));
     }
@@ -296,18 +297,23 @@ fn table(text: &str, separator: char) -> Preview {
         end_cell(&mut cell, &mut row);
         rows.push(row);
     }
+    table_of(rows, cut || left_out)
+}
+
+/// `rows`, each made as long as the longest; `cut` when there were more.
+pub(super) fn table_of(mut rows: Vec<Vec<String>>, cut: bool) -> Preview {
     let widest = rows.iter().map(Vec::len).max().unwrap_or(0);
     for row in &mut rows {
         row.resize(widest, String::new());
     }
     Preview {
         contents: Contents::Table(Arc::new(rows)),
-        note: (cut || left_out).then(first_part),
+        note: cut.then(first_part),
     }
 }
 
 /// One line of a cell.
-fn short(cell: &str) -> String {
+pub(super) fn short(cell: &str) -> String {
     let mut line: String = cell
         .trim()
         .chars()
@@ -376,11 +382,11 @@ fn archive(path: &Path) -> Option<Preview> {
     })
 }
 
-fn two(bytes: &[u8], at: usize) -> Option<u16> {
+pub(super) fn two(bytes: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
 }
 
-fn four(bytes: &[u8], at: usize) -> Option<u32> {
+pub(super) fn four(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
 

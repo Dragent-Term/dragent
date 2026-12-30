@@ -284,6 +284,7 @@ impl WorkspaceView {
             .find(|tab| tab.id == self.active_tab_id)
             .map(|tab| tab.pane.pane_uuid(ctx));
         let setup_card = self.setup_card_cached(ctx);
+        let setup_terminal = self.setup_terminal_tab();
         let coordination = crate::workspace::team_place::as_panes(&self.coordination_groups);
         ctx.update_view(&self.left_panel_view, |lp, lp_ctx| {
             // Preserve the latest hook snapshot between ordinary UI syncs.
@@ -347,6 +348,7 @@ impl WorkspaceView {
             lp.hidden_projects = hidden_projects;
             lp.active_tab_id = workspace_visible.then_some(active_tab_id);
             (lp.setup_card, lp.launch_profiles, lp.project_actions) = setup_card;
+            lp.setup_terminal = setup_terminal;
             lp.scripts_root = self
                 .workspaces
                 .iter()

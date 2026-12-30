@@ -566,6 +566,7 @@ impl platform::FontDB for FontDB {
             ascent: 1901_i16,
             descent: (-483_i16),
             line_gap: 0_i16,
+            cap_height: 1490_i16,
         }
     }
 
