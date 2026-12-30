@@ -161,6 +161,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      # GitHub sometimes refuses a download for a while, and cargo gives up
+      # within seconds: ask again for up to seven minutes.
+      - name: Get every dependency
+        working-directory: dragent
+        shell: bash
+        run: |
+          for wait in 10 30 60 120 180 0; do
+            cargo fetch --locked && exit 0
+            sleep "$wait"
+          done
+          exit 1
 
       - name: Import signing certificate
         id: sign
@@ -229,6 +240,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      # GitHub sometimes refuses a download for a while, and cargo gives up
+      # within seconds: ask again for up to seven minutes.
+      - name: Get every dependency
+        working-directory: dragent
+        shell: bash
+        run: |
+          for wait in 10 30 60 120 180 0; do
+            cargo fetch --locked && exit 0
+            sleep "$wait"
+          done
+          exit 1
 
       - name: Ensure Inno Setup
         shell: pwsh
@@ -307,6 +329,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      # GitHub sometimes refuses a download for a while, and cargo gives up
+      # within seconds: ask again for up to seven minutes.
+      - name: Get every dependency
+        working-directory: dragent
+        shell: bash
+        run: |
+          for wait in 10 30 60 120 180 0; do
+            cargo fetch --locked && exit 0
+            sleep "$wait"
+          done
+          exit 1
       - name: Linux system dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libdbus-1-dev pkg-config
@@ -324,7 +357,9 @@ jobs:
       - name: Build the headless runtime (Linux, Debian 11)
         if: runner.os == 'Linux'
         run: |
-          docker run --rm -e DRAGENT_RELEASE_EDITION -v "$PWD:/src" -w /src/dragent rust:1-bullseye \
+          # With the dependencies fetched above.
+          docker run --rm -e DRAGENT_RELEASE_EDITION -v "$PWD:/src" -w /src/dragent \
+            -v "$HOME/.cargo/registry:/usr/local/cargo/registry" -v "$HOME/.cargo/git:/usr/local/cargo/git" rust:1-bullseye \
             cargo build --locked --release -p dragent_host --bin dragent-host
           sudo chown -R "$(id -u):$(id -g)" dragent/target
           if ldd dragent/target/release/dragent-host | grep -E 'libdbus|libsqlite3|not found'; then
