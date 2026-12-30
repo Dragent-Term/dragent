@@ -2,6 +2,11 @@
 # The oldest macOS the app runs on, for everything that is compiled: the same
 # as LSMinimumSystemVersion in app/assets/resources/mac/Dragent-Info.plist.
 MACOSX_DEPLOYMENT_TARGET = "13.0"
+# Dictation's recognizer tunes itself to the computer it is built on unless
+# told not to, and a release is built on a server whose processor can do more
+# than most people's: it would crash on theirs. What it needs instead is
+# checked before it is offered (dragent_speech::available).
+TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF"
 
 # Flags applied to every target that doesn't have a more specific `[target.*]`
 # section below (Cargo does NOT merge `[build]` with a matching `[target.*]`; the

@@ -1,0 +1,50 @@
+# Throwaway: can dictation be built for Windows on ARM, and does it work there?
+name: arm-dictation
+on:
+  push:
+    branches: ["try/windows-arm-dictation"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      CMAKE_GENERATOR: Ninja
+      TRANSCRIBE_CMAKE_ARGS: -DGGML_NATIVE=OFF -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_C_COMPILER_TARGET=arm64-pc-windows-msvc -DCMAKE_CXX_COMPILER_TARGET=arm64-pc-windows-msvc -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - working-directory: dragent
+        shell: pwsh
+        run: |
+          Get-Command ninja, clang-cl, cmake | Format-Table Source, Version
+          rustup target add aarch64-pc-windows-msvc
+          cargo build --locked --release --target aarch64-pc-windows-msvc -p dragent_speech --features engine --example dictate
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dictate-arm64
+          path: dragent/target/aarch64-pc-windows-msvc/release/examples/dictate.exe
+          retention-days: 1
+  speak:
+    needs: build
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dictate-arm64
+      - shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, 'Sixteen', 'Mono')
+          $voice.SetOutputToWaveFile("$pwd\said.wav", $format)
+          $voice.Speak('The quick brown fox jumps over the lazy dog.')
+          $voice.Dispose()
+          foreach ($model in 'whisper-small', 'parakeet-unified-en') {
+            $heard = & .\dictate.exe $model said.wav en | Out-String
+            Write-Host "== $model"; Write-Host $heard
+            if ($heard -notmatch 'brown fox') { Write-Host '::error::Not heard'; exit 1 }
+          }
