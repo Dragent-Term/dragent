@@ -254,6 +254,7 @@ impl ChatSupervisor {
         if !matches!(request, ChatRequest::Subscribe { .. }) {
             return crate::server::reply(app, self.call(&request).map(Response::Chat));
         }
+        { use std::io::Write as _; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("dragent-diag.log")) { let _ = writeln!(f, "pid={} relay: subscribe starts", std::process::id()); } }
         let open = || wire::open(&self.ensure()?, wire::chat(&request)?, wire::KEEPALIVE * 3);
         let service = match open().or_else(|_| open()) {
             Ok(service) => service,
@@ -268,6 +269,7 @@ impl ChatSupervisor {
             scope.spawn(|| {
                 while !relayed.load(Ordering::SeqCst) {
                     if app.hung_up() {
+                        { use std::io::Write as _; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("dragent-diag.log")) { let _ = writeln!(f, "pid={} relay watcher: app hung up", std::process::id()); } }
                         service.shutdown();
                         return;
                     }
@@ -286,9 +288,11 @@ impl ChatSupervisor {
                     result,
                 };
                 if write_message(&mut &*app, &envelope).is_err() || last {
+                    { use std::io::Write as _; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("dragent-diag.log")) { let _ = writeln!(f, "pid={} relay: write to app failed or last={}", std::process::id(), last); } }
                     break;
                 }
             }
+            { use std::io::Write as _; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("dragent-diag.log")) { let _ = writeln!(f, "pid={} relay: loop ended", std::process::id()); } }
             relayed.store(true, Ordering::SeqCst);
         });
         service.shutdown();

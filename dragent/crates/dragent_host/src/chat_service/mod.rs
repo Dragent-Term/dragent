@@ -538,6 +538,7 @@ impl Service {
                 match subscription.next(slice) {
                     Heard::Quiet if waited + slice < wire::KEEPALIVE => {
                         if stream.hung_up() {
+                            { use std::io::Write as _; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("dragent-diag.log")) { let _ = writeln!(f, "pid={} service stream: host hung up", std::process::id()); } }
                             return Ok(());
                         }
                         waited += slice;
@@ -558,9 +559,11 @@ impl Service {
                 Heard::Gone => return Err(CHAT_GONE.into()),
             };
             if !heard {
+                { use std::io::Write as _; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("dragent-diag.log")) { let _ = writeln!(f, "pid={} service stream: tell failed", std::process::id()); } }
                 break;
             }
         }
+        { use std::io::Write as _; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("dragent-diag.log")) { let _ = writeln!(f, "pid={} service stream: ended", std::process::id()); } }
         Ok(())
     }
 
