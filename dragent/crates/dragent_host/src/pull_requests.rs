@@ -1363,19 +1363,16 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn process_transport_preserves_stdin_and_reports_failures() {
-        use std::os::unix::fs::PermissionsExt;
         let root = std::env::temp_dir().join(format!("dragent-pr-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let script = root.join("fake-gh");
-        std::fs::write(
+        crate::test_scripts::write_executable(
             &script,
             r#"#!/bin/sh
 if [ "$1" = fail ]; then printf 'permission denied' >&2; exit 1; fi
 /bin/cat
 "#,
-        )
-        .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        );
         let body = "- literal markdown\n$(not-executed)\nUnicode: café";
         assert_eq!(
             run_process(

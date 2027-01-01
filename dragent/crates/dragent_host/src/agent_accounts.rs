@@ -1,5 +1,7 @@
 //! Machine-local CLI provider accounts. This store never contains credentials.
 //! Native CLIs own authentication inside private, independent directories.
+mod gone;
+
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -672,7 +674,7 @@ impl Registry {
             };
             self.profiles[index].instance_id = id;
         }
-        self
+        self.without_gone_choices()
     }
 
     /// Whether an account ID is in use: another account's, or any
@@ -796,7 +798,8 @@ impl Registry {
             .position(|p| p.id == id)
             .ok_or("Account no longer exists")?;
         self.profiles.remove(index);
-        // Keep dangling defaults and bindings so they fail closed, and retain
+        self.drop_gone_choices();
+        // Bindings of work already started stay, so they fail closed, and so do
         // provider-owned history/credentials. Never sign out a running session.
         Ok(())
     }
@@ -2753,8 +2756,7 @@ mod credential_tests {
                     "#!/bin/sh\ncat > \"$SENTINEL\"\nexit 0\n"
                 };
                 let exe = bin.join(provider);
-                std::fs::write(&exe, fake).unwrap();
-                std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+                crate::test_scripts::write_executable(&exe, fake);
                 let path = format!(
                     "{}:{}",
                     bin.display(),

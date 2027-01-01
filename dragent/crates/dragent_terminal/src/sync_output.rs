@@ -281,6 +281,20 @@ impl SyncOutputBuffer {
         self.active.then_some(self.held.len())
     }
 
+    /// Where in `chunk` the bytes start that are still held once all of it
+    /// was pushed: at the toggle that opens the unfinished frame. `None`
+    /// when nothing stays held.
+    pub(crate) fn held_from(&self, chunk: &[u8]) -> Option<usize> {
+        let mut from = self.active.then_some(0);
+        for span in self.scanner.clone().scan(chunk) {
+            from = match span.kind {
+                SyncKind::Activate => from.or(Some(span.start)),
+                SyncKind::Deactivate => None,
+            };
+        }
+        from
+    }
+
     fn flush_held(&mut self, out: &mut Vec<u8>) {
         out.append(&mut self.held);
         self.active = false;
@@ -397,6 +411,19 @@ mod tests {
         let spans = s.scan(b"6l");
         assert_eq!(spans.len(), 1);
         assert_eq!(spans[0].kind, SyncKind::Deactivate);
+    }
+
+    #[test]
+    fn the_unfinished_frame_in_a_chunk_is_found() {
+        let mut buf = SyncOutputBuffer::new();
+        assert_eq!(buf.held_from(b"plain"), None);
+        assert_eq!(buf.held_from(b"ab\x1b[?2026hcd"), Some(2));
+        assert_eq!(buf.held_from(b"\x1b[?2026ha\x1b[?2026lb"), None);
+        buf.push(b"\x1b[?2026ha", t0());
+        assert_eq!(buf.held_from(b"more"), Some(0));
+        // One frame ends and the next begins, opened twice.
+        let chunk = b"b\x1b[?2026l-\x1b[?2026h\x1b[?2026hc";
+        assert_eq!(buf.held_from(chunk), Some(10));
     }
 
     #[test]

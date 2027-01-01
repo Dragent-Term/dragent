@@ -1162,11 +1162,9 @@ features:+pcre2", "14.1.0"),
 
     #[cfg(unix)]
     fn executable(dir: &Path, name: &str, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(dir).unwrap();
         let path = dir.join(name);
-        std::fs::write(&path, body).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_scripts::write_executable(&path, body);
         path
     }
 

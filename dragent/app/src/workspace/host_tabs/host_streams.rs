@@ -53,6 +53,21 @@ mod snapshot_tests {
     }
 
     #[test]
+    fn a_stream_that_keeps_breaking_is_tried_less_and_less() {
+        use super::{attempt_after, stream_retry_delay};
+        use std::time::Duration;
+        let (mut attempt, mut waited) = (0, Duration::ZERO);
+        for _ in 0..6 {
+            attempt = attempt_after(attempt, Duration::from_millis(20));
+            waited += stream_retry_delay(attempt);
+            attempt += 1;
+        }
+        assert!(waited > Duration::from_secs(10), "{waited:?}");
+        // One that worked for a while comes back at once.
+        assert_eq!(attempt_after(attempt, Duration::from_secs(60)), 0);
+    }
+
+    #[test]
     fn a_closed_tab_stops_asking() {
         assert!(patient_snapshot(|| true, |_| -> Result<(), String> { panic!("asked") }).is_err());
     }
@@ -129,12 +144,12 @@ pub(super) fn spawn_host_tab_stream(
             // this subscription: chunks reflected in it are trimmed by
             // `snapshot_trim` so nothing applies twice. Zero = none.
             let mut snapshot_boundary = 0u64;
+            let connected = Instant::now();
             let result =
                 client.stream_terminal_operations(&workspace_id, &session_id, offset, |mut chunk| {
                     if cancel.load(Ordering::Relaxed) {
                         return false;
                     }
-                    attempt = 0;
                     if !chunk.data.is_empty() {
                         crate::terminal::launch_timing::mark(pane_uuid, "first_output");
                     }
@@ -353,9 +368,10 @@ pub(super) fn spawn_host_tab_stream(
             if resume_failed || crashed || exited || view_gone || cancel.load(Ordering::Relaxed) {
                 return;
             }
-            if !dropped {
+            attempt = attempt_after(attempt, connected.elapsed());
+            if !dropped || attempt > 0 {
                 log::info!(
-                    "[host-tab] stream ended tab={tab_id} session={session_id}: {}",
+                    "[host-tab] stream ended tab={tab_id} session={session_id} attempt={attempt}: {}",
                     result.as_ref().err().map_or("closed", String::as_str)
                 );
             }
@@ -388,6 +404,20 @@ pub(super) fn spawn_host_tab_stream(
         }
     });
 }
+
+/// How often the stream was tried in vain, after it held for `held`. One that
+/// breaks again as soon as its screen arrived counts: starting over at once
+/// would redraw the pane several times a second for as long as it breaks.
+fn attempt_after(attempt: u32, held: Duration) -> u32 {
+    if held < STREAM_HOLDS {
+        attempt
+    } else {
+        0
+    }
+}
+
+/// A stream that lasted this long worked.
+const STREAM_HOLDS: Duration = Duration::from_secs(5);
 
 /// Reconnect backoff for a dropped stream: 250 ms doubling to 5 s.
 pub(super) fn stream_retry_delay(attempt: u32) -> Duration {

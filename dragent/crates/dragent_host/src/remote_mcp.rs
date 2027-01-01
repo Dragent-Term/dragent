@@ -251,17 +251,14 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn dispatcher_inherits_each_session_context_and_fails_closed_without_one() {
-        use std::os::unix::fs::PermissionsExt;
         let home =
             std::env::temp_dir().join(format!("dragent-mcp-context-{}", uuid::Uuid::new_v4()));
         install_dispatcher(&home).unwrap();
         let binary = home.join("fake-host");
-        std::fs::write(
+        crate::test_scripts::write_executable(
             &binary,
             "#!/bin/sh\nprintf '%s|%s' \"$DRAGENT_HOME\" \"$DRAGENT_HOST_ENDPOINT_FILE\"\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+        );
         for context in ["org-one", "org-two"] {
             let output = std::process::Command::new(dispatcher(&home))
                 .env_clear()

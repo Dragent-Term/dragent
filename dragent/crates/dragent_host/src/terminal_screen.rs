@@ -114,8 +114,38 @@ impl SessionScreen {
         bytes: &[u8],
         now: std::time::Instant,
     ) -> Option<crate::screen_protocol::OperationFrame> {
+        // Every finished frame is published with the chunk that finishes it,
+        // also when the next one begins in that chunk: a program that draws
+        // without a pause is hardly ever between two frames at a chunk's end.
+        // What stays held starts at its opening toggle, so the screen is
+        // always exactly what was published.
+        let mut done = None;
+        if self.sync_pending.is_some() {
+            self.feed_part(&[], now, &mut done);
+        }
+        let held = self.emulator.sync_held_from(bytes).unwrap_or(bytes.len());
+        let (shown, held) = bytes.split_at(held);
+        for part in [shown, held] {
+            if !part.is_empty() {
+                self.feed_part(part, now, &mut done);
+            }
+        }
+        let done = done?;
+        let frame = crate::screen_protocol::OperationFrame {
+            base: done.base,
+            resume: None,
+            data: done.data,
+            operations: std::sync::Arc::new(done.operations),
+        };
+        self.record_replay(frame.clone());
+        Some(frame)
+    }
+
+    /// Feed `bytes`; what they finish joins `done`, what stays held waits in
+    /// `sync_pending`.
+    fn feed_part(&mut self, bytes: &[u8], now: std::time::Instant, done: &mut Option<PendingFrame>) {
         let base = self.offset;
-        let mut operations = self.emulator.feed_recorded_at(bytes, now);
+        let operations = self.emulator.feed_recorded_at(bytes, now);
         self.offset += bytes.len() as u64;
         // Device/cursor queries are answered even with no renderer attached.
         for event in self.emulator.take_events() {
@@ -155,44 +185,29 @@ impl SessionScreen {
             }
         }
 
+        let mut part = self.sync_pending.take().unwrap_or(PendingFrame {
+            base,
+            data: Vec::new(),
+            operations: Vec::new(),
+        });
+        part.data.extend_from_slice(bytes);
+        part.operations.extend(operations);
         if self.emulator.synchronized_output_active() {
-            // Still inside a synchronized frame: accumulate raw bytes and
-            // operations, publish nothing yet.
-            let pending = self.sync_pending.get_or_insert(PendingFrame {
-                base,
-                data: Vec::new(),
-                operations: Vec::new(),
-            });
-            pending.data.extend_from_slice(bytes);
-            pending.operations.append(&mut operations);
-            return None;
+            self.sync_pending = Some(part);
+            return;
         }
-        let frame = match self.sync_pending.take() {
-            Some(mut pending) => {
-                pending.data.extend_from_slice(bytes);
-                pending.operations.append(&mut operations);
-                crate::screen_protocol::OperationFrame {
-                    base: pending.base,
-                    resume: None,
-                    data: pending.data,
-                    operations: std::sync::Arc::new(pending.operations),
-                }
+        match done {
+            Some(done) => {
+                done.data.append(&mut part.data);
+                done.operations.append(&mut part.operations);
             }
-            None => {
-                if operations.is_empty() && bytes.is_empty() {
-                    // Idle deadline tick with nothing due.
-                    return None;
-                }
-                crate::screen_protocol::OperationFrame {
-                    base,
-                    resume: None,
-                    data: bytes.to_vec(),
-                    operations: std::sync::Arc::new(operations),
-                }
-            }
-        };
-        self.record_replay(frame.clone());
-        Some(frame)
+            None => *done = Some(part),
+        }
+    }
+
+    /// Where published output ends: the frame still held starts here.
+    fn published_end(&self) -> u64 {
+        self.sync_pending.as_ref().map_or(self.offset, |pending| pending.base)
     }
 
     fn record_replay(&mut self, frame: crate::screen_protocol::OperationFrame) {
@@ -297,24 +312,24 @@ impl SessionScreen {
         if offset > self.offset {
             return Err("terminal operation offset is ahead of output".into());
         }
-        if offset == 0 || self.replay.front().is_some_and(|frame| offset < frame.base) {
+        let inside = |f: &crate::screen_protocol::OperationFrame| f.base < offset && offset < f.end();
+        if offset == 0
+            || offset > self.published_end()
+            || self.replay.front().is_some_and(|frame| offset < frame.base)
+            || self.replay.iter().any(inside)
+        {
+            // Too far back, or inside a frame: frames are applied whole, so
+            // the client starts again from the screen.
             // Capture and subscribe under the registry's output lock: no
             // output can slip between the checkpoint and live subscription.
             return Ok(vec![crate::fanout::Delivery::Operations(
                 crate::screen_protocol::OperationFrame {
-                    base: self.offset,
+                    base: self.published_end(),
                     data: Vec::new(),
                     operations: Default::default(),
                     resume: Some(self.resume()?),
                 },
             )]);
-        }
-        if self
-            .replay
-            .iter()
-            .any(|f| f.base < offset && offset < f.end())
-        {
-            return Err("terminal operation offset is not a frame boundary".into());
         }
         Ok(self
             .replay
@@ -389,7 +404,7 @@ impl SessionScreen {
         let mode = self.emulator.mode();
         Ok(TerminalScreen {
             revision: self.emulator.render_revision(),
-            output_offset: self.offset,
+            output_offset: self.published_end(),
             complete: self.complete,
             rows: rows as u16,
             cols: cols as u16,
@@ -682,8 +697,11 @@ mod tests {
         screen.feed(b"start");
         let frames_before = screen.replay.len();
 
+        // What came before the frame shows at once.
         let open = b"\x1b[?1049h\x1b[2J\x1b[H\x1b[?2026hFRAME";
-        assert!(screen.feed_maybe(open).is_none(), "activation coalesces");
+        let before = screen.feed_maybe(open).unwrap();
+        assert_eq!(before.data, b"\x1b[?1049h\x1b[2J\x1b[H");
+        let frames_before = frames_before + 1;
         // The pre-toggle alt-enter in the same chunk legitimately revises;
         // from here the held frame must not move the revision at all.
         let revision_at_open = screen.snapshot().unwrap().revision;
@@ -708,6 +726,7 @@ mod tests {
         // A mirror applying just this frame lands on the final frame.
         let mut mirror = Emulator::new(4, 40);
         mirror.feed(b"start");
+        mirror.apply_operations(&before.operations);
         mirror.apply_operations(&frame.operations);
         assert!(mirror.alt_screen_active());
         let lines = mirror.alt_screen_lines();
@@ -715,6 +734,65 @@ mod tests {
         // Replay from the frame boundary yields the same single frame.
         let replay = screen.replay_since(frame.base).unwrap();
         assert_eq!(replay.len(), 1);
+    }
+
+    /// An animation without a pause: hardly any chunk ends between two
+    /// frames. Each frame is still published when it is complete, and
+    /// whoever attaches in the middle of one can follow from there.
+    #[test]
+    fn an_animation_without_a_pause_is_published_and_can_be_joined() {
+        let mut screen = SessionScreen::new(6, 40, "/tmp".into(), 0);
+        let mut output = b"\x1b[?1049h".to_vec();
+        for n in 0..400 {
+            output.extend(format!("\x1b[?2026h\x1b[H\x1b[2J\x1b[38;5;{}mframe {n}", n % 256).bytes());
+            output.extend(std::iter::repeat_n(b'.', 60 + n % 7));
+            output.extend(b"\x1b[?2026l");
+        }
+        let now = std::time::Instant::now();
+        // (what it shows, where its output ends), one per client.
+        let mut clients: Vec<(Emulator, u64)> = Vec::new();
+        let (mut published, mut largest) = (0, 0);
+        for chunk in output.chunks(97) {
+            let frame = screen.feed_maybe_at(chunk, now);
+            for (mirror, end) in &mut clients {
+                if let Some(frame) = &frame {
+                    assert_eq!(frame.base, *end, "applied whole, without a gap");
+                    mirror.apply_operations(&frame.operations);
+                    *end = frame.end();
+                }
+            }
+            if let Some(frame) = frame {
+                published += 1;
+                largest = largest.max(frame.data.len());
+            }
+            let crate::fanout::Delivery::Operations(join) =
+                screen.replay_since(0).unwrap().remove(0)
+            else {
+                panic!("no screen to start from");
+            };
+            assert_eq!(screen.snapshot().unwrap().output_offset, join.base);
+            // Coming back where the last screen ended, nothing is missing.
+            assert!(screen.replay_since(join.base).unwrap().is_empty());
+            // An offset inside a frame gets the whole screen, not a refusal.
+            if screen.offset > join.base {
+                let again = screen.replay_since(screen.offset).unwrap();
+                assert!(matches!(&again[..], [crate::fanout::Delivery::Operations(frame)] if frame.resume.is_some()));
+            }
+            if clients.len() < 40 {
+                let mut mirror = Emulator::new(1, 1);
+                mirror
+                    .restore_display_checkpoint(&join.resume.unwrap().display)
+                    .unwrap();
+                clients.push((mirror, join.base));
+            }
+        }
+        assert!(published >= 300, "published only {published} times");
+        assert!(largest < 400, "a backlog of {largest} bytes");
+        for (mirror, end) in &clients {
+            assert_eq!(*end, output.len() as u64);
+            let shown = mirror.alt_screen_lines()[0].plain_text();
+            assert!(shown.starts_with("frame 399..."), "{shown}");
+        }
     }
 
     /// The coalesced frame also releases on the emulator's deadline when

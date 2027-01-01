@@ -141,6 +141,12 @@ impl Emulator {
         self.interp.sync_buffered_len()
     }
 
+    /// Where in `bytes`, about to be fed, an unfinished synchronized frame
+    /// starts: everything before it shows at once.
+    pub fn sync_held_from(&self, bytes: &[u8]) -> Option<usize> {
+        self.interp.sync.held_from(bytes)
+    }
+
     pub fn take_events(&mut self) -> Vec<TermEvent> {
         std::mem::take(&mut self.interp.events)
     }

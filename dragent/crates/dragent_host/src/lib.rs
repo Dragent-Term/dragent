@@ -239,3 +239,6 @@ pub mod service_relay;
 
 #[cfg(not(target_family = "wasm"))]
 pub mod integration_commands;
+
+#[cfg(all(test, unix))]
+mod test_scripts;

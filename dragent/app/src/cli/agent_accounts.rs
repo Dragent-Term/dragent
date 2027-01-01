@@ -102,7 +102,7 @@ pub(super) fn run(flags: &Flags) -> Result<String, String> {
         }
         "remove" => {
             Registry::update(|r| r.remove(id()?))?;
-            serde_json::json!({"removed":true,"note":"Native credentials and history retained. Existing bindings and defaults will refuse future launches."})
+            serde_json::json!({"removed":true,"note":"Native credentials and history retained. New sessions use this computer's own login where the account was chosen. Sessions already started on it are refused."})
         }
         "default" => {
             let provider = provider.as_deref().ok_or(crate::i18n::translate(

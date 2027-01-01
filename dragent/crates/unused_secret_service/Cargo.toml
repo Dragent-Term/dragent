@@ -1,0 +1,16 @@
+# An empty stand-in for `secret-service`, which nothing here ever builds.
+#
+# keyring names it as its optional async backend. We use the sync one, but
+# keyring's `crypto-rust` feature still puts this package, and zbus 4 under
+# it, in Cargo.lock. zbus 4 no longer gets security fixes. Goes away with
+# the keyring upgrade.
+[package]
+name = "secret-service"
+version = "4.0.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[features]
+crypto-openssl = []
+crypto-rust = []

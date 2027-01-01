@@ -614,6 +614,8 @@ core-graphics = { git = "https://github.com/servo/core-foundation-rs", rev = "6f
 core-text = { git = "https://github.com/servo/core-foundation-rs", rev = "6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff" }
 objc = { git = "https://github.com/warpdotdev/rust-objc.git", rev = "5b656827fa9f863ef0eb22e444a3fedac009e78a" }
 yaml-rust = { git = "https://github.com/warpdotdev/yaml-rust.git", rev = "51684719d0102ca85ff4b21cec39877a0c669e19" }
+# Never built; keeps the unmaintained zbus 4 out of Cargo.lock. See its Cargo.toml.
+secret-service = { path = "crates/unused_secret_service" }
 
 
 [patch."https://github.com/warpdotdev/warp-proto-apis.git"]

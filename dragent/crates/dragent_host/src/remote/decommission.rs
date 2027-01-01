@@ -107,9 +107,7 @@ mod tests {
         let fake_bin = root.join("bin");
         std::fs::create_dir_all(&fake_bin).unwrap();
         let fake = fake_bin.join("systemctl");
-        std::fs::write(&fake, "#!/bin/sh\nexit 0\n").unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_scripts::write_executable(&fake, "#!/bin/sh\nexit 0\n");
         let path = format!("{}:{}", fake_bin.display(), std::env::var("PATH").unwrap());
         let output = std::process::Command::new("sh")
             .arg("-c")

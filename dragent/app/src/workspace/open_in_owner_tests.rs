@@ -319,10 +319,10 @@ fn isolated_home_is_no_project() {
     App::test(dragent_assets::DragentAssets, |mut app| async move {
         trust_asked(true);
         // Something else is every project's account.
-        dragent_host::agent_accounts::Registry::update(|registry| {
-            let other = dragent_host::agent_accounts::Selection::Profile(Uuid::from_u128(9));
-            registry.defaults.insert("claude".into(), other);
-            Ok(())
+        let other = dragent_host::agent_accounts::Registry::update(|registry| {
+            let other = registry.add("claude", "Work", Default::default())?.id;
+            registry.set_default("claude", None, dragent_host::agent_accounts::Selection::Profile(other))?;
+            Ok(other.to_string())
         })
         .unwrap();
         let a = repository("a");
@@ -353,7 +353,7 @@ fn isolated_home_is_no_project() {
             assert_eq!(mode & 0o777, 0o700);
         }
         assert_eq!(LocalHost::default().account("claude", &home::folder()).unwrap(), "system");
-        assert!(LocalHost::default().account("claude", &a).is_err(), "a project's own is used");
+        assert_eq!(LocalHost::default().account("claude", &a).unwrap(), other, "a project's own is used");
 
         let is_no_project = |view: &WorkspaceView| {
             assert_eq!(view.active_project_root(), None);

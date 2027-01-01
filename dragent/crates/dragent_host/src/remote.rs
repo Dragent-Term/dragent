@@ -1305,8 +1305,7 @@ mod provision_tests {
         let home = std::env::temp_dir().join(format!("dragent-umask-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         let runtime = home.join("runtime");
-        std::fs::write(&runtime, "#!/bin/sh\numask\n").unwrap();
-        std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_scripts::write_executable(&runtime, "#!/bin/sh\numask\n");
         let script = provision_script(
             "https://example.invalid",
             &quote(&runtime.to_string_lossy()),
@@ -1343,14 +1342,12 @@ mod provision_tests {
     /// `uname` and `getconf` commands play the remote Linux machine.
     #[test]
     fn linux_glibc_is_checked() {
-        use std::os::unix::fs::PermissionsExt;
         let root = std::env::temp_dir().join(format!("dragent-glibc-{}", std::process::id()));
         let fake = root.join("bin");
         std::fs::create_dir_all(&fake).unwrap();
         let tool = |name: &str, body: &str| {
             let path = fake.join(name);
-            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::test_scripts::write_executable(&path, &format!("#!/bin/sh\n{body}\n"));
         };
         tool(
             "uname",
